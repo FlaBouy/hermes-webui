@@ -1071,6 +1071,11 @@ def check_auth(handler, parsed) -> bool:
         or parsed.path.startswith('/session/static/')
     ):
         return True
+    # Direct loopback and the configured office LAN skip password cookies.
+    # Proxied loopback and every other peer still fall through to external auth.
+    from api.local_trust import admit_trusted_local
+    if admit_trusted_local(handler):
+        return True
     cookie_val = parse_cookie(handler)
     has_session = bool(cookie_val and verify_session(cookie_val))
     if parsed.path == '/api/auth/logout':

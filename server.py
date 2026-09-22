@@ -100,6 +100,7 @@ from urllib.parse import urlparse
 logger = logging.getLogger(__name__)
 
 from api.auth import check_auth, reset_trusted_auth_request_state
+from api.local_trust import reset_local_trust_request_state
 from api.config import HOST, PORT, STATE_DIR, SESSION_DIR, DEFAULT_WORKSPACE
 from api.helpers import (
     j,
@@ -379,11 +380,17 @@ class Handler(BaseHTTPRequestHandler):
         }
         if forwarded_for:
             record_data['forwarded_for'] = forwarded_for
+        actor = getattr(self, '_local_trust_actor', None)
+        if actor:
+            record_data['actor'] = actor
+            record_data['trust_peer'] = getattr(self, '_local_trust_peer', None)
+            record_data['trust_reason'] = getattr(self, '_local_trust_reason', None)
         record = _json.dumps(record_data)
         self._safe_webui_print(f'[webui] {record}')
 
     def do_GET(self) -> None:
         self._req_t0 = time.time(); reset_trusted_auth_request_state(self)
+        reset_local_trust_request_state(self)
         cookie_profile = get_profile_cookie(self)
         if cookie_profile:
             set_request_profile(cookie_profile)
@@ -411,6 +418,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle_write(self, route_func) -> None:
         self._req_t0 = time.time(); reset_trusted_auth_request_state(self)
+        reset_local_trust_request_state(self)
         cookie_profile = get_profile_cookie(self)
         if cookie_profile:
             set_request_profile(cookie_profile)
@@ -451,6 +459,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:
         """Handle CORS preflight requests (headers emitted by api.routes)."""
         self._req_t0 = time.time()
+        reset_local_trust_request_state(self)
         self.send_response(200)
         apply_cors_preflight_headers(self)
         # Frame the empty preflight: without Content-Length an HTTP/1.1 keep-alive

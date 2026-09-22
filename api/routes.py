@@ -5484,6 +5484,13 @@ def _check_csrf(handler) -> bool:
     if not _is_browser_unsafe_request(handler):
         return True  # non-browser clients (curl, MCP, agent) have no Origin/Referer
 
+    from api.local_trust import anonymous_local_browser_allowed
+
+    # Origin already matched Host. Anonymous local still requires the rebinding
+    # allowlist; a matching evil Host does not skip the cookie.
+    if anonymous_local_browser_allowed(handler):
+        return True
+
     from api.auth import CSRF_HEADER_NAME, is_auth_enabled, parse_cookie, verify_csrf_token
 
     if not is_auth_enabled():
@@ -13025,6 +13032,11 @@ def handle_get(handler, parsed) -> bool:
         if auth_enabled:
             session_info = ensure_trusted_auth_session(handler)
             logged_in = bool(session_info)
+        from api.local_trust import local_access_view
+
+        local_view = local_access_view(handler)
+        if local_view.get("local_access"):
+            logged_in = True
         passkey_flag = _passkey_feature_flag_enabled()
         passkeys = registered_credentials() if passkey_flag else []
         password_auth_enabled = get_password_hash() is not None
@@ -13041,6 +13053,9 @@ def handle_get(handler, parsed) -> bool:
         }
         if is_trusted_auth_enabled() or (session_info and session_info.get("auth_type") == "trusted"):
             payload["trusted_auth_enabled"] = True
+        payload.update(local_view)
+        if local_view.get("local_access"):
+            payload["logged_in"] = True
         if session_info and session_info.get("auth_type") == "trusted":
             payload["auth_type"] = session_info.get("auth_type")
             payload["user"] = session_info.get("username")
