@@ -292,6 +292,32 @@ class QuietHTTPServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+def create_http_servers(addresses, port, handler_class, *, tls_context=None, server_factory=QuietHTTPServer):
+    """Bind every configured socket before any one of them starts serving."""
+    servers = []
+    try:
+        for address in addresses:
+            servers.append(server_factory((address, port), handler_class))
+        for http_server in servers:
+            http_server.ssl_context = tls_context
+        return servers
+    except Exception:
+        for http_server in servers:
+            try:
+                http_server.server_close()
+            except Exception:
+                pass
+        raise
+
+
+def close_http_servers(servers) -> None:
+    for http_server in servers:
+        try:
+            http_server.server_close()
+        except Exception:
+            logger.debug("Failed to close WebUI listener", exc_info=True)
+
+
 class Handler(BaseHTTPRequestHandler):
     # HTTP/1.1 keep-alive stays on, so every response must declare framing.
     protocol_version = "HTTP/1.1"
@@ -385,6 +411,9 @@ class Handler(BaseHTTPRequestHandler):
             record_data['actor'] = actor
             record_data['trust_peer'] = getattr(self, '_local_trust_peer', None)
             record_data['trust_reason'] = getattr(self, '_local_trust_reason', None)
+            trust_user = getattr(self, '_local_trust_user', None)
+            if trust_user:
+                record_data['trust_user'] = trust_user
         record = _json.dumps(record_data)
         self._safe_webui_print(f'[webui] {record}')
 
@@ -692,24 +721,44 @@ def main() -> None:
     except Exception as e:
         print(f'[!!] WARNING: Plugin loading failed: {e}', flush=True)
 
-    _abort_if_already_serving(HOST, PORT)
-    httpd = QuietHTTPServer((HOST, PORT), Handler)
-
+    from api.local_trust import configured_bind_addresses
     from api.config import TLS_ENABLED, TLS_CERT, TLS_KEY
     scheme = 'https' if TLS_ENABLED else 'http'
+    tls_context = None
     if TLS_ENABLED:
         try:
             import ssl
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-            ctx.load_cert_chain(TLS_CERT, TLS_KEY)
-            httpd.ssl_context = ctx
+            tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+            tls_context.load_cert_chain(TLS_CERT, TLS_KEY)
             print(f'  TLS enabled: cert={TLS_CERT}, key={TLS_KEY}', flush=True)
         except Exception as e:
-            print(f'[!!] WARNING: TLS setup failed ({e}), falling back to HTTP', flush=True)
-            scheme = 'http'
+            raise RuntimeError(f"TLS is enabled but could not be configured: {e}") from e
 
-    print(f'  Hermes Web UI listening on {scheme}://{HOST}:{PORT}', flush=True)
+    bind_addresses = configured_bind_addresses(HOST)
+    for bind_address in bind_addresses:
+        _abort_if_already_serving(bind_address, PORT)
+    servers = create_http_servers(
+        bind_addresses,
+        PORT,
+        Handler,
+        tls_context=tls_context,
+    )
+    httpd = servers[0]
+    extra_servers = servers[1:]
+    extra_threads = [
+        threading.Thread(
+            target=http_server.serve_forever,
+            name=f"webui-bind-{http_server.server_address[0]}",
+            daemon=True,
+        )
+        for http_server in extra_servers
+    ]
+    for thread in extra_threads:
+        thread.start()
+
+    for bind_address in bind_addresses:
+        print(f'  Hermes Web UI listening on {scheme}://{bind_address}:{PORT}', flush=True)
     if HOST in ('127.0.0.1', '::1') or within_container:
         print(f'  Remote access: ssh -N -L {PORT}:127.0.0.1:{PORT} <user>@<your-server>', flush=True)
     print(f'  Then open:     {scheme}://localhost:{PORT}', flush=True)
@@ -732,11 +781,12 @@ def main() -> None:
         if _shutdown_requested.is_set():
             return
         _shutdown_requested.set()
-        threading.Thread(
-            target=httpd.shutdown,
-            name="webui-sigterm-shutdown",
-            daemon=True,
-        ).start()
+        for index, http_server in enumerate(servers):
+            threading.Thread(
+                target=http_server.shutdown,
+                name=f"webui-sigterm-shutdown-{index}",
+                daemon=True,
+            ).start()
 
     try:
         signal.signal(signal.SIGTERM, _request_shutdown)
@@ -747,7 +797,11 @@ def main() -> None:
     try:
         httpd.serve_forever()
     finally:
-        httpd.server_close()
+        for http_server in extra_servers:
+            http_server.shutdown()
+        for thread in extra_threads:
+            thread.join(timeout=5)
+        close_http_servers(servers)
         _log_shutdown_audit()
         try:
             from api.gateway_watcher import stop_watcher
