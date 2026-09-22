@@ -3893,15 +3893,15 @@
 
   function currentHermesSessionId() {
     try {
-      const activeRow = document.querySelector('.session-item.active[data-sid]');
-      const activeSid = activeRow && activeRow.dataset && activeRow.dataset.sid;
-      if (isValidSessionId(activeSid)) return activeSid;
-    } catch (_) {}
-    try {
       if (typeof S !== 'undefined' && S && S.session && S.session.session_id) {
         const sid = String(S.session.session_id);
         if (isValidSessionId(sid)) return sid;
       }
+    } catch (_) {}
+    try {
+      const activeRow = document.querySelector('.session-item.active[data-sid]');
+      const activeSid = activeRow && activeRow.dataset && activeRow.dataset.sid;
+      if (isValidSessionId(activeSid)) return activeSid;
     } catch (_) {}
     if (isValidSessionId(state.sessionId)) return state.sessionId;
     return readPersistedGuiSessionId();
@@ -4295,9 +4295,30 @@
       } catch (_) {}
     }
 
+    async function bindVisibleSession(sessionId, { fresh = false } = {}) {
+      const sid = String(sessionId || '').trim();
+      if (!isValidSessionId(sid)) return false;
+      persistGuiSessionId(sid);
+      postedSession = '';
+      lastSessionPostAt = 0;
+      if (fresh) {
+        completionMessages = [];
+        completionMessagesSessionId = '';
+        if (typeof liveTurn !== 'undefined' && liveTurn) liveTurn.begin([]);
+        const lane = document.getElementById('biggyArgusConversationLane');
+        if (lane) delete lane.dataset.signature;
+        renderArgusConversationLane();
+      }
+      await syncActiveSession(sid);
+      return true;
+    }
+    window.__biggyBindVisibleSession = bindVisibleSession;
+
     async function hydratePttSessionMessages(sessionId, reason, { includeVisuals = false, floorTs = 0 } = {}) {
       const sid = String(sessionId || '').trim();
       if (!isValidSessionId(sid)) return false;
+      const visibleSid = currentHermesSessionId();
+      if (isValidSessionId(visibleSid) && sid !== visibleSid) return false;
       const epoch = liveTurn.serial();
       try {
         const url = `/api/session?session_id=${encodeURIComponent(sid)}`
@@ -4309,6 +4330,7 @@
         });
         if (!response.ok) throw new Error(`completion hydration HTTP ${response.status}`);
         const payload = await response.json();
+        if (currentHermesSessionId() !== sid) return false;
         const session = payload && payload.session;
         const messages = session && Array.isArray(session.messages) ? session.messages : null;
         if (!messages) throw new Error('completion hydration returned no messages');

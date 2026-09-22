@@ -1495,6 +1495,9 @@ async function newSession(flash, options={}){
     try{localStorage.setItem('hermes-webui-session',S.session.session_id);}catch(_){}
     _setActiveSessionUrl(S.session.session_id);
     if(typeof startSessionStream==='function') startSessionStream(S.session.session_id);
+    if(typeof window.__biggyBindVisibleSession==='function'){
+      await window.__biggyBindVisibleSession(S.session.session_id,{fresh:true});
+    }
     _setSessionViewedCount(S.session.session_id, S.session.message_count || 0);
     // Sync chat-header dropdown to the session's model/provider so the UI reflects
     // the default route the server actually used (#872). Compare provider state too:
@@ -2031,6 +2034,9 @@ async function loadSession(sid){
   try{localStorage.setItem('hermes-webui-session',S.session.session_id);}catch(_){}
   _setActiveSessionUrl(S.session.session_id);
   if(typeof startSessionStream==='function') startSessionStream(S.session.session_id);
+  if(typeof window.__biggyBindVisibleSession==='function'){
+    await window.__biggyBindVisibleSession(S.session.session_id,{fresh:false});
+  }
 
 
   function _mergePendingSessionMessage(session,messages){
