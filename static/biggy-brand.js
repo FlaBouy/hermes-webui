@@ -153,6 +153,20 @@
     'offline', 'online', 'thinking', 'speaking', 'tool-running', 'error',
   ]);
   const SESSION_STORAGE_KEY = `hermes-gui-session:${GUI_ID}`;
+  const PTT_CLIENT_STORAGE_KEY = `hermes-ptt-client:${GUI_ID}`;
+  const PTT_CLIENT_ID = (() => {
+    try {
+      const existing = sessionStorage.getItem(PTT_CLIENT_STORAGE_KEY);
+      if (existing) return existing;
+      const generated = (crypto && typeof crypto.randomUUID === 'function')
+        ? crypto.randomUUID()
+        : `${GUI_ID}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      sessionStorage.setItem(PTT_CLIENT_STORAGE_KEY, generated);
+      return generated;
+    } catch (_) {
+      return `${GUI_ID}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+  })();
   const DIAG_FLAG_KEY = `hermes-gui-debug:${GUI_ID}`;
   try {
     Object.defineProperty(window, '__HERMES_GUI_ID__', {
@@ -3930,6 +3944,7 @@
     const correlationId = `gui-${GUI_ID}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     return Object.assign({
       session_id: sid,
+      client_id: PTT_CLIENT_ID,
       gui_id: GUI_ID,
       profile_id: PROFILE_ID,
       correlation_id: correlationId,
@@ -4276,7 +4291,7 @@
       }
     }
 
-    async function syncActiveSession(fallbackSid) {
+    async function syncActiveSession(fallbackSid, { claim = false } = {}) {
       const sid = currentHermesSessionId() || (isValidSessionId(fallbackSid) ? fallbackSid : '');
       if (!sid) return;
       const now = Date.now();
@@ -4287,7 +4302,7 @@
         await proxyJson('/ptt/active-session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(pttIdentityPayload({ session_id: sid })),
+          body: JSON.stringify(pttIdentityPayload({ session_id: sid, claim })),
         });
         postedSession = sid;
         lastSessionPostAt = now;
@@ -4309,7 +4324,7 @@
         if (lane) delete lane.dataset.signature;
         renderArgusConversationLane();
       }
-      await syncActiveSession(sid);
+      await syncActiveSession(sid, { claim: true });
       return true;
     }
     window.__biggyBindVisibleSession = bindVisibleSession;
