@@ -194,6 +194,133 @@
   let activeSessionReconcileSignature = '';
   let completionMessages = [];
   let completionMessagesSessionId = '';
+  let liveTurnPhase = '';
+
+  function createLiveTurnBoundary() {
+    let serial = 0;
+    let watermark = 0;
+    let bound = false;
+    const baseline = new Set();
+    let notice = null;
+
+    function stamp(message) {
+      const value = Number(message && message.timestamp || 0);
+      return Number.isFinite(value) ? value : 0;
+    }
+
+    function key(message) {
+      return [
+        stamp(message),
+        message && message.role || '',
+        String(message && message.content || '').slice(0, 120),
+      ].join('|');
+    }
+
+    function begin(existing) {
+      serial += 1;
+      watermark = 0;
+      baseline.clear();
+      bound = true;
+      notice = null;
+      (Array.isArray(existing) ? existing : []).forEach((message) => {
+        if (!message) return;
+        baseline.add(key(message));
+        watermark = Math.max(watermark, stamp(message));
+      });
+      return serial;
+    }
+
+    function isFresh(message) {
+      if (!message || !bound) return false;
+      if (message._current_turn) return true;
+      const value = stamp(message);
+      if (value > watermark) return true;
+      if (value === watermark && value > 0 && !baseline.has(key(message))) return true;
+      return false;
+    }
+
+    function accept(messages, epoch) {
+      if (!bound || epoch !== serial) return { stale: true, messages: [] };
+      return {
+        stale: false,
+        messages: (Array.isArray(messages) ? messages : []).filter(isFresh),
+      };
+    }
+
+    function fail(transcript, errorText) {
+      if (!bound) return null;
+      notice = {
+        transcript: String(transcript || '').trim(),
+        error: String(errorText || 'This voice turn was not accepted.').trim(),
+      };
+      return notice;
+    }
+
+    function visible(messages) {
+      if (!bound) return [];
+      const fresh = (Array.isArray(messages) ? messages : []).filter(isFresh);
+      if (fresh.length || !notice) return fresh;
+      const rows = [];
+      if (notice.transcript) {
+        rows.push({ role: 'user', content: notice.transcript, _current_turn: true });
+      }
+      rows.push({
+        role: 'assistant',
+        content: notice.error,
+        assistant_identity: 'biggy',
+        _current_turn: true,
+      });
+      return rows;
+    }
+
+    return {
+      begin,
+      accept,
+      fail,
+      visible,
+      serial: () => serial,
+      bound: () => bound,
+    };
+  }
+
+  const liveTurn = createLiveTurnBoundary();
+
+  function existingLiveTranscript() {
+    const rows = [];
+    if (Array.isArray(completionMessages)) rows.push(...completionMessages);
+    try {
+      if (typeof S !== 'undefined' && S && Array.isArray(S.messages)) rows.push(...S.messages);
+    } catch (_) {}
+    return rows;
+  }
+
+  function bindLiveTurnFromStatus(status) {
+    if (!status || typeof status !== 'object') return;
+    const phase = String(status.phase || '').toLowerCase();
+    const instance = String(status.ptt_instance || '');
+    if (instance && instance !== 'biggy') return;
+    if (phase === 'processing' && liveTurnPhase !== 'processing') {
+      liveTurn.begin(existingLiveTranscript());
+      completionMessages = [];
+      const lane = document.getElementById('biggyArgusConversationLane');
+      if (lane) delete lane.dataset.signature;
+      renderArgusConversationLane();
+    }
+    if (phase === 'error') {
+      if (!liveTurn.bound()) {
+        liveTurn.begin(existingLiveTranscript());
+        completionMessages = [];
+      }
+      liveTurn.fail(
+        status.turn_transcript,
+        status.turn_error || 'This voice turn was not accepted.',
+      );
+      const lane = document.getElementById('biggyArgusConversationLane');
+      if (lane) delete lane.dataset.signature;
+      renderArgusConversationLane();
+    }
+    liveTurnPhase = phase;
+  }
   let ragTraceObserverInstalled = false;
   let ragTraceStatusListenerInstalled = false;
   let ragWorldReady = false;
@@ -379,20 +506,23 @@
       // returns only after a complete story has been generated, so waiting for
       // loadSession made a healthy story look like a blank/frozen response.
       // The server deduplicates this trailing optimistic row before saving.
-      try {
-        const lane = ensureArgusConversationLane();
-        if (lane) delete lane.dataset.homeHidden;
-        if (typeof S !== 'undefined' && S) {
-          if (!Array.isArray(S.messages)) S.messages = [];
-          S.messages.push({
-            role: 'user',
-            content: spoken,
-            timestamp: Math.floor(Date.now() / 1000),
-            _biggy_voice_optimistic: true,
-          });
-          renderArgusConversationLane();
-        }
-      } catch (_) {}
+    try {
+      const lane = ensureArgusConversationLane();
+      if (lane) delete lane.dataset.homeHidden;
+      liveTurn.begin(existingLiveTranscript());
+      completionMessages = [];
+      if (typeof S !== 'undefined' && S) {
+        if (!Array.isArray(S.messages)) S.messages = [];
+        S.messages.push({
+          role: 'user',
+          content: spoken,
+          timestamp: Math.floor(Date.now() / 1000),
+          _biggy_voice_optimistic: true,
+          _current_turn: true,
+        });
+        renderArgusConversationLane();
+      }
+    } catch (_) {}
       const workspace = (() => {
         try { return String(S && S.session && S.session.workspace || ''); } catch (_) { return ''; }
       })();
@@ -424,6 +554,11 @@
       setBiggyV6VoicePhase('listening');
     } catch (error) {
       const message = String((error && error.message) || error || 'Biggy Voice failed');
+      if (!liveTurn.bound()) liveTurn.begin(existingLiveTranscript());
+      liveTurn.fail(spoken, message);
+      const lane = document.getElementById('biggyArgusConversationLane');
+      if (lane) delete lane.dataset.signature;
+      renderArgusConversationLane();
       setBiggyV6VoicePhase('error', message.slice(0, 120));
       if (typeof window.showToast === 'function') window.showToast(message);
     } finally {
@@ -4160,9 +4295,10 @@
       } catch (_) {}
     }
 
-    async function hydratePttSessionMessages(sessionId, reason, { includeVisuals = false } = {}) {
+    async function hydratePttSessionMessages(sessionId, reason, { includeVisuals = false, floorTs = 0 } = {}) {
       const sid = String(sessionId || '').trim();
       if (!isValidSessionId(sid)) return false;
+      const epoch = liveTurn.serial();
       try {
         const url = `/api/session?session_id=${encodeURIComponent(sid)}`
           + '&messages=1&msg_limit=24&resolve_model=0';
@@ -4176,7 +4312,17 @@
         const session = payload && payload.session;
         const messages = session && Array.isArray(session.messages) ? session.messages : null;
         if (!messages) throw new Error('completion hydration returned no messages');
-        completionMessages = messages;
+        const accepted = (!liveTurn.bound() && floorTs > 0)
+          ? {
+              stale: epoch !== liveTurn.serial(),
+              messages: messages.filter((message) => Number(message && message.timestamp || 0) >= floorTs),
+            }
+          : liveTurn.accept(messages, epoch);
+        if (accepted.stale || !accepted.messages.length) {
+          renderArgusConversationLane();
+          return false;
+        }
+        completionMessages = accepted.messages;
         completionMessagesSessionId = sid;
         persistGuiSessionId(sid);
         // A completed PTT/Biggy Voice turn is a new conversation, even if the
@@ -4187,7 +4333,7 @@
         // direct response hook.  Apply the completed turn once at this shared
         // session boundary, before transcript/card reconciliation.
         const latestAssistant = includeVisuals
-          ? [...messages].reverse().find((message) => message
+          ? [...accepted.messages].reverse().find((message) => message
               && message.role === 'assistant'
               && !(message.ask_argus_pending || message.ask_jarvis_pending))
           : null;
@@ -4201,7 +4347,7 @@
           }));
         }
         if (includeVisuals && typeof window.__biggyHandoffTravelVisualsFromMessages === 'function') {
-          await window.__biggyHandoffTravelVisualsFromMessages(messages);
+          await window.__biggyHandoffTravelVisualsFromMessages(accepted.messages);
         }
         return true;
       } catch (error) {
@@ -4239,7 +4385,12 @@
         const hydrated = await hydratePttSessionMessages(
           completionSid,
           reason,
-          { includeVisuals: true },
+          {
+            includeVisuals: true,
+            floorTs: liveTurn.bound()
+              ? 0
+              : Math.max(0, Number(status.completion_timestamp || 0) - 120),
+          },
         );
         if (!hydrated) return false;
         postedSession = '';
@@ -4261,6 +4412,7 @@
       try {
         const status = await proxyJson('/ptt/status');
         applyPttStatus(status);
+        bindLiveTurnFromStatus(status);
         await syncActiveSession(status.linked_session_id || status.session_id || status.completion_session_id);
         await refreshPttProgress(status);
         const completionTs = Number(status.completion_timestamp || 0);
@@ -5171,13 +5323,17 @@
     const lane = ensureArgusConversationLane();
     if (!lane) return;
     const activeSid = currentHermesSessionId();
-    const source = (
+    const stored = (
       completionMessagesSessionId
       && (completionMessagesSessionId === activeSid || completionMessagesSessionId === state.sessionId)
       && Array.isArray(completionMessages)
     )
       ? completionMessages
       : ((typeof S !== 'undefined' && S && Array.isArray(S.messages)) ? S.messages : []);
+    const historyView = lane.dataset.historyView === '1';
+    const heading = lane.querySelector('.biggy-argus-conversation-heading');
+    if (heading) heading.textContent = historyView ? 'CONVERSATION // HISTORY' : 'CONVERSATION // LIVE';
+    const source = historyView ? stored : liveTurn.visible(stored);
     const visible = source.filter((message) => message
       && (message.role === 'user' || message.role === 'assistant')
       && !message.tool_only && !message._hidden);
@@ -5232,6 +5388,9 @@
     const revealForNewTurn = () => {
       if (!lane) return;
       delete lane.dataset.homeHidden;
+      delete lane.dataset.historyView;
+      liveTurn.begin(existingLiveTranscript());
+      completionMessages = [];
     };
     const composer = document.getElementById('msg');
     const send = document.getElementById('btnSend');
@@ -9083,7 +9242,17 @@
       // Persisted conversation history is not a startup command. Prime the
       // completion watermark without resurrecting its old visual cards.
       if (primeOnly) return false;
-      completionMessages = messages;
+      const accepted = liveTurn.accept(messages, liveTurn.serial());
+      if (accepted.stale || !accepted.messages.length) {
+        try {
+          if (typeof S !== 'undefined' && S && S.session && S.session.session_id === sid) {
+            S.messages = messages;
+          }
+        } catch (_) {}
+        renderArgusConversationLane();
+        return false;
+      }
+      completionMessages = accepted.messages;
       completionMessagesSessionId = sid;
       persistGuiSessionId(sid);
       const lane = ensureArgusConversationLane();
