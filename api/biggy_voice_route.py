@@ -27,8 +27,8 @@ _SPECIALIST_INVOCATION = re.compile(
     r")\s+(?:argus|smedley)\b"
 )
 _DIRECT_SPECIALIST = re.compile(r"(?i)^\s*(?:argus|smedley)\s*[:,]?")
-_ARGUS_INVOCATION = re.compile(r"(?i)\b(?:ask(?:ed|ing)?|have|tell|get)\s+argus\b|^\s*argus\s*[:,]?")
-_SMEDLEY_INVOCATION = re.compile(r"(?i)\b(?:ask|have|tell|get)\s+smedley\b|^\s*smedley\s*[:,]?")
+_ARGUS_INVOCATION = re.compile(r"(?i)\b(?:ask(?:ed|ing)?|have|tell|get(?:ting)?|need)\s+argus\b|^\s*argus\s*[:,]?")
+_SMEDLEY_INVOCATION = re.compile(r"(?i)\b(?:ask(?:ed|ing)?|have|tell|get(?:ting)?|need)\s+smedley\b|^\s*smedley\s*[:,]?")
 _SMEDLEY_HEAVY_WORK = re.compile(
     r"(?i)\b(?:rag|retrieve|pull|find|search|document|manual|drawing|schematic|"
     r"project\s+review|review|engineering|electrical|design|calculation|calculate|"

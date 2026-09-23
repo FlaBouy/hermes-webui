@@ -697,13 +697,14 @@ def queue_biggy_austin_ack(
     *,
     correlation_id: str,
     timing_path: Path | None = None,
+    spoken_text: str | None = None,
 ) -> dict[str, Any]:
     """Immediate Austin acknowledgement — once per correlation. Does not start Jarvis.
 
     Speaks with wait_complete so playback completion can gate final release.
     """
     return _queue_smedley_speak(
-        _ACK_SPOKEN_TEXT,
+        spoken_text or _ACK_SPOKEN_TEXT,
         voice_id=_AUSTIN_VOICE_ID,
         voice_name="Austin",
         role="ack",

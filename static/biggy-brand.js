@@ -4340,7 +4340,7 @@
       if (!isValidSessionId(sid)) return false;
       const visibleSid = currentHermesSessionId();
       if (isValidSessionId(visibleSid) && sid !== visibleSid) return false;
-      const epoch = liveTurn.serial();
+      let epoch = liveTurn.serial();
       try {
         const url = `/api/session?session_id=${encodeURIComponent(sid)}`
           + '&messages=1&msg_limit=24&resolve_model=0';
@@ -4355,6 +4355,9 @@
         const session = payload && payload.session;
         const messages = session && Array.isArray(session.messages) ? session.messages : null;
         if (!messages) throw new Error('completion hydration returned no messages');
+        if (epoch !== liveTurn.serial()) return false;
+        adoptServerLiveTurn(messages, sid);
+        epoch = liveTurn.serial();
         const accepted = (!liveTurn.bound() && floorTs > 0)
           ? {
               stale: epoch !== liveTurn.serial(),
@@ -5373,6 +5376,81 @@
     return isArgus ? { key: 'argus', label: 'A.R.G.U.S.' } : { key: 'biggy', label: 'BIGGY' };
   }
 
+  // Recover turns from persisted owner messages even when a phase poll was missed.
+  let serverTurnFloor = Date.now() / 1000;
+  let serverTurnSession = '';
+  let documentProgressSignature = '';
+  function adoptServerLiveTurn(messages, sid) {
+    if (sid !== currentHermesSessionId()) return;
+    if (serverTurnSession && serverTurnSession !== sid) serverTurnFloor = Date.now() / 1000;
+    serverTurnSession = sid;
+    let index = -1;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i] && messages[i].role === 'user') { index = i; break; }
+    }
+    const row = messages[index];
+    const stamp = Number(row && row.timestamp || 0);
+    if (!row || stamp <= serverTurnFloor) return;
+    serverTurnFloor = stamp;
+    if (documentProgressSignature) {
+      document.getElementById('biggyRetrievedDocument')?.remove();
+      clearRagTrace();
+      setArgusRagPanelVisible(false, document.getElementById('biggyCockpitRag'), false);
+      documentProgressSignature = '';
+    }
+    if (typeof liveTurn !== 'undefined') liveTurn.begin(messages.slice(0, index), stamp);
+    completionMessages = messages.slice(index);
+    completionMessagesSessionId = sid;
+    const lane = ensureArgusConversationLane();
+    if (lane) { delete lane.dataset.homeHidden; delete lane.dataset.signature; }
+  }
+
+  function showDocumentProgress(message) {
+    if (!message || !message.document_progress) return;
+    const signature = [currentHermesSessionId(), message._correlation_id, message.document_progress].join('|');
+    if (signature === documentProgressSignature) return;
+    documentProgressSignature = signature;
+    invalidateTravelVisuals();
+    const button = document.getElementById('biggyCockpitRag');
+    setArgusRagPanelVisible(true, button, false);
+    if (button) {
+      button.dataset.retrievalState = message.document_progress;
+      button.setAttribute('aria-busy', String(!!message._live));
+      button.title = message.document_progress === 'failed' ? 'Document retrieval failed' : 'RAG: ' + message.document_progress;
+    }
+    if (message.document_progress === 'retrieving') {
+      clearRagTrace();
+      document.getElementById('biggyRetrievedDocument')?.remove();
+      return;
+    }
+    // Paths are highlighted only once the server has identified a real source.
+    const source = String(message.active_document?.source || message.retrieval_receipt?.source || '');
+    if (source) traceFromRagPayload(message);
+    if (message.document_progress !== 'ready' || !source) return;
+    document.getElementById('biggyRetrievedDocument')?.remove();
+    const panel = document.createElement('section');
+    panel.id = 'biggyRetrievedDocument';
+    panel.setAttribute('aria-label', 'Retrieved document');
+    panel.style.cssText = 'position:fixed;right:56px;top:70px;bottom:70px;width:min(560px,44vw);z-index:120;background:#080f15;border:1px solid #45616a;border-radius:6px;display:flex;flex-direction:column';
+    const header = document.createElement('div');
+    header.style.cssText = 'padding:8px;color:#bdeaff;display:flex;gap:8px';
+    const label = document.createElement('span');
+    label.style.flex = '1';
+    label.textContent = (message.assistant_identity || 'RAG').toUpperCase() + ' · ' + source.split(/[\\/]/).pop();
+    const close = document.createElement('button');
+    close.textContent = '×'; close.setAttribute('aria-label', 'Close retrieved document');
+    close.onclick = () => panel.remove();
+    header.append(label, close);
+    const frame = document.createElement('iframe');
+    frame.title = 'Retrieved document: ' + source;
+    frame.style.cssText = 'width:100%;flex:1;border:0;background:white';
+    const page = Number(message.active_document?.page_hint || message.retrieval_receipt?.pdf_page || 0);
+    frame.src = '/api/biggy/rag-file?path=' + encodeURIComponent(source) + (page > 0 ? '#page=' + Math.floor(page) : '');
+    frame.onload = () => { if (panel.isConnected) panel.dataset.presented = '1'; };
+    // Retain the verified trace through viewer loading and presentation.
+    panel.append(header, frame); document.body.appendChild(panel);
+  }
+
   function renderArgusConversationLane() {
     const lane = ensureArgusConversationLane();
     if (!lane) return;
@@ -5389,6 +5467,7 @@
     if (heading) heading.textContent = historyView ? 'CONVERSATION // HISTORY' : 'CONVERSATION // LIVE';
     const source = historyView ? stored : liveTurn.visible(stored);
     if (window.__biggyRoundTrip) window.__biggyRoundTrip.view(activeSid, lane.dataset.historyView === '1' ? [] : source);
+    showDocumentProgress([...source].reverse().find((message) => message && message.role === 'assistant'));
     const visible = source.filter((message) => message
       && (message.role === 'user' || message.role === 'assistant')
       && !message.tool_only && !message._hidden);
@@ -8827,6 +8906,7 @@
   // its receipt directly instead of waiting for a later session scan that can
   // race stale travel hydration or select an older assistant turn.
   window.__biggyHandleDocumentResult = function handleDocumentResult(payload) {
+    if (payload && payload.document_progress) { showDocumentProgress(payload); return; }
     invalidateTravelVisuals();
     clearRagTrace();
     const citation = galaxyTraceCitation(payload);
@@ -9297,6 +9377,7 @@
       const session = payload && payload.session;
       const messages = session && Array.isArray(session.messages) ? session.messages : null;
       if (!messages || session.active_stream_id || session.pending_user_message) return false;
+      if (!primeOnly) adoptServerLiveTurn(messages, sid);
       const signature = activeSessionCompletionSignature(sid, session, messages);
       if (!signature || (!force && signature === activeSessionReconcileSignature)) return false;
       activeSessionReconcileSignature = signature;

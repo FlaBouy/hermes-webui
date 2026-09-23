@@ -24445,6 +24445,9 @@ def _handle_chat_start(handler, body, diag=None):
         pa_result = _try_pa_conversation(handler, s, body, msg)
         if pa_result is not None:
             return pa_result
+        named_document = _try_named_document(handler, s, body, body.get("display_message") or msg)
+        if named_document is not None:
+            return named_document
         # Biggy is a coordinator, not a tax on ordinary conversation.  Typed
         # small-talk and direct questions use the same warm V6 lane as voice;
         # explicit tool/RAG/engineering/repository work continues below on the
@@ -25839,6 +25842,47 @@ def _try_pa_conversation(handler, session, body, text):
             _PA_CONVERSATION_ACTIVE.discard(session.session_id)
 
 
+def _try_named_document(handler, session, body, prompt):
+    from api.specialist_document import requested_specialist, retrieve_turn
+    from api.smedley_document_route import is_document_request, try_document_route, try_active_document_review
+    specialist = requested_specialist(prompt)
+    if body.get("attachments") or not specialist or not is_document_request(prompt, allow_ask_jarvis=True):
+        return None
+    if not _session_visible_to_active_profile(getattr(session, "profile", None), handler):
+        return bad(handler, "Session not found", 404)
+    if getattr(session, "is_streaming", False) or getattr(session, "active_stream_id", None):
+        return bad(handler, "Finish the active response before requesting a document", 409)
+    from api.argus_route import queue_biggy_austin_ack, wait_ack_playback_complete
+    ack = {}
+    def acknowledge(corr):
+        try:
+            ack.update(queue_biggy_austin_ack(correlation_id=corr,
+                spoken_text=f"On it. I'm getting {specialist.title()} on that."))
+        except Exception:
+            logger.warning("Document acknowledgement unavailable", exc_info=True)
+    result = retrieve_turn(session, prompt, specialist, _request_base_url(handler),
+        retrieve=try_document_route, extract=try_active_document_review, on_start=acknowledge)
+    result["tts_server_handled"] = True
+    result["ask_jarvis_hard_bind"] = True  # Pedal suppresses duplicate local speech.
+    if result.pop("current_turn", False):
+        from api.argus_route import queue_argus_smedley_tts, austin_voice_id, argus_voice_id
+        if ack.get("queued"):
+            gate = wait_ack_playback_complete(result["correlation_id"], timeout_s=15)
+            if not gate.get("ok"):
+                result["tts_final_queued"] = False
+                return j(handler, result)
+        voice = argus_voice_id() if specialist == "argus" else austin_voice_id()
+        result["tts_voice_id"] = voice
+        try:
+            queued = queue_argus_smedley_tts(result["spoken_reply"], voice_id=voice,
+                correlation_id=result["correlation_id"], delay_s=0.0)
+            result["tts_final_queued"] = bool(queued.get("queued"))
+        except Exception:
+            logger.exception("Document speech failed after text was saved")
+            result["tts_final_queued"] = False
+    return j(handler, result)
+
+
 def _stream_biggy_story(handler, session, prompt, personality):
     """Opt-in pedal transport: one generation, incremental text, one saved final."""
     from api.biggy_voice_route import request_fast_voice_reply
@@ -26883,6 +26927,9 @@ def _handle_chat_sync(handler, body):
     pa_result = _try_pa_conversation(handler, s, body, display_msg)
     if pa_result is not None:
         return pa_result
+    named_document = _try_named_document(handler, s, body, display_msg)
+    if named_document is not None:
+        return named_document
     ptt_owned = _chat_body_ptt_owned_tts(body)
     # A pedal/synchronous Ask-Jarvis request for an engineering document is a
     # governed document retrieval, not a PA-briefing request.  This endpoint
