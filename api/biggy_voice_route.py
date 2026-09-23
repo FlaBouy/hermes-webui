@@ -21,14 +21,8 @@ from urllib.request import Request, urlopen
 DEFAULT_MODEL = "qwen/qwen3.5-35b-a3b"
 DEFAULT_BASE_URL = "http://127.0.0.1:1234/v1"
 
-_SPECIALIST_INVOCATION = re.compile(
-    r"(?i)(?:^|[\s,;])(?:"
-    r"ask(?:ed|ing)?|hav(?:e|ing)|tell|need|get|get(?:ting)?"
-    r")\s+(?:an?\s+)?(?:argus|smedley)\b"
-)
-_DIRECT_SPECIALIST = re.compile(r"(?i)^\s*(?:argus|smedley)\s*[:,]?")
-_ARGUS_INVOCATION = re.compile(r"(?i)\b(?:ask(?:ed|ing)?|hav(?:e|ing)|tell|get(?:ting)?|need)\s+(?:an?\s+)?argus\b|^\s*argus\s*[:,]?")
-_SMEDLEY_INVOCATION = re.compile(r"(?i)\b(?:ask(?:ed|ing)?|hav(?:e|ing)|tell|get(?:ting)?|need)\s+(?:an?\s+)?smedley\b|^\s*smedley\s*[:,]?")
+from api.specialist_document import requested_specialist, document_specialist
+
 _SMEDLEY_HEAVY_WORK = re.compile(
     r"(?i)\b(?:rag|retrieve|pull|find|search|document|manual|drawing|schematic|"
     r"project\s+review|review|engineering|electrical|design|calculation|calculate|"
@@ -153,7 +147,7 @@ _PROJECT_REVIEW_INFORMATIONAL_ONLY = re.compile(
     r")\s*$"
 )
 _STORY_REQUEST = re.compile(
-    r"(?i)\b(?:tell\s+(?:me\s+)?(?:a|the)\s+story|storytime|"
+    r"(?i)\b(?:(?:tell(?:ing)?|write|narrate|give)\s+(?:me\s+)?(?:(?:a|the|another|one|full|complete|long|short)\s+){0,3}story|storytime|"
     r"tell\s+me\s+about|what\s+was\s+.+\s+like)\b"
 )
 _ONE_SENTENCE_REQUEST = re.compile(
@@ -194,7 +188,7 @@ SYSTEM_PROMPTS = {
 def is_explicit_specialist_request(text: str) -> bool:
     """Return True only when the owner explicitly calls Argus or Smedley."""
     value = str(text or "").strip()
-    return bool(_SPECIALIST_INVOCATION.search(value) or _DIRECT_SPECIALIST.match(value))
+    return bool(requested_specialist(value))
 
 
 def resolve_fast_voice_personality(text: str, *, default: str = "biggy") -> str:
@@ -203,9 +197,9 @@ def resolve_fast_voice_personality(text: str, *, default: str = "biggy") -> str:
     if fallback not in SYSTEM_PROMPTS:
         fallback = "biggy"
     value = str(text or "")
-    if _SMEDLEY_INVOCATION.search(value) and not _SMEDLEY_HEAVY_WORK.search(value):
+    if requested_specialist(value) == 'smedley' and not _SMEDLEY_HEAVY_WORK.search(value):
         return "smedley"
-    if _ARGUS_INVOCATION.search(value):
+    if requested_specialist(value) == 'argus':
         return "argus"
     return fallback
 
@@ -213,9 +207,11 @@ def resolve_fast_voice_personality(text: str, *, default: str = "biggy") -> str:
 def specialist_requires_governed_route(text: str) -> bool:
     """Argus owns PA tools; Smedley owns evidence-heavy engineering work."""
     value = str(text or "")
-    if _ARGUS_INVOCATION.search(value):
+    if document_specialist(value):
+        return True
+    if requested_specialist(value) == 'argus':
         return bool(_ARGUS_GOVERNED_WORK.search(value))
-    return bool(_SMEDLEY_INVOCATION.search(value) and _SMEDLEY_HEAVY_WORK.search(value))
+    return bool(requested_specialist(value) == 'smedley' and _SMEDLEY_HEAVY_WORK.search(value))
 
 
 def should_use_fast_conversation_route(
@@ -236,9 +232,11 @@ def should_use_fast_conversation_route(
         return False
     if "[FORCED SKILL CONTEXT:" in value or _GENERAL_AGENT_WORK.search(value):
         return False
-    if _SMEDLEY_INVOCATION.search(value) and _SMEDLEY_HEAVY_WORK.search(value):
+    if document_specialist(value):
         return False
-    if _ARGUS_INVOCATION.search(value) and _ARGUS_GOVERNED_WORK.search(value):
+    if requested_specialist(value) == 'smedley' and _SMEDLEY_HEAVY_WORK.search(value):
+        return False
+    if requested_specialist(value) == 'argus' and _ARGUS_GOVERNED_WORK.search(value):
         return False
     return str(profile or "biggy").strip().lower() in {"biggy", "argus", "smedley"}
 
@@ -420,6 +418,11 @@ def request_fast_voice_reply(
     messages: list[dict[str, str]] = [
         {"role": "system", "content": SYSTEM_PROMPTS[persona]}
     ]
+    if story:
+        messages[0]["content"] += ("\nSTORY MODE: The current request is for a complete story, not a brief "
+            "conversation reply. Unless the owner explicitly requests a short length, write 500–900 words "
+            "in several paragraphs, with a beginning, developed middle, and finished ending. "
+            "The ordinary one-or-two-sentence limit does not apply. Do not summarize the story.")
     if system_context:
         messages[0]["content"] += "\n\n" + system_context
     messages.extend(compact_voice_history(history, max_rows=max(1, min(history_rows, 24))))
@@ -428,7 +431,7 @@ def request_fast_voice_reply(
         "model": model,
         "messages": messages,
         "temperature": 0.78 if story else 0.62,
-        "max_tokens": 1500 if story else 128,
+        "max_tokens": 2400 if story else 128,
         "reasoning_effort": "none",
         # The normal lane closes the local generation as soon as the concise
         # answer is complete.  Besides reaching the UI sooner, this prevents a

@@ -24442,12 +24442,12 @@ def _handle_chat_start(handler, body, diag=None):
                 msg = owner_message
         diag.stage("normalize_attachments") if diag else None
         attachments = _normalize_chat_attachments(body.get("attachments") or [])[:20]
-        pa_result = _try_pa_conversation(handler, s, body, msg)
-        if pa_result is not None:
-            return pa_result
         named_document = _try_named_document(handler, s, body, body.get("display_message") or msg)
         if named_document is not None:
             return named_document
+        pa_result = _try_pa_conversation(handler, s, body, msg)
+        if pa_result is not None:
+            return pa_result
         # Biggy is a coordinator, not a tax on ordinary conversation.  Typed
         # small-talk and direct questions use the same warm V6 lane as voice;
         # explicit tool/RAG/engineering/repository work continues below on the
@@ -25843,10 +25843,10 @@ def _try_pa_conversation(handler, session, body, text):
 
 
 def _try_named_document(handler, session, body, prompt):
-    from api.specialist_document import requested_specialist, retrieve_turn
+    from api.specialist_document import document_specialist, retrieve_turn
     from api.smedley_document_route import is_document_request, try_document_route, try_active_document_review
-    specialist = requested_specialist(prompt)
-    if body.get("attachments") or not specialist or not is_document_request(prompt, allow_ask_jarvis=True):
+    specialist = document_specialist(prompt)
+    if body.get("attachments") or not specialist:
         return None
     if not _session_visible_to_active_profile(getattr(session, "profile", None), handler):
         bad(handler, "Session not found", 404)
@@ -26928,12 +26928,12 @@ def _handle_chat_sync(handler, body):
                 handler,
                 f"display_message exceeds {SYNC_DISPLAY_MESSAGE_MAX_CHARS} characters",
             )
-    pa_result = _try_pa_conversation(handler, s, body, display_msg)
-    if pa_result is not None:
-        return pa_result
     named_document = _try_named_document(handler, s, body, display_msg)
     if named_document is not None:
         return named_document
+    pa_result = _try_pa_conversation(handler, s, body, display_msg)
+    if pa_result is not None:
+        return pa_result
     ptt_owned = _chat_body_ptt_owned_tts(body)
     # A pedal/synchronous Ask-Jarvis request for an engineering document is a
     # governed document retrieval, not a PA-briefing request.  This endpoint

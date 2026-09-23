@@ -5,12 +5,24 @@ import uuid
 
 
 def requested_specialist(text):
-    # An explicit handoff outranks a courtesy mention of the preceding speaker.
-    matches = list(re.finditer(r'\b(?:ask(?:ed|ing)?|hav(?:e|ing)|tell|get(?:ting)?|need)\s+(?:an?\s+)?(argus|smedley)\b', str(text), re.I))
+    # One owner resolver is shared by document routing and conversational gating.
+    value = str(text or "")
+    matches = list(re.finditer(
+        r"\b(?:ask(?:ed|ing)?|hav(?:e|ing)|tell|get(?:ting)?|need|let)\s+(?:an?\s+)?(argus|smedley)\b"
+        r"|\b(argus|smedley)\s*[,;:]?\s+(?:(?:can|could|would|will)\s+you\s+|please\s+)?"
+        r"(?:pull|find|retrieve|fetch|open|show|look\s+up|search|check)\b",
+        value, re.I))
     if matches:
-        return matches[-1].group(1).lower()
-    match = re.match(r'^\s*(?:hey\s+)?(argus|smedley)\b', str(text), re.I)
+        return next(group.lower() for group in matches[-1].groups() if group)
+    match = re.match(r'^\s*(?:hey\s+)?(argus|smedley)\b', value, re.I)
     return match.group(1).lower() if match else None
+
+
+def document_specialist(text):
+    """The same decision owns the document handler and excludes model-only chat."""
+    from api.smedley_document_route import is_document_request
+    specialist = requested_specialist(text)
+    return specialist if specialist and is_document_request(text, allow_ask_jarvis=True) else None
 
 
 def retrieve_turn(session, prompt, specialist, origin, *, retrieve, extract, on_start=None):
