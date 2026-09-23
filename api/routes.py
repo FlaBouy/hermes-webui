@@ -25849,9 +25849,11 @@ def _try_named_document(handler, session, body, prompt):
     if body.get("attachments") or not specialist or not is_document_request(prompt, allow_ask_jarvis=True):
         return None
     if not _session_visible_to_active_profile(getattr(session, "profile", None), handler):
-        return bad(handler, "Session not found", 404)
+        bad(handler, "Session not found", 404)
+        return True
     if getattr(session, "is_streaming", False) or getattr(session, "active_stream_id", None):
-        return bad(handler, "Finish the active response before requesting a document", 409)
+        bad(handler, "Finish the active response before requesting a document", 409)
+        return True
     from api.argus_route import queue_biggy_austin_ack, wait_ack_playback_complete
     ack = {}
     def acknowledge(corr):
@@ -25870,7 +25872,8 @@ def _try_named_document(handler, session, body, prompt):
             gate = wait_ack_playback_complete(result["correlation_id"], timeout_s=15)
             if not gate.get("ok"):
                 result["tts_final_queued"] = False
-                return j(handler, result)
+                j(handler, result)
+                return True
         voice = argus_voice_id() if specialist == "argus" else austin_voice_id()
         result["tts_voice_id"] = voice
         try:
@@ -25880,7 +25883,8 @@ def _try_named_document(handler, session, body, prompt):
         except Exception:
             logger.exception("Document speech failed after text was saved")
             result["tts_final_queued"] = False
-    return j(handler, result)
+    j(handler, result)
+    return True
 
 
 def _stream_biggy_story(handler, session, prompt, personality):
