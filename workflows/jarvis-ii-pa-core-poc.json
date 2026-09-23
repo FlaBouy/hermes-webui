@@ -380,7 +380,7 @@
           },
           "sendBody": true,
           "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({origin:$json.origin,destination:$json.destination,include_lodging:true}) }}",
+          "jsonBody": "={{ JSON.stringify({origin:$json.origin,destination:$json.destination,include_lodging:true,verified_destination:Number.isFinite($json.destinationEvidence?.place?.lat)&&Number.isFinite($json.destinationEvidence?.place?.lon)?$json.destinationEvidence.place:null,calendar_window:($json.requestedTools||[]).includes('calendar_read')?$json.calendarWindow:null}) }}",
           "options": {
             "response": {
               "response": {
@@ -402,7 +402,7 @@
       },
       {
         "parameters": {
-          "jsCode": "const base=$('Travel Tool Requested?').first().json; const evidence=$json.body||{}; const verifiedPlace=base.destinationEvidence?.place||null; const models=Array.isArray(evidence.recommendation_view_models)?evidence.recommendation_view_models:[]; const lodging=models.find(v=>v&&v.category==='lodging')||null; const destination=verifiedPlace?.label||evidence.destination?.label||base.destination; const spokenDestination=String(destination||base.destinationEvidence?.query||base.destination).replace(/\\s+/g,' ').trim(); const origin=evidence.origin?.label||base.origin; const route=evidence.map_view_model?.route||{}; const miles=typeof route.distance_m==='number'?Math.round(route.distance_m*0.000621371*10)/10:null; const ready=Boolean(evidence.ok&&evidence.map_view_model); const categories=models.filter(v=>v&&v.available&&Array.isArray(v.options)&&v.options.length).map(v=>String(v.category)); const cal=base.calendar_evidence; const calNote=cal?(cal.event_count?' I found '+cal.event_count+' calendar event'+(cal.event_count===1?'':'s')+' in that date window.':' Your calendar is clear in that date window.') : ''; const venueNote=verifiedPlace?'I verified the destination as '+spokenDestination+'. ':''; const spoken=ready?(venueNote+'I mapped the Mapbox drive from '+origin+' to '+spokenDestination+(miles!==null?' — about '+miles+' miles.':'')+(categories.length?' I put public '+categories.join(', ')+' options on the screen.':' The route is on the screen. The public listings provider did not return current lodging, meal, entertainment, or fuel listings.')+calNote+' I do not have live availability, reservations, or booking access.'):'I could not verify public Mapbox trip-planning evidence for that route.'; const publicCitations=(Array.isArray(base.citations)?base.citations:[]).filter(c=>c&&c.source_host!=='Google Calendar'); const mapView=ready?{...evidence.map_view_model,destination:verifiedPlace?{...(evidence.map_view_model.destination||{}),...verifiedPlace,label:destination}:evidence.map_view_model.destination}:null; return [{json:{...base,status:ready?'COMPLETED':'NO_TRAVEL_EVIDENCE',spokenText:spoken,answer:ready?{...(base.answer||{}),origin,destination,route,notice:evidence.notice,trip_categories:categories}:{...(base.answer||{}),notice:'No verified trip-planning evidence.'},map_view_model:mapView,route_contract:{schema:'argus.route_acceptance.v2',status:ready?'VERIFIED':'REJECTED',authority:'n8n_pa_core',destination_query:String(base.destinationQuery||''),resolved_destination:ready?String(destination||''):'',calendar_window:base.calendarWindow||null},recommendation_view_model:lodging,trip_plan_view_model:ready?{schema:'jarvis.trip_plan_view_model.v1',emitted_by:'Jarvis II PA Tool',categories:models}:null,citations:ready?[...publicCitations,{title:'Mapbox trip planning',url:'https://www.mapbox.com/',source_host:'Mapbox'}]:[],auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'trip_planning_evidence',status:ready?'completed':'not_found',source:evidence.source||null}]}}];"
+          "jsCode": "let base=$('Travel Tool Requested?').first().json; const evidence=$json.body||{}; const calendar=evidence.calendar_evidence; if(calendar){base={...base,calendar_evidence:calendar,answer:{...(base.answer||{}),calendar:{outcome:calendar.outcome,event_count:calendar.event_count}},auditChain:[...(base.auditChain||[]),{stage:'calendar_read',status:calendar.outcome,event_count:calendar.event_count}],citations:[...(base.citations||[]),{title:'Google Calendar read-only evidence',url:'https://calendar.google.com/',source_host:'Google Calendar'}]};} base={...base,stageTimings:{...(base.stageTimings||{}),...(evidence.timings||{})}}; const verifiedPlace=base.destinationEvidence?.place||null; const models=Array.isArray(evidence.recommendation_view_models)?evidence.recommendation_view_models:[]; const lodging=models.find(v=>v&&v.category==='lodging')||null; const destination=verifiedPlace?.label||evidence.destination?.label||base.destination; const spokenDestination=String(destination||base.destinationEvidence?.query||base.destination).replace(/\\s+/g,' ').trim(); const origin=evidence.origin?.label||base.origin; const route=evidence.map_view_model?.route||{}; const miles=typeof route.distance_m==='number'?Math.round(route.distance_m*0.000621371*10)/10:null; const ready=Boolean(evidence.ok&&evidence.map_view_model); const categories=models.filter(v=>v&&v.available&&Array.isArray(v.options)&&v.options.length).map(v=>String(v.category)); const cal=base.calendar_evidence; const calNote=cal?' '+String(cal.spoken||'Calendar evidence is unavailable.') : ''; const venueNote=verifiedPlace?'I verified the destination as '+spokenDestination+'. ':''; const spoken=ready?(venueNote+'I mapped the Mapbox drive from '+origin+' to '+spokenDestination+(miles!==null?' — about '+miles+' miles.':'')+(categories.length?' I put public '+categories.join(', ')+' options on the screen.':' The route is on the screen. The public listings provider did not return current lodging, meal, entertainment, or fuel listings.')+calNote+' I do not have live availability, reservations, or booking access.'):('I could not verify public Mapbox trip-planning evidence for that route.'+calNote); const publicCitations=(Array.isArray(base.citations)?base.citations:[]).filter(c=>c&&c.source_host!=='Google Calendar'); const mapView=ready?{...evidence.map_view_model,destination:verifiedPlace?{...(evidence.map_view_model.destination||{}),...verifiedPlace,label:destination}:evidence.map_view_model.destination}:null; return [{json:{...base,status:ready?'COMPLETED':'NO_TRAVEL_EVIDENCE',spokenText:spoken,answer:ready?{...(base.answer||{}),origin,destination,route,notice:evidence.notice,trip_categories:categories}:{...(base.answer||{}),notice:'No verified trip-planning evidence.'},map_view_model:mapView,route_contract:{schema:'argus.route_acceptance.v2',status:ready?'VERIFIED':'REJECTED',authority:'n8n_pa_core',destination_query:String(base.destinationQuery||''),resolved_destination:ready?String(destination||''):'',calendar_window:base.calendarWindow||null},recommendation_view_model:lodging,trip_plan_view_model:ready?{schema:'jarvis.trip_plan_view_model.v1',emitted_by:'Jarvis II PA Tool',categories:models}:null,citations:ready?[...publicCitations,{title:'Mapbox trip planning',url:'https://www.mapbox.com/',source_host:'Mapbox'}]:[],auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'trip_planning_evidence',status:ready?'completed':'not_found',source:evidence.source||null}]}}];"
         },
         "id": "pa_11",
         "name": "Render Travel Evidence",
@@ -832,7 +832,7 @@
           80
         ],
         "parameters": {
-          "jsCode": "const base=$('Prepare Calendar Window').first().json; const calendar=$json.body||$json||{}; const events=Array.isArray(calendar.events)?calendar.events:[]; const calendarSpeech=String(calendar.spoken||'I could not verify your calendar for that window.'); const trip=Array.isArray(base.requestedTools)&&base.requestedTools.some(t=>t==='maps'||t==='lodging_poi'); return [{json:{...base,status:trip?base.status:'COMPLETED',spokenText:trip?base.spokenText:calendarSpeech,calendar_evidence:{outcome:calendar.outcome||'unavailable',window:calendar.window||null,event_count:events.length,events,spoken:calendarSpeech},answer:{...(base.answer||{}),calendar:{outcome:calendar.outcome||'unavailable',event_count:events.length}},citations:[...(Array.isArray(base.citations)?base.citations:[]),{title:'Google Calendar read-only evidence',url:'https://calendar.google.com/',source_host:'Google Calendar'}],auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'calendar_read',status:calendar.outcome||'unavailable',event_count:events.length}]}}];"
+          "jsCode": "const base=$('Prepare Calendar Window').first().json; const calendar=$json.body||$json||{}; const events=Array.isArray(calendar.events)?calendar.events:[]; const calendarSpeech=String(calendar.spoken||'I could not verify your calendar for that window.'); const trip=Array.isArray(base.requestedTools)&&base.requestedTools.some(t=>t==='maps'||t==='lodging_poi'); return [{json:{...base,stageTimings:{...(base.stageTimings||{}),...(calendar.timings||{})},status:trip?base.status:'COMPLETED',spokenText:trip?base.spokenText:calendarSpeech,calendar_evidence:{outcome:calendar.outcome||'unavailable',window:calendar.window||null,event_count:events.length,events,spoken:calendarSpeech},answer:{...(base.answer||{}),calendar:{outcome:calendar.outcome||'unavailable',event_count:events.length}},citations:[...(Array.isArray(base.citations)?base.citations:[]),{title:'Google Calendar read-only evidence',url:'https://calendar.google.com/',source_host:'Google Calendar'}],auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'calendar_read',status:calendar.outcome||'unavailable',event_count:events.length}]}}];"
         }
       },
       {
@@ -986,7 +986,7 @@
           -112
         ],
         "parameters": {
-          "jsCode": "const base=$('Public Destination Research Required?').first().json; const evidence=$json.body||{}; const place=evidence.destination||{}; const ok=evidence.ok===true&&typeof place.label==='string'&&place.label.trim(); return [{json:{...base,status:ok?'DESTINATION_VERIFIED':'NO_VERIFIED_DESTINATION',destination:ok?place.label:'',destinationEvidence:ok?{provider:'mapbox_geocoding_v6',query:evidence.query,place,contract:$json.destinationMatch||null}:null,citations:ok?[...(Array.isArray(base.citations)?base.citations:[]),{title:'Mapbox verified destination: '+place.label,url:'https://www.mapbox.com/',source_host:'Mapbox'}]:base.citations,auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'destination_evidence',status:ok?'direct_mapbox_verified':'not_found',source:'Mapbox Geocoding v6'}]}}];"
+          "jsCode": "const base=$('Destination Evidence Required?').first(0).json; const evidence=$json.body||{}; const place=evidence.destination||{}; const ok=evidence.ok===true&&typeof place.label==='string'&&place.label.trim(); return [{json:{...base,stageTimings:{...(base.stageTimings||{}),...(evidence.timings||{})},status:ok?'DESTINATION_VERIFIED':'NO_VERIFIED_DESTINATION',destination:ok?place.label:'',destinationEvidence:ok?{provider:'mapbox_geocoding_v6',query:evidence.query,place,contract:$json.destinationMatch||null}:null,citations:ok?[...(Array.isArray(base.citations)?base.citations:[]),{title:'Mapbox verified destination: '+place.label,url:'https://www.mapbox.com/',source_host:'Mapbox'}]:base.citations,auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'destination_evidence',status:ok?'direct_mapbox_verified':'not_found',source:'Mapbox Geocoding v6'}]}}];"
         }
       },
       {
@@ -1427,6 +1427,126 @@
         "parameters": {
           "jsCode": "const req=$('Validate PA Request').first().json; const allowed=['pending','observed','skipped_busy','skipped_model_busy','skipped_input_limit','timeout','unavailable']; const status=allowed.includes($json.status)?$json.status:'unavailable'; return [{json:{...req,auditChain:[...req.auditChain,{stage:'local_reflex_submission',status,mode:'observe_only'}]}}];"
         }
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "id": "core_defer_calendar",
+                "leftValue": "={{ ($json.requestedTools||[]).some(t=>t==='maps'||t==='lodging_poi') ? 'YES':'NO' }}",
+                "rightValue": "YES",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals",
+                  "caseSensitive": true
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "id": "core_defer_calendar",
+        "name": "Defer Calendar To Travel?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          2900,
+          -100
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "id": "core_calendar_fallback",
+                "leftValue": "={{ ($json.requestedTools||[]).includes('calendar_read') && !$json.calendar_evidence ? 'YES':'NO' }}",
+                "rightValue": "YES",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals",
+                  "caseSensitive": true
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "id": "core_calendar_fallback",
+        "name": "Deferred Calendar Required?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          5200,
+          -100
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "http://host.docker.internal:8790/api/jarvis-ii/pa-calendar",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "name": "Authorization",
+                "value": "={{ 'Bearer ' + $env.GPT_BIGGY_PROPOSE_TOKEN }}"
+              }
+            ]
+          },
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({time_min:$json.time_min,time_max:$json.time_max}) }}",
+          "options": {
+            "response": {
+              "response": {
+                "fullResponse": true,
+                "neverError": true
+              }
+            },
+            "timeout": 30000
+          }
+        },
+        "id": "core_calendar_fallback_read",
+        "name": "Retrieve Deferred Calendar",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          5420,
+          -100
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const base=$('Deferred Calendar Required?').first(0).json; const calendar=$json.body||$json||{}; const events=Array.isArray(calendar.events)?calendar.events:[]; const calendarSpeech=String(calendar.spoken||'I could not verify your calendar for that window.'); const trip=Array.isArray(base.requestedTools)&&base.requestedTools.some(t=>t==='maps'||t==='lodging_poi'); return [{json:{...base,stageTimings:{...(base.stageTimings||{}),...(calendar.timings||{})},status:trip?base.status:'COMPLETED',spokenText:trip?base.spokenText:calendarSpeech,calendar_evidence:{outcome:calendar.outcome||'unavailable',window:calendar.window||null,event_count:events.length,events,spoken:calendarSpeech},answer:{...(base.answer||{}),calendar:{outcome:calendar.outcome||'unavailable',event_count:events.length}},citations:[...(Array.isArray(base.citations)?base.citations:[]),{title:'Google Calendar read-only evidence',url:'https://calendar.google.com/',source_host:'Google Calendar'}],auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'calendar_read',status:calendar.outcome||'unavailable',event_count:events.length}]}}];"
+        },
+        "id": "core_calendar_fallback_merge",
+        "name": "Merge Deferred Calendar",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          5640,
+          -100
+        ]
       }
     ],
     "connections": {
@@ -1598,7 +1718,7 @@
           ],
           [
             {
-              "node": "Prepare Destination Weather",
+              "node": "Deferred Calendar Required?",
               "type": "main",
               "index": 0
             }
@@ -1766,7 +1886,7 @@
         "main": [
           [
             {
-              "node": "Retrieve Calendar Evidence",
+              "node": "Defer Calendar To Travel?",
               "type": "main",
               "index": 0
             }
@@ -2110,6 +2230,64 @@
           [
             {
               "node": "Load Durable Context",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Defer Calendar To Travel?": {
+        "main": [
+          [
+            {
+              "node": "Destination Evidence Required?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Retrieve Calendar Evidence",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Deferred Calendar Required?": {
+        "main": [
+          [
+            {
+              "node": "Retrieve Deferred Calendar",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Prepare Destination Weather",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Retrieve Deferred Calendar": {
+        "main": [
+          [
+            {
+              "node": "Merge Deferred Calendar",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Merge Deferred Calendar": {
+        "main": [
+          [
+            {
+              "node": "Prepare Destination Weather",
               "type": "main",
               "index": 0
             }

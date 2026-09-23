@@ -26646,14 +26646,31 @@ def _handle_jarvis_ii_pa_travel(handler, body):
 
         destination = str(body.get("destination") or body.get("query") or "")
         origin = str(body.get("origin") or "").strip()
-        result = (
-            plan_trip(origin=origin, destination=destination)
-            if origin
-            else resolve_travel(
-                destination=destination,
-                include_lodging=bool(body.get("include_lodging", True)),
-            )
-        )
+        tool_started = time.monotonic()
+        def travel():
+            return (plan_trip(origin=origin, destination=destination, verified_destination=body.get("verified_destination"))
+                    if origin else resolve_travel(destination=destination, include_lodging=bool(body.get("include_lodging", True))))
+        window = body.get("calendar_window")
+        calendar = None
+        if origin and isinstance(window, dict):
+            from concurrent.futures import ThreadPoolExecutor
+            from api.core_trip_tools import calendar_evidence
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                calendar_future = pool.submit(calendar_evidence, str(window.get("time_min") or ""), str(window.get("time_max") or ""))
+                travel_started = time.monotonic()
+                try:
+                    result = travel()
+                except Exception as exc:
+                    result = {"ok": False, "error": type(exc).__name__}
+                travel_ms = round((time.monotonic() - travel_started) * 1000)
+                calendar = calendar_future.result()
+            result["calendar_evidence"] = calendar
+        else:
+            result = travel()
+            travel_ms = round((time.monotonic() - tool_started) * 1000)
+        result["timings"] = {"travel_ms" if origin else "destination_ms": travel_ms}
+        if calendar:
+            result["timings"].update(calendar.get("timings") or {})
         return j(handler, result, status=200 if result.get("ok") else 404)
     except ValueError as exc:
         return j(handler, {"ok": False, "error": str(exc)}, status=400)
@@ -26691,67 +26708,11 @@ def _handle_jarvis_ii_pa_calendar(handler, body):
         logger.warning("Jarvis II PA calendar rejected auth")
         return j(handler, {"ok": False, "error": "authenticated Biggy ingress required"}, status=401)
 
-    start = str(body.get("time_min") or body.get("start") or "").strip()
-    end = str(body.get("time_max") or body.get("end") or "").strip()
-    try:
-        from api.biggy_pa_sources import calendar_snapshot
-
-        discovery = calendar_snapshot(start, end, ["primary"])
-        sources = discovery.get("calendar_sources") if isinstance(discovery.get("calendar_sources"), list) else []
-        selected_ids = [
-            str(source.get("id") or "").strip()
-            for source in sources
-            if isinstance(source, dict) and source.get("selected", True) and str(source.get("id") or "").strip()
-        ][:12]
-        if "primary" not in selected_ids:
-            selected_ids.insert(0, "primary")
-        selected_ids = list(dict.fromkeys(selected_ids))[:12]
-        snapshot = calendar_snapshot(start, end, selected_ids)
-        events = snapshot.get("events") if isinstance(snapshot.get("events"), list) else []
-        connected = bool(snapshot.get("connected"))
-        error = str(snapshot.get("error") or snapshot.get("connection_error") or "").strip()
-        ok = connected and not error
-        outcome = "conflicts" if ok and events else ("clear" if ok else "unavailable")
-        if outcome == "conflicts":
-            spoken = f"I found {len(events)} calendar event{'s' if len(events) != 1 else ''} in that date window."
-        elif outcome == "clear":
-            spoken = "Your enabled calendars are clear in that date window."
-        else:
-            spoken = "I could not verify your calendars for that window, so I left the trip results intact."
-        return j(
-            handler,
-            {
-                "ok": ok,
-                "schema": "argus.pa.calendar_evidence.v1",
-                "outcome": outcome,
-                "window": snapshot.get("range") or discovery.get("range"),
-                "event_count": len(events),
-                "events": events[:250],
-                "spoken": spoken,
-                "calendar_sources": snapshot.get("calendar_sources") or sources,
-                "selected_calendar_ids": selected_ids,
-                "error": error or None,
-            },
-            status=200,
-        )
-    except Exception as exc:
-        logger.exception("Jarvis II PA calendar adapter failed")
-        return j(
-            handler,
-            {
-                "ok": False,
-                "schema": "argus.pa.calendar_evidence.v1",
-                "outcome": "unavailable",
-                "window": {"start": start, "end": end},
-                "event_count": 0,
-                "events": [],
-                "spoken": "I could not verify your calendars for that window, so I left the trip results intact.",
-                "calendar_sources": [],
-                "selected_calendar_ids": [],
-                "error": type(exc).__name__,
-            },
-            status=200,
-        )
+    from api.core_trip_tools import calendar_evidence
+    return j(handler, calendar_evidence(
+        str(body.get("time_min") or body.get("start") or "").strip(),
+        str(body.get("time_max") or body.get("end") or "").strip(),
+    ))
 
 
 def _handle_jarvis_ii_pa_place_resolve(handler, body):

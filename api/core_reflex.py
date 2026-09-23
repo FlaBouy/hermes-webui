@@ -150,6 +150,7 @@ class Observer:
         plan = next((x for x in result.get("auditChain", [])
                      if isinstance(x, dict) and x.get("stage") == "pa_plan"), {})
         core = {"round_trip_ms": max(0, int(transport_ms)),
+                "tools": result.get("stageTimings") if isinstance(result.get("stageTimings"), dict) else {},
                 "decision_ms": plan.get("decision_ms"), "model": plan.get("model"),
                 "status": str(result.get("status") or "unknown")[:80]}
         key = (session, correlation)

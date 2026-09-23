@@ -581,13 +581,15 @@ def calendar_snapshot(
     start_value: str = "",
     end_value: str = "",
     calendar_ids: list[str] | None = None,
+    *, selected_only: bool = False,
 ) -> dict[str, Any]:
     start, end = _calendar_range(start_value, end_value)
     requested = [_calendar_id(value) for value in (calendar_ids or ["primary"])]
     requested = list(dict.fromkeys(requested))[:12]
-    cache_key = "calendar:" + "|".join((start.isoformat(), end.isoformat(), *requested))
+    cache_key = ("calendar:selected:" if selected_only else "calendar:") + "|".join((start.isoformat(), end.isoformat(), *requested))
 
     def load() -> dict[str, Any]:
+        selected = requested
         connection = _connection_payload()
         rows: list[dict[str, Any]] = []
         error = ""
@@ -595,9 +597,12 @@ def calendar_snapshot(
         overlay_error = ""
         if connection["connected"]:
             sources, overlay_error = _calendar_sources()
+            if selected_only:
+                selected = list(dict.fromkeys(["primary"] + [str(source["id"]) for source in sources
+                    if source.get("selected", True) and source.get("id")]))[:12]
             source_by_id = {str(source.get("id") or ""): source for source in sources}
             try:
-                for calendar_id in requested:
+                for calendar_id in selected:
                     source = source_by_id.get(calendar_id, {})
                     for item in _run_google([
                         "calendar", "list", "--start", start.isoformat(), "--end", end.isoformat(),
@@ -636,7 +641,7 @@ def calendar_snapshot(
             "operational_state": ("degraded" if error or overlay_error else "verified_read") if connection["connected"] else "not_connected",
             "range": {"start": start.isoformat(), "end": end.isoformat()},
             "calendar_sources": sources,
-            "selected_calendar_ids": requested,
+            "selected_calendar_ids": selected,
             "overlays_ready": not overlay_error,
             "overlay_error": overlay_error,
             "events": rows,

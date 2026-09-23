@@ -10,7 +10,8 @@
   box.setAttribute('aria-label', 'Biggy round trip monitor');
   box.style.cssText = 'position:fixed;top:8px;left:8px;width:360px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:6px 9px;border:1px solid #415864;border-radius:4px;background:rgba(7,15,21,.94);color:#a4c3d1;font:10px/1.5 ui-monospace,monospace;z-index:40;pointer-events:none;overflow-wrap:anywhere';
   const line1 = document.createElement('div'), line2 = document.createElement('div'), line3 = document.createElement('div');
-  box.append(line1, line2, line3);
+  const line4 = document.createElement('div'), line5 = document.createElement('div');
+  box.append(line1, line2, line3, line4, line5);
   document.body.appendChild(box);
   const current = row => rows.get(row.sid) === row;
 
@@ -34,7 +35,11 @@
     line1.textContent = row ? `ROUND TRIP ${row.approx ? '≈ ' : ''}${ms(row.elapsed ?? performance.now() - row.start)} · ${row.done ? row.failed ? 'failed' : 'returned' : 'running'} · ${row.origin}` : 'ROUND TRIP · ready';
     line2.textContent = row ? `Core ${ms(row.core?.round_trip_ms)} · decision ${ms(row.core?.decision_ms)} · ${model(row.core?.model || row.model)}` : 'Core — · decision — · model not reported';
     line3.textContent = row?.reflex ? `Observe ${ms(row.reflex.duration_ms)} · ${model(row.reflex.model)} · ${row.reflex.status}` : row?.bypass ? 'Core bypassed · local conversation' : 'Observe — · awaiting measured data';
-    box.title = row?.approx ? 'Pedal timing begins when this tab observes processing; it excludes earlier capture/transcription. Core times are server-measured.' : 'Round trip: prompt submission to final response received by this tab, including completion polling. Core: adapter webhook round trip. Decision: deterministic selection or planner elapsed time. Observe: advisory classifier, off the response path. Missing measurements are shown as —.';
+    const tools = row?.core?.tools || {};
+    line4.textContent = `Tools · cal ${ms(tools.calendar_ms)} · dest ${ms(tools.destination_ms)} · travel ${ms(tools.travel_ms)}`;
+    const outside = row?.done && Number.isFinite(row.core?.round_trip_ms) && row.elapsed >= row.core.round_trip_ms ? row.elapsed - row.core.round_trip_ms : undefined;
+    line5.textContent = `First reply (seen) ${ms(row?.ackMs)} · outside Core ≈ ${ms(outside)}`;
+    box.title = (row?.approx ? 'Pedal timing begins when this tab observes processing; it excludes earlier capture/transcription. Core times are server-measured.' : 'Round trip: prompt submission to final response received by this tab, including completion polling. Core: adapter webhook round trip. Decision: deterministic selection or planner elapsed time. Observe: advisory classifier, off the response path. Calendar and travel tools overlap; their durations must not be added. Outside Core is the observed residual, including handoff and polling, not a direct network measurement. First reply is the first response observed by this browser. Missing measurements are shown as —.') + ' First reply is browser-observed data, not the start of sound. Calendar and travel may run concurrently. Outside Core includes handoff and polling; — means unavailable.';
     const bottom = box.getBoundingClientRect().bottom + 8;
     ['biggyArgusConversationLane', 'biggyArgusRagOverview'].forEach(id => {
       const panel = document.getElementById(id);
@@ -90,6 +95,7 @@
       row.model = data.voice_model || data.model || row.model;
       row.bypass = !!data.biggy_fast_voice_route;
       if (data.error) row.failed = true;
+      if (row.ackMs === undefined) row.ackMs = performance.now() - row.start;
       const pending = data.ask_argus_pending || data.ask_jarvis_pending || data.stream_id;
       if (!pending) { row.done = true; row.elapsed = performance.now() - row.start; }
       if (row.corr) { row.polls = 0; void inspect(row); }

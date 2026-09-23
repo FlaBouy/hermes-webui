@@ -5277,7 +5277,7 @@
   reflexScript.src = '/static/core-reflex.js?v=20260923';
   document.head.appendChild(reflexScript);
   const monitorScript = document.createElement('script');
-  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-8bc62f2c58b4`;
+  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-e08ac28f75b2`;
   document.head.appendChild(monitorScript);
 
   function ensureArgusConversationLane(mainChat) {

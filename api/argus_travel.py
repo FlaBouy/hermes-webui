@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import urllib.parse
 import urllib.request
@@ -274,20 +275,26 @@ def resolve_travel(*, destination: str, include_lodging: bool = True) -> dict[st
     return {"ok": True, "schema": "argus.pa.travel_evidence.v1", "source": _SOURCE, "destination": place, "recommendation_view_model": _recommendation("lodging", "Lodging", "Public POIs only; no rates, availability, or booking status.", features, place["label"])}
 
 
-def plan_trip(*, origin: str, destination: str) -> dict[str, Any]:
+def plan_trip(*, origin: str, destination: str, verified_destination: dict | None = None) -> dict[str, Any]:
     """Return fresh Mapbox evidence; never cache trip results as memory."""
     origin, destination = str(origin or "").strip(), str(destination or "").strip()
     if not origin or len(origin) > 240:
         raise ValueError("origin must be 1 to 240 characters")
     if not destination or len(destination) > 240:
         raise ValueError("destination must be 1 to 240 characters")
+    if verified_destination is not None:
+        place = verified_destination
+        if (not isinstance(place, dict) or place.get("label") != destination
+                or any(type(place.get(k)) not in (float, int) or not math.isfinite(place[k]) for k in ("lat", "lon"))
+                or not -90 <= place["lat"] <= 90 or not -180 <= place["lon"] <= 180):
+            raise ValueError("invalid verified destination")
     # The two endpoints are independent. Resolving them serially added a full
     # Mapbox round trip to every owner request before routing could even begin.
     with ThreadPoolExecutor(max_workers=2) as pool:
         origin_future = pool.submit(_geocode, origin)
-        destination_future = pool.submit(_geocode, destination)
+        destination_future = None if verified_destination else pool.submit(_geocode, destination)
         origin_place = origin_future.result()
-        destination_place = destination_future.result()
+        destination_place = verified_destination or destination_future.result()
     if not origin_place or not destination_place:
         return {"ok": False, "reason": "ENDPOINT_NOT_FOUND", "source": _SOURCE}
     coordinates = f"{origin_place['lon']},{origin_place['lat']};{destination_place['lon']},{destination_place['lat']}"
