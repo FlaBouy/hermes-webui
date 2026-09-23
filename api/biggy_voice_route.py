@@ -23,19 +23,19 @@ DEFAULT_BASE_URL = "http://127.0.0.1:1234/v1"
 
 _SPECIALIST_INVOCATION = re.compile(
     r"(?i)(?:^|[\s,;])(?:"
-    r"ask(?:ed|ing)?|have|tell|need|get|get(?:ting)?"
-    r")\s+(?:argus|smedley)\b"
+    r"ask(?:ed|ing)?|hav(?:e|ing)|tell|need|get|get(?:ting)?"
+    r")\s+(?:an?\s+)?(?:argus|smedley)\b"
 )
 _DIRECT_SPECIALIST = re.compile(r"(?i)^\s*(?:argus|smedley)\s*[:,]?")
-_ARGUS_INVOCATION = re.compile(r"(?i)\b(?:ask(?:ed|ing)?|have|tell|get(?:ting)?|need)\s+argus\b|^\s*argus\s*[:,]?")
-_SMEDLEY_INVOCATION = re.compile(r"(?i)\b(?:ask(?:ed|ing)?|have|tell|get(?:ting)?|need)\s+smedley\b|^\s*smedley\s*[:,]?")
+_ARGUS_INVOCATION = re.compile(r"(?i)\b(?:ask(?:ed|ing)?|hav(?:e|ing)|tell|get(?:ting)?|need)\s+(?:an?\s+)?argus\b|^\s*argus\s*[:,]?")
+_SMEDLEY_INVOCATION = re.compile(r"(?i)\b(?:ask(?:ed|ing)?|hav(?:e|ing)|tell|get(?:ting)?|need)\s+(?:an?\s+)?smedley\b|^\s*smedley\s*[:,]?")
 _SMEDLEY_HEAVY_WORK = re.compile(
     r"(?i)\b(?:rag|retrieve|pull|find|search|document|manual|drawing|schematic|"
     r"project\s+review|review|engineering|electrical|design|calculation|calculate|"
     r"code\s*book|specification|standard|compliance|governance|nec|nfpa)\b"
 )
 _ARGUS_GOVERNED_WORK = re.compile(
-    r"(?i)\b(?:rag|retrieve|search|document|manual|drawing|route|routing|map|"
+    r"(?i)\b(?:rag|retrieve|search|document|manual|drawing|schematic|wiring|route|routing|map|"
     r"directions?|travel|trip|calendar|schedule|conflict|weather|mail|email|"
     r"text|message|call|phone|lodging|hotel|meal|restaurant|fuel|booking|"
     r"reservation|card|task|todo|note|alert)\b"

@@ -6,7 +6,7 @@ import uuid
 
 def requested_specialist(text):
     # An explicit handoff outranks a courtesy mention of the preceding speaker.
-    matches = list(re.finditer(r'\b(?:ask(?:ed|ing)?|have|tell|get(?:ting)?|need)\s+(argus|smedley)\b', str(text), re.I))
+    matches = list(re.finditer(r'\b(?:ask(?:ed|ing)?|hav(?:e|ing)|tell|get(?:ting)?|need)\s+(?:an?\s+)?(argus|smedley)\b', str(text), re.I))
     if matches:
         return matches[-1].group(1).lower()
     match = re.match(r'^\s*(?:hey\s+)?(argus|smedley)\b', str(text), re.I)
