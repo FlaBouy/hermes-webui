@@ -8,7 +8,7 @@
   const box = document.createElement('aside');
   box.id = 'biggyCoreMonitor';
   box.setAttribute('aria-label', 'Biggy round trip monitor');
-  box.style.cssText = 'position:fixed;top:64px;left:24px;width:360px;max-width:calc(100vw - 48px);box-sizing:border-box;padding:6px 9px;border:1px solid #415864;border-radius:4px;background:rgba(7,15,21,.94);color:#a4c3d1;font:10px/1.5 ui-monospace,monospace;z-index:40;pointer-events:none;overflow-wrap:anywhere';
+  box.style.cssText = 'position:fixed;top:8px;left:8px;width:360px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:6px 9px;border:1px solid #415864;border-radius:4px;background:rgba(7,15,21,.94);color:#a4c3d1;font:10px/1.5 ui-monospace,monospace;z-index:40;pointer-events:none;overflow-wrap:anywhere';
   const line1 = document.createElement('div'), line2 = document.createElement('div'), line3 = document.createElement('div');
   box.append(line1, line2, line3);
   document.body.appendChild(box);
@@ -16,13 +16,15 @@
 
   function paint() {
     const rail = document.getElementById('biggyTopRailGroup');
-    if (rail) box.style.top = `${Math.max(12, rail.getBoundingClientRect().bottom + 8)}px`;
     const lane = document.getElementById('biggyArgusConversationLane');
     const laneRect = (lane?.querySelector('.biggy-argus-dialog') || lane)?.getBoundingClientRect();
     if (laneRect?.width > 0) {
-      box.style.left = `${laneRect.left}px`;
       box.style.width = `${laneRect.width}px`;
     }
+    // Use the corner when there is room beside the rail; avoid covering controls on small windows.
+    const railRect = rail?.getBoundingClientRect();
+    const boxRect = box.getBoundingClientRect();
+    box.style.top = `${railRect && railRect.left < boxRect.right + 8 && railRect.right > 8 ? Math.max(8, railRect.bottom + 4) : 8}px`;
     const row = rows.get(selected);
     line1.textContent = row ? `ROUND TRIP ${row.approx ? '≈ ' : ''}${ms(row.elapsed ?? performance.now() - row.start)} · ${row.done ? row.failed ? 'failed' : 'returned' : 'running'} · ${row.origin}` : 'ROUND TRIP · ready';
     line2.textContent = row ? `Core ${ms(row.core?.round_trip_ms)} · decision ${ms(row.core?.decision_ms)} · ${model(row.core?.model || row.model)}` : 'Core — · decision — · model not reported';

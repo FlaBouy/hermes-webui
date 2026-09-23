@@ -25,3 +25,5 @@ Only Biggy's ai.biggy.webui service was restarted, after checking no active requ
 To roll back, first verify no subsequent owner changes and no active requests. Restore the original api/routes.py, api/argus_route.py, static/messages.js, static/biggy-brand.js and workflows/jarvis-ii-pa-core-poc.json from that backup. Restore core-live.json's name/nodes/connections/settings through the existing authenticated workflow deployment helper. Remove only the three task-added runtime files api/core_reflex.py, static/core-reflex.js and static/core-monitor.js. Restart only ai.biggy.webui and verify health and a normal request. Do not restore the entire repository or overwrite unrelated work.
 
 The advisory cache is process-local with a short TTL; a reload resets browser timing and a service restart clears diagnostic cache. Idle detection is a preflight snapshot, not a fleetwide reservation. Owner acceptance is separate from technical verification.
+
+Owner layout follow-up: overlay moved to an 8 px top/left inset when room permits beside the top rail. On narrow windows it sits 4 px below the rail to avoid covering controls. Dialog-width tracking is retained.
