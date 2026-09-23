@@ -1379,6 +1379,8 @@
   }
 
   function resetBiggyWorkspace() {
+    homeDismissedSession = currentHermesSessionId();
+    homeDismissedAt = Date.now() / 1000;
     clearRagTrace();
     document.getElementById('biggyRetrievedDocument')?.remove();
     markGalaxyFilterSelection('', 0);
@@ -1386,11 +1388,8 @@
     closeBiggyVisionSurface({ restoreFocus: false });
     closeBiggyFleetDesktop();
 
-    // HOME is a presentation reset, not a transcript mutation. Hide the
-    // conversation stack at its current signature while leaving every turn
-    // in Hermes session history. Native central transcript stays suppressed
-    // for the whole cockpit lifetime — HOME must not re-reveal it.
-    // A later turn clears homeHidden and brings the left lane back only.
+    // Hide the old turn while Home creates and binds a fresh conversation.
+    // The previous transcript remains in history.
     const conversationLane = document.getElementById('biggyArgusConversationLane');
     if (conversationLane) {
       conversationLane.dataset.homeHidden = '1';
@@ -1437,16 +1436,46 @@
     releaseTravelMap();
   }
 
+  async function startFreshBiggyWorkspace() {
+    const previousSid = currentHermesSessionId();
+    await newSession(false, { worktree: false });
+    const sid = currentHermesSessionId();
+    if (!sid || sid === previousSid) throw new Error('Fresh conversation was not created');
+    completionMessages = [];
+    completionMessagesSessionId = sid;
+    activeSessionReconcileSignature = '';
+    serverTurnSession = sid;
+    serverTurnFloor = Date.now() / 1000;
+    documentProgressSignature = '';
+    setArgusRagPanelVisible(false, document.getElementById('biggyCockpitRag'), false);
+    const composer = document.getElementById('msg');
+    if (composer) composer.value = '';
+    if (typeof S !== 'undefined') S.pendingFiles = [];
+    if (typeof renderTray === 'function') renderTray();
+    window.__biggyRoundTrip?.view(sid, []);
+    renderArgusConversationLane();
+  }
+
   function makeHomeControl() {
     const home = el('button', 'biggy-fleet-machine biggy-fleet-home is-online');
     home.type = 'button';
     home.dataset.machine = 'HOME';
-    home.title = 'Reset galaxy and clear PA cards';
+    home.title = 'Start fresh and clear all dialogs';
     home.setAttribute('aria-label', home.title);
     home.innerHTML = '<span class="biggy-fleet-state" aria-hidden="true"></span><span>HOME</span>';
-    home.addEventListener('click', (event) => {
+    home.addEventListener('click', async (event) => {
       event.preventDefault();
+      if (home.disabled) return;
+      home.disabled = true;
       resetBiggyWorkspace();
+      try {
+        await startFreshBiggyWorkspace();
+      } catch (error) {
+        console.error('[biggy] Home reset failed', error);
+        if (typeof showToast === 'function') showToast('Home could not start a fresh conversation. Please retry.', 5000);
+      } finally {
+        home.disabled = false;
+      }
     });
     return home;
   }
@@ -4357,6 +4386,7 @@
         const messages = session && Array.isArray(session.messages) ? session.messages : null;
         if (!messages) throw new Error('completion hydration returned no messages');
         if (epoch !== liveTurn.serial()) return false;
+        if (isHomeDismissedTurn(messages, sid)) return true;
         adoptServerLiveTurn(messages, sid);
         epoch = liveTurn.serial();
         const accepted = (!liveTurn.bound() && floorTs > 0)
@@ -5377,12 +5407,21 @@
     return isArgus ? { key: 'argus', label: 'A.R.G.U.S.' } : { key: 'biggy', label: 'BIGGY' };
   }
 
+  // HOME dismisses a turn, including late completion/poll replies from that turn.
+  let homeDismissedSession = '';
+  let homeDismissedAt = 0;
+  function isHomeDismissedTurn(messages, sid) {
+    if (!homeDismissedAt || sid !== homeDismissedSession) return false;
+    const owner = [...messages].reverse().find(message => message?.role === 'user');
+    return !owner || Number(owner.timestamp || 0) <= homeDismissedAt;
+  }
+
   // Recover turns from persisted owner messages even when a phase poll was missed.
   let serverTurnFloor = Date.now() / 1000;
   let serverTurnSession = '';
   let documentProgressSignature = '';
   function adoptServerLiveTurn(messages, sid) {
-    if (sid !== currentHermesSessionId()) return;
+    if (sid !== currentHermesSessionId() || isHomeDismissedTurn(messages, sid)) return;
     if (serverTurnSession && serverTurnSession !== sid) serverTurnFloor = Date.now() / 1000;
     serverTurnSession = sid;
     let index = -1;
@@ -5470,6 +5509,11 @@
     const heading = lane.querySelector('.biggy-argus-conversation-heading');
     if (heading) heading.textContent = historyView ? 'CONVERSATION // HISTORY' : 'CONVERSATION // LIVE';
     const source = historyView ? stored : liveTurn.visible(stored);
+    if (isHomeDismissedTurn(source, activeSid)) {
+      lane.hidden = true;
+      syncNativeTranscriptPresentation(lane);
+      return;
+    }
     if (window.__biggyRoundTrip) window.__biggyRoundTrip.view(activeSid, lane.dataset.historyView === '1' ? [] : source);
     showDocumentProgress([...source].reverse().find((message) => message && message.role === 'assistant'));
     const visible = source.filter((message) => message
@@ -9378,9 +9422,11 @@
       );
       if (!response.ok) return false;
       const payload = await response.json();
+      if (currentHermesSessionId() !== sid) return false;
       const session = payload && payload.session;
       const messages = session && Array.isArray(session.messages) ? session.messages : null;
       if (!messages || session.active_stream_id || session.pending_user_message) return false;
+      if (isHomeDismissedTurn(messages, sid)) return false;
       if (!primeOnly) adoptServerLiveTurn(messages, sid);
       const signature = activeSessionCompletionSignature(sid, session, messages);
       if (!signature || (!force && signature === activeSessionReconcileSignature)) return false;
