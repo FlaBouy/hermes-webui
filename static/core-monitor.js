@@ -38,6 +38,11 @@
     const tools = row?.core?.tools || {};
     line4.textContent = `Tools · cal ${ms(tools.calendar_ms)} · dest ${ms(tools.destination_ms)} · travel ${ms(tools.travel_ms)}`;
     if (row?.bypass) line4.textContent = `Text · first token ${ms(row.voiceTiming?.first_model_token_ms)} · complete ${ms(row.voiceTiming?.final_text_ms)}`;
+    if (row?.document) {
+      line2.textContent = `RAG ${ms(row.document.retrieval_ms)} · ${row.document.assistant_identity || 'specialist'} · ${model(row.document.document_model)}`;
+      line3.textContent = 'Observe — · not run for document retrieval';
+      line4.textContent = `Document · ${row.document.document_progress || 'retrieving'} · PDF page ${row.document.active_document?.page_hint || '—'}`;
+    }
     line6.style.display = row?.bypass ? '' : 'none';
     line6.textContent = `Voice · STT ${ms(row?.playback?.transcription_ms)} · prep ${ms(row?.playback?.speech_prepare_ms)} · playback ${ms(row?.playback?.first_playback_ms)}`;
     const outside = row?.done && Number.isFinite(row.core?.round_trip_ms) && row.elapsed >= row.core.round_trip_ms ? row.elapsed - row.core.round_trip_ms : undefined;
@@ -95,13 +100,14 @@
       const corr = data.correlation_id || data._correlation_id;
       if (row.corr && corr && row.corr !== corr) return;
       row.corr = corr || row.corr;
+      if (data.document_progress) row.document = data;
       row.model = data.voice_model || data.model || row.model;
       row.bypass = !!data.biggy_fast_voice_route;
       row.voiceTiming = data.voice_timing || row.voiceTiming;
       row.playback = data.voice_playback || row.playback;
       if (data.error) row.failed = true;
       if (row.ackMs === undefined) row.ackMs = performance.now() - row.start;
-      const pending = data.ask_argus_pending || data.ask_jarvis_pending || data.stream_id;
+      const pending = data._live || data.ask_argus_pending || data.ask_jarvis_pending || data.stream_id;
       if (!pending) { row.done = true; row.elapsed = performance.now() - row.start; }
       if (row.corr) { row.polls = 0; void inspect(row); }
       paint();

@@ -5413,6 +5413,9 @@
     invalidateTravelVisuals();
     const button = document.getElementById('biggyCockpitRag');
     setArgusRagPanelVisible(true, button, false);
+    // Automatic retrieval shows the graph without covering the conversation with ingest tools.
+    const overview = document.getElementById('biggyArgusRagOverview');
+    if (overview) overview.hidden = true;
     if (button) {
       button.dataset.retrievalState = message.document_progress;
       button.setAttribute('aria-busy', String(!!message._live));

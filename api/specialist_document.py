@@ -49,6 +49,7 @@ def retrieve_turn(session, prompt, specialist, origin, *, retrieve, extract, on_
         reply = 'Document retrieval failed. No schematic was presented; please retry.'
     active = result.get('active_document')
     row.update(content=reply, _live=False,
+               document_model='deterministic' if isinstance(active, dict) and active.get('match_kind') == 'authoritative_seed' else result.get('model'),
                document_progress='failed' if result.get('error') else 'ready',
                active_document=active if isinstance(active, dict) else None,
                retrieval_receipt=result.get('retrieval_receipt'), error=result.get('error'),
