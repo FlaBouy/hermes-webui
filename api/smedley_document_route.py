@@ -68,7 +68,7 @@ _DOC_NOUN = (
     r"(?:connection|terminal|wiring)\s+diagrams?|pinouts?|dock)"
 )
 _DOC_VERB = (
-    r"(?:pull|get|fetch|find|locate|open|show|send|give|provide|bring|grab|"
+    r"(?:pull(?:ed|ing)?|get|fetch|find|locate|open|show|send|give|provide|bring|grab|"
     r"retrieve|look\s*up|lookup|search\s+for|need|want)"
 )
 _LINK_ASK = (
@@ -377,6 +377,12 @@ def is_document_request(text: object, *, allow_ask_jarvis: bool = False) -> bool
     # A request for a governing project specification is a document lookup even
     # when it does not include a verb such as "find" or "open".
     if _SPECIFICATION_NUMBER_RE.search(msg):
+        return True
+    # A catalog part plus a document noun is evidence work even when speech
+    # recognition drops the imperative or changes "pull" to "pulled".
+    if (_AB_PART.search(msg) or _HW_PART.search(msg) or _HC900_PART.search(msg)) and re.search(
+        rf"\b{_DOC_NOUN}\b", msg, re.I
+    ):
         return True
     for pattern in _DOCUMENT_REQUEST_RES:
         if pattern.search(msg):

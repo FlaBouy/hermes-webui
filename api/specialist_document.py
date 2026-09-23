@@ -21,8 +21,15 @@ def requested_specialist(text):
 def document_specialist(text):
     """The same decision owns the document handler and excludes model-only chat."""
     from api.smedley_document_route import is_document_request
+    if not is_document_request(text, allow_ask_jarvis=True):
+        return None
     specialist = requested_specialist(text)
-    return specialist if specialist and is_document_request(text, allow_ask_jarvis=True) else None
+    if specialist:
+        return specialist
+    # Document intent is already established. Recover the named recipient from
+    # this utterance rather than requiring a second, narrower command grammar.
+    names = re.findall(r"\b(argus|smedley)\b", str(text), re.I)
+    return names[-1].lower() if names else "smedley"
 
 
 def retrieve_turn(session, prompt, specialist, origin, *, retrieve, extract, on_start=None):
