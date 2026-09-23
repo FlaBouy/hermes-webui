@@ -25949,10 +25949,14 @@ def _handle_voice_playback_timing(handler, body):
         return bad(handler, "Session not found", 404)
     with LOCK:
         latest = next((m for m in reversed(session.messages) if m.get("role") == "assistant"), None)
-        if not latest or (latest.get("voice_timing") or {}).get("request_id") != request_id:
-            return bad(handler, "Voice turn no longer current", 409)
-        latest["voice_playback"] = dict(values)
-        session.save()
+        current = bool(latest and (latest.get("voice_timing") or {}).get("request_id") == request_id)
+        if current:
+            latest["voice_playback"] = dict(values)
+    if not current:
+        return bad(handler, "Voice turn no longer current", 409)
+    # Session.save updates the index under this same non-reentrant global lock.
+    # Never hold LOCK over persistence or response writes: it blocks every session.
+    session.save()
     return j(handler, {"ok": True})
 
 
