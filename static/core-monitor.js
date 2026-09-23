@@ -55,19 +55,22 @@
   }
 
   const monitor = {
-    ptt(status, sid) {
+    ptt(status, sid, existing = []) {
       if (!status || !sid || (status.ptt_instance && status.ptt_instance !== 'biggy')) return;
       const owner = status.linked_session_id || status.session_id;
       if (owner && owner !== sid) return;
       const phase = String(status.phase || '');
-      if (phase === 'processing' && pedalPhase !== 'processing') monitor.start(sid, 'pedal observed', true);
+      if (phase === 'processing' && pedalPhase !== 'processing') {
+        monitor.start(sid, 'pedal observed', true);
+        rows.get(sid).baseline = new Set(existing.map(m => JSON.stringify([m.timestamp, m.role, m.content])));
+      }
       if (phase === 'error' && rows.get(sid)?.approx) monitor.finish(sid, {error: true});
       pedalPhase = phase;
     },
     start(sid, origin = 'typed', approx = false) {
       if (!sid) return;
       selected = sid;
-      const row = {sid, origin, approx, id: ++serial, start: performance.now(), polls: 0, done: false};
+      const row = {sid, origin, approx, id: ++serial, start: performance.now(), wallStart: Date.now() / 1000, polls: 0, done: false};
       rows.set(sid, row);
       while (rows.size > 20) rows.delete(rows.keys().next().value);
       paint();
@@ -92,8 +95,17 @@
       selected = sid || '';
       const row = rows.get(sid);
       if (row?.approx && !row.done) {
-        const final = [...(messages || [])].reverse().find(m => m.role === 'assistant' && !m.ask_argus_pending && !m.ask_jarvis_pending && !m._live);
-        if (final) monitor.finish(sid, final);
+        const fresh = (messages || []).filter(m => Number(m.timestamp) >= row.wallStart - 2
+          && !row.baseline?.has(JSON.stringify([m.timestamp, m.role, m.content])));
+        const user = [...fresh].reverse().find(m => m.role === 'user');
+        if (user) {
+          const corr = user._correlation_id || user.correlation_id;
+          const final = fresh.slice(fresh.indexOf(user) + 1).find(m => m.role === 'assistant'
+            && !m.ask_argus_pending && !m.ask_jarvis_pending && !m._live
+            && (corr ? (m._correlation_id || m.correlation_id) === corr : !m._correlation_id));
+          if (final) monitor.finish(sid, final, row.id);
+          else if (corr && row.corr !== corr) monitor.response(sid, {correlation_id: corr, ask_argus_pending: true}, row.id);
+        }
       }
       paint();
     },

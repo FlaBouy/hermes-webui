@@ -27,3 +27,9 @@ To roll back, first verify no subsequent owner changes and no active requests. R
 The advisory cache is process-local with a short TTL; a reload resets browser timing and a service restart clears diagnostic cache. Idle detection is a preflight snapshot, not a fleetwide reservation. Owner acceptance is separate from technical verification.
 
 Owner layout follow-up: overlay moved to an 8 px top/left inset when room permits beside the top rail. On narrow windows it sits 4 px below the rail to avoid covering controls. Dialog-width tracking is retained.
+
+## Pedal/travel regression correction
+
+Owner run 20260923T053203Z took about 52 seconds. Execution 876 crashed in Build Destination Research after the calendar branch; an overlong destination included the internal wrapper and date instructions. Corrected destination parsing to use the owner request and stop before later sentences; inclusive spoken October the 1st through the 5th resolves October 1 to exclusive October 6. Both destination validators read the common true destination branch explicitly. Pedal monitoring now requires a fresh user and matching final correlation, excluding baseline messages and pending ACKs. Live pedal boundary has a start-time floor so empty browser history cannot reintroduce older server messages. Display removes the internal Owner request wrapper.
+
+Live calendar+travel check returned in 7.09 s (Core 6.37 s, deterministic decision 47 ms), complete route/travel summary and 4 calendar events. Observer was unavailable on this run, correctly reported and nonblocking. 65 existing focused checks plus one recorded-request workflow test passed. Physical pedal acceptance remains unverified. No service restart or session deletion. Before-change workflow: work/core-before-regression-fix.json in the current Codex workspace.

@@ -213,6 +213,7 @@
   function createLiveTurnBoundary() {
     let serial = 0;
     let watermark = 0;
+    let turnFloor = 0;
     let bound = false;
     const baseline = new Set();
     let notice = null;
@@ -230,7 +231,8 @@
       ].join('|');
     }
 
-    function begin(existing) {
+    function begin(existing, floor = 0) {
+      turnFloor = floor;
       serial += 1;
       watermark = 0;
       baseline.clear();
@@ -247,6 +249,7 @@
     function isFresh(message) {
       if (!message || !bound) return false;
       if (message._current_turn) return true;
+      if (stamp(message) < turnFloor) return false;
       const value = stamp(message);
       if (value > watermark) return true;
       if (value === watermark && value > 0 && !baseline.has(key(message))) return true;
@@ -314,7 +317,7 @@
     const instance = String(status.ptt_instance || '');
     if (instance && instance !== 'biggy') return;
     if (phase === 'processing' && liveTurnPhase !== 'processing') {
-      liveTurn.begin(existingLiveTranscript());
+      liveTurn.begin(existingLiveTranscript(), Date.now() / 1000 - 2);
       completionMessages = [];
       const lane = document.getElementById('biggyArgusConversationLane');
       if (lane) delete lane.dataset.signature;
@@ -4237,7 +4240,7 @@
     const PTT_INSTANCE = 'biggy';
 
     function applyPttStatus(status) {
-      window.__biggyRoundTrip?.ptt(status, currentHermesSessionId());
+      window.__biggyRoundTrip?.ptt(status, currentHermesSessionId(), existingLiveTranscript());
       const pedalAlive = !!status.pedal_alive;
       const phase = String(status.phase || 'idle');
       const phaseInstance = String(status.ptt_instance || '');
@@ -5274,7 +5277,7 @@
   reflexScript.src = '/static/core-reflex.js?v=20260923';
   document.head.appendChild(reflexScript);
   const monitorScript = document.createElement('script');
-  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-1f0a44109099`;
+  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-65bcb1de1edf`;
   document.head.appendChild(monitorScript);
 
   function ensureArgusConversationLane(mainChat) {
@@ -5341,6 +5344,8 @@
   function argusVisibleOwnerPrompt(message) {
     const text = argusConversationText(message);
     if (!message || message.role !== 'user' || !text) return text;
+    const owner = text.match(/Owner request:\s*([\s\S]*?)(?:[.!?]\s+(?:The relevant event date|Complete\b|Weather must use|Return only)|$)/i);
+    if (owner) return owner[1].trim();
     const privateContextMarkers = [
       /\n\s*\[Voice PTT turn\b/i,
       /\n\s*\[Full spoken mode\b/i,
