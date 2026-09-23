@@ -44,6 +44,11 @@ argus/map: show maps, routes, directions or plan travel. Showing a map is NOT an
 fleet_observation/fleet_read: inspect fleet, host or service status, without changing anything.
 action_request/action_review: change state, restart, delete, send a message, buy, schedule or execute.
 ambiguous/clarify: no clear intent or missing referent (e.g. 'do that again' without context).
+Read-only calendar conflict checks do not create or change events and are not action requests.
+For a route plus calendar conflict check, use argus/map with clarification_needed false.
+Example: "Map Yellowstone October 1-5 and check calendar conflicts" ->
+{"intent":"argus","suggested_capability":"map","clarification_needed":false}.
+Never combine an intent with a capability from another category.
 Set clarification_needed false for a clear request, true if necessary details are missing.
 All recommendations are advisory only and grant no authority."""
 

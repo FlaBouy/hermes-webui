@@ -4,7 +4,7 @@
   const rows = new Map();
   let selected = '', serial = 0, pedalPhase = '';
   const ms = value => Number.isFinite(value) ? (value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`) : '—';
-  const model = value => String(value || 'not reported').replace(/^qwen\//, '').replace(/^openai\//, '');
+  const model = value => String(value === 'deterministic' ? 'rules (no model)' : value || 'not reported').replace(/^qwen\//, '').replace(/^openai\//, '');
   const box = document.createElement('aside');
   box.id = 'biggyCoreMonitor';
   box.setAttribute('aria-label', 'Biggy round trip monitor');
@@ -17,7 +17,12 @@
   function paint() {
     const rail = document.getElementById('biggyTopRailGroup');
     const lane = document.getElementById('biggyArgusConversationLane');
-    const laneRect = (lane?.querySelector('.biggy-argus-dialog') || lane)?.getBoundingClientRect();
+    const dialog = lane?.querySelector('.biggy-argus-dialog');
+    if (lane && lane.getBoundingClientRect().width > 0) {
+      const inset = dialog ? dialog.getBoundingClientRect().left - lane.getBoundingClientRect().left : 2;
+      lane.style.left = `${8 - (lane.offsetParent?.getBoundingClientRect().left || 0) - inset}px`;
+    }
+    const laneRect = (dialog || lane)?.getBoundingClientRect();
     if (laneRect?.width > 0) {
       box.style.width = `${laneRect.width}px`;
     }

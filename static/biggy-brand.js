@@ -5277,7 +5277,7 @@
   reflexScript.src = '/static/core-reflex.js?v=20260923';
   document.head.appendChild(reflexScript);
   const monitorScript = document.createElement('script');
-  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-65bcb1de1edf`;
+  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-8bc62f2c58b4`;
   document.head.appendChild(monitorScript);
 
   function ensureArgusConversationLane(mainChat) {
@@ -5347,6 +5347,7 @@
     const owner = text.match(/Owner request:\s*([\s\S]*?)(?:[.!?]\s+(?:The relevant event date|Complete\b|Weather must use|Return only)|$)/i);
     if (owner) return owner[1].trim();
     const privateContextMarkers = [
+      /\n\s*[—-]{4,}\s*library\s+matches\b/i,
       /\n\s*\[Voice PTT turn\b/i,
       /\n\s*\[Full spoken mode\b/i,
       /\n\s*Active Operator behavior\s*:/i,

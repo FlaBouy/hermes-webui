@@ -24423,6 +24423,20 @@ def _handle_chat_start(handler, body, diag=None):
         msg = _normalize_biggy_wake_name(str(body.get("message", ""))).strip()
         if not msg:
             return bad(handler, "message is required")
+        # Pedal Argus handoffs carry private retrieval/operator context in
+        # message. Route and persist the separately supplied owner utterance.
+        if "display_message" in body:
+            from api.config import SYNC_DISPLAY_MESSAGE_MAX_CHARS
+            from api.argus_route import is_argus_command
+
+            raw_display = body["display_message"]
+            if not isinstance(raw_display, str) or not raw_display.strip():
+                return bad(handler, "display_message must be a non-empty string")
+            if len(raw_display) > SYNC_DISPLAY_MESSAGE_MAX_CHARS:
+                return bad(handler, "display_message exceeds maximum length")
+            owner_message = _normalize_biggy_wake_name(raw_display).strip()
+            if is_argus_command(owner_message):
+                msg = owner_message
         diag.stage("normalize_attachments") if diag else None
         attachments = _normalize_chat_attachments(body.get("attachments") or [])[:20]
         pa_result = _try_pa_conversation(handler, s, body, msg)
