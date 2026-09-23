@@ -405,6 +405,7 @@ def request_fast_voice_reply(
     system_context: str = "",
     history_rows: int = 4,
     opener: Callable[..., Any] = urlopen,
+    on_delta: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Call the warm V6 light model once and return its single final answer."""
     started = time.monotonic()
@@ -433,7 +434,7 @@ def request_fast_voice_reply(
         # answer is complete.  Besides reaching the UI sooner, this prevents a
         # warm model from spending tokens composing a third paragraph nobody
         # requested.  Stories remain a single complete non-streamed result.
-        "stream": not story,
+        "stream": not story or on_delta is not None,
     }
     request = Request(
         f"{base_url}/chat/completions",
@@ -444,7 +445,7 @@ def request_fast_voice_reply(
     answer = ""
     timing["model_start_ms"] = round((time.monotonic() - started) * 1000, 2)
     with opener(request, timeout=55 if story else 30) as response:
-        if story:
+        if story and on_delta is None:
             result = json.loads(response.read().decode("utf-8"))
             choices = result.get("choices") if isinstance(result, dict) else None
             if isinstance(choices, list) and choices and isinstance(choices[0], dict):
@@ -469,12 +470,14 @@ def request_fast_voice_reply(
                     if timing["first_model_token_ms"] is None:
                         timing["first_model_token_ms"] = round((time.monotonic() - started) * 1000, 2)
                     chunks.append(str(delta))
+                    if on_delta is not None:
+                        on_delta(str(delta))
                     candidate = "".join(chunks).strip()
-                    if len(_completed_sentence_endings(candidate)) >= sentence_limit:
+                    if not story and len(_completed_sentence_endings(candidate)) >= sentence_limit:
                         break
             answer = "".join(chunks).strip()
             endings = _completed_sentence_endings(answer, final=True)
-            if len(endings) >= sentence_limit:
+            if not story and len(endings) >= sentence_limit:
                 answer = answer[: endings[sentence_limit - 1].end()].strip()
     if not answer:
         raise RuntimeError("V6 light model returned an empty response")

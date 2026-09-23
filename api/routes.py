@@ -16832,6 +16832,9 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path == "/api/chat/start":
         return _handle_chat_start(handler, body, diag=diag)
 
+    if parsed.path == "/api/chat/voice-timing":
+        return _handle_voice_playback_timing(handler, body)
+
     if parsed.path == "/api/chat":
         return _handle_chat_sync(handler, body)
 
@@ -25836,13 +25839,83 @@ def _try_pa_conversation(handler, session, body, text):
             _PA_CONVERSATION_ACTIVE.discard(session.session_id)
 
 
+def _stream_biggy_story(handler, session, prompt, personality):
+    """Opt-in pedal transport: one generation, incremental text, one saved final."""
+    from api.biggy_voice_route import request_fast_voice_reply
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/x-ndjson")
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.close_connection = True
+    sequence = 0
+
+    def emit(event):
+        handler.wfile.write((json.dumps(event) + "\n").encode("utf-8"))
+        handler.wfile.flush()
+
+    def delta(text):
+        nonlocal sequence
+        emit({"type": "delta", "seq": sequence, "text": text})
+        sequence += 1
+
+    def finish(_handler, payload, status=200):
+        # The pedal needs this reply, not the complete session history.
+        data = {key: value for key, value in payload.items() if key != "session"}
+        emit({"type": "final" if status == 200 else "error", "data": data})
+
+    try:
+        emit({"type": "start", "session_id": session.session_id})
+        result = request_fast_voice_reply(prompt, history=getattr(session, "messages", None),
+            personality=personality, system_context=_argus_session_context(session, prompt, personality), on_delta=delta)
+        _return_biggy_fast_voice_route(handler, session, prompt, result,
+            personality=personality, respond=finish)
+    except (BrokenPipeError, ConnectionResetError):
+        logger.info("Story client disconnected; no replay or fallback")
+    except Exception:
+        logger.exception("Streaming story failed; no duplicate fallback")
+        try:
+            emit({"type": "error", "data": {"error": "Story stream interrupted"}})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+    return True
+
+
+def _handle_voice_playback_timing(handler, body):
+    """Record bounded pedal measurements on the exact latest voice reply only."""
+    import math
+    request_id = body.get("request_id")
+    values = body.get("timing")
+    allowed = {"transcription_ms", "first_segment_ms", "speech_prepare_ms", "first_playback_ms"}
+    if not isinstance(request_id, str) or not request_id or len(request_id) > 64 or not isinstance(values, dict):
+        return bad(handler, "Invalid voice timing")
+    if not values or set(values) - allowed or any(type(v) not in (int, float) or not math.isfinite(v) or not 0 <= v <= 600000 for v in values.values()):
+        return bad(handler, "Invalid voice timing measurements")
+    if _session_is_subagent_view_only(str(body.get("session_id") or "")):
+        return bad(handler, "Session is read-only", 400)
+    sid = body.get("session_id")
+    if not isinstance(sid, str) or not sid or len(sid) > 128:
+        return bad(handler, "Invalid session", 400)
+    session = get_session(sid)
+    if not session:
+        return bad(handler, "Session not found", 404)
+    with LOCK:
+        latest = next((m for m in reversed(session.messages) if m.get("role") == "assistant"), None)
+        if not latest or (latest.get("voice_timing") or {}).get("request_id") != request_id:
+            return bad(handler, "Voice turn no longer current", 409)
+        latest["voice_playback"] = dict(values)
+        session.save()
+    return j(handler, {"ok": True})
+
+
 def _return_biggy_fast_voice_route(
-    handler, s, msg, routed, *, server_speak=False, personality="biggy"
+    handler, s, msg, routed, *, server_speak=False, personality="biggy", respond=None
 ):
     """Persist one V6 light-lane voice turn and assign one explicit TTS owner."""
+    send = respond or j
     reply = str((routed or {}).get("reply") or "").strip()
     if not reply:
-        return bad(handler, "V6 light voice route returned an empty response", 502)
+        return send(handler, {"error": "V6 light voice route returned an empty response"}, status=502)
     now_ts = int(time.time())
     if not isinstance(getattr(s, "messages", None), list):
         s.messages = []
@@ -25897,7 +25970,7 @@ def _return_biggy_fast_voice_route(
         s.save()
     except Exception:
         logger.exception("failed to persist Biggy V6 light voice turn for %s", getattr(s, "session_id", None))
-        return bad(handler, "failed to persist V6 light voice turn", 500)
+        return send(handler, {"error": "failed to persist V6 light voice turn"}, status=500)
     try:
         with LOCK:
             SESSIONS[s.session_id] = s
@@ -25906,7 +25979,7 @@ def _return_biggy_fast_voice_route(
         pass
     if server_speak:
         _server_speak_smedley(reply)
-    return j(
+    return send(
         handler,
         {
             "session_id": s.session_id,
@@ -27002,6 +27075,9 @@ def _handle_chat_sync(handler, body):
             display_message=display_msg if "display_message" in body else None,
             personality=voice_personality,
         ):
+            from api.biggy_voice_route import is_story_request
+            if body.get("stream_story") is True and is_story_request(display_msg) and not _chat_body_biggy_local_voice(body):
+                return _stream_biggy_story(handler, s, display_msg, voice_personality)
             light = _argus_saved_status(s, display_msg, voice_personality) or request_fast_voice_reply(
                 display_msg,
                 history=getattr(s, "messages", None),

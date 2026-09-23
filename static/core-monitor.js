@@ -10,8 +10,8 @@
   box.setAttribute('aria-label', 'Biggy round trip monitor');
   box.style.cssText = 'position:fixed;top:8px;left:8px;width:360px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:6px 9px;border:1px solid #415864;border-radius:4px;background:rgba(7,15,21,.94);color:#a4c3d1;font:10px/1.5 ui-monospace,monospace;z-index:40;pointer-events:none;overflow-wrap:anywhere';
   const line1 = document.createElement('div'), line2 = document.createElement('div'), line3 = document.createElement('div');
-  const line4 = document.createElement('div'), line5 = document.createElement('div');
-  box.append(line1, line2, line3, line4, line5);
+  const line4 = document.createElement('div'), line5 = document.createElement('div'), line6 = document.createElement('div');
+  box.append(line1, line2, line3, line4, line5, line6);
   document.body.appendChild(box);
   const current = row => rows.get(row.sid) === row;
 
@@ -37,9 +37,12 @@
     line3.textContent = row?.reflex ? `Observe ${ms(row.reflex.duration_ms)} · ${model(row.reflex.model)} · ${row.reflex.status}` : row?.bypass ? 'Core bypassed · local conversation' : 'Observe — · awaiting measured data';
     const tools = row?.core?.tools || {};
     line4.textContent = `Tools · cal ${ms(tools.calendar_ms)} · dest ${ms(tools.destination_ms)} · travel ${ms(tools.travel_ms)}`;
+    if (row?.bypass) line4.textContent = `Text · first token ${ms(row.voiceTiming?.first_model_token_ms)} · complete ${ms(row.voiceTiming?.final_text_ms)}`;
+    line6.style.display = row?.bypass ? '' : 'none';
+    line6.textContent = `Voice · STT ${ms(row?.playback?.transcription_ms)} · prep ${ms(row?.playback?.speech_prepare_ms)} · playback ${ms(row?.playback?.first_playback_ms)}`;
     const outside = row?.done && Number.isFinite(row.core?.round_trip_ms) && row.elapsed >= row.core.round_trip_ms ? row.elapsed - row.core.round_trip_ms : undefined;
     line5.textContent = `First reply (seen) ${ms(row?.ackMs)} · outside Core ≈ ${ms(outside)}`;
-    box.title = (row?.approx ? 'Pedal timing begins when this tab observes processing; it excludes earlier capture/transcription. Core times are server-measured.' : 'Round trip: prompt submission to final response received by this tab, including completion polling. Core: adapter webhook round trip. Decision: deterministic selection or planner elapsed time. Observe: advisory classifier, off the response path. Calendar and travel tools overlap; their durations must not be added. Outside Core is the observed residual, including handoff and polling, not a direct network measurement. First reply is the first response observed by this browser. Missing measurements are shown as —.') + ' First reply is browser-observed data, not the start of sound. Calendar and travel may run concurrently. Outside Core includes handoff and polling; — means unavailable.';
+    box.title = (row?.approx ? 'Pedal timing begins when this tab observes processing; it excludes earlier capture/transcription. Core times are server-measured.' : 'Round trip: prompt submission to final response received by this tab, including completion polling. Core: adapter webhook round trip. Decision: deterministic selection or planner elapsed time. Observe: advisory classifier, off the response path. Calendar and travel tools overlap; their durations must not be added. Outside Core is the observed residual, including handoff and polling, not a direct network measurement. First reply is the first response observed by this browser. Missing measurements are shown as —.') + ' First reply is browser-observed data, not the start of sound. Calendar and travel may run concurrently. Outside Core includes handoff and polling; — means unavailable. Voice STT is transcription; prep is the first speech segment preparation; playback is the first verified player launch since pedal release processing began, not an acoustic measurement. Text complete is model response time. Stories prepare and play segments while later text is generated.';
     const bottom = box.getBoundingClientRect().bottom + 8;
     ['biggyArgusConversationLane', 'biggyArgusRagOverview'].forEach(id => {
       const panel = document.getElementById(id);
@@ -94,6 +97,8 @@
       row.corr = corr || row.corr;
       row.model = data.voice_model || data.model || row.model;
       row.bypass = !!data.biggy_fast_voice_route;
+      row.voiceTiming = data.voice_timing || row.voiceTiming;
+      row.playback = data.voice_playback || row.playback;
       if (data.error) row.failed = true;
       if (row.ackMs === undefined) row.ackMs = performance.now() - row.start;
       const pending = data.ask_argus_pending || data.ask_jarvis_pending || data.stream_id;
@@ -105,6 +110,10 @@
     view(sid, messages) {
       selected = sid || '';
       const row = rows.get(sid);
+      if (row?.voiceTiming?.request_id) {
+        const measured = [...(messages || [])].reverse().find(m => m.role === 'assistant' && m.voice_timing?.request_id === row.voiceTiming.request_id);
+        if (measured?.voice_playback) row.playback = measured.voice_playback;
+      }
       if (row?.approx && !row.done) {
         const fresh = (messages || []).filter(m => Number(m.timestamp) >= row.wallStart - 2
           && !row.baseline?.has(JSON.stringify([m.timestamp, m.role, m.content])));
