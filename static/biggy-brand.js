@@ -541,6 +541,7 @@
         try { return String(S && S.session && S.session.workspace || ''); } catch (_) { return ''; }
       })();
       const wrapper = `${spoken}\n\n[Voice PTT turn — browser-local Biggy Voice; use the Jarvis V6 light lane for general conversation and preserve explicit Argus or Smedley specialist routing.]`;
+      const monitorId = window.__biggyRoundTrip?.start(sid, 'Biggy Voice');
       const result = await jsonPost('/api/chat', {
         session_id: sid,
         message: wrapper,
@@ -549,6 +550,7 @@
         biggy_local_voice: true,
         ptt_owned_tts: false,
       });
+      window.__biggyRoundTrip?.response(sid, result || {error: true}, monitorId);
       if (!result || result.error) throw new Error(String(result && result.error || 'Biggy Voice failed'));
       try {
         const lane = ensureArgusConversationLane();
@@ -4235,6 +4237,7 @@
     const PTT_INSTANCE = 'biggy';
 
     function applyPttStatus(status) {
+      window.__biggyRoundTrip?.ptt(status, currentHermesSessionId());
       const pedalAlive = !!status.pedal_alive;
       const phase = String(status.phase || 'idle');
       const phaseInstance = String(status.ptt_instance || '');
@@ -5266,6 +5269,14 @@
     }
   }
 
+  // Load the small optional diagnostic without changing conversation state.
+  const reflexScript = document.createElement('script');
+  reflexScript.src = '/static/core-reflex.js?v=20260923';
+  document.head.appendChild(reflexScript);
+  const monitorScript = document.createElement('script');
+  monitorScript.src = '/static/core-monitor.js?v=20260923';
+  document.head.appendChild(monitorScript);
+
   function ensureArgusConversationLane(mainChat) {
     const host = mainChat || document.getElementById('mainChat');
     if (!host) return null;
@@ -5362,7 +5373,7 @@
     const activeSid = currentHermesSessionId();
     const stored = (
       completionMessagesSessionId
-      && (completionMessagesSessionId === activeSid || completionMessagesSessionId === state.sessionId)
+      && (completionMessagesSessionId === activeSid)
       && Array.isArray(completionMessages)
     )
       ? completionMessages
@@ -5371,6 +5382,7 @@
     const heading = lane.querySelector('.biggy-argus-conversation-heading');
     if (heading) heading.textContent = historyView ? 'CONVERSATION // HISTORY' : 'CONVERSATION // LIVE';
     const source = historyView ? stored : liveTurn.visible(stored);
+    if (window.__biggyRoundTrip) window.__biggyRoundTrip.view(activeSid, lane.dataset.historyView === '1' ? [] : source);
     const visible = source.filter((message) => message
       && (message.role === 'user' || message.role === 'assistant')
       && !message.tool_only && !message._hidden);
@@ -5393,11 +5405,13 @@
       // The lane is independently scrollable.  Keep the complete response in
       // the transcript so the displayed story and the spoken story cannot
       // diverge merely because the answer crossed an arbitrary character cap.
-      result.push({ identity, pending, text, index });
+      const reflexCorrelation = message.role === 'assistant' ? String(message._correlation_id || '') : '';
+      result.push({ identity, pending, text, index, reflexCorrelation });
       return result;
     }).filter((turn) => turn.text);
-    const signature = JSON.stringify(turns.map((turn) => [turn.identity.key, turn.pending, turn.text]));
+    const signature = JSON.stringify([activeSid, turns.map((turn) => [turn.identity.key, turn.pending, turn.text, turn.reflexCorrelation])]);
     if (lane.dataset.signature === signature) {
+      if (window.__coreReflexDecorate) window.__coreReflexDecorate(lane, activeSid);
       if (lane.dataset.homeHidden === '1') lane.hidden = true;
       syncNativeTranscriptPresentation(lane);
       return;
@@ -5411,10 +5425,11 @@
     syncArgusConversationLaneBoundary(lane);
     const body = lane.querySelector('.biggy-argus-conversation-turns');
     if (!body) return;
-    body.innerHTML = turns.map((turn) => `<article class="biggy-argus-dialog is-${turn.identity.key}${turn.pending ? ' is-pending' : ''}">`
+    body.innerHTML = turns.map((turn) => `<article data-reflex-correlation="${esc(turn.reflexCorrelation || '')}" class="biggy-argus-dialog is-${turn.identity.key}${turn.pending ? ' is-pending' : ''}">`
       + `<div class="biggy-argus-dialog-role">${esc(turn.identity.label)}${turn.pending ? ' // WORKING' : ''}</div>`
       + `<div class="biggy-argus-dialog-copy">${esc(turn.text).replace(/\n/g, '<br>')}</div>`
       + '</article>').join('');
+    if (window.__coreReflexDecorate) window.__coreReflexDecorate(lane, activeSid);
     body.scrollTop = body.scrollHeight;
   }
 
@@ -7954,6 +7969,9 @@
 
     const setActiveCategory = (category, { open = true } = {}) => {
       const key = mapRecCategoryToRail(category);
+      if (open && ['travel', 'lodging', 'meals', 'entertainment', 'fuel', 'weather'].includes(key)) {
+        setArgusRagPanelVisible(false, null, true);
+      }
       // Each Calendar card open resets overlays to every listed calendar enabled.
       if (key === 'calendar') resetCalendarOverlayDefaults(dlg);
       dlg.setAttribute('data-active-category', key);

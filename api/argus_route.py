@@ -267,6 +267,11 @@ def try_argus_pa_core(
         }
     if not isinstance(result, dict):
         result = {}
+    try:
+        from api.core_reflex import observer
+        observer.note_core_return(session, corr, result, int((time.monotonic() - transport_started) * 1000))
+    except Exception:
+        logger.debug("Core timing observation unavailable", exc_info=True)
     citations = result.get("citations") if isinstance(result.get("citations"), list) else []
     completed = result.get("status") == "COMPLETED"
     # Owner-approved durable learning is deliberately strategy-only.  Never

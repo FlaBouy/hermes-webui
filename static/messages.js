@@ -1734,6 +1734,7 @@ async function send(){
   // Start the agent via POST, get a stream_id back
   let streamId;
   let postStartData;
+  let coreMonitorId;
   let modelStateForPostStart;
   let explicitPickForPostStart;
   try{
@@ -1767,6 +1768,7 @@ async function send(){
     // pick. (#3739/#3737, Codex catch)
     if(_pendingPickMatch && typeof _clearPendingSessionModel==='function') _clearPendingSessionModel(activeSid);
     explicitPickForPostStart=_explicitPick;
+    coreMonitorId=window.__biggyRoundTrip?.start(activeSid, 'typed');
     const startData=await api('/api/chat/start',{method:'POST',body:JSON.stringify({
       session_id:activeSid,message:msgText,
       // S.session.model remains authoritative; the helper only resolves a
@@ -1780,7 +1782,9 @@ async function send(){
     })});
     _pendingMoaConfig=null;
     postStartData = startData;
+    window.__biggyRoundTrip?.response(activeSid, startData, coreMonitorId);
   }catch(e){
+    window.__biggyRoundTrip?.finish(activeSid, {error: true}, coreMonitorId);
     const errMsg=String((e&&e.message)||'');
     // If /api/chat/start returns 404, the session was deleted server-side
     // (its sidecar is gone) while GET kept returning a CLI stub (#2782). Strip
@@ -1962,9 +1966,11 @@ async function send(){
           let finalMsg=null;
           for(let i=0;i<180;i++){
             await new Promise(r=>setTimeout(r,500));
+            if (!S.session || S.session.session_id !== activeSid) return;
             if(typeof loadSession==='function'){
               await loadSession(activeSid,{force:true,externalRefreshReason:'ask-jarvis-pending-poll'});
             }
+            if (!S.session || S.session.session_id !== activeSid) return;
             if(Array.isArray(S.messages)){
               for(let j=S.messages.length-1;j>=0;j--){
                 const m=S.messages[j];
@@ -1984,6 +1990,7 @@ async function send(){
           if(typeof setBusy==='function') setBusy(false); else S.busy=false;
           if(typeof updateSendBtn==='function') updateSendBtn();
           if(finalMsg){
+            window.__biggyRoundTrip?.finish(activeSid, finalMsg, coreMonitorId);
             // Always hand off from live S.messages — pending→final refresh can
             // populate map/lodging after the first poll snapshot.
             _ajApplyFinalVisual(finalMsg.map_view_model, finalMsg.lodging_view_model, finalMsg.recommendation_view_model, finalMsg.trip_plan_view_model);
@@ -6086,6 +6093,7 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
       if(_persistTimer){clearTimeout(_persistTimer);_persistTimer=null;}
       _cancelThrottledSnapshotTimer();
       const _doneData=JSON.parse(e.data);
+      window.__biggyRoundTrip?.finish(activeSid, _doneData);
       const _doneEvent=e;
       const _finishDone=()=>{
         // Bug A fix: cancel any pending rAF and mark stream finalized before

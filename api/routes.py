@@ -12837,6 +12837,9 @@ def _handle_biggy_workspace_embed(handler, parsed, method: str):
 
 def handle_get(handler, parsed) -> bool:
     """Handle all GET routes. Returns True if handled, False for 404."""
+    if parsed.path == "/api/biggy/core-reflex":
+        from api.core_reflex import handle_get as reflex_get
+        return reflex_get(handler, parsed)
     embed_result = _handle_biggy_workspace_embed(handler, parsed, "GET")
     if embed_result is not False:
         return embed_result
@@ -15042,6 +15045,9 @@ def _validate_session_toolsets_shape(toolsets):
 
 def handle_post(handler, parsed) -> bool:
     """Handle all POST routes. Returns True if handled, False for 404."""
+    if parsed.path == "/api/biggy/core-reflex":
+        from api.core_reflex import handle_post as reflex_post
+        return reflex_post(handler)
     diag = RequestDiagnostics.maybe_start("POST", parsed.path, logger=logger, print_fn=getattr(handler, '_safe_webui_print', None))
     embed_result = _handle_biggy_workspace_embed(handler, parsed, "POST")
     if embed_result is not False:
