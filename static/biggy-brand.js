@@ -1380,6 +1380,7 @@
 
   function resetBiggyWorkspace() {
     clearRagTrace();
+    document.getElementById('biggyRetrievedDocument')?.remove();
     markGalaxyFilterSelection('', 0);
     closeBiggyPlannerWorkspace({ restorePlanner: false, restoreFocus: false });
     closeBiggyVisionSurface({ restoreFocus: false });
