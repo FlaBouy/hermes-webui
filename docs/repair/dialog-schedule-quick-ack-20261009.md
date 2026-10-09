@@ -4,8 +4,9 @@ Qualified task **t_420720ff** (Hermes WebUI). Governed dialog quick-ack lane on 
 
 ## Deployed scope (2026-10-09)
 
-- Branch `fix/v6-embed-console-cleanup` on private `hermes-webui-smedley`.
-- **Root activation (2026-10-09 09:58Z):** scoped WebUI + pedal stack at idle after review; Chief green / no-tooltip / unwired static fleet pill included in reviewed client bundle.
+- Branch `fix/v6-embed-console-cleanup` on private `hermes-webui-smedley`; Root verified private **`f6a8b12b`** exact `HEAD` before this doc follow-up.
+- **Root activation (2026-10-09 09:58Z):** scoped WebUI + pedal stack at idle after review.
+- **Chief tracker `t_cd5a145c` (completed, Root):** static green **CHIEF** / no tooltip / unwired fleet pill only — separate from PTT repair; **t_420720ff PTT repair remains open** (owner pedal reply pending).
 
 ## Root glass verification (2026-10-09, bounded)
 
@@ -13,15 +14,15 @@ Qualified task **t_420720ff** (Hermes WebUI). Governed dialog quick-ack lane on 
 
 **Prior speech-order evidence (passed, separate request):** Request `c6f6677a-d3d2-43aa-8bc1-0bfb4ab9b9f9` — Austin `/speak` (`wait:true`, HTTP 200) completed before ARGUS Alistar playback in service trace; no stale speech replay on reload; blank HOME confirmed before send.
 
-**Clean HOME + Chief (2026-10-09, actual Chrome):** blank HOME at boot; static green **CHIEF** fleet pill visible (no tooltip), unwired.
+**Clean HOME + Chief (2026-10-09, actual Chrome):** blank HOME at boot; static green **CHIEF** fleet pill visible (no tooltip), unwired. Screenshot: `outputs/clean-home-chief-20261009.png`.
 
-**Typed GUI quick receipt (2026-10-09, in progress — not final map):** natural-language Send accepted; request `28602a1e-d797-4822-b79c-2ddebfc861e5` showed **BIGGY // WORKING** and visible **On it.** in the live lane. Screenshot: `outputs/gui-map-quick-receipt-20261009.png` (orchestrator bundle). **Do not** claim final Gulf/map render until Root qualifies that frame separately.
+**ACTUAL typed GUI — final verification (2026-10-09, Root, native Chrome):** natural-language Send; request **`28602a1e-d797-4822-b79c-2ddebfc861e5`** — `completed`, `history_acknowledged`, `handoff_consumed`; ack lane `browser_client`; **`physical_PTT`: false**. On glass: owner prompt, **Biggy “On it.”**, **ARGUS final dialog**, and **Gulf NowCast auto-opened below the rail with layers collapsed**. Proof: orchestrator `work/ptt-release-20261009/final-GUI-request-proof.json` (2026-10-09T10:00:35Z). Screenshots: `outputs/gui-map-quick-receipt-20261009.png`, **`outputs/gui-map-final-20261009.png`**.
 
 **Earlier production pedal evidence (transcript / service trace, not physical PTT):** request `4c533…` path — completed turn + server audio-ownership proof from live pedal functions and traces; **not** physical pedal press or acoustic acceptance.
 
-**Direct NowCast button:** physical UI proof available separately; UI weather data freshness is **not** weather advice.
+**Direct NowCast button:** separate physical UI proof available; UI weather data freshness is **not** weather advice.
 
-**Not claimed:** physical PTT, acoustic hearing, Windows/tablet remote audio, final map for `28602a1e-…`, owner task closure, or fleet-wide deploy proof. Actual PTT owner reply pending.
+**Not claimed for this typed-GUI pass:** physical PTT, acoustic hearing, Windows/tablet remote acceptance, complete production/fleet-wide deploy proof, or **t_420720ff** closure — **real owner pedal reply still pending**. Typed GUI success does not substitute for physical pedal acceptance.
 
 Workspace Ask Biggy GPT discussion and schedule delivery were verified on earlier Root passes; pre-submit quarantine markers clear only on exact match.
 
@@ -83,17 +84,17 @@ node --check static/biggy-brand.js
 
 ## Chief fleet visual (glass spec, unwired)
 
-- Static **CHIEF** pill appended on fleet strip (`data-fleet-chief-static="true"`, `data-testid="biggy-fleet-chief"`): always **online** green, **no** dynamic tooltip/title, not driven by fleet status API failures. Decorative only — no launch/handler wiring in this task.
+- Static **CHIEF** pill appended on fleet strip (`data-fleet-chief-static="true"`, `data-testid="biggy-fleet-chief"`): always **online** green, **no** dynamic tooltip/title, not driven by fleet status API failures. Decorative only — no launch/handler wiring. Root closed **`t_cd5a145c`** on this feature alone; does not close PTT repair **`t_420720ff`**.
 
 ## Validation limits (this pass)
 
 - **87 passed, 3 subtests** on the focused command above (Root-reviewed candidate, 2026-10-09) including pedal-bind VM + AST `ask_webui` heartbeat tests; `node --check` on `static/biggy-brand.js`.
 - Tests prefer live pedal path on Rick Mac; CI uses `docs/repair/runtime/jarvis-webui-voice-pedal.py` when live path absent.
-- Does **not** claim physical HAL acceptance, deploy/restart, acoustic proof, or full-repo pytest green. Repair **not** marked owner-accepted; map final qualification separate.
+- Does **not** claim physical HAL/PTT acceptance, deploy/restart, acoustic proof, or full-repo pytest green. Typed GUI map/dialog for `28602a1e-…` is Root-qualified on glass; **PTT repair not owner-accepted** (pedal reply pending).
 
 ## Not claimed
 
 - Acoustic proof of ack or ARGUS final
 - Pedal binary changes
 - Full-repo pytest green or production deploy without Root allowlist
-- Owner physical acceptance or fleet-wide deploy from this SOURCE/TESTS-only pass
+- Owner physical **pedal** acceptance, fleet-wide deploy, or whole-task closure (**t_420720ff** open)
