@@ -67,7 +67,7 @@ Pipeline expectations: `plannerPath: native_gpt_plan` preserved through Governed
 
 ## Verification (automated)
 
-Focused pytest: `test_biggy_gpt_thread_lifecycle`, `test_governed_plan_tool_contract`, `test_workspace_discussion`, `test_calendar_governed_agenda`, `test_workspace_gpt_route_integration`, `test_n8n_pa_core_graph`, `test_storm_glass_routing`, `test_biggy_gpt_native_plan`.
+Focused pytest (closeout): GPT/discussion/calendar/n8n graph tests pass; `test_storm_glass_routing` static source contracts pass after cache-tag alignment with `index.html` (`messages.js` v11, `biggy_fast_voice_completion.js` v9; brand cache via `BRAND_ASSET_VERSION`, not a manual `biggy-brand` query in `index.html`). `test_live_nhc_current_storms_reachable` is an optional live external NHC HTTP check and may fail offline—classify by runtime result, not as a static source test.
 
 ## Boundaries
 

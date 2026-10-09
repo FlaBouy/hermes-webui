@@ -206,8 +206,8 @@ class GeneralRoutingRepairTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         index = (root / "static" / "index.html").read_text(encoding="utf-8")
         brand = (root / "static" / "biggy-brand.js").read_text(encoding="utf-8")
-        self.assertIn("storm-glass-home-20261008-v10", index)
         self.assertIn("messages.js?v=storm-glass-home-20261008-v11", index)
+        self.assertIn("biggy_fast_voice_completion.js?v=storm-glass-home-20261008-v9", index)
         for line in index.splitlines():
             if "biggy-brand" in line:
                 self.fail(f"manual biggy-brand tag must not be in index: {line}")

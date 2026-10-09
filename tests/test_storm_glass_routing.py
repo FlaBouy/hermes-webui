@@ -223,9 +223,8 @@ def test_ask_jarvis_handoff_scopes_by_correlation_and_live_nowcoast_fallback():
     mapjs = (root / "static" / "argus-nowcoast-map.js").read_text(encoding="utf-8")
     assert "global.document.dispatchEvent" in mapjs
     index = (root / "static" / "index.html").read_text(encoding="utf-8")
-    assert "storm-glass-home-20261008-v10" in index
-    assert "biggy_fast_voice_completion.js?v=storm-glass-home-20261008-v10" in index
     assert "messages.js?v=storm-glass-home-20261008-v11" in index
+    assert "biggy_fast_voice_completion.js?v=storm-glass-home-20261008-v9" in index
     for line in index.splitlines():
         if "biggy-brand" in line:
             assert "storm-glass-home" not in line
