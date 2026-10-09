@@ -1,0 +1,328 @@
+"""Validated native GPT governed-read plan (dynamic tool output only)."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+GOVERNED_READ_PLAN_TOOL = "biggy_governed_read_plan"
+PLAN_SCHEMA_VERSION = 2
+
+ALLOWED_READ_TOOLS = frozenset(
+    {
+        "calendar_read",
+        "mail_read",
+        "memory_search",
+        "records_read",
+        "weather_read",
+        "rag_read",
+        "web_research_read",
+    }
+)
+
+ALLOWED_WEATHER_OPERATIONS = frozenset(
+    {"none", "gulf_storm_tracking", "regional_forecast", "current_conditions"}
+)
+
+# Canonical examples (not an exhaustive allowlist). Tool authority is allowed_read_tools.
+ALLOWED_INTENT_KINDS = frozenset(
+    {
+        "owner_read",
+        "owner_research_read",
+        "weather_tracking_map",
+        "weather_summary",
+        "weather_conditions_read",
+    }
+)
+
+STRUCTURED_INTENT_KIND_MAX_LEN = 120
+CALENDAR_WINDOW_MAX_SPAN_DAYS = 31
+
+# Every governed native turn/start (new or resumed thread) must carry this contract text.
+GOVERNED_NATIVE_PLAN_TURN_APPENDIX = (
+    "Governed-read handoffs require a validated native JSON plan plus AGENT_TURN when reads are needed. "
+    "When calendar_read is in allowed_read_tools, the plan MUST include calendar_window with ISO-8601 "
+    "time_min and time_max, IANA timezone, and optional expression in the owner's timezone—never guess dates "
+    "from keywords or client heuristics. "
+    "If the bound dynamic tool schema on this resumed thread cannot accept calendar_window, emit the complete "
+    "JSON plan on its own line in your final message immediately before AGENT_TURN (same fields as "
+    "biggy_governed_read_plan, including calendar_window when calendar_read is listed). "
+    "You may correct a rejected plan tool call while no successful plan is recorded yet; after one successful "
+    "plan, do not call biggy_governed_read_plan again."
+)
+CALENDAR_WINDOW_EXPRESSION_MAX_LEN = 240
+_ISO_OFFSET_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
+)
+
+
+def _string_enum_schema(allowed: frozenset[str], *, description: str = "") -> dict[str, Any]:
+    schema: dict[str, Any] = {"type": "string", "enum": sorted(allowed)}
+    if description:
+        schema["description"] = description
+    return schema
+
+
+_PLAN_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "read_objective": {
+            "type": "string",
+            "description": "Neutral read objective for governed tools (not a fabricated answer).",
+        },
+        "structured_intent": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": STRUCTURED_INTENT_KIND_MAX_LEN,
+                    "description": (
+                        "Descriptive read-intent label for tracing (not tool authority). "
+                        "Use owner_read or a short natural label such as calendar_daily_agenda."
+                    ),
+                },
+                "needs_evidence": {"type": "boolean"},
+                "write_requested": {"type": "boolean"},
+            },
+            "required": ["kind", "needs_evidence", "write_requested"],
+        },
+        "delivery_presentation": _string_enum_schema(
+            frozenset({"text_only", "gulf_storm_tracking_map", "weather_summary_card"}),
+            description="Model-selected UI delivery shape for governed reads.",
+        ),
+        "weather_parameters": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "location_label": {"type": "string"},
+                "postal_code": {"type": "string"},
+                "region": {"type": "string"},
+                "storm_selector": {"type": "string"},
+            },
+        },
+        "weather_operation": _string_enum_schema(
+            ALLOWED_WEATHER_OPERATIONS,
+            description="Required when weather_read is listed; use gulf_storm_tracking for Gulf hurricane map handoffs.",
+        ),
+        "owner_request_verbatim": {
+            "type": "string",
+            "description": "Owner natural wording for traceability (not a substitute for read_objective).",
+        },
+        "allowed_read_tools": {
+            "type": "array",
+            "items": _string_enum_schema(ALLOWED_READ_TOOLS),
+            "minItems": 1,
+        },
+        "calendar_window": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "time_min": {"type": "string", "description": "ISO-8601 inclusive window start in owner timezone context."},
+                "time_max": {"type": "string", "description": "ISO-8601 exclusive window end."},
+                "timezone": {"type": "string", "description": "IANA timezone for agenda presentation, e.g. America/Chicago."},
+                "expression": {
+                    "type": "string",
+                    "maxLength": CALENDAR_WINDOW_EXPRESSION_MAX_LEN,
+                    "description": "Short owner-facing label for the planned window.",
+                },
+            },
+            "required": ["time_min", "time_max", "timezone"],
+        },
+    },
+    "required": ["read_objective", "structured_intent", "allowed_read_tools"],
+}
+
+# Bundled app-server DynamicToolSpec (FunctionDynamicToolSpec): type + name + inputSchema
+DYNAMIC_TOOL_SPEC: dict[str, Any] = {
+    "type": "function",
+    "name": GOVERNED_READ_PLAN_TOOL,
+    "description": (
+        "Record the governed read plan for this turn. Required once before you reply AGENT_TURN "
+        "when owner data or tools are needed. Do not claim reads were performed. "
+        "Set delivery_presentation to gulf_storm_tracking_map when the owner requested a tracking map or GUI storm view, "
+        "even if advisory or context text is available; the model selects output shape, not only facts."
+    ),
+    "inputSchema": _PLAN_INPUT_SCHEMA,
+}
+
+
+def validation_failure_detail(exc: GovernedPlanValidationError) -> str:
+    code = str(exc.args[0] if exc.args else exc)
+    tools = ", ".join(sorted(ALLOWED_READ_TOOLS))
+    weather_ops = ", ".join(sorted(ALLOWED_WEATHER_OPERATIONS))
+    from api.governed_presentation import ALLOWED_DELIVERY_PRESENTATIONS
+
+    presentations = ", ".join(sorted(ALLOWED_DELIVERY_PRESENTATIONS))
+    details = {
+        "plan_not_json": "arguments must be a JSON object for biggy_governed_read_plan.",
+        "plan_not_object": "arguments must be a JSON object for biggy_governed_read_plan.",
+        "read_objective_invalid": "read_objective must be a non-empty string (max 4000 chars).",
+        "structured_intent_missing": "structured_intent object is required.",
+        "structured_intent_kind_invalid": (f"structured_intent.kind must be a non-empty descriptive string (max {STRUCTURED_INTENT_KIND_MAX_LEN} chars)."),
+        "structured_intent_needs_evidence_invalid": "structured_intent.needs_evidence must be boolean.",
+        "structured_intent_write_invalid": "structured_intent.write_requested must be boolean false for governed reads.",
+        "structured_intent_write_requested_true": "structured_intent.write_requested must be false for governed reads.",
+        "allowed_read_tools_missing": "allowed_read_tools must be a non-empty array.",
+        "allowed_read_tool_not_allowlisted": f"allowed_read_tools entries must be from: {tools}.",
+        "delivery_presentation_invalid": f"delivery_presentation must be one of: {presentations}.",
+        "weather_operation_invalid": f"weather_operation must be one of: {weather_ops}.",
+        "weather_parameters_invalid": "weather_parameters must be an object with optional location fields.",
+        "weather_operation_required": "When weather_read is listed, weather_operation cannot be none.",
+        "weather_parameters_required": "regional_forecast/current_conditions require postal_code or location_label in weather_parameters.",
+        "calendar_window_missing": "calendar_read requires calendar_window with time_min, time_max, and timezone.",
+        "calendar_window_invalid": "calendar_window must use valid ISO-8601 bounds, IANA timezone, end after start, and span at most 31 days.",
+    }
+    return details.get(code, f"Governed read plan invalid ({code}).")
+
+
+def tool_call_failure_response(detail: str) -> dict[str, Any]:
+    return {
+        "success": False,
+        "contentItems": [{"type": "inputText", "text": detail[:4000]}],
+    }
+
+
+
+class GovernedPlanValidationError(ValueError):
+    pass
+
+
+def _parse_calendar_instant(raw: Any) -> datetime:
+    text = str(raw or "").strip()
+    if not text or not _ISO_OFFSET_RE.match(text):
+        raise GovernedPlanValidationError("calendar_window_invalid")
+    normalized = text.replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise GovernedPlanValidationError("calendar_window_invalid") from exc
+
+
+def validate_calendar_window(raw: Any, *, required: bool) -> dict[str, str] | None:
+    if raw is None:
+        if required:
+            raise GovernedPlanValidationError("calendar_window_missing")
+        return None
+    if not isinstance(raw, dict):
+        raise GovernedPlanValidationError("calendar_window_invalid")
+    start = _parse_calendar_instant(raw.get("time_min"))
+    end = _parse_calendar_instant(raw.get("time_max"))
+    if end <= start:
+        raise GovernedPlanValidationError("calendar_window_invalid")
+    span_days = (end - start).total_seconds() / 86400
+    if span_days > CALENDAR_WINDOW_MAX_SPAN_DAYS:
+        raise GovernedPlanValidationError("calendar_window_invalid")
+    tz = str(raw.get("timezone") or "").strip()
+    if not tz or len(tz) > 80:
+        raise GovernedPlanValidationError("calendar_window_invalid")
+    try:
+        from zoneinfo import ZoneInfo
+
+        ZoneInfo(tz)
+    except Exception as exc:
+        raise GovernedPlanValidationError("calendar_window_invalid") from exc
+    expression = str(raw.get("expression") or "").strip()[:CALENDAR_WINDOW_EXPRESSION_MAX_LEN]
+    out = {
+        "time_min": start.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "time_max": end.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "timezone": tz,
+    }
+    if expression:
+        out["expression"] = expression
+    return out
+
+
+def validate_structured_intent_kind(raw_kind: Any) -> str:
+    if not isinstance(raw_kind, str):
+        raise GovernedPlanValidationError("structured_intent_kind_invalid")
+    kind = raw_kind.strip()
+    if not kind or len(kind) > STRUCTURED_INTENT_KIND_MAX_LEN:
+        raise GovernedPlanValidationError("structured_intent_kind_invalid")
+    return kind
+
+
+def validate_governed_read_plan(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise GovernedPlanValidationError("plan_not_json") from exc
+    if not isinstance(raw, dict):
+        raise GovernedPlanValidationError("plan_not_object")
+    objective = str(raw.get("read_objective") or "").strip()
+    if not objective or len(objective) > 4000:
+        raise GovernedPlanValidationError("read_objective_invalid")
+    intent = raw.get("structured_intent")
+    if not isinstance(intent, dict):
+        raise GovernedPlanValidationError("structured_intent_missing")
+    kind = validate_structured_intent_kind(intent.get("kind"))
+    if not isinstance(intent.get("needs_evidence"), bool):
+        raise GovernedPlanValidationError("structured_intent_needs_evidence_invalid")
+    if intent.get("write_requested") is not False:
+        if not isinstance(intent.get("write_requested"), bool):
+            raise GovernedPlanValidationError("structured_intent_write_invalid")
+        raise GovernedPlanValidationError("structured_intent_write_requested_true")
+    tools_raw = raw.get("allowed_read_tools")
+    if not isinstance(tools_raw, list) or not tools_raw:
+        raise GovernedPlanValidationError("allowed_read_tools_missing")
+    presentation = str(raw.get("delivery_presentation") or "text_only").strip()
+    from api.governed_presentation import validate_delivery_presentation
+
+    try:
+        presentation = validate_delivery_presentation(presentation)
+    except ValueError as exc:
+        raise GovernedPlanValidationError("delivery_presentation_invalid") from exc
+    owner_verbatim = str(raw.get("owner_request_verbatim") or "").strip()[:4000]
+    tools: list[str] = []
+    for entry in tools_raw:
+        name = str(entry or "").strip()
+        if name not in ALLOWED_READ_TOOLS:
+            raise GovernedPlanValidationError("allowed_read_tool_not_allowlisted")
+        if name not in tools:
+            tools.append(name)
+    weather_op = str(raw.get("weather_operation") or "none").strip()
+    if weather_op not in ALLOWED_WEATHER_OPERATIONS:
+        raise GovernedPlanValidationError("weather_operation_invalid")
+    weather_params: dict[str, str] = {}
+    raw_wp = raw.get("weather_parameters")
+    if raw_wp is not None:
+        if not isinstance(raw_wp, dict):
+            raise GovernedPlanValidationError("weather_parameters_invalid")
+        for key in ("location_label", "postal_code", "region", "storm_selector"):
+            val = str(raw_wp.get(key) or "").strip()
+            if val:
+                weather_params[key] = val[:200]
+    if "weather_read" in tools and weather_op == "none":
+        raise GovernedPlanValidationError("weather_operation_required")
+    if "weather_read" in tools and weather_op in {"regional_forecast", "current_conditions"} and not weather_params.get("postal_code") and not weather_params.get("location_label"):
+        raise GovernedPlanValidationError("weather_parameters_required")
+    calendar_window = validate_calendar_window(raw.get("calendar_window"), required="calendar_read" in tools)
+    plan_out = {
+        "schema_version": PLAN_SCHEMA_VERSION,
+        "read_objective": objective,
+        "structured_intent": {
+            "kind": kind,
+            "needs_evidence": bool(intent.get("needs_evidence")),
+            "write_requested": bool(intent.get("write_requested")),
+        },
+        "allowed_read_tools": tools,
+        "delivery_presentation": presentation,
+        "owner_request_verbatim": owner_verbatim,
+        "weather_operation": weather_op,
+        "weather_parameters": weather_params,
+    }
+    if calendar_window:
+        plan_out["calendar_window"] = calendar_window
+    return plan_out
+
+
+def tool_call_success_response() -> dict[str, Any]:
+    return {
+        "success": True,
+        "contentItems": [{"type": "inputText", "text": "Governed read plan recorded for this native turn."}],
+    }
