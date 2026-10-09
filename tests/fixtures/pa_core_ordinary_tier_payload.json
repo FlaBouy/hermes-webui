@@ -1,0 +1,20 @@
+{
+  "objective": "What is on my schedule today? Read only.",
+  "authority": "owner_local_biggy_chat",
+  "source": "biggy",
+  "requester": "biggy",
+  "correlation_id": "biggy-test-corr-001",
+  "session_id": "sess-test-001",
+  "inference_tier": "ordinary",
+  "gpt_planning": {
+    "tier": "ordinary",
+    "native_receiver": "01a11b49-4ade-7f23-b804-13d42b2a33a5",
+    "handoff_request_id": "req-handoff-001",
+    "read_objective": "What is on my schedule today? Read only.",
+    "structured_intent": {
+      "kind": "owner_read",
+      "needs_evidence": true,
+      "write_requested": false
+    }
+  }
+}

@@ -118,6 +118,26 @@ def test_confirmed_sms_falls_back_to_twilio(tmp_path, monkeypatch):
     }
 
 
+def test_twilio_fallback_includes_messaging_service_when_configured(tmp_path, monkeypatch):
+    monkeypatch.setattr(biggy_phone, "_PROFILE_CONFIG", _config(
+        tmp_path,
+        messaging_service_sid="MGaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    ))
+    captured = {}
+
+    def failed_google(_to, _body):
+        raise RuntimeError("not paired")
+
+    def fake_request(cfg, resource, *, method="GET", data=None):
+        captured.update(data=data)
+        return {"sid": "SM123", "status": "queued"}
+
+    monkeypatch.setattr("api.google_messages_bridge.send_google_message", failed_google)
+    monkeypatch.setattr(biggy_phone, "_twilio_request", fake_request)
+    biggy_phone.send_sms({"to": "+18505550101", "body": "Test", "confirmed": True})
+    assert captured["data"]["MessagingServiceSid"] == "MGaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+
 def test_twilio_fallback_is_blocked_until_carrier_registration_is_active(tmp_path, monkeypatch):
     monkeypatch.setattr(biggy_phone, "_PROFILE_CONFIG", _config(
         tmp_path,

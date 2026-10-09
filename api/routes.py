@@ -12837,6 +12837,31 @@ def _handle_biggy_workspace_embed(handler, parsed, method: str):
 
 def handle_get(handler, parsed) -> bool:
     """Handle all GET routes. Returns True if handled, False for 404."""
+    if parsed.path.startswith("/api/chief/"):
+        return j(handler, {"error": "chief_connection_retired", "auto_resend": False}, status=410)
+    if parsed.path.startswith('/biggy-music/'):
+        from api.biggy_music import handle_http
+        return handle_http(handler, parsed, 'GET')
+    if parsed.path.startswith('/biggy-media/'):
+        from api.biggy_media import handle_http
+        return handle_http(handler, parsed, 'GET')
+    if parsed.path == "/api/biggy/workspace-discussion/receipt":
+        query = parse_qs(parsed.query)
+        sid = query.get("session_id", [""])[0]
+        request_id = query.get("request_id", [""])[0]
+        if not sid or not request_id or len(request_id) > 200:
+            return bad(handler, "Session and request identity required", 400)
+        try:
+            s = get_session(sid, metadata_only=True)
+        except Exception:
+            return bad(handler, "Session not found", 404)
+        if (getattr(s, "profile", None) != "biggy"
+                or not _session_visible_to_active_profile(s.profile, handler)):
+            return bad(handler, "Session not found", 404)
+        from api.biggy_gpt import workspace_discussion_receipt
+        result = workspace_discussion_receipt(request_id, f"biggy:{s.session_id}")
+        return j(handler, result | {"session_id": s.session_id})
+
     if parsed.path == "/api/biggy/core-reflex":
         from api.core_reflex import handle_get as reflex_get
         return reflex_get(handler, parsed)
@@ -13443,12 +13468,46 @@ def handle_get(handler, parsed) -> bool:
 
     if parsed.path == "/api/biggy/pa/mail":
         try:
-            from api.biggy_pa_sources import mail_snapshot
+            from api.biggy_pa_sources import mail_search, mail_snapshot
 
+            query = parse_qs(parsed.query or "").get("q", [""])[0]
+            if query.strip():
+                return j(handler, mail_search(query), status=200)
             return j(handler, mail_snapshot(), status=200)
+        except ValueError as exc:
+            return j(handler, {"schema": "biggy.pa.mail.search.v1", "connected": False, "messages": [], "error": str(exc)}, status=400)
         except Exception:
             logger.exception("biggy mail source failed")
             return j(handler, {"schema": "biggy.pa.mail.v1", "connected": False, "messages": [], "error": "mail unavailable"}, status=200)
+
+    if parsed.path == "/api/biggy/pa/mail/thread":
+        try:
+            from api.biggy_pa_sources import mail_thread
+
+            return j(handler, mail_thread(parse_qs(parsed.query or "").get("id", [""])[0]), status=200)
+        except ValueError as exc:
+            return j(handler, {"schema": "biggy.pa.mail.thread.v1", "messages": [], "error": str(exc)}, status=400)
+        except Exception:
+            logger.exception("biggy mail thread failed")
+            return j(handler, {"schema": "biggy.pa.mail.thread.v1", "messages": [], "error": "mail thread unavailable"}, status=200)
+
+    if parsed.path == "/api/biggy/pa/hal-dashboards":
+        try:
+            from api.biggy_pa_sources import hal_dashboards
+
+            return j(handler, hal_dashboards(), status=200)
+        except Exception:
+            logger.exception("biggy HAL dashboards failed")
+            return j(handler, {"schema": "biggy.pa.hal_dashboards.v1", "entries": [], "error": "HAL dashboards unavailable"}, status=200)
+
+    if parsed.path == "/api/biggy/pa/football":
+        try:
+            from api.biggy_pa_sources import football_feed
+
+            return j(handler, football_feed(), status=200)
+        except Exception:
+            logger.exception("biggy football feed failed")
+            return j(handler, {"schema": "biggy.pa.football.v1", "state": "error", "games": [], "stories": [], "error": "football feed unavailable"}, status=200)
 
     if parsed.path == "/api/biggy/pa/review-context":
         from api.pa_situation import review_context
@@ -13495,6 +13554,90 @@ def handle_get(handler, parsed) -> bool:
         except Exception:
             logger.exception("biggy weather source failed")
             return j(handler, {"schema": "biggy.pa.weather.v1", "ok": False, "forecast": [], "error": "weather unavailable"}, status=200)
+
+    if parsed.path == "/api/biggy/pa/gulf-storm-report":
+        try:
+            from api.argus_storm_report import build_gulf_storm_delivery
+
+            return j(handler, build_gulf_storm_delivery(), status=200)
+        except Exception:
+            logger.exception("gulf storm report failed")
+            return j(handler, {"ok": False, "error": "gulf storm report unavailable"}, status=200)
+
+    if parsed.path == "/api/biggy/pa/gulf-radar-image":
+        try:
+            from api.argus_storm_report import fetch_gulf_radar_png
+
+            data, content_type, meta = fetch_gulf_radar_png()
+            handler.send_response(200)
+            handler.send_header("Content-Type", content_type)
+            handler.send_header("Cache-Control", "no-store, max-age=0")
+            handler.send_header("X-Radar-Fetched-At", str(meta.get("fetched_at") or ""))
+            handler.end_headers()
+            handler.wfile.write(data)
+            return None
+        except Exception:
+            logger.exception("gulf radar image proxy failed")
+            return j(handler, {"ok": False, "error": "radar image unavailable"}, status=502)
+
+    if parsed.path == "/api/biggy/pa/nowcoast/catalog":
+        try:
+            from api.argus_nowcoast_wms import build_nowcoast_catalog
+
+            refresh = parse_qs(parsed.query or "").get("refresh", ["0"])[0]
+            force = str(refresh or "").strip().lower() in {"1", "true", "yes"}
+            return j(handler, build_nowcoast_catalog(force_refresh=force), status=200)
+        except Exception:
+            logger.exception("nowcoast catalog failed")
+            return j(handler, {"schema": "argus.nowcoast_catalog.v1", "ok": False, "error": "catalog unavailable"}, status=502)
+
+    if parsed.path == "/api/biggy/pa/myradar-embed":
+        try:
+            from api.biggy_myradar_embed import (
+                build_myradar_gulf_iframe_url,
+                embed_rejected_by_probe,
+                myradar_embed_status,
+            )
+
+            query = {k: v[0] for k, v in parse_qs(parsed.query or "").items() if v}
+            want_probe = str(query.get("probe") or "").strip().lower() in {"1", "true", "yes"}
+            status = myradar_embed_status(handler, probe=want_probe)
+            # validTime is applied in the browser from time_control.start_epoch (local wall clock).
+            iframe_url = build_myradar_gulf_iframe_url(include_valid_time=False)
+            rejected = embed_rejected_by_probe(status.get("provider_probe"))
+            payload = {**status, "ok": bool(iframe_url) and not rejected}
+            if iframe_url and not rejected:
+                payload["iframe_url"] = iframe_url
+            elif rejected:
+                payload["embed_available"] = False
+                payload["embed_rejected"] = True
+            return j(handler, payload, status=200)
+        except Exception:
+            logger.exception("myradar embed status failed")
+            return j(handler, {"schema": "biggy.myradar_embed.v1", "ok": False, "embed_available": False}, status=200)
+
+    if parsed.path == "/api/biggy/pa/nowcoast/wms":
+        try:
+            from api.argus_nowcoast_wms import proxy_nowcoast_wms_getmap
+
+            query = {k: v[0] for k, v in parse_qs(parsed.query or "").items() if v}
+            data, content_type, meta = proxy_nowcoast_wms_getmap(query)
+            handler.send_response(200)
+            handler.send_header("Content-Type", content_type)
+            handler.send_header("Content-Length", str(len(data)))
+            handler.send_header("Cache-Control", "no-store, max-age=120")
+            handler.send_header("X-Nowcoast-Proxied-At", str(meta.get("proxied_at") or ""))
+            handler.send_header("X-Nowcoast-Layer", str(meta.get("layer") or ""))
+            if meta.get("time"):
+                handler.send_header("X-Nowcoast-Time", str(meta.get("time")))
+            handler.end_headers()
+            handler.wfile.write(data)
+            return None
+        except ValueError:
+            return j(handler, {"ok": False, "error": "invalid_wms_getmap_params"}, status=400)
+        except Exception:
+            logger.exception("nowcoast WMS proxy failed")
+            return j(handler, {"ok": False, "error": "wms proxy unavailable"}, status=502)
 
     if parsed.path == "/api/biggy/operator-settings":
         try:
@@ -13566,6 +13709,12 @@ def handle_get(handler, parsed) -> bool:
 
     if parsed.path == "/api/biggy/v6/world" or parsed.path.startswith("/api/biggy/v6/world/"):
         return _handle_biggy_v6_world_asset(handler, parsed)
+
+    if parsed.path == "/api/biggy/sync-progress":
+        from api import biggy_sync_progress
+
+        sid = parse_qs(parsed.query).get("session_id", [""])[0]
+        return j(handler, biggy_sync_progress.snapshot(sid))
 
     if parsed.path == "/api/biggy/mapbox-public-config":
         try:
@@ -15045,6 +15194,12 @@ def _validate_session_toolsets_shape(toolsets):
 
 def handle_post(handler, parsed) -> bool:
     """Handle all POST routes. Returns True if handled, False for 404."""
+    if parsed.path.startswith('/biggy-music/'):
+        from api.biggy_music import handle_http
+        return handle_http(handler, parsed, 'POST')
+    if parsed.path.startswith('/biggy-media/'):
+        from api.biggy_media import handle_http
+        return handle_http(handler, parsed, 'POST')
     if parsed.path == "/api/biggy/core-reflex":
         from api.core_reflex import handle_post as reflex_post
         return reflex_post(handler)
@@ -15247,6 +15402,11 @@ def handle_post(handler, parsed) -> bool:
             if diag:
                 diag.finish()
 
+
+    if parsed.path.startswith("/api/chief/"):
+        handler.close_connection = True
+        return j(handler, {"error": "chief_connection_retired", "auto_resend": False}, status=410)
+
     if str(getattr(parsed, "path", "") or "").startswith("/api/td-camera"):
         from api.td_camera_http import handle_td_camera
 
@@ -15392,6 +15552,36 @@ def handle_post(handler, parsed) -> bool:
         "/api/biggy/pa/calendar/update": ("update_calendar_event", "calendar update"),
         "/api/biggy/pa/calendar/delete": ("delete_calendar_event", "calendar delete"),
     }
+    if parsed.path == "/api/biggy/pa/myradar-native-launch":
+        from api.biggy_myradar_native import launch_installed_myradar_gui, myradar_native_launch_allowed
+
+        if not myradar_native_launch_allowed(handler):
+            return j(
+                handler,
+                {
+                    "schema": "biggy.myradar_native_launch.v1",
+                    "ok": False,
+                    "status": "forbidden",
+                    "error": "localhost_gui_only",
+                    "physical_verified": False,
+                },
+                status=403,
+            )
+        try:
+            return j(handler, launch_installed_myradar_gui(), status=200)
+        except Exception:
+            logger.exception("myradar native launch failed")
+            return j(
+                handler,
+                {
+                    "schema": "biggy.myradar_native_launch.v1",
+                    "ok": False,
+                    "status": "launch_failed",
+                    "physical_verified": False,
+                },
+                status=502,
+            )
+
     if parsed.path == "/api/biggy/pa/google/reconnect/complete":
         try:
             body = _read_json_request_body(handler, max_bytes=8 * 1024)
@@ -15774,6 +15964,7 @@ def handle_post(handler, parsed) -> bool:
         # different profiles never clobber each other via the process-level global.
         # ── Memory lifecycle: commit the previous session before starting a new one ──
         prev_session_id = body.get("prev_session_id")
+        home_speech_stopped = None
         if prev_session_id:
             if not _session_id_visible_to_request_profile(
                 handler, prev_session_id, emit_error=False
@@ -15783,6 +15974,14 @@ def handle_post(handler, parsed) -> bool:
                 # the new session (#5420).
                 prev_session_id = None
             if prev_session_id:
+                if body.get("cancel_previous") is True:
+                    previous = get_session(prev_session_id)
+                    if previous:
+                        previous._home_generation = getattr(previous, "_home_generation", 0) + 1
+                        if previous.active_stream_id:
+                            cancel_stream(previous.active_stream_id)
+                        from api.argus_route import stop_home_speech
+                        home_speech_stopped = stop_home_speech()
                 # Fire-and-forget: commit_memory_session() can take 1-5+ seconds
                 # (extraction call to the memory provider), and blocking the
                 # response here made "+ New Chat" feel slow/unresponsive.
@@ -15842,6 +16041,8 @@ def handle_post(handler, parsed) -> bool:
                 session_id=getattr(s, "session_id", None),
             )
         payload = {"session": s.compact() | {"messages": s.messages}}
+        if home_speech_stopped is False:
+            payload["home_warning"] = "Fresh conversation opened, but speech stop was not confirmed. Use the right pedal if audio continues."
         if worktree_skipped:
             # Config-default worktree was skipped (non-git workspace); tell the
             # client the session is plain so the UI doesn't assume isolation.
@@ -16829,6 +17030,9 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path == "/api/jarvis-ii/pa-place-resolve":
         return _handle_jarvis_ii_pa_place_resolve(handler, body)
 
+    if parsed.path == "/api/jarvis-ii/pa-football":
+        return _handle_jarvis_ii_pa_football(handler, body)
+
     if parsed.path == "/api/chat/start":
         return _handle_chat_start(handler, body, diag=diag)
 
@@ -17737,7 +17941,6 @@ def handle_post(handler, parsed) -> bool:
                        "cable_series", "tray_cover", "covered_length_ft", "rung_spacing_in", "material"}
             values = {k: v for k, v in body["calculator_inputs"].items() if k in allowed and isinstance(v, (str, int, float, bool))}
             if values:
-                from api.config import _get_session_agent_lock
                 parameter_lock = _get_session_agent_lock(session_id)
                 if not parameter_lock.acquire(timeout=2):
                     return bad(handler, "Review is busy; calculator parameters were not saved. Retry after the current reply.", 409)
@@ -17763,7 +17966,6 @@ def handle_post(handler, parsed) -> bool:
                 plan_project_review_turn,
                 request_fast_voice_reply,
             )
-            from api.config import _get_session_agent_lock
 
             from api.project_review_electrical import is_voltage_drop_question, voltage_drop_reply, requested_tool, tool_form_reply
             plan = plan_project_review_turn(message)
@@ -17945,7 +18147,6 @@ def handle_post(handler, parsed) -> bool:
             handler, project, session_id, stream_id=expected_stream
         ):
             return True
-        from api.config import _get_session_agent_lock
 
         with _get_session_agent_lock(session_id):
             try:
@@ -18638,6 +18839,9 @@ def handle_post(handler, parsed) -> bool:
 
 def handle_patch(handler, parsed) -> bool:
     """Handle all PATCH routes. Returns True if handled, False for 404."""
+    if parsed.path.startswith('/biggy-music/'):
+        from api.biggy_music import handle_http
+        return handle_http(handler, parsed, 'PATCH')
     embed_result = _handle_biggy_workspace_embed(handler, parsed, "PATCH")
     if embed_result is not False:
         return embed_result
@@ -18669,6 +18873,9 @@ def handle_patch(handler, parsed) -> bool:
 
 def handle_delete(handler, parsed) -> bool:
     """Handle all DELETE routes. Returns True if handled, False for 404."""
+    if parsed.path.startswith('/biggy-music/'):
+        from api.biggy_music import handle_http
+        return handle_http(handler, parsed, 'DELETE')
     embed_result = _handle_biggy_workspace_embed(handler, parsed, "DELETE")
     if embed_result is not False:
         return embed_result
@@ -18708,6 +18915,9 @@ def handle_delete(handler, parsed) -> bool:
 
 def handle_put(handler, parsed) -> bool:
     """Handle all PUT routes. Returns True if handled, False for 404."""
+    if parsed.path.startswith('/biggy-music/'):
+        from api.biggy_music import handle_http
+        return handle_http(handler, parsed, 'PUT')
     embed_result = _handle_biggy_workspace_embed(handler, parsed, "PUT")
     if embed_result is not False:
         return embed_result
@@ -23641,6 +23851,28 @@ def _start_run(
     returns no adapter is surfaced as ``{"error": str(exc), "_status": 501}``
     so both call sites can map it onto their own HTTP shape.
     """
+    from api.biggy_gpt_governed_bridge import finalize_handoff_for_governed_run
+
+    handoff_finalize = finalize_handoff_for_governed_run(
+        s,
+        msg,
+        active_request_id=str(getattr(s, "last_request_id", "") or "") or None,
+    )
+    if isinstance(handoff_finalize, dict) and not handoff_finalize.get("ok", True):
+        return {
+            "error": handoff_finalize.get("error") or "Governed GPT handoff could not start.",
+            "status": handoff_finalize.get("status") or "governed_handoff_blocked",
+            "_status": 409,
+        }
+
+    from api.governed_direct_read import try_direct_governed_read
+
+    direct = try_direct_governed_read(s, msg, session_id=s.session_id)
+    if isinstance(direct, dict) and direct.get("handled"):
+        from api.governed_presentation import package_direct_governed_read_for_start_run
+
+        return package_direct_governed_read_for_start_run(s, direct)
+
     from api.runtime_adapter import (
         LegacyJournalRuntimeAdapter,
         StartRunRequest,
@@ -24442,6 +24674,21 @@ def _handle_chat_start(handler, body, diag=None):
                 msg = owner_message
         diag.stage("normalize_attachments") if diag else None
         attachments = _normalize_chat_attachments(body.get("attachments") or [])[:20]
+        if "workspace_discussion" in body:
+            if attachments:
+                return bad(handler, "Workspace discussion does not accept attachments", 400)
+            from api.workspace_discussion import bind_workspace_discussion_turn, validate_workspace_discussion_body
+
+            valid_err = validate_workspace_discussion_body(body)
+            if valid_err is not None:
+                return j(handler, {"error": valid_err["error"]}, status=int(valid_err["_status"]))
+            if _fast_voice_default_personality(s) != "biggy":
+                return bad(handler, "Open a Biggy conversation before asking from Workspace", 409)
+            if getattr(s, "active_stream_id", None) or getattr(s, "pending_user_message", None):
+                return bad(handler, "Biggy is busy. Keep this question until the current turn finishes", 409)
+            bind_err = bind_workspace_discussion_turn(s, body)
+            if bind_err is not None:
+                return j(handler, {"error": bind_err["error"]}, status=int(bind_err["_status"]))
         named_document = _try_named_document(handler, s, body, body.get("display_message") or msg)
         if named_document is not None:
             return named_document
@@ -24454,6 +24701,161 @@ def _handle_chat_start(handler, body, diag=None):
         # governed paths.  This happens before document probing so an innocent
         # mention of a drawing does not wake the whole machine unless Rick asks
         # Smedley to work on it.
+        _biggy_argus_escalation = ""
+        try:
+            from api.argus_route import is_argus_command as _is_explicit_argus
+            from api.biggy_voice_route import argus_escalation_objective, is_web_lookup
+
+            from api.biggy_voice_route import is_governed_weather_or_storm_request
+
+            from api.native_gpt_entry import should_set_keyword_argus_escalation
+
+            if (
+                _profiles_match(getattr(s, "profile", None), "biggy")
+                and not attachments
+                and not _is_explicit_argus(msg)
+                and (is_web_lookup(msg) or is_governed_weather_or_storm_request(msg))
+                and should_set_keyword_argus_escalation(s, msg, body=body)
+            ):
+                _biggy_argus_escalation = argus_escalation_objective(msg, msg)
+        except Exception:
+            logger.exception("Biggy web-lookup gate failed closed")
+        workspace_governed_continue = False
+        composer_governed_continue = False
+        if "workspace_discussion" in body:
+            from api.biggy_gpt import enabled as gpt_primary_enabled
+            from api.workspace_discussion import WORKSPACE_TURN_ATTR, workspace_item_context_note
+
+            turn = getattr(s, WORKSPACE_TURN_ATTR, None)
+            snapshot = turn.get("snapshot") if isinstance(turn, dict) else None
+            if not isinstance(snapshot, dict):
+                return bad(handler, "Workspace discussion context was lost before routing", 409)
+            if not gpt_primary_enabled():
+                return j(
+                    handler,
+                    {
+                        "error": "Biggy GPT primary is disabled on this server (BIGGY_GPT_PRIMARY is off). Workspace cannot use the local-only lane as a substitute.",
+                        "status": "gpt_primary_disabled",
+                        "backend": "routing",
+                        "session_id": s.session_id,
+                        "request_id": body.get("request_id"),
+                    },
+                    status=503,
+                )
+            ws_context = _argus_session_context(s, msg, "biggy") + "\n\n" + workspace_item_context_note(snapshot)
+            try:
+                from api.biggy_voice_route import request_fast_voice_reply
+
+                ws_light = request_fast_voice_reply(
+                    msg,
+                    history=getattr(s, "messages", None),
+                    personality="biggy",
+                    system_context=ws_context,
+                    conversation_request_id=body.get("request_id"),
+                    conversation_scope=f"{getattr(s, 'profile', 'default')}:{s.session_id}",
+                    discussion_only=False,
+                    workspace_governed_handoff=True,
+                )
+            except Exception:
+                logger.exception("Workspace GPT-primary lane failed closed")
+                return j(
+                    handler,
+                    {
+                        "error": "Workspace GPT routing failed before a governed fallback could start. Check Biggy history before sending again.",
+                        "status": "gpt_routing_error",
+                        "backend": "gpt",
+                        "session_id": s.session_id,
+                        "request_id": body.get("request_id"),
+                    },
+                    status=409,
+                )
+            from api.workspace_discussion import workspace_fast_voice_route_action, workspace_routing_error_body
+
+            ws_action = workspace_fast_voice_route_action(ws_light)
+            if ws_action == "routing_error":
+                return j(handler, workspace_routing_error_body(ws_light, session_id=s.session_id, request_id=body.get("request_id")), status=409)
+            if ws_action == "governed_continue":
+                workspace_governed_continue = True
+                from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
+
+                ws_timing = ws_light.get("timing") if isinstance(ws_light.get("timing"), dict) else {}
+                record_pending_gpt_handoff(
+                    s,
+                    request_id=str(ws_timing.get("request_id") or body.get("request_id") or ""),
+                    conversation_scope=f"{getattr(s, 'profile', 'default')}:{s.session_id}",
+                    user_message=msg,
+                    delivery_state=str(ws_light.get("delivery_state") or ""),
+                    gpt_fallback_reason=ws_timing.get("gpt_fallback_reason"),
+                )
+                turn = getattr(s, WORKSPACE_TURN_ATTR, None)
+                if isinstance(turn, dict):
+                    ws_timing = ws_light.get("timing") if isinstance(ws_light.get("timing"), dict) else {}
+                    if ws_timing.get("gpt_fallback_reason"):
+                        turn["gpt_fallback_reason"] = ws_timing["gpt_fallback_reason"]
+            else:
+                timing = ws_light.setdefault("timing", {})
+                timing.update(
+                    {
+                        "request_id": body.get("request_id"),
+                        "workspace_item_id": snapshot.get("task_id"),
+                        "workspace_item_revision": snapshot.get("revision"),
+                        "workspace_discussion": True,
+                    }
+                )
+                ws_light["workspace_discussion"] = True
+                return _return_biggy_fast_voice_route(
+                    handler,
+                    s,
+                    msg,
+                    ws_light,
+                    server_speak=False,
+                    personality="biggy",
+                    pedal_owned=False,
+                )
+        if not workspace_governed_continue and "workspace_discussion" not in body and not attachments:
+            from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
+            from api.biggy_voice_route import request_fast_voice_reply, resolve_fast_voice_personality
+            from api.native_gpt_entry import run_composer_gpt_primary_gate
+
+            _entry_personality = resolve_fast_voice_personality(
+                msg,
+                default=_fast_voice_default_personality(s),
+            )
+            _entry = run_composer_gpt_primary_gate(
+                s,
+                msg,
+                body=body,
+                request_id=body.get("request_id"),
+                system_context=_argus_session_context(s, msg, _entry_personality),
+                voice_personality=_entry_personality,
+                request_fast_voice_reply=request_fast_voice_reply,
+                record_pending_gpt_handoff=record_pending_gpt_handoff,
+            )
+            if _entry.get("status") == "handled_completed":
+                return _return_biggy_fast_voice_route(
+                    handler,
+                    s,
+                    msg,
+                    _entry["light"],
+                    server_speak=False,
+                    personality=_entry_personality,
+                    pedal_owned=False,
+                )
+            if _entry.get("status") == "governed_continue":
+                composer_governed_continue = True
+            elif _entry.get("status") == "routing_error":
+                from api.workspace_discussion import workspace_routing_error_body
+
+                return j(
+                    handler,
+                    workspace_routing_error_body(
+                        _entry.get("light") or {},
+                        session_id=s.session_id,
+                        request_id=body.get("request_id"),
+                    ),
+                    status=409,
+                )
+
         try:
             from api.biggy_voice_route import (
                 request_fast_voice_reply,
@@ -24465,26 +24867,53 @@ def _handle_chat_start(handler, body, diag=None):
                 msg,
                 default=_fast_voice_default_personality(s),
             )
-            if should_use_fast_conversation_route(
+            if (
+                not _biggy_argus_escalation
+                and not workspace_governed_continue
+                and not composer_governed_continue
+                and "workspace_discussion" not in body
+                and should_use_fast_conversation_route(
                 msg,
                 profile=_fast_voice_default_personality(s),
                 has_attachments=bool(attachments),
+            )
             ):
                 light = _argus_saved_status(s, msg, conversation_personality) or request_fast_voice_reply(
                     msg,
                     history=getattr(s, "messages", None),
                     personality=conversation_personality,
                     system_context=_argus_session_context(s, msg, conversation_personality),
+                    conversation_request_id=body.get("request_id"),
+                    conversation_scope=f"{getattr(s, 'profile', 'default')}:{getattr(s, 'session_id', '')}",
+                    structured_native_governed_plan=True,
                 )
-                return _return_biggy_fast_voice_route(
-                    handler,
-                    s,
-                    msg,
-                    light,
-                    server_speak=False,
-                    personality=conversation_personality,
-                )
+                if light.get("agent_handoff"):
+                    from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
+
+                    lt = light.get("timing") if isinstance(light.get("timing"), dict) else {}
+                    record_pending_gpt_handoff(
+                        s,
+                        request_id=str(lt.get("request_id") or body.get("request_id") or ""),
+                        conversation_scope=f"{getattr(s, 'profile', 'default')}:{getattr(s, 'session_id', '')}",
+                        user_message=msg,
+                        delivery_state=str(light.get("delivery_state") or "completed"),
+                        gpt_fallback_reason=lt.get("gpt_fallback_reason"),
+                    )
+                    composer_governed_continue = True
+                else:
+                    return _return_biggy_fast_voice_route(
+                        handler,
+                        s,
+                        msg,
+                        light,
+                        server_speak=False,
+                        personality=conversation_personality,
+                        pedal_owned=False,
+                    )
         except Exception:
+            if isinstance(locals().get("light"), dict) and light.get("backend") == "gpt":
+                return j(handler, {"error": "GPT reply delivery needs reconciliation; no second backend was dispatched.",
+                                   "status": "delivery_uncertain", "backend": "gpt"}, status=409)
             # The local fast lane is an optimization, never a message sink.
             logger.exception(
                 "Biggy V6 typed conversation route failed; falling back to governed chat"
@@ -24642,19 +25071,21 @@ def _handle_chat_start(handler, body, diag=None):
             except Exception:
                 logger.exception("ask_jarvis imports failed; falling through to ordinary chat")
             else:
-                _jarvis_explicit_objective = is_argus_command(msg)
+                _jarvis_explicit_objective = bool(_biggy_argus_escalation) or is_argus_command(msg)
                 _jarvis_followup_objective = (
                     None
                     if _jarvis_explicit_objective
                     else _argus_active_followup_objective(s, msg)
                 )
-                if _jarvis_explicit_objective or _jarvis_followup_objective:
+                if (_jarvis_explicit_objective or _jarvis_followup_objective) and not __import__('api.native_gpt_entry', fromlist=['jarvis_hard_bind_blocked']).jarvis_hard_bind_blocked(workspace_governed_continue, composer_governed_continue):
                     # A new explicit Argus command always starts from the
                     # owner's stated destination.  Never let a prior travel
                     # card (for example Grand Canyon) overwrite Jordan-Hare.
                     _jarvis_objective = msg if _jarvis_explicit_objective else _jarvis_followup_objective
+                    if _biggy_argus_escalation:
+                        _jarvis_objective = _biggy_argus_escalation
                     _jarvis_document_vnext = False
-                    if not _jarvis_followup_objective:
+                    if not _jarvis_followup_objective and not _biggy_argus_escalation:
                         try:
                             from api.smedley_document_route import is_document_request
 
@@ -24696,14 +25127,15 @@ def _handle_chat_start(handler, body, diag=None):
                     tts_ack = {"queued": False}
                     try:
                         tts_ack = queue_biggy_austin_ack(
-                            correlation_id=corr, timing_path=tpath
+                            correlation_id=corr, timing_path=tpath,
+                            spoken_text="Looking that up." if _biggy_argus_escalation else None,
                         )
                     except Exception:
                         logger.exception("ask_jarvis Austin ack queue failed")
                         tts_ack = {"queued": False, "reason": "exception"}
 
                     now_ts = int(time.time())
-                    pending_text = pending_visual_text()
+                    pending_text = "Looking that up." if _biggy_argus_escalation else pending_visual_text()
                     if not isinstance(getattr(s, "messages", None), list):
                         s.messages = []
                     s.messages.extend(
@@ -24765,9 +25197,11 @@ def _handle_chat_start(handler, body, diag=None):
                         pass
 
                     sid = s.session_id
+                    dispatch_home_generation = getattr(s, "_home_generation", 0)
 
                     def _argus_finish_bg(
                         session_id=sid,
+                        home_generation=dispatch_home_generation,
                         objective=_jarvis_objective,
                         correlation_id=corr,
                         ingress_ts=_ask_jarvis_ingress_ts,
@@ -24871,6 +25305,9 @@ def _handle_chat_start(handler, body, diag=None):
                                     else None,
                                     "weather_briefing": ask_jarvis.get("weather_briefing")
                                     if isinstance(ask_jarvis.get("weather_briefing"), dict)
+                                    else None,
+                                    "radar_view_model": ask_jarvis.get("radar_view_model")
+                                    if isinstance(ask_jarvis.get("radar_view_model"), dict)
                                     else None,
                                     "calendar_evidence": ask_jarvis.get("calendar_evidence")
                                     if isinstance(ask_jarvis.get("calendar_evidence"), dict)
@@ -25050,6 +25487,7 @@ def _handle_chat_start(handler, body, diag=None):
                                             correlation_id=correlation_id,
                                             timing_path=_Path(timing_file),
                                             delay_s=0.0,
+                                            still_current=lambda: getattr(s, "_home_generation", 0) == home_generation,
                                         )
                                     except Exception:
                                         logger.exception("ask_jarvis final JM TTS failed")
@@ -25528,6 +25966,44 @@ def _handle_chat_start(handler, body, diag=None):
             if restore_err is not None:
                 return bad(handler, f"failed to restore compression recovery: {_sanitize_error(restore_err)}", 500)
             return j(handler, {"error": response["error"]}, status=501)
+        if response.get("direct_governed_read"):
+            restore_err = None
+            light = {
+                "reply": response.get("reply") or "",
+                "spoken_text": response.get("spoken_text") or response.get("reply") or "",
+                "backend": "governed_pa",
+                "delivery_state": "completed" if response.get("ok", True) else "governed_read_failed",
+                "timing": {"request_id": body.get("request_id"), "lane": "governed_pa_direct"},
+                "direct_governed_read": True,
+            }
+            from api.governed_presentation import attach_presentation_fields
+
+            attach_presentation_fields(light, response)
+            for _k in (
+                "correlation_id",
+                "transport",
+                "delivery_presentation",
+                "native_plan_provenance",
+                "governed_handoff_request_id",
+                "owner_request_verbatim",
+                "weather_parameters",
+                "weather_briefing",
+                "radar_view_model",
+                "map_view_model",
+            ):
+                if _k in response and response[_k] is not None:
+                    light[_k] = response[_k]
+            if not response.get("ok", True):
+                light["error"] = response.get("error") or "governed_read_failed"
+            return _return_biggy_fast_voice_route(
+                handler,
+                s,
+                msg,
+                light,
+                server_speak=False,
+                personality=_fast_voice_default_personality(s),
+                pedal_owned=False,
+            )
         status = int(response.pop("_status", 200) or 200)
         if status >= 400 and recovery_cleared_for_start is not None:
             restore_err = _restore_cleared_recovery()
@@ -25795,9 +26271,21 @@ _PA_CONVERSATION_ACTIVE = set()
 
 
 def _try_pa_conversation(handler, session, body, text):
+    generation = getattr(session, "_home_generation", 0)
     from api.pa_conversation import route, intent, last_context
     if not _profiles_match(getattr(session, "profile", None), "biggy") or body.get("attachments"):
         return None
+    try:
+        from api import biggy_cursor_link
+        cursor_answer = biggy_cursor_link.resolve_pending(text)
+    except Exception:
+        logger.exception("Cursor handoff confirmation failed closed")
+        cursor_answer = None
+    if cursor_answer is not None:
+        # Rick's yes/no to a staged Cursor task: the server acts on his words, not the model.
+        _return_biggy_fast_voice_route(handler, session, text, cursor_answer, server_speak=False,
+                                       personality="biggy", home_generation=generation)
+        return True
     previous = last_context(getattr(session, "messages", []))
     if not intent(text) and not ((previous.get("choices") or previous.get("draft_choices")) and re.fullmatch(r"\s*(?:project\s+)?\d+\s*[.!]?\s*", text, re.I)):
         return None
@@ -25835,7 +26323,7 @@ def _try_pa_conversation(handler, session, body, text):
             bad(handler, "Another response started while sources loaded; retry after it finishes", 409)
             return True
         routed["pa_local_voice"] = _chat_body_biggy_local_voice(body)
-        _return_biggy_fast_voice_route(handler, session, text, routed, server_speak=False, personality="argus")
+        _return_biggy_fast_voice_route(handler, session, text, routed, server_speak=False, personality="argus", home_generation=generation)
         return True
     finally:
         with LOCK:
@@ -25868,21 +26356,30 @@ def _try_named_document(handler, session, body, prompt):
     result["ask_jarvis_hard_bind"] = True  # Pedal suppresses duplicate local speech.
     if result.pop("current_turn", False):
         from api.argus_route import queue_argus_smedley_tts, austin_voice_id, argus_voice_id
-        if ack.get("queued"):
-            gate = wait_ack_playback_complete(result["correlation_id"], timeout_s=15)
-            if not gate.get("ok"):
-                result["tts_final_queued"] = False
-                j(handler, result)
-                return True
         voice = argus_voice_id() if specialist == "argus" else austin_voice_id()
         result["tts_voice_id"] = voice
-        try:
-            queued = queue_argus_smedley_tts(result["spoken_reply"], voice_id=voice,
-                correlation_id=result["correlation_id"], delay_s=0.0)
-            result["tts_final_queued"] = bool(queued.get("queued"))
-        except Exception:
-            logger.exception("Document speech failed after text was saved")
-            result["tts_final_queued"] = False
+        result["tts_final_queued"] = False
+        result["tts_final_state"] = "waiting_for_ack" if ack.get("queued") else "pending"
+        def finish_document_speech():
+            if ack.get("queued"):
+                gate = wait_ack_playback_complete(result["correlation_id"], timeout_s=15)
+                if not gate.get("ok"):
+                    return
+            def still_current():
+                latest = next((m for m in reversed(session.messages) if m.get("role") == "user"), {})
+                return (getattr(session, "_home_generation", 0) == result["home_generation"]
+                        and latest.get("_correlation_id") == result["correlation_id"])
+            if not still_current():
+                return
+            try:
+                queue_argus_smedley_tts(result["spoken_reply"], voice_id=voice,
+                    correlation_id=result["correlation_id"], delay_s=0.0, still_current=still_current)
+            except Exception:
+                logger.exception("Document speech failed after text was saved")
+        # The ready document must not wait for acknowledgement playback.
+        threading.Thread(target=finish_document_speech, daemon=True,
+                         name="document-speech-" + result["correlation_id"][:8]).start()
+
     j(handler, result)
     return True
 
@@ -25890,6 +26387,7 @@ def _try_named_document(handler, session, body, prompt):
 def _stream_biggy_story(handler, session, prompt, personality):
     """Opt-in pedal transport: one generation, incremental text, one saved final."""
     from api.biggy_voice_route import request_fast_voice_reply
+    generation = getattr(session, "_home_generation", 0)
     handler.send_response(200)
     handler.send_header("Content-Type", "application/x-ndjson")
     handler.send_header("Cache-Control", "no-store")
@@ -25904,6 +26402,8 @@ def _stream_biggy_story(handler, session, prompt, personality):
 
     def delta(text):
         nonlocal sequence
+        if getattr(session, "_home_generation", 0) != generation:
+            raise ConnectionResetError("Home dismissed this story")
         emit({"type": "delta", "seq": sequence, "text": text})
         sequence += 1
 
@@ -25917,7 +26417,7 @@ def _stream_biggy_story(handler, session, prompt, personality):
         result = request_fast_voice_reply(prompt, history=getattr(session, "messages", None),
             personality=personality, system_context=_argus_session_context(session, prompt, personality), on_delta=delta)
         _return_biggy_fast_voice_route(handler, session, prompt, result,
-            personality=personality, respond=finish)
+            personality=personality, respond=finish, home_generation=generation)
     except (BrokenPipeError, ConnectionResetError):
         logger.info("Story client disconnected; no replay or fallback")
     except Exception:
@@ -25961,13 +26461,43 @@ def _handle_voice_playback_timing(handler, body):
 
 
 def _return_biggy_fast_voice_route(
-    handler, s, msg, routed, *, server_speak=False, personality="biggy", respond=None
+    handler, s, msg, routed, *, server_speak=False, personality="biggy", respond=None, home_generation=None,
+    pedal_owned=True,
 ):
     """Persist one V6 light-lane voice turn and assign one explicit TTS owner."""
     send = respond or j
+    if home_generation is not None and getattr(s, "_home_generation", 0) != home_generation:
+        return send(handler, {"session_id": s.session_id, "status": "cancelled",
+                              "reply": "", "spoken_text": "", "tts_server_handled": True})
+    delivery_state = (routed or {}).get("delivery_state", "completed")
+    if delivery_state != "completed":
+        # No assistant/history success or TTS is recorded for an uncertain turn.
+        return send(handler, {"session_id": s.session_id,
+            "status": delivery_state, "error": routed.get("reply", ""), "reply": routed.get("reply", ""),
+            "answer": routed.get("reply", ""), "spoken_text": "",
+            "tts_server_handled": True, "tts_owner": "", "backend": "gpt",
+            "delivery_state": delivery_state, "voice_timing": routed.get("timing", {})}, status=409)
     reply = str((routed or {}).get("reply") or "").strip()
     if not reply:
         return send(handler, {"error": "V6 light voice route returned an empty response"}, status=502)
+    request_id = (routed.get("timing") or {}).get("request_id")
+    def acknowledge_gpt_history():
+        if routed.get("backend") == "gpt" and request_id:
+            from api.biggy_gpt import acknowledge_history
+            acknowledge_history(request_id)
+    if routed.get("backend") == "gpt" and request_id:
+        prior = next((row for row in getattr(s, "messages", [])
+                      if isinstance(row, dict) and row.get("role") == "assistant"
+                      and (row.get("voice_timing") or {}).get("request_id") == request_id), None)
+        if prior is not None:
+            if prior.get("content") != reply:
+                return send(handler, {"error": "GPT receipt conflicts with saved history", "status": "delivery_uncertain"}, status=409)
+            acknowledge_gpt_history()
+            # A recovered/duplicate receipt never persists or speaks a second copy.
+            return send(handler, {"session_id": s.session_id, "answer": reply, "reply": reply,
+                "biggy_fast_voice_route": True, "backend": "gpt", "delivery_state": "completed",
+                "status": "done", "tts_server_handled": True, "tts_owner": "", "spoken_text": "",
+                "duplicate_receipt": True, "session": s.compact() | {"messages": s.messages}})
     now_ts = int(time.time())
     if not isinstance(getattr(s, "messages", None), list):
         s.messages = []
@@ -25992,7 +26522,7 @@ def _return_biggy_fast_voice_route(
     else:
         s.messages.append({"role": "user", "content": msg, "timestamp": now_ts})
 
-    tts_owner = "server_austin" if server_speak else "biggy_pedal_austin"
+    tts_owner = "server_austin" if server_speak else ("biggy_pedal_austin" if pedal_owned else "")
     assistant_row = {
         "role": "assistant",
         "content": reply,
@@ -26000,11 +26530,16 @@ def _return_biggy_fast_voice_route(
         "assistant_identity": personality,
         "biggy_fast_voice_route": True,
         "voice_model": str((routed or {}).get("model") or ""),
+        "backend": routed.get("backend", "local"),
+        "delivery_state": delivery_state,
         "story_response": bool((routed or {}).get("story")),
         "tts_owner": tts_owner,
         "voice_personality": personality,
         "voice_timing": (routed or {}).get("timing") or {},
     }
+    from api.governed_presentation import attach_presentation_fields
+
+    attach_presentation_fields(assistant_row, routed or {})
     if "pa_context" in routed:
         assistant_row["pa_context"] = routed["pa_context"]
         assistant_row["spoken_text"] = routed.get("spoken_text", "")
@@ -26020,6 +26555,7 @@ def _return_biggy_fast_voice_route(
         if not getattr(s, "title", None) or str(s.title).strip() in ("", "Untitled", "New chat"):
             s.title = (str(msg)[:64] or "Biggy").strip()
         s.save()
+        acknowledge_gpt_history()
     except Exception:
         logger.exception("failed to persist Biggy V6 light voice turn for %s", getattr(s, "session_id", None))
         return send(handler, {"error": "failed to persist V6 light voice turn"}, status=500)
@@ -26041,6 +26577,8 @@ def _return_biggy_fast_voice_route(
             "pa_conversation": "pa_context" in routed,
             "biggy_fast_voice_route": True,
             "voice_model": str((routed or {}).get("model") or ""),
+            "backend": routed.get("backend", "local"),
+            "delivery_state": delivery_state,
             "story_response": bool((routed or {}).get("story")),
             "provider_calls": routed.get("provider_calls", 1),
             "voice_timing": (routed or {}).get("timing") or {},
@@ -26048,6 +26586,21 @@ def _return_biggy_fast_voice_route(
             "tts_owner": tts_owner,
             "voice_personality": personality,
             "status": "done",
+            **{
+                k: routed[k]
+                for k in (
+                    "radar_view_model",
+                    "map_view_model",
+                    "weather_briefing",
+                    "delivery_presentation",
+                    "governed_handoff_request_id",
+                    "_correlation_id",
+                    "calendar_evidence",
+                    "native_plan_provenance",
+                    "execution_backend",
+                )
+                if isinstance(routed, dict) and k in routed and routed[k] is not None
+            },
             "session": s.compact() | {"messages": s.messages},
         },
     )
@@ -26320,6 +26873,31 @@ def _run_argus_with_transport_fallback(
         return enforce_route_contract(objective, result, plan_trip=planner)
 
     requires_map = _requires_map_model(objective)
+
+    def _gulf_storm_direct_if_governed():
+        from api.native_gpt_entry import is_explicit_deterministic_weather_ui
+        from api.argus_storm_report import build_gulf_storm_pa_response
+        from api.governed_presentation import native_governed_storm_pa_response
+
+        if is_explicit_deterministic_weather_ui(objective):
+            return build_gulf_storm_pa_response(
+                objective,
+                correlation_id=correlation_id,
+                session_id=session_id,
+                request_started=time.monotonic(),
+            )
+        native_storm = native_governed_storm_pa_response(
+            session_id,
+            objective,
+            correlation_id=correlation_id,
+            request_started=time.monotonic(),
+        )
+        return native_storm
+
+    storm_direct = _gulf_storm_direct_if_governed()
+    if storm_direct is not None:
+        return storm_direct
+
     if not pa_core_enabled:
         return _enforce_map_contract(try_briefing(
             objective,
@@ -26367,7 +26945,7 @@ def _run_argus_with_transport_fallback(
     return _enforce_map_contract(fallback)
 
 
-def _handle_argus_sync_hard_bind(handler, s, objective: str):
+def _handle_argus_sync_hard_bind(handler, s, objective: str, owner_text: str = "", ack_text: str | None = None):
     """PTT/sync ``/api/chat`` Ask Jarvis hard-bind (blocks until Jarvis + TTS done).
 
     Pedal posts wrapped ``message`` plus raw ``display_message``. Always bind on the
@@ -26393,6 +26971,7 @@ def _handle_argus_sync_hard_bind(handler, s, objective: str):
     if not objective:
         return bad(handler, "empty ask-jarvis objective", 400)
 
+    home_generation = getattr(s, "_home_generation", 0)
     ingress_ts = time.time()
     corr = mint_correlation_id()
     tpath = timing_path_for(corr)
@@ -26424,20 +27003,20 @@ def _handle_argus_sync_hard_bind(handler, s, objective: str):
 
     tts_ack = {"queued": False}
     try:
-        tts_ack = queue_biggy_austin_ack(correlation_id=corr, timing_path=tpath)
+        tts_ack = queue_biggy_austin_ack(correlation_id=corr, timing_path=tpath, spoken_text=ack_text)
     except Exception:
         logger.exception("ask_jarvis sync Austin ack queue failed")
         tts_ack = {"queued": False, "reason": "exception"}
 
     now_ts = int(time.time())
-    pending_text = pending_visual_text()
+    pending_text = ack_text or pending_visual_text()
     if not isinstance(getattr(s, "messages", None), list):
         s.messages = []
     s.messages.extend(
         [
             {
                 "role": "user",
-                "content": objective,
+                "content": str(owner_text or "").strip() or objective,
                 "timestamp": now_ts,
                 "_ask_argus": True,
                 "_ask_jarvis": True,
@@ -26458,7 +27037,7 @@ def _handle_argus_sync_hard_bind(handler, s, objective: str):
                 "tts_voice_id": austin_voice_id(),
                 "tts_voice_profile": "biggy_austin_ack",
                 "_correlation_id": corr,
-                "_ack_spoken_text": ack_spoken_text(),
+                "_ack_spoken_text": ack_text or ack_spoken_text(),
                 "_tts_ack_server_queued": bool(tts_ack.get("queued")),
             },
         ]
@@ -26551,6 +27130,9 @@ def _handle_argus_sync_hard_bind(handler, s, objective: str):
         "weather_briefing": ask_jarvis.get("weather_briefing")
         if isinstance(ask_jarvis.get("weather_briefing"), dict)
         else None,
+        "radar_view_model": ask_jarvis.get("radar_view_model")
+        if isinstance(ask_jarvis.get("radar_view_model"), dict)
+        else None,
         "calendar_evidence": ask_jarvis.get("calendar_evidence")
         if isinstance(ask_jarvis.get("calendar_evidence"), dict)
         else None,
@@ -26616,6 +27198,7 @@ def _handle_argus_sync_hard_bind(handler, s, objective: str):
                 correlation_id=corr,
                 timing_path=tpath,
                 delay_s=0.0,
+                still_current=lambda: getattr(s, "_home_generation", 0) == home_generation,
             )
         except Exception:
             logger.exception("ask_jarvis sync final JM TTS failed")
@@ -26812,13 +27395,30 @@ def _handle_jarvis_ii_pa_weather(handler, body):
     try:
         from api.biggy_pa_sources import weather_snapshot
 
-        result = weather_snapshot(str(body.get("zip") or body.get("postal_code") or "32444"))
+        from api.pa_core_weather_location import pa_weather_zip_from_request_body
+
+        zip_code = pa_weather_zip_from_request_body(body)
+        result = weather_snapshot(zip_code)
         return j(handler, result, status=200 if result.get("ok") else 502)
     except ValueError as exc:
         return j(handler, {"ok": False, "error": str(exc)}, status=400)
     except Exception as exc:
         logger.exception("Jarvis II PA weather adapter failed")
         return j(handler, {"ok": False, "error": type(exc).__name__}, status=502)
+
+
+def _handle_jarvis_ii_pa_football(handler, body):
+    """Return HAL's scheduled-game facts (opponent, date, venue, city) to the governed PA workflow."""
+    if not _jarvis_ii_authenticated(handler):
+        logger.warning("Jarvis II PA football rejected auth")
+        return j(handler, {"ok": False, "error": "authenticated Biggy ingress required"}, status=401)
+    try:
+        from api.biggy_pa_sources import football_feed
+
+        return j(handler, football_feed(), status=200)
+    except Exception:
+        logger.exception("Jarvis II PA football adapter failed")
+        return j(handler, {"schema": "biggy.pa.football.v1", "state": "error", "games": [], "error": "football feed unavailable"}, status=200)
 
 
 def _handle_jarvis_ii_pa_calendar(handler, body):
@@ -26834,10 +27434,17 @@ def _handle_jarvis_ii_pa_calendar(handler, body):
         return j(handler, {"ok": False, "error": "authenticated Biggy ingress required"}, status=401)
 
     from api.core_trip_tools import calendar_evidence
-    return j(handler, calendar_evidence(
-        str(body.get("time_min") or body.get("start") or "").strip(),
-        str(body.get("time_max") or body.get("end") or "").strip(),
-    ))
+
+    window = body.get("calendar_window") if isinstance(body.get("calendar_window"), dict) else None
+    return j(
+        handler,
+        calendar_evidence(
+            str(body.get("time_min") or body.get("start") or "").strip(),
+            str(body.get("time_max") or body.get("end") or "").strip(),
+            calendar_window=window,
+            native_agenda=bool(body.get("native_agenda")),
+        ),
+    )
 
 
 def _handle_jarvis_ii_pa_place_resolve(handler, body):
@@ -26916,6 +27523,7 @@ def _handle_chat_sync(handler, body):
     if _session_is_subagent_view_only(str(body.get("session_id") or "")):
         return bad(handler, "Subagent sessions are view-only and cannot be written from WebUI", 400)
     s = get_session(body["session_id"])
+    home_generation = getattr(s, "_home_generation", 0)
     msg = _normalize_biggy_wake_name(str(body.get("message", ""))).strip()
     if not msg:
         return j(handler, {"error": "empty message"}, status=400)
@@ -27042,6 +27650,7 @@ def _handle_chat_sync(handler, body):
                     correlation_id=corr,
                     timing_path=tpath,
                     delay_s=0.0,
+                    still_current=lambda: getattr(s, "_home_generation", 0) == home_generation,
                 )
             except Exception:
                 logger.exception("synchronous document-route Alistar TTS queue failed")
@@ -27107,9 +27716,105 @@ def _handle_chat_sync(handler, body):
             if explicit_objective
             else _argus_travel_followup_objective(s, display_msg)
         )
-        if explicit_objective or _jarvis_followup_objective:
+        from api.native_gpt_entry import should_defer_argus_hard_bind
+
+        if (explicit_objective or _jarvis_followup_objective) and not should_defer_argus_hard_bind(s, display_msg, body=body):
             ask_objective = display_msg if explicit_objective else _jarvis_followup_objective
             return _handle_argus_sync_hard_bind(handler, s, ask_objective)
+        if has_display_message and _profiles_match(getattr(s, "profile", None), "biggy"):
+            try:
+                from api.biggy_voice_route import (
+                    LOOKUP_ACK,
+                    argus_escalation_objective,
+                    is_governed_weather_or_storm_request,
+                    is_web_lookup,
+                )
+                web_lookup = is_web_lookup(display_msg) or is_governed_weather_or_storm_request(display_msg)
+            except Exception:
+                logger.exception("Biggy web-lookup gate failed closed")
+                web_lookup = False
+            if web_lookup and not should_defer_argus_hard_bind(s, display_msg, body=body):
+                return _handle_argus_sync_hard_bind(
+                    handler, s, argus_escalation_objective(display_msg, display_msg),
+                    owner_text=display_msg, ack_text=LOOKUP_ACK)
+    try:
+        from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
+        from api.biggy_voice_route import request_fast_voice_reply, resolve_fast_voice_personality
+        from api.native_gpt_entry import execute_sync_composer_gpt_primary_turn
+
+        voice_personality = resolve_fast_voice_personality(
+            display_msg,
+            default=_fast_voice_default_personality(s),
+        )
+        generation = getattr(s, "_home_generation", 0)
+        sync_turn = execute_sync_composer_gpt_primary_turn(
+            s,
+            display_msg,
+            body,
+            request_id=body.get("request_id"),
+            system_context=_argus_session_context(s, display_msg, voice_personality),
+            voice_personality=voice_personality,
+            request_fast_voice_reply=request_fast_voice_reply,
+            record_pending_gpt_handoff=record_pending_gpt_handoff,
+        )
+        if sync_turn.get("status") == "completed":
+            return _return_biggy_fast_voice_route(
+                handler,
+                s,
+                display_msg,
+                sync_turn["routed"],
+                server_speak=_chat_body_biggy_local_voice(body),
+                personality=voice_personality,
+                home_generation=generation,
+            )
+        if sync_turn.get("status") in {"governed_completed", "provider_unavailable_fallback"}:
+            return _return_biggy_fast_voice_route(
+                handler,
+                s,
+                display_msg,
+                sync_turn["routed"],
+                server_speak=_chat_body_biggy_local_voice(body),
+                personality=voice_personality,
+                home_generation=generation,
+            )
+        if sync_turn.get("status") == "governed_failed":
+            governed = sync_turn.get("routed") or {}
+            return j(
+                handler,
+                {
+                    "session_id": s.session_id,
+                    "error": governed.get("error") or "governed_handoff_failed",
+                    "status": governed.get("status") or "governed_handoff_blocked",
+                    "backend": "gpt",
+                },
+                status=409,
+            )
+        if sync_turn.get("status") == "routing_error":
+            from api.workspace_discussion import workspace_routing_error_body
+
+            return j(
+                handler,
+                workspace_routing_error_body(
+                    sync_turn.get("routed") or {},
+                    session_id=s.session_id,
+                    request_id=body.get("request_id"),
+                ),
+                status=409,
+            )
+    except Exception:
+        logger.exception("sync GPT-primary composer entry failed closed")
+        return j(
+            handler,
+            {
+                "session_id": s.session_id,
+                "error": "GPT-primary composer entry failed before completion",
+                "status": "gpt_routing_error",
+                "backend": "gpt",
+                "request_id": body.get("request_id"),
+            },
+            status=409,
+        )
+
     # Biggy voice defaults to the V6 light lane. Do not infer a heavy route
     # from words such as map, calendar, document, or story: only an explicit
     # Argus or Smedley invocation bypasses this gate.
@@ -27133,21 +27838,68 @@ def _handle_chat_sync(handler, body):
             from api.biggy_voice_route import is_story_request
             if body.get("stream_story") is True and is_story_request(display_msg) and not _chat_body_biggy_local_voice(body):
                 return _stream_biggy_story(handler, s, display_msg, voice_personality)
+            generation = getattr(s, "_home_generation", 0)
             light = _argus_saved_status(s, display_msg, voice_personality) or request_fast_voice_reply(
                 display_msg,
                 history=getattr(s, "messages", None),
                 personality=voice_personality,
                 system_context=_argus_session_context(s, display_msg, voice_personality),
+                conversation_request_id=body.get("request_id"),
+                conversation_scope=f"{getattr(s, 'profile', 'default')}:{getattr(s, 'session_id', '')}",
+                structured_native_governed_plan=True,
             )
-            return _return_biggy_fast_voice_route(
-                handler,
-                s,
-                display_msg,
-                light,
-                server_speak=_chat_body_biggy_local_voice(body),
-                personality=voice_personality,
-            )
+            if light.get("agent_handoff"):
+                from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
+                from api.native_gpt_entry import complete_sync_governed_handoff
+
+                lt = light.get("timing") if isinstance(light.get("timing"), dict) else {}
+                record_pending_gpt_handoff(
+                    s,
+                    request_id=str(lt.get("request_id") or body.get("request_id") or ""),
+                    conversation_scope=f"{getattr(s, 'profile', 'default')}:{getattr(s, 'session_id', '')}",
+                    user_message=display_msg,
+                    delivery_state=str(light.get("delivery_state") or "completed"),
+                    gpt_fallback_reason=lt.get("gpt_fallback_reason"),
+                )
+                governed = complete_sync_governed_handoff(
+                    s,
+                    display_msg,
+                    request_id=body.get("request_id"),
+                )
+                if governed.get("ok"):
+                    return _return_biggy_fast_voice_route(
+                        handler,
+                        s,
+                        display_msg,
+                        governed,
+                        server_speak=_chat_body_biggy_local_voice(body),
+                        personality=voice_personality,
+                        home_generation=generation,
+                    )
+                return j(
+                    handler,
+                    {
+                        "session_id": s.session_id,
+                        "error": governed.get("error") or "governed_handoff_failed",
+                        "status": governed.get("status") or "governed_handoff_blocked",
+                        "backend": "gpt",
+                    },
+                    status=409,
+                )
+            if not light.get("agent_handoff"):
+                return _return_biggy_fast_voice_route(
+                    handler,
+                    s,
+                    display_msg,
+                    light,
+                    server_speak=_chat_body_biggy_local_voice(body),
+                    personality=voice_personality,
+                    home_generation=generation,
+                )
     except Exception:
+        if isinstance(locals().get("light"), dict) and light.get("backend") == "gpt":
+            return j(handler, {"error": "GPT reply delivery needs reconciliation; no second backend was dispatched.",
+                               "status": "delivery_uncertain", "backend": "gpt"}, status=409)
         # A local light-model outage must not eat the owner's turn. The normal
         # coordinator lane remains a slower but functional fallback.
         logger.exception("Biggy V6 light voice route failed; falling back to coordinator chat")
@@ -27305,6 +28057,7 @@ def _handle_chat_sync(handler, body):
         os.environ["HERMES_SESSION_KEY"] = s.session_id
     try:
         AIAgent = require_ai_agent_class()
+        from api.biggy_pa_tools import with_pa_toolset
 
         with CHAT_LOCK:
             from api.config import (
@@ -27400,7 +28153,7 @@ def _handle_chat_sync(handler, body):
                 # does not inject CLI-specific terminal/output guidance.
                 platform="webui",
                 quiet_mode=True,
-                enabled_toolsets=_resolve_cli_toolsets(),
+                enabled_toolsets=with_pa_toolset(_resolve_cli_toolsets(), s),
                 session_id=s.session_id,
             )
             # reasoning_config / max_tokens have been AIAgent params for several
@@ -27414,6 +28167,8 @@ def _handle_chat_sync(handler, body):
             if _max_tokens_override is not None and "max_tokens" in _agent_params:
                 _agent_kwargs["max_tokens"] = _max_tokens_override
             agent = AIAgent(**_agent_kwargs)
+            from api import biggy_sync_progress
+            biggy_sync_progress.attach(agent, s.session_id)
             from api.streaming import (
                 _WEBUI_PROGRESS_PROMPT,
                 _assign_stable_message_ids,
@@ -27472,6 +28227,8 @@ def _handle_chat_sync(handler, body):
         )
         return j(handler, {"error": "client disconnected"}, status=499)
     finally:
+        from api import biggy_sync_progress
+        biggy_sync_progress.finish(s.session_id)
         with _ENV_LOCK:
             if old_cwd is None:
                 os.environ.pop("TERMINAL_CWD", None)

@@ -1,0 +1,118 @@
+{
+  "source_basename": "WB3339-015  Device Location, Item 131 - Gradebin Stacker #1 (2 of ).pdf",
+  "source_sha256": "4c586d94b3562c2a574bdf4cb6f6ac115e7169f647a35093dc7208216027b324",
+  "prefer_embedded": true,
+  "image_object_count": 2,
+  "structure_verified_count": 2,
+  "skipped": [],
+  "candidates": [
+    {
+      "image_index": 1,
+      "px_size": [
+        3557,
+        3032
+      ],
+      "source_bbox_pdf": [
+        137.239990234375,
+        29.799999237060547,
+        777.5599975585938,
+        575.5599975585938
+      ],
+      "placement_matrix": [
+        640.3200073242188,
+        0.0,
+        0.0,
+        545.760009765625,
+        137.239990234375,
+        29.799999237060547
+      ],
+      "image_metadata": {
+        "width": 3557,
+        "height": 3032,
+        "horizontal_dpi": 399.9625244140625,
+        "vertical_dpi": 400.0,
+        "bits_per_pixel": 1,
+        "colorspace": 10,
+        "marked_content_id": -1
+      },
+      "image_sha256": "e71799d2dbeac7fc41216ec15e4b76088e7a57f3d4a31261cc599d64018d3b12",
+      "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-015/embedded_table_rasters/source/page-001-img-001-source.png",
+      "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-015/embedded_table_rasters/oriented/page-001-img-001-rot270cw-pad16.png",
+      "rotate_cw_deg": 270,
+      "oriented_size": [
+        3064,
+        3589
+      ],
+      "structure_verified": true,
+      "tables": [
+        {
+          "table_id": "p1-img1-p1-t0",
+          "bbox": [
+            16,
+            16,
+            3046,
+            3571
+          ],
+          "row_count": 42,
+          "col_count": 9,
+          "embedded_image_index": 1
+        }
+      ],
+      "cell_count": 275
+    },
+    {
+      "image_index": 0,
+      "px_size": [
+        2908,
+        3422
+      ],
+      "source_bbox_pdf": [
+        254.1199951171875,
+        577.47998046875,
+        777.5599975585938,
+        1193.43994140625
+      ],
+      "placement_matrix": [
+        523.4400024414062,
+        0.0,
+        0.0,
+        615.9599609375,
+        254.1199951171875,
+        577.47998046875
+      ],
+      "image_metadata": {
+        "width": 2908,
+        "height": 3422,
+        "horizontal_dpi": 400.0,
+        "vertical_dpi": 400.0000305175781,
+        "bits_per_pixel": 1,
+        "colorspace": 10,
+        "marked_content_id": -1
+      },
+      "image_sha256": "e7989852bb5dd0aa1ad54c746a47daf25613a04281318f8537946100d35a6a17",
+      "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-015/embedded_table_rasters/source/page-001-img-000-source.png",
+      "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-015/embedded_table_rasters/oriented/page-001-img-000-rot270cw-pad16.png",
+      "rotate_cw_deg": 270,
+      "oriented_size": [
+        3454,
+        2940
+      ],
+      "structure_verified": true,
+      "tables": [
+        {
+          "table_id": "p1-img0-p1-t0",
+          "bbox": [
+            16,
+            16,
+            3436,
+            2922
+          ],
+          "row_count": 46,
+          "col_count": 9,
+          "embedded_image_index": 0
+        }
+      ],
+      "cell_count": 335
+    }
+  ]
+}

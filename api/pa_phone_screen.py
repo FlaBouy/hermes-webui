@@ -53,16 +53,9 @@ def dimensions(device):
 
 
 def screenshot(device):
-    from api.pa_phone_preview import capture
-    try:
-        width, height = dimensions(device)
-        data = capture(device, width, height)
-        if dimensions(device) != (width, height):
-            raise ValueError('Display changed during preview capture.')
-        # Pointer coordinates remain in native display pixels, not preview pixels.
-        return data, width, height
-    except (ValueError, OSError, subprocess.TimeoutExpired):
-        return native_screenshot(device)
+    # The native PNG owns orientation and dimensions. A fixed-size screenrecord
+    # preview can letterbox a rotated display inside its previous portrait size.
+    return native_screenshot(device)
 
 
 def coordinate(value, size):

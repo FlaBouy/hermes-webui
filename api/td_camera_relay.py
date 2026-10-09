@@ -1,13 +1,8 @@
-"""Hermes same-origin proxy to the existing ThunderDome→Smedley camera service.
+"""Hermes same-origin camera lease + snapshot poll.
 
-Upstream (verified transport, not owned by this module):
-  http://127.0.0.1:18765  (Smedley loopback reverse-SSH from ThunderDome)
-  Bearer token from ~/.config/td-camera/token (server-side only; never URL/logs)
-  GET /health     — no camera open
-  GET /snapshot.jpg — 640x480 JPEG (opens camera on demand)
-  GET /stream.mjpg — ~5 fps multipart (unused; snapshot-poll preferred)
-
-GUI auth + CSRF-gated view leases: page-load health cannot activate the camera.
+Production source is the Smedley-local OBSBOT USB device (AVFoundation).
+Health does not open the camera. Frames open only after an authorized view lease.
+Tests may inject a fetch/upstream override; that path is not a C920 fallback.
 Virtual backdrop is viewer-side only; transport stays raw.
 """
 
@@ -27,35 +22,32 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from api import local_obsbot
+
 logger = logging.getLogger(__name__)
 
 UPSTREAM_BASE = "http://127.0.0.1:18765"
 TOKEN_PATH = Path.home() / ".config" / "td-camera" / "token"
-MAX_JPEG_BYTES = 180_000
-MAX_WIDTH = 640
-MAX_HEIGHT = 480
+MAX_JPEG_BYTES = 1_200_000
+MAX_WIDTH = 1920
+MAX_HEIGHT = 1080
 MIN_FRAME_INTERVAL_SEC = 0.18  # ~5 fps ceiling aligned with native service
 VIEW_LEASE_TTL_SEC = 45.0
 UPSTREAM_TIMEOUT_SEC = 8.0
 MAX_UPSTREAM_SNAPSHOT_INFLIGHT = 2
 MAX_LEASES_PER_OWNER = 4
-SOURCE_DEVICE = "Logitech HD Pro Webcam C920"
-SOURCE_HOST = "thunderdome"
-ASSOCIATION_LABEL = (
-    "ThunderDome · Logitech C920 (verified native transport via Smedley loopback :18765)"
-)
+SOURCE_DEVICE = local_obsbot.SOURCE_DEVICE
+SOURCE_HOST = local_obsbot.SOURCE_HOST
+ASSOCIATION_LABEL = local_obsbot.ASSOCIATION_LABEL
 VENDOR_REL = "static/td-camera/vendor/mediapipe-selfie-segmentation-0.1.1675465747"
-PRIVACY_NOTE = (
-    "Raw transport is private TD→Smedley→authorized Hermes viewer. "
-    "Virtual background affects display/output only, not the upstream feed."
-)
+PRIVACY_NOTE = local_obsbot.PRIVACY_NOTE
 # Same Hermes session cookie may Start multiple independent leases (tabs).
 # Stop(lease_id) ends only that lease — tab A cannot silently stop tab B.
 MULTI_VIEWER_POLICY = (
     "independent_view_leases_per_start; stop_by_lease_id_only; "
     "same_session_tabs_do_not_share_one_lease"
 )
-NATIVE_IDLE_RELEASE_SEC = 10
+NATIVE_IDLE_RELEASE_SEC = local_obsbot.IDLE_RELEASE_SEC
 
 _ROOT = Path(__file__).resolve().parents[1]
 _lock = threading.RLock()
@@ -105,6 +97,7 @@ def reset_for_tests() -> None:
         _upstream_override = None
         _fetch_override = None
         _upstream_inflight = 0
+    local_obsbot.reset_for_tests()
 
 
 def configure_for_tests(
@@ -112,11 +105,18 @@ def configure_for_tests(
     token: str | None = None,
     upstream: str | None = None,
     fetch=None,
+    capture=None,
 ) -> None:
     global _token_override, _upstream_override, _fetch_override
     _token_override = token
     _upstream_override = upstream
     _fetch_override = fetch
+    if capture is not None:
+        local_obsbot.configure_for_tests(capture=capture)
+
+
+def _use_test_upstream() -> bool:
+    return _fetch_override is not None or _upstream_override is not None
 
 
 def owner_key_from_session_cookie(cookie_value: str | None) -> str:
@@ -267,34 +267,53 @@ def _upstream_get(path: str) -> tuple[int, dict[str, str], bytes]:
 
 
 def fetch_health(*, cache_sec: float = 2.0) -> dict[str, Any]:
-    """Proxy upstream /health. Does not open the camera."""
+    """Report camera presence. Does not open the camera."""
     global _last_health, _last_health_at
     with _lock:
         now = time.monotonic()
         if _last_health is not None and now - _last_health_at < cache_sec:
             return dict(_last_health)
-    status, _headers, body = _upstream_get("/health")
-    if status != 200:
-        raise RelayError("upstream_health_failed", 502 if status >= 500 else status)
-    try:
-        payload = json.loads(body.decode("utf-8"))
-    except Exception as exc:
-        raise RelayError("upstream_health_invalid", 502) from exc
-    if not isinstance(payload, dict):
-        raise RelayError("upstream_health_invalid", 502)
-    out = {
-        "status": payload.get("status") or "ok",
-        "source": payload.get("source") or SOURCE_DEVICE,
-        "camera_active": bool(payload.get("camera_active")),
-        "tunnel_process_running": bool(payload.get("tunnel_process_running")),
-        "host": SOURCE_HOST,
-        "device": SOURCE_DEVICE,
-        "association": ASSOCIATION_LABEL,
-        "privacy_note": PRIVACY_NOTE,
-        "native_idle_release_sec": NATIVE_IDLE_RELEASE_SEC,
-        # Transport health is separate from viewer segmentation readiness.
-        "segmentation": vendor_ready(),
-    }
+    if _use_test_upstream():
+        status, _headers, body = _upstream_get("/health")
+        if status != 200:
+            raise RelayError("upstream_health_failed", 502 if status >= 500 else status)
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except Exception as exc:
+            raise RelayError("upstream_health_invalid", 502) from exc
+        if not isinstance(payload, dict):
+            raise RelayError("upstream_health_invalid", 502)
+        out = {
+            "status": payload.get("status") or "ok",
+            "source": payload.get("source") or SOURCE_DEVICE,
+            "camera_active": bool(payload.get("camera_active")),
+            "tunnel_process_running": bool(payload.get("tunnel_process_running")),
+            "host": SOURCE_HOST,
+            "device": SOURCE_DEVICE,
+            "association": ASSOCIATION_LABEL,
+            "privacy_note": PRIVACY_NOTE,
+            "native_idle_release_sec": NATIVE_IDLE_RELEASE_SEC,
+            "transport": "test_upstream",
+            # Transport health is separate from viewer segmentation readiness.
+            "segmentation": vendor_ready(),
+        }
+    else:
+        payload = local_obsbot.health(cache_sec=0)
+        out = {
+            "status": payload.get("status") or "ok",
+            "source": payload.get("source") or SOURCE_DEVICE,
+            "camera_active": bool(payload.get("camera_active")),
+            "tunnel_process_running": False,
+            "host": SOURCE_HOST,
+            "device": SOURCE_DEVICE,
+            "association": ASSOCIATION_LABEL,
+            "privacy_note": PRIVACY_NOTE,
+            "native_idle_release_sec": NATIVE_IDLE_RELEASE_SEC,
+            "transport": payload.get("transport") or "local_avfoundation",
+            "unique_id": payload.get("unique_id") or "",
+            "present": bool(payload.get("present")),
+            "segmentation": vendor_ready(),
+        }
     with _lock:
         _last_health = dict(out)
         _last_health_at = time.monotonic()
@@ -342,13 +361,17 @@ def stop_view(owner_key: str, lease_id: str | None = None) -> dict[str, Any]:
         if lease.owner_key != owner_key:
             raise RelayError("lease_owner_mismatch", 403)
         del _leases[lease_id]
+        remaining = len(_leases)
+    if remaining == 0 and not _use_test_upstream():
+        local_obsbot.release_if_idle(idle_sec=0)
+    with _lock:
         return {
             "ok": True,
             "stopped": True,
             "native_idle_release_sec": NATIVE_IDLE_RELEASE_SEC,
             "note": (
-                "Hermes stopped polling for this lease; native TD camera releases ~"
-                f"{NATIVE_IDLE_RELEASE_SEC}s after last frame request (no explicit stop API)."
+                "Hermes stopped polling for this lease; local OBSBOT releases ~"
+                f"{NATIVE_IDLE_RELEASE_SEC}s after the last frame request."
             ),
         }
 
@@ -381,6 +404,7 @@ def status(*, viewer_owner_key: str | None = None) -> dict[str, Any]:
             "multi_viewer_policy": MULTI_VIEWER_POLICY,
             "source_host": SOURCE_HOST,
             "source_device": SOURCE_DEVICE,
+            "transport": "test_upstream" if _use_test_upstream() else "local_avfoundation",
             "native_idle_release_sec": NATIVE_IDLE_RELEASE_SEC,
             "bounds": {
                 "max_jpeg_bytes": MAX_JPEG_BYTES,
@@ -399,9 +423,9 @@ def status(*, viewer_owner_key: str | None = None) -> dict[str, Any]:
 
 
 def fetch_snapshot_for_viewer(owner_key: str, lease_id: str) -> tuple[bytes, dict[str, str]]:
-    """Fetch one upstream snapshot. Requires active view lease. Activates camera.
+    """Fetch one snapshot. Requires active view lease. Activates the camera.
 
-    Rate/inflight reserved under lock before upstream I/O. If the lease is stopped
+    Rate/inflight reserved under lock before capture I/O. If the lease is stopped
     or expires during the fetch, the JPEG is discarded and the lease is not renewed.
     """
     global _upstream_inflight
@@ -424,8 +448,19 @@ def fetch_snapshot_for_viewer(owner_key: str, lease_id: str) -> tuple[bytes, dic
         lease.reserved_until = now + MIN_FRAME_INTERVAL_SEC
         _upstream_inflight += 1
 
+    status_code = 200
+    body = b""
     try:
-        status_code, _headers, body = _upstream_get("/snapshot.jpg")
+        if _use_test_upstream():
+            status_code, _headers, body = _upstream_get("/snapshot.jpg")
+        else:
+            try:
+                body = local_obsbot.grab_jpeg()
+            except RuntimeError as exc:
+                code = str(exc)
+                if "missing" in code:
+                    raise RelayError("camera_unavailable", 503) from exc
+                raise RelayError("camera_unavailable", 503) from exc
     finally:
         with _lock:
             _upstream_inflight = max(0, _upstream_inflight - 1)
@@ -434,12 +469,20 @@ def fetch_snapshot_for_viewer(owner_key: str, lease_id: str) -> tuple[bytes, dic
                 lease.inflight = False
 
     # Lease may have been stopped while in flight — discard, do not renew.
+    release_capture = False
     with _lock:
         lease = _leases.get(lease_id)
         if not lease or lease.owner_key != owner_key or time.monotonic() >= lease.expires_at:
             if lease and time.monotonic() >= lease.expires_at:
                 del _leases[lease_id]
-            raise RelayError("view_lease_required", 403)
+            release_capture = len(_leases) == 0 and not _use_test_upstream()
+            orphan = True
+        else:
+            orphan = False
+    if orphan:
+        if release_capture:
+            local_obsbot.release_if_idle(idle_sec=0)
+        raise RelayError("view_lease_required", 403)
 
     if status_code == 401:
         raise RelayError("upstream_unauthorized", 502)
@@ -450,15 +493,23 @@ def fetch_snapshot_for_viewer(owner_key: str, lease_id: str) -> tuple[bytes, dic
 
     width, height = validate_jpeg_frame(body)
 
+    release_capture = False
     with _lock:
         lease = _leases.get(lease_id)
         if not lease or lease.owner_key != owner_key or time.monotonic() >= lease.expires_at:
             if lease and time.monotonic() >= lease.expires_at:
                 del _leases[lease_id]
-            raise RelayError("view_lease_required", 403)
-        now = time.monotonic()
-        lease.last_frame_at = now
-        lease.expires_at = now + VIEW_LEASE_TTL_SEC
+            release_capture = len(_leases) == 0 and not _use_test_upstream()
+            orphan = True
+        else:
+            orphan = False
+            now = time.monotonic()
+            lease.last_frame_at = now
+            lease.expires_at = now + VIEW_LEASE_TTL_SEC
+    if orphan:
+        if release_capture:
+            local_obsbot.release_if_idle(idle_sec=0)
+        raise RelayError("view_lease_required", 403)
 
     headers = {
         "Content-Type": "image/jpeg",
@@ -467,6 +518,7 @@ def fetch_snapshot_for_viewer(owner_key: str, lease_id: str) -> tuple[bytes, dic
         "X-TD-Camera-Device": SOURCE_DEVICE,
         "X-TD-Camera-Transport": "raw",
         "X-TD-Camera-Path": "snapshot_poll",
+        "X-TD-Camera-Backend": "test_upstream" if _use_test_upstream() else "local_obsbot",
         "X-TD-Camera-Width": str(width),
         "X-TD-Camera-Height": str(height),
     }

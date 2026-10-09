@@ -1,0 +1,19 @@
+{
+  "read_objective": "Read owner calendar events for today, October 8, 2026, in America/Chicago, including event times and relevant details.",
+  "structured_intent": {
+    "kind": "calendar_daily_agenda",
+    "needs_evidence": true,
+    "write_requested": false
+  },
+  "allowed_read_tools": [
+    "calendar_read"
+  ],
+  "delivery_presentation": "text_only",
+  "owner_request_verbatim": "What is on my calendar today?",
+  "calendar_window": {
+    "time_min": "2026-10-08T05:00:00-05:00",
+    "time_max": "2026-10-09T05:00:00-05:00",
+    "timezone": "America/Chicago",
+    "expression": "today"
+  }
+}

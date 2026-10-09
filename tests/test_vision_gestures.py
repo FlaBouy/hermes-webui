@@ -178,6 +178,7 @@ def test_gestures_shared_lease_no_extra_polls_and_stop_clears(cockpit_td_embed_s
         expect(page.get_by_test_id("biggy-td-camera-settings")).to_be_visible(timeout=10000)
         page.get_by_test_id("biggy-td-camera-stop").click()
         page.wait_for_timeout(400)
+        expect(page.get_by_test_id("biggy-td-camera-overlay")).to_have_count(0)
         # Re-open gestures surface (still enabled) and confirm cameraAccepted cleared.
         page.get_by_test_id("biggy-vision").click()
         page.get_by_test_id("biggy-vision-gestures").click()

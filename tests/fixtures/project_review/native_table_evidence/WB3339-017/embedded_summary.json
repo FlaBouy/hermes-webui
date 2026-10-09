@@ -1,0 +1,64 @@
+{
+  "source_basename": "WB3339-017  Device Location, Item 132 - Gradebin Stacker #2 (1 of ).pdf",
+  "source_sha256": "7971b8c5294d354a1a0f51167b5eef31a4b6c294766ea84173d38a22cb907023",
+  "prefer_embedded": true,
+  "image_object_count": 1,
+  "structure_verified_count": 1,
+  "skipped": [],
+  "candidates": [
+    {
+      "image_index": 0,
+      "px_size": [
+        1820,
+        2838
+      ],
+      "source_bbox_pdf": [
+        449.9599914550781,
+        29.799999237060547,
+        777.5599975585938,
+        540.6400146484375
+      ],
+      "placement_matrix": [
+        327.6000061035156,
+        0.0,
+        0.0,
+        510.8399963378906,
+        449.9599914550781,
+        29.799999237060547
+      ],
+      "image_metadata": {
+        "width": 1820,
+        "height": 2838,
+        "horizontal_dpi": 400.0,
+        "vertical_dpi": 400.0,
+        "bits_per_pixel": 1,
+        "colorspace": 10,
+        "marked_content_id": -1
+      },
+      "image_sha256": "f58b67a44167f3917b1f784c7c9b665b0a4339f04284b012f0adc15af8af94e0",
+      "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-017/embedded_table_rasters/source/page-001-img-000-source.png",
+      "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-017/embedded_table_rasters/oriented/page-001-img-000-rot270cw-pad16.png",
+      "rotate_cw_deg": 270,
+      "oriented_size": [
+        2870,
+        1852
+      ],
+      "structure_verified": true,
+      "tables": [
+        {
+          "table_id": "p1-img0-p1-t0",
+          "bbox": [
+            16,
+            16,
+            2852,
+            1834
+          ],
+          "row_count": 21,
+          "col_count": 8,
+          "embedded_image_index": 0
+        }
+      ],
+      "cell_count": 168
+    }
+  ]
+}

@@ -4,6 +4,15 @@ import time
 import uuid
 
 
+def is_antigravity_task(text):
+    """Explicit worker handoffs retain their recipient, even with document names."""
+    return bool(re.search(
+        r"\b(?:through|via|ask|task|tell|use|using)\s+antigravity\b|"
+        r"\b(?:send|hand|assign|delegate)\b[^.!?\n]{0,100}\bto\s+antigravity\b",
+        str(text or ""), re.I,
+    ))
+
+
 def requested_specialist(text):
     # One owner resolver is shared by document routing and conversational gating.
     value = str(text or "")
@@ -35,6 +44,7 @@ def document_specialist(text):
 def retrieve_turn(session, prompt, specialist, origin, *, retrieve, extract, on_start=None):
     """Persist progress before work and update that same row through completion."""
     corr = uuid.uuid4().hex
+    generation = getattr(session, '_home_generation', 0)
     started = time.monotonic()
     stamp = time.time()
     user = {'role': 'user', 'content': prompt, 'timestamp': stamp, '_correlation_id': corr}
@@ -75,9 +85,11 @@ def retrieve_turn(session, prompt, specialist, origin, *, retrieve, extract, on_
                spoken_reply=result.get('spoken_reply') or reply,
                retrieval_ms=round((time.monotonic()-started)*1000))
     # A late result can finish its historical row, never replace a newer turn's binding.
-    current = next((m for m in reversed(session.messages) if m.get('role') == 'user'), None) is user
+    current = (getattr(session, '_home_generation', 0) == generation
+               and next((m for m in reversed(session.messages) if m.get('role') == 'user'), None) is user)
     if current:
         session.active_document = row['active_document']
     session.save()
     return {**row, 'reply': reply, 'answer': reply, 'session_id': session.session_id,
-            'stream_id': None, 'correlation_id': corr, 'current_turn': current}
+            'stream_id': None, 'correlation_id': corr, 'current_turn': current,
+            'home_generation': generation}

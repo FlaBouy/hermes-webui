@@ -1,0 +1,43 @@
+{
+  "id": "synthetic-native-turn-0001",
+  "status": "completed",
+  "items": [
+    {
+      "type": "dynamicToolCall",
+      "id": "synthetic-tool-call-0001",
+      "namespace": null,
+      "tool": "biggy_governed_read_plan",
+      "arguments": {
+        "read_objective": "Read owner calendar events for today, October 8, 2026, in America/Chicago, including event times and relevant details.",
+        "structured_intent": {
+          "kind": "calendar_daily_agenda",
+          "needs_evidence": true,
+          "write_requested": false
+        },
+        "allowed_read_tools": [
+          "calendar_read"
+        ],
+        "delivery_presentation": "text_only",
+        "owner_request_verbatim": "What is on my calendar today?"
+      },
+      "status": "failed",
+      "contentItems": [
+        {
+          "type": "inputText",
+          "text": "structured_intent.kind must be one of: owner_read, owner_research_read, weather_conditions_read, weather_summary, weather_tracking_map."
+        }
+      ],
+      "success": false,
+      "durationMs": 0
+    },
+    {
+      "type": "agentMessage",
+      "id": "synthetic-msg-0001",
+      "text": "AGENT_TURN",
+      "phase": "final_answer",
+      "memoryCitation": null,
+      "delivery": null,
+      "questions": null
+    }
+  ]
+}

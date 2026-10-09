@@ -716,6 +716,12 @@ def main() -> None:
         print(f'[!!] WARNING: SessionChannel reaper failed to start: {e}', flush=True)
 
     try:
+        from api.streaming import warm_stream_session_db
+        threading.Thread(target=warm_stream_session_db, name='sessiondb-warm', daemon=True).start()
+    except Exception as e:
+        print(f'[!!] WARNING: SessionDB warm-up failed to start: {e}', flush=True)
+
+    try:
         from api.plugins import load_plugins
         load_plugins()
     except Exception as e:

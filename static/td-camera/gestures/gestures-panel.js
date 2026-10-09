@@ -17,8 +17,8 @@ const MIN_INTERVAL_MS = Math.round((TD_RELAY_SEAM_CONTRACT.minFrameIntervalSec |
 const interpreter = createDeliberateActionInterpreter({ enabled: false });
 const adapter = createHandAdapter({ minIntervalMs: MIN_INTERVAL_MS, interpreter });
 const seam = createSourceSeam(SOURCE_KINDS.TD_RELAY_SEAM, {
-  label: 'td_relay_shared_lease',
-  notes: 'shareExistingLease; openIndependentLease=false; increaseRelayTraffic=false',
+  label: 'obsbot_shared_lease',
+  notes: 'Smedley local OBSBOT; shareExistingLease; openIndependentLease=false',
 });
 
 let hostEl = null;
@@ -210,7 +210,7 @@ async function onFrameEvent(evt) {
   if (!adapter.readiness().modelLoaded || !human) return;
 
   if (!seam.status().accepted || seam.status().lost) {
-    seam.accept({ label: 'td_relay_shared_lease' });
+    seam.accept({ label: 'obsbot_shared_lease' });
   }
   adapter.setSourceStatus(seam.status());
 
@@ -329,7 +329,7 @@ async function enable() {
   const cam = cameraApi();
   const viewing = !!(cam && cam.isViewing && cam.isViewing());
   if (viewing) {
-    seam.accept({ label: 'td_relay_shared_lease' });
+    seam.accept({ label: 'obsbot_shared_lease' });
     adapter.setSourceStatus(seam.status());
   } else {
     seam.markLost('camera_off');
@@ -448,7 +448,7 @@ async function submitTestImage(image, meta = {}) {
   const cam = cameraApi();
   const viewing = !!(cam && cam.isViewing && cam.isViewing());
   if (viewing && adapter.readiness().gesturesEnabled) {
-    seam.accept({ label: 'td_relay_shared_lease' });
+    seam.accept({ label: 'obsbot_shared_lease' });
     adapter.setSourceStatus(seam.status(), { clearObservation: false });
   } else {
     seam.markLost(viewing ? 'gestures_probe_done' : 'camera_off');

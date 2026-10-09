@@ -657,13 +657,19 @@ window.enhanceMarkdownTables=enhanceMarkdownTables;
   if(typeof window==='undefined'||typeof window.renderMessages!=='function'||window.renderMessages._markdownTablesEnhanced) return;
   const baseRenderMessages=window.renderMessages;
   window.renderMessages=function(...args){
+    const _renderOpts=args&&args[0]&&typeof args[0]==='object'?args[0]:{};
     const result=baseRenderMessages.apply(this,args);
     const inner=typeof $==='function'?$('msgInner'):document.getElementById('msgInner');
     enhanceMarkdownTables(inner);
     _wireMarkdownTableCopyHandler(inner);
     try{
-      if(typeof window.__biggyHandoffTravelVisualsFromMessages==='function'){
-        window.__biggyHandoffTravelVisualsFromMessages();
+      if(!_renderOpts.skipTravelHandoff&&typeof window.__biggyHandoffTravelVisualsFromMessages==='function'){
+        const _liveHandoff=!!(typeof window!=='undefined'&&window._streamJustFinished);
+        window.__biggyHandoffTravelVisualsFromMessages(
+          undefined,
+          undefined,
+          _liveHandoff?{liveCompletion:true}:undefined
+        );
       }
     }catch(_){ }
     return result;
@@ -1659,7 +1665,7 @@ async function send(){
   clearLiveToolCards();  // clear any leftover live cards from last turn
   let optimisticMessages;
   try{
-    S.messages.push(userMsg);renderMessages();setBusy(true);
+    S.messages.push(userMsg);renderMessages({skipTravelHandoff:true});setBusy(true);
     // Biggy's branded conversation lane is separate from the stock transcript.
     // Paint the owner's turn there before any network work begins as well.
     if(typeof window.__biggyRenderArgusConversationLaneNow==='function') window.__biggyRenderArgusConversationLaneNow();
@@ -1721,7 +1727,7 @@ async function send(){
     const message=preStartError&&preStartError.message?preStartError.message:String(preStartError||'unknown error');
     try{console.warn('[webui] pre-start optimistic UI failed; continuing to /api/chat/start', message);}catch(_){ }
     if(!S.messages.includes(userMsg)) S.messages.push(userMsg);
-    if(typeof renderMessages==='function') renderMessages();
+    if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true});
     if(typeof window.__biggyRenderArgusConversationLaneNow==='function') window.__biggyRenderArgusConversationLaneNow();
     optimisticMessages=[...S.messages];
     INFLIGHT[activeSid]={messages:optimisticMessages,uploaded:uploadedNames,toolCalls:[]};
@@ -1735,6 +1741,7 @@ async function send(){
   let streamId;
   let postStartData;
   let coreMonitorId;
+  let _bvHomeBaselineAtSend=0;
   let modelStateForPostStart;
   let explicitPickForPostStart;
   try{
@@ -1768,9 +1775,11 @@ async function send(){
     // pick. (#3739/#3737, Codex catch)
     if(_pendingPickMatch && typeof _clearPendingSessionModel==='function') _clearPendingSessionModel(activeSid);
     explicitPickForPostStart=_explicitPick;
+    _bvHomeBaselineAtSend=(typeof window.__biggyHomeDismissBaseline==='function'?window.__biggyHomeDismissBaseline(activeSid):{at:0,session:''}).at||0;
     coreMonitorId=window.__biggyRoundTrip?.start(activeSid, 'typed');
     const startData=await api('/api/chat/start',{method:'POST',body:JSON.stringify({
       session_id:activeSid,message:msgText,
+      request_id:globalThis.crypto?.randomUUID?.(),
       // S.session.model remains authoritative; the helper only resolves a
       // matching provider fallback for the same outgoing model.
       model:_modelState.model,workspace:S.session.workspace,
@@ -1807,7 +1816,7 @@ async function send(){
       S.session=null;S.messages=[];
       setBusy(false);setComposerStatus('');
       if(typeof clearOptimisticSessionStreaming==='function') clearOptimisticSessionStreaming(activeSid);
-      if(typeof renderMessages==='function') renderMessages();
+      if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true});
       if($('emptyState')) $('emptyState').style.display='';
       if($('msgInner')) $('msgInner').innerHTML='';
       if(typeof renderSessionList==='function') void renderSessionList();
@@ -1839,8 +1848,13 @@ async function send(){
     // Only hide approval card if it belongs to the session that just finished
     if(!_approvalSessionId || _approvalSessionId===activeSid) hideApprovalCard(true);removeThinking();
     if(!_clarifySessionId || _clarifySessionId===activeSid) hideClarifyCard(true, 'terminal');
-    S.messages.push({role:'assistant',content:`**Error:** ${errMsg}`});
-    _queueDrainSid=activeSid;renderMessages();setBusy(false);setComposerStatus(`Error: ${errMsg}`);
+    if(Array.isArray(S.messages)&&S.messages.length){
+      const _lastUser=S.messages[S.messages.length-1];
+      if(_lastUser&&_lastUser.role==='user'&&_lastUser._pending) S.messages.pop();
+    }
+    if(typeof clearLiveToolCards==='function') clearLiveToolCards();
+    S.messages.push({role:'assistant',content:`**Error:** ${errMsg}`,_pre_submit_send_failed:true});
+    _queueDrainSid=activeSid;renderMessages({skipTravelHandoff:true});setBusy(false);setComposerStatus(`Error: ${errMsg}`);
     // #5472: the send was rejected before the turn was durably started, so the
     // composer text + attachments (cleared at send time) would otherwise be
     // lost. Put back the ORIGINAL captured draft (not the mutated /moa/bundle
@@ -1857,27 +1871,53 @@ async function send(){
   // persisted turn.  Reconcile from that payload immediately instead of
   // inventing an SSE stream or paying for a second session fetch.
   if(startData.biggy_fast_voice_route){
-    S.activeStreamId=null;
-    if(S.session&&S.session.session_id===activeSid) S.session.active_stream_id=null;
     delete INFLIGHT[activeSid];
     if(typeof clearInflightState==='function') clearInflightState(activeSid);
     if(typeof clearOptimisticSessionStreaming==='function') clearOptimisticSessionStreaming(activeSid);
-    const returnedSession=startData.session&&typeof startData.session==='object'?startData.session:null;
-    if(returnedSession){
-      S.session={...(S.session||{}),...returnedSession,active_stream_id:null};
-      if(Array.isArray(returnedSession.messages)) S.messages=returnedSession.messages;
-    }else if(startData.reply){
-      // Defensive compatibility for an older server during a rolling refresh.
-      const alreadyShown=Array.isArray(S.messages)&&S.messages.some((m)=>m&&m.role==='assistant'&&m.biggy_fast_voice_route&&String(m.content||'')===String(startData.reply));
-      if(!alreadyShown&&Array.isArray(S.messages)) S.messages.push({role:'assistant',content:String(startData.reply),biggy_fast_voice_route:true,voice_personality:startData.voice_personality||'biggy'});
+    const _bvApi=window.BiggyFastVoiceCompletion;
+    const _bvHomePeek=(typeof window.__biggyHomeDismissBaseline==='function'?window.__biggyHomeDismissBaseline(activeSid):{at:0,session:''});
+    const _bvGuardCtx={
+      activeSid,
+      currentSessionId:S.session&&S.session.session_id,
+      startData,
+      homeDismissBaselineAt:_bvHomeBaselineAtSend,
+      homeDismissPeek:_bvHomePeek,
+    };
+    const _bvCorr=String(startData._correlation_id||startData.correlation_id||startData.governed_handoff_request_id||startData.voice_timing?.request_id||'');
+    const _bvBranch=_bvApi&&typeof _bvApi.runFastVoicePostStartBranch==='function'
+      ?_bvApi.runFastVoicePostStartBranch(Object.assign({},_bvGuardCtx,{bootHydration:!!window.__biggyBootHydrationPhase}),{
+        getSession:()=>S.session,
+        setSession:(s)=>{S.session=s;},
+        getMessages:()=>S.messages,
+        setMessages:(m)=>{S.messages=m;},
+      },{
+        removeThinking,
+        setBusy:(v)=>{if(typeof setBusy==='function') setBusy(v); else S.busy=v;},
+        updateSendBtn,
+        renderMessages:typeof renderMessages==='function'?renderMessages:undefined,
+        renderArgusLane:typeof window.__biggyRenderArgusConversationLaneNow==='function'?window.__biggyRenderArgusConversationLaneNow.bind(window):undefined,
+        setComposerStatus:typeof setComposerStatus==='function'?setComposerStatus:undefined,
+        autoReadLastAssistant:typeof autoReadLastAssistant==='function'?()=>setTimeout(()=>autoReadLastAssistant(),0):undefined,
+        renderSessionList:typeof renderSessionList==='function'?()=>void renderSessionList():undefined,
+      },{
+        handoffTravelVisuals:window.__biggyHandoffTravelVisualsFromMessages,
+        tryNowcoastAutoOpen:window.__biggyTryLiveNowcoastAutoOpen,
+      })
+      :null;
+    if(_bvBranch&&_bvBranch.handoffOut&&_bvBranch.handoffOut.opened&&_bvCorr){
+      window.__askJarvisActiveCorrelation=_bvCorr;
+      window.__askArgusActiveCorrelation=_bvCorr;
     }
-    removeThinking();
-    if(typeof setBusy==='function') setBusy(false); else S.busy=false;
-    if(typeof updateSendBtn==='function') updateSendBtn();
-    if(typeof renderMessages==='function') renderMessages();
-    if(typeof window.__biggyRenderArgusConversationLaneNow==='function') window.__biggyRenderArgusConversationLaneNow();
-    if(typeof autoReadLastAssistant==='function') setTimeout(()=>autoReadLastAssistant(),0);
-    if(typeof renderSessionList==='function') void renderSessionList();
+    if(_bvBranch&&_bvBranch.presented){
+      S.activeStreamId=null;
+      if(S.session&&S.session.session_id===activeSid) S.session.active_stream_id=null;
+    }
+    if(!_bvBranch){
+      removeThinking();
+      if(typeof setBusy==='function') setBusy(false); else S.busy=false;
+      if(typeof updateSendBtn==='function') updateSendBtn();
+      if(typeof renderSessionList==='function') void renderSessionList();
+    }
     return;
   }
   // Ask Jarvis hard-bind: deterministic Jarvis PA webhook reply, no agent stream.
@@ -1906,15 +1946,51 @@ async function send(){
     }
     if(typeof updateSendBtn==='function') updateSendBtn();
 
-    const _ajApplyFinalVisual = (mvm, lvm, rvm, tpm)=>{
-      if(_ajCorr) window.__askJarvisActiveCorrelation = _ajCorr;
+    const _ajMergeStartDataOntoAssistant=(msg)=>{
+      if(!msg||msg.role!=='assistant') return msg;
+      if(startData.map_view_model&&!msg.map_view_model) msg.map_view_model=startData.map_view_model;
+      if(startData.lodging_view_model&&!msg.lodging_view_model) msg.lodging_view_model=startData.lodging_view_model;
+      if(startData.recommendation_view_model&&!msg.recommendation_view_model) msg.recommendation_view_model=startData.recommendation_view_model;
+      if(startData.trip_plan_view_model&&!msg.trip_plan_view_model) msg.trip_plan_view_model=startData.trip_plan_view_model;
+      if(startData.weather_briefing&&!msg.weather_briefing) msg.weather_briefing=startData.weather_briefing;
+      if(startData.radar_view_model&&!msg.radar_view_model) msg.radar_view_model=startData.radar_view_model;
+      if(startData.correlation_id&&!msg._correlation_id) msg._correlation_id=String(startData.correlation_id);
+      return msg;
+    };
+    const _ajScopedAssistant=(finalMsg)=>{
+      if(finalMsg&&finalMsg.role==='assistant') return _ajMergeStartDataOntoAssistant(finalMsg);
+      if(!_ajCorr||!Array.isArray(S.messages)) return null;
+      for(let i=S.messages.length-1;i>=0;i--){
+        const m=S.messages[i];
+        if(m&&m.role==='assistant'&&String(m._correlation_id||'')===_ajCorr) return _ajMergeStartDataOntoAssistant(m);
+      }
+      return null;
+    };
+    const _ajTryLiveNowcoastOpen=(scopedMsg)=>{
+      const radarVm=(scopedMsg&&scopedMsg.radar_view_model)||startData.radar_view_model;
+      if(typeof window.__biggyTryLiveNowcoastAutoOpen==='function'){
+        window.__biggyTryLiveNowcoastAutoOpen(radarVm, _ajCorr, true);
+      }
+    };
+    const _ajApplyFinalVisual = (mvm, lvm, rvm, tpm, finalMsg)=>{
+      if(_ajCorr){
+        window.__askJarvisActiveCorrelation = _ajCorr;
+        window.__askArgusActiveCorrelation = _ajCorr;
+      }
       const _render=()=>{
         try{
+          const scoped=_ajScopedAssistant(finalMsg);
+          const handoffList=scoped?[scoped]:null;
           if(typeof window.__biggyHandoffTravelVisualsFromMessages==='function'){
-            // Prefer live S.messages (survives pending→final session refresh).
-            const out = window.__biggyHandoffTravelVisualsFromMessages(null, _ajCorr);
-            if(out && typeof out.then==='function'){ out.then(function(ok){ if(ok) return; }); return; }
-            if(out) return;
+            const out = window.__biggyHandoffTravelVisualsFromMessages(handoffList, _ajCorr, { liveCompletion: true });
+            if(out && typeof out.then==='function'){
+              out.then(function(){ _ajTryLiveNowcoastOpen(scoped); });
+              return;
+            }
+            if(out){ _ajTryLiveNowcoastOpen(scoped); return; }
+            _ajTryLiveNowcoastOpen(scoped);
+          }else{
+            _ajTryLiveNowcoastOpen(scoped);
           }
           Promise.resolve().then(async ()=>{
             let mapOk=false;
@@ -1990,13 +2066,13 @@ async function send(){
           if(typeof setBusy==='function') setBusy(false); else S.busy=false;
           if(typeof updateSendBtn==='function') updateSendBtn();
           if(finalMsg){
+            _ajMergeStartDataOntoAssistant(finalMsg);
             window.__biggyRoundTrip?.finish(activeSid, finalMsg, coreMonitorId);
-            // Always hand off from live S.messages — pending→final refresh can
-            // populate map/lodging after the first poll snapshot.
-            _ajApplyFinalVisual(finalMsg.map_view_model, finalMsg.lodging_view_model, finalMsg.recommendation_view_model, finalMsg.trip_plan_view_model);
+            // Correlation-scoped handoff — pending→final refresh can lag radar_view_model.
+            _ajApplyFinalVisual(finalMsg.map_view_model, finalMsg.lodging_view_model, finalMsg.recommendation_view_model, finalMsg.trip_plan_view_model, finalMsg);
             // Server queues Alistar once — skip client sink (no duplicate audio).
           }else if(typeof window.__biggyHandoffTravelVisualsFromMessages==='function'){
-            try{ window.__biggyHandoffTravelVisualsFromMessages(); }catch(_){ }
+            try{ window.__biggyHandoffTravelVisualsFromMessages(null, _ajCorr, { liveCompletion: true }); }catch(_){ }
           }
           try{
             const clientTiming = {
@@ -2037,18 +2113,22 @@ async function send(){
       const _ajLoad0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       if(typeof loadSession==='function'){
         await loadSession(activeSid,{force:true,externalRefreshReason:'ask-jarvis-hard-bind'});
-        // Prove same-turn map_view_model survives loadSession / message-shape drops.
-        if(((startData.map_view_model&&typeof startData.map_view_model==='object')||(startData.lodging_view_model&&typeof startData.lodging_view_model==='object')||(startData.recommendation_view_model&&typeof startData.recommendation_view_model==='object')||(startData.trip_plan_view_model&&typeof startData.trip_plan_view_model==='object'))&&Array.isArray(S.messages)){
+        // Prove same-turn view models survive loadSession / message-shape drops.
+        const _ajHasVisualPayload=!!(
+          (startData.map_view_model&&typeof startData.map_view_model==='object')
+          ||(startData.lodging_view_model&&typeof startData.lodging_view_model==='object')
+          ||(startData.recommendation_view_model&&typeof startData.recommendation_view_model==='object')
+          ||(startData.trip_plan_view_model&&typeof startData.trip_plan_view_model==='object')
+          ||(startData.weather_briefing&&typeof startData.weather_briefing==='object')
+          ||(startData.radar_view_model&&typeof startData.radar_view_model==='object')
+        );
+        if(_ajHasVisualPayload&&Array.isArray(S.messages)){
           for(let i=S.messages.length-1;i>=0;i--){
             const m=S.messages[i];
-            if(m&&m.role==='assistant'){
-              if(startData.map_view_model&&!m.map_view_model) m.map_view_model=startData.map_view_model;
-              if(startData.lodging_view_model&&!m.lodging_view_model) m.lodging_view_model=startData.lodging_view_model;
-              if(startData.recommendation_view_model&&!m.recommendation_view_model) m.recommendation_view_model=startData.recommendation_view_model;
-              if(startData.trip_plan_view_model&&!m.trip_plan_view_model) m.trip_plan_view_model=startData.trip_plan_view_model;
-              if(startData.correlation_id&&!m._correlation_id) m._correlation_id=String(startData.correlation_id);
-              break;
-            }
+            if(!m||m.role!=='assistant') continue;
+            if(_ajCorr&&String(m._correlation_id||'')!==_ajCorr) continue;
+            _ajMergeStartDataOntoAssistant(m);
+            break;
           }
         }
       }else if(startData.reply){
@@ -2064,15 +2144,18 @@ async function send(){
         if(startData.lodging_view_model&&typeof startData.lodging_view_model==='object') asst.lodging_view_model=startData.lodging_view_model;
         if(startData.recommendation_view_model&&typeof startData.recommendation_view_model==='object') asst.recommendation_view_model=startData.recommendation_view_model;
         if(startData.trip_plan_view_model&&typeof startData.trip_plan_view_model==='object') asst.trip_plan_view_model=startData.trip_plan_view_model;
+        if(startData.weather_briefing&&typeof startData.weather_briefing==='object') asst.weather_briefing=startData.weather_briefing;
+        if(startData.radar_view_model&&typeof startData.radar_view_model==='object') asst.radar_view_model=startData.radar_view_model;
         if(Array.isArray(S.messages)) S.messages.push(asst);
-        if(typeof renderMessages==='function') renderMessages();
+        if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true});
       }
       const _ajLoadMs = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - _ajLoad0);
       const _mvm=startData.map_view_model;
       const _lvm=startData.lodging_view_model;
       const _rvm=startData.recommendation_view_model;
       const _tpm=startData.trip_plan_view_model;
-      _ajApplyFinalVisual(_mvm, _lvm, _rvm, _tpm);
+      const _ajFinal=_ajScopedAssistant(null);
+      _ajApplyFinalVisual(_mvm, _lvm, _rvm, _tpm, _ajFinal);
       const _ajTotalMs = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - _ajt0);
       try{
         const clientTiming = {
@@ -2140,7 +2223,7 @@ async function send(){
         };
         if(startData.spoken_reply) asst.spoken_reply=String(startData.spoken_reply);
         if(Array.isArray(S.messages)) S.messages.push(asst);
-        if(typeof renderMessages==='function') renderMessages();
+        if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true});
       }
     }catch(docRouteErr){
       try{console.warn('[webui] document-route session refresh failed', docRouteErr);}catch(_){ }
@@ -2518,6 +2601,12 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
     _scheduleAnchorRegistryCleanup(120000);
     _closeSource(source);
     return true;
+  }
+  function _canContinueReconnect(source){
+    if(_terminalStateReached || _streamFinalized || !_isSessionCurrentPane(activeSid)) return false;
+    if(_bailOutOfTerminalEventsFromStaleStream(source)) return false;
+    const live=LIVE_STREAMS[activeSid];
+    return !live || live.source===source;
   }
   function _clearActivePaneInflightIfOwner(){
     if(_isActiveSession()) clearInflight();
@@ -6674,10 +6763,10 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
         const _retryDelays=[1500,3000,5000,8000,12000,20000];
         setComposerStatus(`Reconnecting… (1/${_retryDelays.length})`);
         const _probeReconnect=async(attempt=0)=>{
-          if(_terminalStateReached || _streamFinalized) return;
-          if(!_isSessionCurrentPane(activeSid)) return;
+          if(!_canContinueReconnect(source)) return;
           try{
             const st=await api(`/api/chat/stream/status?stream_id=${encodeURIComponent(streamId)}`);
+            if(!_canContinueReconnect(source)) return;
             if(st&&st.active){
               setComposerStatus('Reconnected');
               _wireSSE(new EventSource(new URL(`api/chat/stream?stream_id=${encodeURIComponent(streamId)}${_runJournalReplayParams()}`,document.baseURI||location.href).href,{withCredentials:true}));
@@ -6691,7 +6780,9 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
           }catch(_){
             if(_deferStreamErrorIfOffline()) return;
           }
-          if(await _restoreSettledSession(source, {preserveVisibleOnShorterTerminalSnapshot:true})) return;
+          if(!_canContinueReconnect(source)) return;
+          if(await _restoreSettledSession(source, {preserveVisibleOnShorterTerminalSnapshot:true, reconnectOwner:true})) return;
+          if(!_canContinueReconnect(source)) return;
           if(_deferStreamErrorIfOffline()) return;
           if(_deferStreamErrorIfPageHidden(source)) return;
           const nextDelay=_retryDelays[attempt+1];
@@ -6712,7 +6803,7 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
             // the UI stuck on "Restoring session…" forever. Fall through to
             // _handleStreamError after 8s.
             _restoreTimedOut=true;
-            if(!_terminalStateReached&&!_streamFinalized){
+            if(_canContinueReconnect(source)){
               if(_deferStreamErrorIfOffline()) return;
               if(_deferStreamErrorIfPageHidden(source)) return;
               _flushReasoningToAnchor();
@@ -6721,7 +6812,7 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
             }
           },8000);
           try{
-            if(await _restoreSettledSession(source, {preserveVisibleOnShorterTerminalSnapshot:true})){
+            if(await _restoreSettledSession(source, {preserveVisibleOnShorterTerminalSnapshot:true, reconnectOwner:true})){
               if(_restoreTimedOut) return; // timer already fired _handleStreamError
               clearTimeout(_restoreTimer);
               return;
@@ -6733,7 +6824,7 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
           }
           if(_restoreTimedOut) return; // timer already fired _handleStreamError
           clearTimeout(_restoreTimer);
-          if(_terminalStateReached||_streamFinalized) return;
+          if(!_canContinueReconnect(source)) return;
           if(_deferStreamErrorIfOffline()) return;
           if(_deferStreamErrorIfPageHidden(source)) return;
           _flushReasoningToAnchor();
@@ -6743,7 +6834,9 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
         setTimeout(()=>{void _probeReconnect(0);},_retryDelays[0]);
         return;
       }
-      if(await _restoreSettledSession(source, {preserveVisibleOnShorterTerminalSnapshot:true})) return;
+      if(!_canContinueReconnect(source)) return;
+      if(await _restoreSettledSession(source, {preserveVisibleOnShorterTerminalSnapshot:true, reconnectOwner:true})) return;
+      if(!_canContinueReconnect(source)) return;
       if(_deferStreamErrorIfOffline()) return;
       if(_deferStreamErrorIfPageHidden(source)) return;
       _flushReasoningToAnchor();
@@ -6902,6 +6995,8 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
   async function _restoreSettledSession(source, options=null){
     const returnStatus=!!(options&&options.status);
     const preserveVisibleOnShorterTerminalSnapshot=!!(options&&options.preserveVisibleOnShorterTerminalSnapshot);
+    const reconnectOwner=!!(options&&options.reconnectOwner);
+    if(reconnectOwner && !_canContinueReconnect(source)) return returnStatus?'stale':false;
     if(_isActiveSession() && S.activeStreamId!==streamId){
       _closeSource(source);
       return returnStatus?'stale':false;
@@ -6911,8 +7006,14 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
       // Opus #2852 race-fix: if a late `done` event ran the finalize path while
       // we were awaiting the network roundtrip, bail out — done already settled.
       if(_streamFinalized) return returnStatus?'restored':true;
+      if(reconnectOwner && !_canContinueReconnect(source)) return returnStatus?'stale':false;
+      if(_isActiveSession() && S.activeStreamId!==streamId){
+        _closeSource(source);
+        return returnStatus?'stale':false;
+      }
       const session=data&&data.session;
       if(!session) return returnStatus?'missing':false;
+      if(session.session_id && session.session_id!==activeSid) return returnStatus?'stale':false;
       if(session.active_stream_id||session.pending_user_message) return returnStatus?'active':false;
       if(_persistTimer){clearTimeout(_persistTimer);_persistTimer=null;}
       _cancelThrottledSnapshotTimer();
@@ -9075,3 +9176,172 @@ function startBackgroundPolling(parentSid, taskId, prompt){
 }
 
 // ── Panel navigation (Chat / Tasks / Skills / Memory) ──
+
+
+function _workspaceDiscussionAssistantMessage(messages, record) {
+  const snapshot = record?.snapshot || {};
+  const requestId = String(record?.request_id || '');
+  const taskId = String(snapshot.task_id || '');
+  const revision = snapshot.revision;
+  const exact = (messages || []).filter((row) => row?.role === 'assistant'
+    && row.voice_timing?.request_id === requestId
+    && row.voice_timing?.workspace_item_id === taskId
+    && row.voice_timing?.workspace_item_revision === revision);
+  if (exact.length === 1) return exact[0];
+  for (let i = 0; i < (messages || []).length; i += 1) {
+    const row = messages[i];
+    if (row?.role !== 'user' || row.workspace_discussion_request_id !== requestId) continue;
+    for (let j = i + 1; j < messages.length; j += 1) {
+      const follow = messages[j];
+      if (follow?.role === 'user') break;
+      if (follow?.role !== 'assistant' || follow.ask_jarvis_pending || follow._error) continue;
+      if (String(follow.content || '').trim()) return follow;
+    }
+  }
+  return null;
+}
+const _NATIVE_GPT_PLAN_PROVENANCE=new Set(['native_gpt_dynamic_tool','native_gpt_json_final']);
+function _workspaceDiscussionDeliveryFrom(source){
+  const row=source&&typeof source==='object'?source:{};
+  const prov=String(row.native_plan_provenance||'').trim();
+  const backend=String(row.backend||'').trim();
+  const timing=row.voice_timing||row.timing||{};
+  if(_NATIVE_GPT_PLAN_PROVENANCE.has(prov)&&backend==='governed_pa'){
+    return {backend:'gpt',execution_backend:'governed_pa',native_plan_provenance:prov,timing};
+  }
+  return {backend,execution_backend:String(row.execution_backend||backend||'').trim(),native_plan_provenance:prov||undefined,timing};
+}
+async function _awaitWorkspaceDiscussionReply(record, startReply) {
+  const sid = record.session_id;
+  if (startReply?.biggy_fast_voice_route && startReply?.reply) {
+    const delivery=_workspaceDiscussionDeliveryFrom(startReply);
+    return {reply:startReply.reply,...delivery};
+  }
+  if (startReply?.reply && !startReply?.stream_id && !startReply?.error) {
+    const delivery=_workspaceDiscussionDeliveryFrom(startReply);
+    return {reply:startReply.reply,...delivery};
+  }
+  if (startReply?.error) throw new Error(startReply.error);
+  const streamId = startReply?.stream_id;
+  if (streamId && typeof attachLiveStream === 'function') {
+    try { attachLiveStream(sid, streamId, []); } catch (_) {}
+  }
+  const deadline = Date.now() + 300000;
+  while (Date.now() < deadline) {
+    const data = await api('/api/session?session_id=' + encodeURIComponent(sid));
+    const session = data.session || data;
+    const match = _workspaceDiscussionAssistantMessage(session.messages || [], record);
+    if (match) {
+      const delivery=_workspaceDiscussionDeliveryFrom(match);
+      return {reply:match.content,...delivery};
+    }
+    const stillLive = streamId && (S.activeStreamId === streamId || session.active_stream_id === streamId);
+    if (!stillLive && !streamId) break;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  throw new Error('No exact completed reply in Biggy history yet. The pending question is retained and has not been resent.');
+}
+
+// Existing same-origin owner Workspace calls the current Biggy conversation.
+function _wsDiscussionStore() {
+  const store = window.BiggyWorkspaceDiscussionStorage;
+  if (!store) throw new Error('Workspace discussion storage is unavailable.');
+  return store;
+}
+window.biggyWorkspaceRetainRejectedDiscussion = function(record) {
+  return _wsDiscussionStore().retainRejected(localStorage, record);
+};
+window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId) {
+  if (!S.session?.session_id && typeof window.__biggyRecoverSavedSession === 'function') await window.__biggyRecoverSavedSession();
+  if (!S.session?.session_id || S.busy || S.activeStreamId) throw new Error('Choose an existing idle Biggy conversation from the sidebar, then return to Workspace. Your question is retained.');
+  const sid=S.session.session_id;
+  const wsStore=_wsDiscussionStore();
+  wsStore.migrateLegacyDiscussionStorage(localStorage);
+  const priorPending=wsStore.getPending(localStorage,sid);
+  if(priorPending) {
+    try {
+      const prior=priorPending;
+      const recovered=await window.biggyWorkspaceRefreshDiscussion();
+      // A retry of the same completed question shows its receipt, never a duplicate POST.
+      if(prior.question===question && JSON.stringify(prior.snapshot)===JSON.stringify(snapshot)) {
+        return {...recovered,current_scope:S.session?.session_id===prior.session_id};
+      }
+    } catch(err) {
+      if(wsStore.hasPendingForSession(localStorage,sid)) throw new Error('A prior Workspace question needs reconciliation in Biggy history. It has not been resent.');
+      // An exact terminal review refusal was retained and released by Refresh.
+    }
+    if(wsStore.hasPendingForSession(localStorage,sid)) throw new Error('A prior Workspace question needs reconciliation in Biggy history. It has not been resent.');
+  }
+  // Validate before reserving or sending: a saved browser ID is not server truth.
+  try {
+    const data=await api('/api/session?session_id='+encodeURIComponent(sid)+'&messages=0&resolve_model=0');
+    if (!data?.session || data.session.session_id!==sid) throw new Error('Biggy conversation could not be verified. Your question is retained.');
+  } catch(err) {
+    if (err?.status===404) {
+      if (typeof window.__biggyForgetUnavailableSession==='function') window.__biggyForgetUnavailableSession(sid);
+      throw new Error('This Biggy conversation is unavailable. Choose an existing Biggy conversation from the sidebar. Your question is retained; nothing was sent.');
+    }
+    throw err;
+  }
+  if(S.session?.session_id!==sid || S.busy || S.activeStreamId) throw new Error('Biggy conversation changed while checking. Your question is retained; nothing was sent.');
+  const frozen=JSON.parse(JSON.stringify(snapshot));
+  const pending={session_id:sid,request_id:requestId,question,snapshot:frozen};
+  // Reserve before the only POST. Reload never resends this record.
+  wsStore.setPending(localStorage,sid,pending);
+  if(typeof setBusy==='function') setBusy(true); else S.busy=true;
+  try {
+    const startReply=await api('/api/chat/start',{method:'POST',body:JSON.stringify({session_id:sid,message:question,request_id:requestId,workspace_discussion:frozen})});
+    const delivered=await _awaitWorkspaceDiscussionReply(pending,startReply);
+    if(S.session?.session_id===sid && startReply.session){
+      S.session={...S.session,...startReply.session}; S.messages=startReply.session.messages||S.messages;
+      if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true});
+    } else if(S.session?.session_id===sid) {
+      try {
+        const refreshed=await api('/api/session?session_id='+encodeURIComponent(sid));
+        const session=refreshed.session||refreshed;
+        if(session?.messages) { S.messages=session.messages; if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true}); }
+      } catch (_) {}
+    }
+    wsStore.setLast(localStorage,sid,pending);
+    wsStore.clearPending(localStorage,sid);
+    return {reply:delivered.reply,backend:delivered.backend,timing:delivered.timing,current_scope:S.session?.session_id===sid,session_id:sid,request_id:requestId};
+  } catch(err) {
+    let refusal;try{refusal=JSON.parse(err?.body||'{}');}catch(_){}
+    if(err?.status===409 && refusal?.status==='discussion_requires_review'
+        && refusal.session_id===sid && refusal.request_id===requestId
+        && window.biggyWorkspaceRetainRejectedDiscussion(pending)) {
+      throw new Error('Workspace returned a review refusal, not a conversation reply. Your question is retained; nothing has been resent. You can ask another question.');
+    }
+    throw new Error((err?.message||'Delivery uncertain')+' Check Biggy history before sending again; no automatic resend.');
+  } finally {
+    if(S.session?.session_id===sid && !S.activeStreamId){
+      if(typeof setBusy==='function') setBusy(false); else S.busy=false;
+    }
+  }
+};
+window.biggyWorkspaceRefreshDiscussion = async function() {
+  const sid=S.session?.session_id;
+  const wsStore=_wsDiscussionStore();
+  wsStore.migrateLegacyDiscussionStorage(localStorage);
+  if(!sid) return {reply:'No retained Biggy Workspace discussion in this browser.',backend:''};
+  const record=wsStore.getRefreshRecord(localStorage,sid);
+  if(!record) return {reply:'No retained Biggy Workspace discussion for this Biggy conversation.',backend:''};
+  const data=await api('/api/session?session_id='+encodeURIComponent(record.session_id));
+  const session=data.session||data;
+  const match=_workspaceDiscussionAssistantMessage(session.messages||[],record);
+  if(!match) {
+    const receipt=await api('/api/biggy/workspace-discussion/receipt?session_id='+encodeURIComponent(record.session_id)+'&request_id='+encodeURIComponent(record.request_id));
+    if(receipt?.status==='governed_handoff_pending') {
+      throw new Error('Biggy GPT handed this question to governed read tools. Wait for the reply in Biggy history or use Refresh; nothing was resent.');
+    }
+    if(receipt?.status==='discussion_requires_review' && receipt.session_id===record.session_id
+        && receipt.request_id===record.request_id && window.biggyWorkspaceRetainRejectedDiscussion(record)) {
+      throw new Error('Your question “'+record.question+'” reached GPT, but Workspace rejected its internal handoff. The question is retained; it has not been resent. You can ask another question.');
+    }
+    throw new Error('No exact completed reply in Biggy history yet. The pending question is retained and has not been resent.');
+  }
+  const delivery=_workspaceDiscussionDeliveryFrom(match);
+  const result={reply:match.content,...delivery,session_id:record.session_id,request_id:record.request_id};
+  wsStore.setLast(localStorage,record.session_id,record);wsStore.clearPending(localStorage,record.session_id);
+  return result;
+};

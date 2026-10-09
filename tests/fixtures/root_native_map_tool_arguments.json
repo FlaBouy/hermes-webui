@@ -1,0 +1,18 @@
+{
+  "read_objective": "Retrieve the latest authoritative tracking data for the active hurricane in the Gulf and display its forecast track and cone inside the GUI.",
+  "structured_intent": {
+    "kind": "weather_tracking_map",
+    "needs_evidence": true,
+    "write_requested": false
+  },
+  "allowed_read_tools": [
+    "weather_read"
+  ],
+  "weather_operation": "gulf_storm_tracking",
+  "weather_parameters": {
+    "region": "Gulf of Mexico",
+    "storm_selector": "active hurricane in the Gulf"
+  },
+  "delivery_presentation": "gulf_storm_tracking_map",
+  "owner_request_verbatim": "Biggy, have ARGUS display a tracking map of the hurricane in the Gulf, including the forecast track and cone, inside this GUI."
+}

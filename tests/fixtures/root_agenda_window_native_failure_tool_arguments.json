@@ -1,0 +1,13 @@
+{
+  "read_objective": "Retrieve the owner's agenda for today, October 8, 2026, in America/Chicago.",
+  "structured_intent": {
+    "kind": "calendar_daily_agenda",
+    "needs_evidence": true,
+    "write_requested": false
+  },
+  "allowed_read_tools": [
+    "calendar_read"
+  ],
+  "delivery_presentation": "text_only",
+  "owner_request_verbatim": "Show my agenda for today, with appointment names and local times."
+}

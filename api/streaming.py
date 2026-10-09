@@ -6273,7 +6273,9 @@ def _extract_tool_calls_from_messages(messages, live_tool_calls=None):
                             pending_names[tid] = part.get('name', '')
                             pending_args[tid] = part.get('input', {})
                             pending_asst_idx[tid] = msg_idx
-            for tc in m.get('tool_calls', []):
+            # Shortcut replies store a numeric count, agent replies store a list.
+            message_calls = m.get('tool_calls')
+            for tc in message_calls if isinstance(message_calls, list) else []:
                 if not isinstance(tc, dict):
                     continue
                 tid = tc.get('id', '') or tc.get('call_id', '')
@@ -6690,6 +6692,10 @@ def _adopt_session_db_for_cached_agent(agent, new_session_db):
     if new_session_db is None:
         return existing
     if existing is new_session_db:
+        # acquire() lends another reference even when it returns the same object.
+        # Return that unused lease; the cached agent and process pin still own theirs.
+        if getattr(new_session_db, "_shared_registry_owned", False) is True:
+            new_session_db.close()
         return existing
     if _session_db_is_open(existing):
         try:
@@ -6714,8 +6720,46 @@ def _adopt_session_db_for_cached_agent(agent, new_session_db):
     return new_session_db
 
 
+_STREAM_SESSION_DB_PINS = {}
+_STREAM_SESSION_DB_PINS_LOCK = threading.Lock()
+
+
+def _acquire_stream_session_db(state_db_path):
+    """Shared registry handle, with one reference pinned per path for the process lifetime.
+
+    Every fresh SessionDB open runs hermes-agent's deleted-WAL holder scan over every
+    descriptor of every process on the host, which costs ~20 s per open when another
+    process holds thousands of network-mount files.  The pin keeps the refcount above zero
+    between turns so the scan runs once per generation, not once per turn.
+    """
+    from hermes_state_registry import acquire
+    key = str(state_db_path)
+    with _STREAM_SESSION_DB_PINS_LOCK:
+        if key not in _STREAM_SESSION_DB_PINS:
+            _STREAM_SESSION_DB_PINS[key] = acquire(state_db_path)
+    db = acquire(state_db_path)
+    if db is not _STREAM_SESSION_DB_PINS[key]:
+        # The file was replaced and the registry opened a new generation: move the pin to it.
+        with _STREAM_SESSION_DB_PINS_LOCK:
+            old, _STREAM_SESSION_DB_PINS[key] = _STREAM_SESSION_DB_PINS[key], acquire(state_db_path)
+        old.close()
+    return db
+
+
+def warm_stream_session_db() -> None:
+    """Open the active profile's pinned handle at startup so the first turn skips the scan."""
+    try:
+        from api.profiles import get_active_hermes_home
+        state_db_path = Path(get_active_hermes_home()).expanduser() / "state.db"
+        if state_db_path.exists():
+            _acquire_stream_session_db(state_db_path).close()
+            logger.info("[webui] SessionDB warm-up done for %s", state_db_path)
+    except Exception:
+        logger.warning("[webui] SessionDB warm-up failed", exc_info=True)
+
+
 def _build_session_db_for_stream(state_db_path):
-    """Build a per-request SessionDB handle for WebUI session search.
+    """Return a SessionDB handle for WebUI session search.
 
     Returns ``None`` if the helper module or constructor fails so callers can
     continue without session_search rather than propagating a hard failure.
@@ -6726,6 +6770,11 @@ def _build_session_db_for_stream(state_db_path):
         _last_error = None
         for _attempt in range(_attempts):
             try:
+                if state_db_path:
+                    try:
+                        return _acquire_stream_session_db(state_db_path)
+                    except ImportError:
+                        pass
                 return SessionDB(db_path=state_db_path)
             except sqlite3.OperationalError as _db_err:
                 _db_err_text = str(_db_err).lower()
@@ -8539,6 +8588,8 @@ def _run_agent_streaming(
                         _toolsets = _override
             except Exception as _ts_err:
                 print(f"[webui] WARNING: failed to read per-session toolsets for {session_id}: {_ts_err}", flush=True)
+            from api.biggy_pa_tools import with_pa_toolset
+            _toolsets = with_pa_toolset(_toolsets, s)
 
             # Fallback model chain from profile config (e.g. for rate-limit or
             # provider recovery). Match Hermes CLI/gateway semantics:
@@ -8974,20 +9025,41 @@ def _run_agent_streaming(
             # (agent's own mechanism). This preserves any selected personality
             # while making long tool runs emit real user-visible interim text
             # through interim_assistant_callback instead of frontend guesses.
+            # The chat template renders the tool schemas after the system text, so anything
+            # that changes per session or per turn goes to the user-message channel instead;
+            # otherwise every turn re-prefills the tools and the whole history.
             agent.ephemeral_system_prompt = _webui_ephemeral_system_prompt(
                 _personality_prompt,
                 surface_context={
                     'source': 'webui',
-                    'session_id': session_id,
                     'profile': getattr(s, 'profile', None),
                     'workspace': s.workspace,
                 },
                 config_data=_cfg,
             )
+            _turn_notes = [f'WebUI session ID: {session_id}']
             from api.argus_continuity import context_for_session
             _continuity = context_for_session(s, prompt=msg_text)
             if _continuity:
-                agent.ephemeral_system_prompt += '\n\n' + _continuity
+                _turn_notes.append(_continuity)
+            try:
+                from api import biggy_cursor_link
+                _cursor_digest = biggy_cursor_link.digest()
+            except Exception:
+                _cursor_digest = ''
+            if _cursor_digest:
+                _turn_notes.append(_cursor_digest)
+            try:
+                from api.workspace_discussion import WORKSPACE_TURN_ATTR, workspace_item_context_note
+
+                _workspace_turn = getattr(s, WORKSPACE_TURN_ATTR, None)
+                if isinstance(_workspace_turn, dict):
+                    _workspace_snapshot = _workspace_turn.get("snapshot")
+                    if isinstance(_workspace_snapshot, dict):
+                        _turn_notes.append(workspace_item_context_note(_workspace_snapshot))
+            except Exception:
+                logger.debug("Workspace discussion turn notes unavailable", exc_info=True)
+            agent._gateway_turn_context_notes = '\n\n'.join(_turn_notes)
             _pending_started_at = getattr(s, 'pending_started_at', None)
             meter().set_pending_started_at(stream_id, _pending_started_at)
             # Normal chat-start sets pending_started_at before spawning this thread;
@@ -9929,6 +10001,21 @@ def _run_agent_streaming(
                             if base_text[:60] in content or content[:60] in msg_text:
                                 m['attachments'] = display_attachments
                                 break
+                try:
+                    from api.workspace_discussion import WORKSPACE_TURN_ATTR, tag_user_turn_row
+
+                    _workspace_turn = getattr(s, WORKSPACE_TURN_ATTR, None)
+                    if isinstance(_workspace_turn, dict):
+                        for m in reversed(s.messages):
+                            if m.get('role') != 'user':
+                                continue
+                            content = str(m.get('content', ''))
+                            base_text = msg_text.split('\n\n[Attached files:')[0].strip() if '\n\n[Attached files:' in msg_text else msg_text
+                            if base_text[:60] in content or content[:60] in msg_text:
+                                tag_user_turn_row(m, _workspace_turn)
+                                break
+                except Exception:
+                    logger.debug("Workspace discussion user tag unavailable", exc_info=True)
                 # Persist reasoning trace in the session so it survives reload.
                 # Must run BEFORE s.save() — otherwise the mutation lives only in
                 # memory until the next turn's save, and the last-turn thinking card
@@ -10190,6 +10277,12 @@ def _run_agent_streaming(
                         logger.debug("Failed to append cancelled turn journal event", exc_info=True)
                     put('cancel', _cancel_event_payload('Cancelled by user'))
                     return
+                try:
+                    from api.workspace_discussion import stamp_latest_assistant_receipt
+
+                    stamp_latest_assistant_receipt(s)
+                except Exception:
+                    logger.debug("Workspace discussion receipt stamp unavailable", exc_info=True)
                 with _stream_writeback_stage(_writeback_timings, "session_save"):
                     s.save()
                 if cancel_event.is_set():

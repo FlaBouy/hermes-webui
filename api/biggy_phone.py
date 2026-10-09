@@ -227,11 +227,15 @@ def send_sms(body: dict[str, Any]) -> dict[str, Any]:
     if cfg.get("twilio_sms_enabled") is not True:
         reason = str(cfg.get("twilio_sms_block_reason") or "Twilio SMS is waiting for carrier registration.")
         raise RuntimeError(f"Google Messages failed and Twilio fallback is blocked: {reason}")
-    payload = _twilio_request(cfg, "Messages.json", method="POST", data={
+    data = {
         "To": recipient,
         "From": _phone(cfg.get("from_number"), "Twilio number"),
         "Body": text,
-    })
+    }
+    messaging_service = str(cfg.get("messaging_service_sid") or "").strip()
+    if messaging_service.startswith("MG"):
+        data["MessagingServiceSid"] = messaging_service
+    payload = _twilio_request(cfg, "Messages.json", method="POST", data=data)
     return {
         "schema": "biggy.phone.sms.v1",
         "ok": True,

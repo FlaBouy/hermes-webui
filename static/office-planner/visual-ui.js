@@ -1,4 +1,6 @@
-import {openPhoneScreen} from './phone-screen.js?v=20260910-8';
+import {mountVisual as mountMenu} from './visual-menu.js?v=planner-menu-listing-20261004-v1';
+import {evidenceMeta,evidenceScopes,evidenceView,evidenceColor,overviewLayout} from './evidence-views.js?v=planner-repair-20261004-v2';
+import {openPhoneScreen} from './phone-screen.js?v=phone-rotation-20260927';
 import {dayKey} from './model.js';
 import {LINE_H, layoutFlowchart, pickLatestPlan, wrapTitleLines} from './visual-chart.js?v=whiteboard-20260911';
 const el=(tag,text='')=>{const n=document.createElement(tag);n.textContent=text;return n;};
@@ -12,7 +14,7 @@ const ACTIVE_PLAN_KEY='argus.visual-plan.active.v1';
 
 export {layoutFlowchart, pickLatestPlan, wrapTitleLines};
 
-function chart(plan,kind){
+function chart(plan,kind,availableWidth=1100){
  const ns='http://www.w3.org/2000/svg';
  const svg=document.createElementNS(ns,'svg');
  const add=(tag,attrs,text)=>{const n=document.createElementNS(ns,tag);for(const [k,v]of Object.entries(attrs))n.setAttribute(k,v);if(text!=null)n.textContent=text;svg.append(n);return n;};
@@ -36,13 +38,19 @@ function chart(plan,kind){
   return svg;
  }
 
- const {positions,width,height}=layoutFlowchart(plan);
+ const friendly={...plan,tasks:plan.tasks.map(t=>({...t,title:evidenceMeta(t)?t.title.replace(/^(?:REFERENCE · )?(?:COMPLETE(?: \(source tests\))?|PENDING(?: \(partial\)| \(unreleased\))?|BLOCKED|ACTIVE) · /,''):t.title}))};
+ const laid=layoutFlowchart(friendly);
+ if(plan.evidence_scope==='overview')Object.assign(laid,overviewLayout(friendly,availableWidth,wrapTitleLines));
+ const {positions,width,height}=laid;
  svg.setAttribute('viewBox',`0 0 ${width} ${height}`);
- svg.setAttribute('preserveAspectRatio','xMidYMid meet');
- svg.style.width='100%';svg.style.height='100%';svg.style.minWidth='0';svg.style.display='block';
+ svg.setAttribute('preserveAspectRatio','xMidYMin meet');
+ svg.style.width=width+'px';svg.style.height=height+'px';svg.style.maxWidth='none';svg.style.minWidth='0';svg.style.display='block';
 
+ if(plan.evidence_scope==='overview'){
+  for(const edge of plan.hierarchy_edges){const a=positions.get(edge[0]),b=positions.get(edge[1]);if(!a||!b)continue;const x1=a.x+a.w/2,y1=a.y+a.h,x2=b.x+b.w/2,y2=b.y;const mid=(y1+y2)/2;const path=edge[0]==='__scope_root'?`M ${x1} ${y1} V ${y1+18} H 10 V ${y2-14} H ${x2} V ${y2}`:`M ${x1} ${y1} V ${mid} H ${x2} V ${y2}`;add('path',{d:path,fill:'none',stroke:'#7c9ba9','stroke-width':1.6,'stroke-dasharray':'5 4','data-hierarchy-edge':edge.join(':')});}
+ }
  for(const r of plan.tasks){
-  for(const dep of r.depends){
+  for(const dep of plan.evidence_scope==='overview'?[]:r.depends){
    const a=positions.get(dep),b=positions.get(r.id);if(!a||!b)continue;
    const x1=a.x+a.w,y1=a.y+a.h/2,x2=b.x,y2=b.y+b.h/2;
    const mid=x1+(x2-x1)/2;
@@ -53,9 +61,11 @@ function chart(plan,kind){
  for(const r of plan.tasks){
   const p=positions.get(r.id);if(!p)continue;
   const rounded=kind==='Flowchart'?14:4;
-  add('rect',{x:p.x,y:p.y,width:p.w,height:p.h,rx:rounded,fill:'#173c45',stroke:'#8bd6cd','stroke-width':1.5});
-  add('text',{x:p.x+10,y:p.y+16,fill:'#8fc6cb','font-size':11,'font-family':'ui-monospace,SFMono-Regular,Menlo,monospace'},r.id);
-  p.lines.forEach((line,i)=>add('text',{x:p.x+10,y:p.y+34+i*LINE_H,fill:'#e1f0f3','font-size':13},line));
+  add('rect',{x:p.x,y:p.y,width:p.w,height:p.h,rx:rounded,fill:evidenceColor(r),stroke:'#8bd6cd','stroke-width':1.5});
+  const meta=evidenceMeta(r);const label=meta?.state==='accepted'||meta?.state==='accepted_source_tests'?'✓ Complete':meta?.state==='active'?'▶ Active':meta?.state?.startsWith('blocked')||['pending_review','pending_selection','pending_capability'].includes(meta?.state)?'! Blocked':'○ Pending';
+  add('text',{x:p.x+10,y:p.y+16,fill:'#e9f3f8','font-size':11,'pointer-events':'none'},meta?.kind==='scope_group'&&meta.state==='active'?'▶ Active child':meta?label:r.id);
+  const hit=add('rect',{x:p.x,y:p.y,width:p.w,height:p.h,fill:'transparent',tabindex:0,role:'button','aria-label':r.title,'data-task-id':r.id,'data-node-state':meta?.state||'pending'});hit.style.cursor='pointer';hit.onclick=()=>svg.dispatchEvent(new CustomEvent('planner-node-select',{detail:r,bubbles:true}));hit.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();hit.onclick();}};
+  p.lines.forEach((line,i)=>add('text',{x:p.x+10,y:p.y+34+i*LINE_H,fill:'#e1f0f3','font-size':13,'pointer-events':'none'},line));
  }
  return svg;
 }
@@ -78,8 +88,17 @@ function readActive(){
  }catch{return null;}
 }
 
+const visualRequestApi=api;
+
 export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={}){
+ if(!workspace)return mountMenu({edit,reviewId,getTasks,workspace:false});
  const root=document.getElementById('visual-workspace');if(!root)return;
+ if(typeof root._visualDispose==='function')root._visualDispose();
+ let disposed=false;
+ const isCurrent=()=>!disposed&&root._visualDispose===dispose&&board.parentNode===root&&board.isConnected;
+ function dispose(){if(disposed)return;disposed=true;window.removeEventListener('resize',onResize);if(root._visualDispose===dispose)delete root._visualDispose;}
+ root._visualDispose=dispose;
+ async function api(path,body){if(!isCurrent())throw Error('Visual plan view closed; request not sent.');const data=await visualRequestApi(path,body);if(!isCurrent())throw Error('Visual plan view closed; result not applied.');return data;}
  const status=el('p');status.setAttribute('role','status');
  const prompt=field('Describe a plan or request a revision','','textarea');
  const title=field('Plan title'),start=field('Start date'),assumptions=field('Assumptions · one per line','','textarea');
@@ -88,8 +107,30 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
  const board=el('div');board.className='visual-board';board.setAttribute('data-testid','visual-board');
  const boardStage=el('div');boardStage.className='visual-board-stage';
  const toolbar=el('div');toolbar.className='visual-board-toolbar';
+ const position=el('p');position.className='board-current-position';const legend=el('div');legend.className='board-status-legend';legend.setAttribute('aria-label','Task status legend');for(const [state,text]of [['complete','✓ Complete'],['active','▶ Active'],['blocked','! Blocked'],['pending','○ Pending']]){const item=el('span',text);item.className='legend-'+state;legend.append(item);}
+ const inspect=el('details'),inspectSummary=el('summary','Select a node for evidence and next action'),inspectBody=el('div');inspect.className='board-node-details';inspectBody.setAttribute('role','region');inspectBody.setAttribute('aria-label','Selected card details');inspectBody.tabIndex=-1;inspect.append(inspectSummary,inspectBody);
+ function selectNode(selected){
+  const t=plan.tasks.find(t=>t.id===selected.id)||evidenceView(plan,scope.value).tasks.find(t=>t.id===selected.id);if(!t)return;const m=evidenceMeta(t)||{};const children=plan.tasks.filter(x=>evidenceMeta(x)?.parent===t.id||(m.members||[]).includes(x.id));const accepted=children.filter(x=>['accepted','accepted_source_tests'].includes(evidenceMeta(x)?.state));const active=children.filter(x=>evidenceMeta(x)?.state==='active');
+  const state=m.kind==='scope_group'?(m.state==='active'?'Active child present · this group is not fully accepted':'Pending · group acceptance remains open'):m.state==='accepted'?'Complete · named live/accepted child scope':m.state==='accepted_source_tests'?'Complete · isolated source tests only':m.state==='local_candidate'?'Pending · source ready, unreleased':m.state==='active'?'Active · existing source work executing':m.state?.startsWith('blocked')||['pending_review','pending_selection','pending_capability'].includes(m.state)?'Blocked · specific gate below':'Pending · broader acceptance remains open';
+  const delivered=m.state==='accepted'||m.state==='accepted_source_tests'?m.reason:accepted.length?'Accepted child scopes: '+accepted.map(x=>x.title.replace(/^COMPLETE(?: \(source tests\))? · /,'')).join('; ')+'. Other observed scope: '+m.reason:m.state==='local_candidate'?'Local tested repair only. '+m.reason:'Observed baseline / bounded work: '+m.reason;
+  inspectBody.dataset.planId=plan.id||'';inspectBody.dataset.planVersion=String(plan.version||saved?.version||'draft');
+  inspectSummary.textContent=t.title.replace(/^(?:COMPLETE(?: \(source tests\))?|PENDING(?: \(partial\)| \(unreleased\))?|BLOCKED|ACTIVE) · /,'');
+  inspectBody.replaceChildren(el('h3',inspectSummary.textContent),el('p','Purpose: '+(m.purpose||m.reason||t.title)),el('p','State: '+state),el('p','Delivered: '+(m.completed||delivered)),el('p','Remaining: '+(m.remaining||m.next||'Review this step')),el('p','Problem / blocker: '+(['accepted','accepted_source_tests'].includes(m.state)?'No blocker within this accepted child scope; parent family may remain open.':(m.problem||m.reason))),el('p','Corrective action: '+(m.next||'Review this step')),el('p','Responsible owner: '+(m.owner||'Existing scope owner; see linked receipt')),el('p','Last verified: '+(m.verified||'Dated linked evidence; no fresh live claim')),el('p','Board: '+plan.title+' · '+(plan.id||'draft')),el('p','Board revision: '+(plan.version||saved?.version||'draft')+' · '+(plan.saved_at||'unsaved draft')));
+  if(active.length)inspectBody.append(el('p','Current execution in this subflow: '+active.map(x=>x.title).join('; ')));
+  const related=el('div');related.append(el('h4','Prerequisites / accepted child repairs'));
+  for(const id of [...new Set([...t.depends,...children.map(x=>x.id)])]){const node=plan.tasks.find(x=>x.id===id);if(!node)continue;related.append(button(node.title,()=>{const option=evidenceScopes(plan).find(s=>(s.members||[]).includes(node.id));const group=option?.id||evidenceMeta(node)?.group;scope.value=[...scope.options].some(o=>o.value===group)?group:'all';render(plan);selectNode(node);},status));}
+  if(!t.depends.length&&!children.length)related.append(el('p','No prerequisite or child nodes recorded.'));
+  inspectBody.append(related,el('h4','Evidence'));
+  for(const ref of m.evidence||[]){const text=el('p',ref);text.className='node-evidence-reference';inspectBody.append(text);}
+  const revisions=el('details');revisions.append(el('summary','Revision history for this card'));
+  for(const option of history.options){if(!option.value)continue;const p=JSON.parse(option.value);if(p.id!==saved?.id)continue;const old=p.tasks.find(x=>x.id===t.id);if(!old)continue;const prior=evidenceMeta(old);revisions.append(button(`Revision ${p.version} · ${prior?.state||'recorded'} · ${p.saved_at||'date unavailable'}`,()=>{saved=p;show(p);selectNode(old);},status));}
+  inspectBody.append(revisions,el('small','Stable reference: '+t.id));inspect.open=true;inspectBody.focus({preventScroll:true});if(workspace)requestAnimationFrame(fitBoard);
+ }
+ output.addEventListener('planner-node-select',e=>selectNode(e.detail));
+ const scope=el('select');scope.setAttribute('aria-label','Board subflow');scope.onchange=()=>{if(plan)render(plan);};
  output.className='visual-board-output';
  let plan=null,saved=null,busy=false,scale=1,editOpen=!workspace;
+ function clearSelection(){const focused=inspect.contains(document.activeElement);inspect.open=false;inspectBody.replaceChildren();delete inspectBody.dataset.planId;delete inspectBody.dataset.planVersion;inspectSummary.textContent='Select a node for evidence and next action';inspect.scrollTop=0;inspectBody.scrollTop=0;if(focused)history.focus({preventScroll:true});}
 
  const kinds=workspace?['Flowchart','Dependencies']:['Flowchart','Dependencies','Gantt'];
  for(const k of kinds)view.append(new Option(k,k));
@@ -99,30 +140,41 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
 
  function applyScale(){
   const svg=output.querySelector('svg');if(!svg)return;
-  svg.style.transformOrigin='top left';
-  svg.style.transform=scale===1?'none':`scale(${scale})`;
+  const [, , w,h]=(svg.getAttribute('viewBox')||'0 0 720 280').split(/\s+/).map(Number);
+  svg.style.transform='none';svg.style.width=(w*scale)+'px';svg.style.height=(h*scale)+'px';output.style.width=(w*scale)+'px';output.style.height=(h*scale)+'px';
  }
 
  function fitBoard(){
-  const svg=output.querySelector('svg');if(!svg)return;
+  let svg=output.querySelector('svg');if(!svg)return;
+  const readableOverview=scope.value==='overview'&&evidenceScopes(plan||{tasks:[]}).length;
+  const targetWidth=Math.max(620,boardStage.clientWidth-24);
+  if(readableOverview&&Math.abs(Number(svg.getAttribute('viewBox').split(/\s+/)[2])-targetWidth)>1){output.replaceChildren(chart(evidenceView(plan,'overview'),view.value,targetWidth));svg=output.querySelector('svg');}
   const vb=(svg.getAttribute('viewBox')||'0 0 720 280').split(/\s+/).map(Number);
   const [, , vw, vh]=vb;
+  const top=boardStage.getBoundingClientRect().top;const gap=parseFloat(getComputedStyle(board).rowGap)||0;const footer=[inspect,status].reduce((h,n)=>{const css=getComputedStyle(n);return h+n.getBoundingClientRect().height+(parseFloat(css.marginTop)||0)+(parseFloat(css.marginBottom)||0)+gap;},0);const bottom=Math.min(document.documentElement.clientHeight,root.getBoundingClientRect().bottom,board.getBoundingClientRect().bottom);const available=Math.max(80,bottom-top-footer-8);boardStage.style.height=available+'px';boardStage.style.flex='0 0 '+available+'px';
   const rect=boardStage.getBoundingClientRect();
   if(!vw||!vh||!rect.width||!rect.height){scale=1;applyScale();return;}
-  scale=Math.max(0.45,Math.min(1.35,Math.min((rect.width-16)/vw,(rect.height-16)/vh)));
+  const overview=readableOverview;
+  scale=overview?Math.max(12/13,Math.min(1,(boardStage.clientWidth-24)/vw)):Math.max(0.01,Math.min(1,(boardStage.clientWidth-24)/vw,(boardStage.clientHeight-24)/vh));boardStage.scrollTop=0;boardStage.scrollLeft=0;
   applyScale();
-  status.textContent=status.textContent||`Fit · ${Math.round(scale*100)}%`;
+  status.textContent=overview?`Readable overview · ${Math.round(scale*100)}%`+((vh*scale>boardStage.clientHeight-24||vw*scale>boardStage.clientWidth-24)?' · Scroll to remaining branches':' · Full scope visible'):`Fit · ${Math.round(scale*100)}%`;
  }
 
  function render(p){
-  output.replaceChildren(chart(p,view.value));
+  const scopes=evidenceScopes(p),prior=scope.value;scope.replaceChildren(...scopes.map(s=>new Option(s.title,s.id)));scope.hidden=!scopes.length;scope.value=scopes.some(s=>s.id===prior)?prior:'overview';
+  const shown=evidenceView(p,scope.value);position.textContent=`${p.title} · revision ${p.version||saved?.version||'draft'} · ${scope.options[scope.selectedIndex]?.text||view.value} · ${scope.value==='overview'?p.tasks.length+' stored nodes':shown.tasks.length+'/'+p.tasks.length+' nodes'} · Current: ${p.tasks.filter(t=>evidenceMeta(t)?.state==='active').map(t=>t.title.replace(/^ACTIVE · /,'')).join(', ')||'remaining acceptance / capability gates'}`;output.replaceChildren(chart(shown,view.value,Math.max(620,boardStage.clientWidth-24)));position.textContent+=' · Dashed links show scope; Dependencies shows recorded prerequisites.';
   applyScale();
   choices.replaceChildren(el('p',`Validate → review assumptions → save revision → review individual planner tasks. ${p.duration} calendar days. No resource or holiday leveling.`));
-  for(const task of p.tasks)choices.append(button('Review task: '+task.title,()=>edit({title:task.title,due:task.finish_date,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,estimate:30,project:p.title,review_project_id:reviewId,status:'open',priority:'normal',recurrence:'none',source:task.source||`Visual plan ${saved?.id||'unsaved draft'} / ${task.id}`,notes:`Proposed interval ${task.start_date} to ${task.finish_date}. Dependencies: ${task.depends.join(', ')||'none'}. Effort estimate needs review.`}),status));
+  if(scopes.length){
+   choices.replaceChildren(el('p',`${p.title} · revision ${p.version||saved?.version||'draft'} · ${shown.tasks.length}/${p.tasks.length} nodes · green COMPLETE; red BLOCKED; blue PENDING. CURRENT: remaining acceptance and capability gates.`));
+   for(const task of shown.tasks){const m=evidenceMeta(task);if(!m)continue;const detail=el('details');detail.append(el('summary',task.title),el('p','Reason: '+m.reason),el('p','Next: '+m.next),el('p','Evidence: '+(m.evidence||[]).join(' | ')));choices.append(detail);}
+  }else for(const task of p.tasks)choices.append(button('Review task: '+task.title,()=>edit({title:task.title,due:task.finish_date,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,estimate:30,project:p.title,review_project_id:reviewId,status:'open',priority:'normal',recurrence:'none',source:task.source||`Visual plan ${saved?.id||'unsaved draft'} / ${task.id}`,notes:`Proposed interval ${task.start_date} to ${task.finish_date}. Dependencies: ${task.depends.join(', ')||'none'}. Effort estimate needs review.`}),status));
   if(workspace)requestAnimationFrame(fitBoard);
  }
 
  function show(p){
+  if(!isCurrent())return;
+  if(!plan||p.id!==plan.id||Number(p.version||0)!==Number(plan.version||0)||p.saved_at!==plan.saved_at)clearSelection();
   plan=p;title.input.value=p.title;start.input.value=p.start;assumptions.input.value=(p.assumptions||[]).join('\n');
   rows.replaceChildren();
   for(const task of p.tasks){
@@ -136,6 +188,7 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
    rows.append(row);
   }
   rememberActive(p,saved);
+  for(const option of history.options){if(!option.value)continue;const candidate=JSON.parse(option.value);if(candidate.id===saved?.id&&candidate.version===saved?.version){history.value=option.value;break;}}
   render(p);
  }
 
@@ -145,12 +198,13 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
   history.replaceChildren(new Option('Choose revision',''));
   for(const p of plans.filter(p=>!reviewId||p.review_project_id===reviewId)){
    history.append(new Option(`${p.title} · revision ${p.version}`,JSON.stringify(p)));
+   if(saved?.id===p.id&&saved?.version===p.version)history.value=JSON.stringify(p);
   }
  }
 
  async function loadRevisions(){
   const data=await api('visual-plans');
-  syncHistory(data.plans||[]);
+  const fresh=data.plans||[];if(saved&&evidenceScopes(plan||{tasks:[]}).length){const latest=fresh.filter(p=>p.id===saved.id).sort((a,b)=>b.version-a.version)[0];if(latest&&latest.version>saved.version){saved=latest;show(latest);}}syncHistory(fresh);
   status.textContent='Saved revisions loaded.';
   return data.plans||[];
  }
@@ -173,8 +227,8 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
    try{window.parent.postMessage({type:'argus-open-visual-whiteboard'},location.origin);}
    catch(e){status.textContent=e.message||'Could not open Visual Planner.';}
   },status)]),
-  el('label','Diagram type'),view,
-  button('Fit',()=>{fitBoard();status.textContent=`Fit · ${Math.round(scale*100)}%`;},status),
+  el('label','Diagram type'),view,el('label','Subflow'),scope,
+  button('Fit',()=>{fitBoard();},status),
   button('Zoom +',()=>{scale=Math.min(2,scale+0.1);applyScale();},status),
   button('Zoom −',()=>{scale=Math.max(0.4,scale-0.1);applyScale();},status),
   button('Export SVG',async()=>{
@@ -187,7 +241,7 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
  );
 
  boardStage.append(output);
- board.append(toolbar,boardStage,status);
+ board.append(legend,position,toolbar,boardStage,inspect,status);
 
  actions.append(
   button('Use current planner tasks',async()=>{
@@ -204,7 +258,7 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
   },status),
   button('Add step',()=>{const p=read();let id='step'+(p.tasks.length+1);while(p.tasks.some(t=>t.id===id))id+='x';p.tasks.push({id,title:'New step',days:1,depends:[],source:''});show(p);output.replaceChildren();},status),
   button('Validate / redraw',checked,status),
-  button('Save revision',async()=>{const d=await api('visual-plans',{action:'save',plan:read(),id:saved?.id,version:saved?.version||0});saved=d.plan;show(d.plan);status.textContent='Saved revision '+saved.version;},status),
+  button('Save revision',async()=>{const d=await api('visual-plans',{action:'save',plan:read(),id:saved?.id,version:saved?.version||0});saved=d.plan;const revisions=[...history.options].filter(o=>o.value).map(o=>JSON.parse(o.value)).filter(p=>p.id!==saved.id||Number(p.version)!==Number(saved.version));syncHistory([...revisions,saved]);show(d.plan);status.textContent='Saved revision '+saved.version;},status),
   button('Export plan',async()=>download(await checked(),'visual-plan.json'),status),
   button('Export diagram SVG',async()=>{await checked();download(new XMLSerializer().serializeToString(output.querySelector('svg')),'plan-diagram.svg','image/svg+xml');},status),
   button('Export workflow handoff',async()=>{const p=await checked();download({schema:'argus-workflow-handoff-v1',authority:'Unreviewed context',stage:'validated draft',next:'Review assumptions and task drafts before committing to schedule',checks:p.checks,plan:p},'planning-handoff.json');},status),
@@ -212,7 +266,7 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
  );
 
  history.onchange=()=>{if(history.value){saved=JSON.parse(history.value);show(saved);status.textContent='Loaded revision '+saved.version;}};
- view.onchange=async()=>{try{if(editOpen&&plan)await checked();else if(plan)render(plan);}catch(e){status.textContent=e.message;}};
+ view.onchange=async()=>{try{if(view.value==='Dependencies'&&evidenceScopes(plan||{tasks:[]}).length)scope.value='all';if(editOpen&&plan)await checked();else if(plan)render(plan);}catch(e){status.textContent=e.message;}};
  rows.oninput=()=>{output.replaceChildren();choices.replaceChildren();status.textContent='Edits pending validation.';};
  title.input.oninput=start.input.oninput=rows.oninput;
 
@@ -229,7 +283,7 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
    const active=readActive();
    if(active?.plan&&(!reviewId||active.plan.review_project_id===reviewId||!active.plan.review_project_id)){
     saved=active.savedId?{id:active.savedId,version:active.version,title:active.plan.title}:null;
-    show(active.plan);
+    const latest=plans.filter(p=>p.id===active.savedId).sort((a,b)=>b.version-a.version)[0];if(latest&&evidenceScopes(latest).length&&latest.version>=Number(active.version||0)){saved=latest;show(latest);}else show(active.plan);
     status.textContent=active.version?`Restored in-progress plan · revision ${active.version}`:'Restored in-progress plan draft.';
     return;
    }
@@ -244,7 +298,9 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
   }catch(e){status.textContent=e.message;}
  })();
 
- window.addEventListener('resize',()=>{if(workspace&&plan)fitBoard();});
+ function onResize(){if(isCurrent()&&workspace&&plan){if(scope.value==='overview')render(plan);else fitBoard();}}
+ window.addEventListener('resize',onResize);
+ return dispose;
 }
 
 function phoneNameKey(id){
@@ -252,7 +308,7 @@ function phoneNameKey(id){
  return 'argus.phone-name.'+(wireless?wireless[1]:id);
 }
 function phoneName(id){try{return localStorage.getItem(phoneNameKey(id))||id;}catch{return id;}}
-export function mountPhone({edit}){const root=document.getElementById('phone-device-workspace');if(!root)return;const status=el('p'),devices=el('select'),text=field('Selected phone information','','textarea');text.input.rows=5;root.append(el('p','Android device controls · current screen capture is manual. Review and select the text you want to turn into a task.'),devices,button('Refresh devices',async()=>{const d=await api('phone-device');const list=Array.isArray(d.devices)?d.devices:[];devices.replaceChildren(new Option('Choose phone',''));for(const device of list)devices.append(new Option(phoneName(device.id)+' · '+device.state,device.id));status.textContent=d.detail||(d.ready?'Choose a device.':'No authorized phone is ready.');},status));root.append(button('Open visual phone',()=>{if(!devices.value)throw Error('Choose a connected phone first.');const selected=devices.selectedOptions[0];const label=selected?selected.textContent:'';const state=label.includes(' · ')?label.split(' · ').pop():'';if(state!=='device')throw Error('Choose an authorized phone (state must be device). Unlock the phone, approve USB debugging, then refresh devices.');return openPhoneScreen(devices.value,phoneName(devices.value));},status));const name=field('Phone name');name.input.maxLength=80;
+export function mountPhone({edit}){const root=document.getElementById('phone-device-workspace');if(!root)return;const status=el('p'),devices=el('select'),text=field('Selected phone information','','textarea');text.input.rows=5;const applyDevices=d=>{const list=Array.isArray(d.devices)?d.devices:[];devices.replaceChildren(new Option('Choose phone',''));for(const device of list)devices.append(new Option(phoneName(device.id)+' · '+device.state,device.id));status.textContent=d.detail||(d.ready?'Choose a device.':'No authorized phone is ready.');};root.append(el('p','Android device controls · wireless debugging on this LAN, or USB. Refresh rediscovers the phone. Current screen capture is manual. Review and select the text you want to turn into a task.'),devices,button('Refresh devices',async()=>{applyDevices(await api('phone-device'));},status));const endpoint=field('Wireless IP:port');endpoint.input.placeholder='192.168.0.189:42827';endpoint.input.maxLength=32;const pairEndpoint=field('Pairing IP:port (first pairing only)');pairEndpoint.input.maxLength=32;const pairCode=field('Pairing code (first pairing only)');pairCode.input.maxLength=6;pairCode.input.inputMode='numeric';root.append(endpoint.wrap,pairEndpoint.wrap,pairCode.wrap,button('Connect wireless',async()=>{const value=endpoint.input.value.trim();const code=pairCode.input.value.trim();if(!value&&!code){applyDevices(await api('phone-device',{action:'reconnect'}));return;}if(!value)throw Error('Enter the connect IP:port from Wireless debugging.');applyDevices(await api('phone-device',{action:code?'pair':'connect',endpoint:value,pair_code:code||undefined,pair_endpoint:pairEndpoint.input.value.trim()||undefined}));},status));root.append(button('Open visual phone',()=>{if(!devices.value)throw Error('Choose a connected phone first.');const selected=devices.selectedOptions[0];const label=selected?selected.textContent:'';const state=label.includes(' · ')?label.split(' · ').pop():'';if(state!=='device')throw Error('Choose an authorized phone (state must be device). Unlock the phone, keep Wireless debugging open, then refresh devices.');return openPhoneScreen(devices.value,phoneName(devices.value));},status));const name=field('Phone name');name.input.maxLength=80;
  devices.onchange=()=>{name.input.value=devices.value?phoneName(devices.value):'';};
  root.append(name.wrap,button('Save phone name',()=>{
   if(!devices.value)throw Error('Choose a connected phone first.');

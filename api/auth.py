@@ -60,6 +60,7 @@ PUBLIC_PATHS = frozenset({
     '/api/jarvis-ii/pa-travel',
     '/api/jarvis-ii/pa-weather',
     '/api/jarvis-ii/pa-calendar',
+    '/api/jarvis-ii/pa-football',
     '/share',
     '/manifest.json', '/manifest.webmanifest',
     '/session/manifest.json', '/session/manifest.webmanifest',

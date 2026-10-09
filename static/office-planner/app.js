@@ -1,4 +1,4 @@
-import {mountVisual, mountPhone} from './visual-ui.js?v=phone-20260912-connect';
+import {mountVisual, mountPhone} from './visual-ui.js?v=diagram-lifecycle-20261004-v2';
 import {mountEvidence} from './evidence-ui.js?v=20260909';
 import {mountSituation} from './situation-ui.js?v=20260909';
 import {actionDrafts,workGaps,suggestWork,meetingBrief} from './work-tools.js?v=meeting-prep-20260909';
@@ -133,7 +133,8 @@ mountEvidence({reviewId,editTask:edit});
 const incomingDraft=new URLSearchParams(location.search);
 if(incomingDraft.get('draft_title'))edit({title:incomingDraft.get('draft_title').slice(0,240),source:(incomingDraft.get('draft_source')||'Conversation proposal').slice(0,1000),review_project_id:reviewId,due:'',status:'open',priority:'normal',recurrence:'none',estimate:15,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,notes:'Proposed in conversation. Confirm wording and deadline before saving.'});
 
-mountVisual({edit, reviewId, getTasks:()=>rows, workspace:workspaceMode});
+const disposeVisual=mountVisual({edit, reviewId, getTasks:()=>rows, workspace:workspaceMode});
+window.addEventListener('pagehide',()=>{if(typeof disposeVisual==='function')disposeVisual();},{once:true});
 mountPhone({edit});
 
 if(pageParams.get('phone')==='1'){const panel=document.getElementById('phone-device-panel');panel.open=true;panel.scrollIntoView();}

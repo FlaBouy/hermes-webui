@@ -81,12 +81,24 @@ def test_weather_card_is_persistent_with_zip_and_myradar_controls():
     assert "const BIGGY_DEFAULT_WEATHER_ZIP = '32444'" in BRAND
     assert 'id="biggyWeatherZip"' in BRAND
     assert 'id="biggyWeatherForecast"' in BRAND
-    assert 'href="myradar://open"' in BRAND
-    assert 'href="radar://open"' not in BRAND
-    assert "if (href === 'radar://open') return 'myradar://open'" in BRAND
+    assert 'id="biggyWeatherNowcoastBtn"' in BRAND
+    assert 'id="biggyWeatherMyradarBtn"' in BRAND
+    radar_row = BRAND.split("biggy-weather-radar-row", 1)[1][:500]
+    assert radar_row.index("biggyWeatherNowcoastBtn") < radar_row.index("biggyWeatherMyradarBtn")
+    assert 'data-testid="biggy-weather-nowcoast-primary"' in BRAND
+    assert "if (href === 'radar://open') return 'myradar://open'" not in BRAND
+    assert "isInGuiNowcoastRadarHref" in BRAND
+    assert "openArgusNowcoastInGui();" in BRAND.split("wireArgusGuiRadarActionLink", 1)[1][:600]
     assert "/api/biggy/pa/weather?zip=" in BRAND
     assert "renderArgusWeatherBriefing" in BRAND
     assert ".biggy-weather-forecast" in CSS
+
+
+def test_governed_radar_auto_open_defaults_to_nowcoast_only():
+    assert "function radarMapAutoOpenProvider" in BRAND
+    block = BRAND.split("function radarMapAutoOpenProvider", 1)[1].split("function shouldAutoOpenNowcoastDialog", 1)[0]
+    assert "myradar" not in block.lower()
+    assert "return 'nowcoast'" in block
 
 
 def test_weather_route_is_same_origin_and_validated_server_side():

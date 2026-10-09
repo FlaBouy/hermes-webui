@@ -1,4 +1,4 @@
-"""HTTP handlers: Hermes GUI proxy to native TD camera (no browser producer)."""
+"""HTTP handlers: Hermes GUI camera leases (Smedley OBSBOT; no browser producer)."""
 
 from __future__ import annotations
 

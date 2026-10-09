@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BRAND = (ROOT / "static" / "biggy-brand.js").read_text(encoding="utf-8")
 BRAND_CSS = (ROOT / "static" / "biggy-brand.css").read_text(encoding="utf-8")
+LIVE_DIALOG = (ROOT / "static" / "biggy-live-dialog.js").read_text(encoding="utf-8")
 ARGUS_WORLD = (ROOT / "api" / "argus_world.py").read_text(encoding="utf-8")
 
 
@@ -153,6 +154,30 @@ def test_session_controls_move_to_settings_without_reparenting_native_nodes():
     assert "placeOnMaster(document.getElementById('biggyTopRailGroup'))" in BRAND
     assert "reactor.style.top = `${Math.round(axisRect.top - parentRect.top - reactor.offsetHeight - 8)}px`" in BRAND
     assert "biggy-home-centerline-sync" in BRAND
+
+
+def test_session_controls_include_dialogue_toggle_after_round_trip():
+    settings = BRAND[BRAND.index("function installSettingsSessionControls"):BRAND.index("function installPaRailToggle")]
+    assert "biggySettingsRoundTripToggle" in settings
+    assert "biggySettingsDialogueToggle" in settings
+    assert settings.index("biggySettingsRoundTripToggle") < settings.index("biggySettingsDialogueToggle")
+    assert 'DIALOGUE_KEY = \'biggy:live-dialogue:v1\'' in settings
+    assert "Dialogue: ${on ? 'On' : 'Off'}" in settings
+    assert "window.__biggyLiveDialogue?.setVisible" in settings
+    assert "event.preventDefault()" in settings[settings.index("biggySettingsDialogueToggle"):]
+
+
+def test_live_dialogue_visibility_api_removes_pane_without_changing_collapse():
+    assert "window.__biggyLiveDialog = true" in LIVE_DIALOG
+    assert "window.__biggyLiveDialogue = {" in LIVE_DIALOG
+    assert "setVisible," in LIVE_DIALOG or "setVisible(on)" in LIVE_DIALOG
+    assert "isVisible()" in LIVE_DIALOG
+    assert "biggy:live-dialogue:v1" in LIVE_DIALOG
+    assert "function unmount()" in LIVE_DIALOG
+    assert "panel.remove()" in LIVE_DIALOG
+    assert "stopPolling()" in LIVE_DIALOG
+    assert "button('Hide'" in LIVE_DIALOG
+    assert "is-collapsed" in LIVE_DIALOG
 
 
 def test_prompt_and_pa_deck_use_the_intrinsic_hermes_rail_width_on_every_monitor():

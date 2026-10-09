@@ -121,7 +121,16 @@ def is_primary_glass_request(message: object) -> bool:
     msg = _norm(message)
     if not msg or _ASK_BACKEND_RE.search(msg):
         return False
-    return bool(_GLASS_RE.search(msg))
+    # A reported owner confirmation or task guardrail is not an inspection ask.
+    # Keep the refusal/physical-verifier path for actual observation requests.
+    return any(
+        _GLASS_RE.search(clause) and re.search(
+            r"\b(?:see|show|inspect|check|verify|confirm|look|observe)\b|"
+            r"^\s*(?:what|which|where|is|are|can\s+you|could\s+you)\b",
+            clause, re.I,
+        )
+        for clause in re.split(r"[.!?;\n]+", msg)
+    )
 
 
 def is_explicit_service_health_request(message: object) -> bool:

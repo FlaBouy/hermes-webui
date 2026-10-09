@@ -1,0 +1,127 @@
+{
+  "source_basename": "WB3339-021  Device Location, Item 135 - Corner Jump Roll Conveyor Upgrade (1 of ) by Customer.pdf",
+  "source_sha256": "aa3ce49df2e0aaf942c001b86f6daae0567e4c84af8540416d1da907e00340e1",
+  "prefer_embedded": true,
+  "image_object_count": 3,
+  "structure_verified_count": 2,
+  "skipped": [
+    {
+      "image_index": 1,
+      "reason": "too_small_for_table_candidate",
+      "px_size": [
+        146,
+        1806
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "image_index": 2,
+      "px_size": [
+        1393,
+        3483
+      ],
+      "source_bbox_pdf": [
+        526.8800048828125,
+        29.799999237060547,
+        777.5599975585938,
+        656.6799926757812
+      ],
+      "placement_matrix": [
+        250.67999267578125,
+        0.0,
+        0.0,
+        626.8800048828125,
+        526.8800048828125,
+        29.799999237060547
+      ],
+      "image_metadata": {
+        "width": 1393,
+        "height": 3483,
+        "horizontal_dpi": 400.0957336425781,
+        "vertical_dpi": 400.03826904296875,
+        "bits_per_pixel": 1,
+        "colorspace": 10,
+        "marked_content_id": -1
+      },
+      "image_sha256": "605f691c0126f1d4c2886fd386daa1d4b052086abc541024ba7d08bb419c7bc5",
+      "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-021/embedded_table_rasters/source/page-001-img-002-source.png",
+      "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-021/embedded_table_rasters/oriented/page-001-img-002-rot270cw-pad16.png",
+      "rotate_cw_deg": 270,
+      "oriented_size": [
+        3515,
+        1425
+      ],
+      "structure_verified": true,
+      "tables": [
+        {
+          "table_id": "p1-img2-p1-t0",
+          "bbox": [
+            16,
+            16,
+            3497,
+            1407
+          ],
+          "row_count": 22,
+          "col_count": 9,
+          "embedded_image_index": 2
+        }
+      ],
+      "cell_count": 170
+    },
+    {
+      "image_index": 0,
+      "px_size": [
+        786,
+        2615
+      ],
+      "source_bbox_pdf": [
+        636.0799560546875,
+        722.6799926757812,
+        777.5599365234375,
+        1193.43994140625
+      ],
+      "placement_matrix": [
+        141.47999572753906,
+        0.0,
+        0.0,
+        470.7599792480469,
+        636.0799560546875,
+        722.6799926757812
+      ],
+      "image_metadata": {
+        "width": 786,
+        "height": 2615,
+        "horizontal_dpi": 400.00006103515625,
+        "vertical_dpi": 399.9490661621094,
+        "bits_per_pixel": 1,
+        "colorspace": 10,
+        "marked_content_id": -1
+      },
+      "image_sha256": "5c75dd957694d6d6d1ab7d80cf95f0beb2153a30a061425f2976c1cda263237a",
+      "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-021/embedded_table_rasters/source/page-001-img-000-source.png",
+      "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-021/embedded_table_rasters/oriented/page-001-img-000-rot270cw-pad16.png",
+      "rotate_cw_deg": 270,
+      "oriented_size": [
+        2647,
+        818
+      ],
+      "structure_verified": true,
+      "tables": [
+        {
+          "table_id": "p1-img0-p1-t0",
+          "bbox": [
+            16,
+            16,
+            2629,
+            800
+          ],
+          "row_count": 10,
+          "col_count": 8,
+          "embedded_image_index": 0
+        }
+      ],
+      "cell_count": 80
+    }
+  ]
+}

@@ -1,0 +1,611 @@
+[
+  {
+    "source_basename": "WB3339-012  Device Location, Item 130 - Stacker Infeed Roll Conveyor (1 of ).pdf",
+    "source_sha256": "05005564bc9f28abee09c36c9eb3a05f4bcddf63c2c82be1aa71ae9b1cf224c8",
+    "prefer_embedded": true,
+    "image_object_count": 2,
+    "structure_verified_count": 2,
+    "skipped": [],
+    "candidates": [
+      {
+        "image_index": 0,
+        "px_size": [
+          1583,
+          3744
+        ],
+        "source_bbox_pdf": [
+          492.55999755859375,
+          29.799999237060547,
+          777.5599975585938,
+          703.719970703125
+        ],
+        "placement_matrix": [
+          285.0,
+          0.0,
+          0.0,
+          673.9199829101562,
+          492.55999755859375,
+          29.799999237060547
+        ],
+        "image_metadata": {
+          "width": 1583,
+          "height": 3744,
+          "horizontal_dpi": 399.9158020019531,
+          "vertical_dpi": 400.0000305175781,
+          "bits_per_pixel": 1,
+          "colorspace": 10,
+          "marked_content_id": -1
+        },
+        "image_sha256": "1a6b0743d8353bc00fbd0ae9a8900da70252636d2456127aeec04fc119184b30",
+        "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-012/embedded_table_rasters/source/page-001-img-000-source.png",
+        "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-012/embedded_table_rasters/oriented/page-001-img-000-rot270cw-pad16.png",
+        "rotate_cw_deg": 270,
+        "oriented_size": [
+          3776,
+          1615
+        ],
+        "structure_verified": true,
+        "tables": [
+          {
+            "table_id": "p1-img0-p1-t0",
+            "bbox": [
+              16,
+              16,
+              3758,
+              1597
+            ],
+            "row_count": 26,
+            "col_count": 9,
+            "embedded_image_index": 0
+          }
+        ],
+        "cell_count": 180
+      },
+      {
+        "image_index": 1,
+        "px_size": [
+          1093,
+          2657
+        ],
+        "source_bbox_pdf": [
+          580.8800048828125,
+          715.239990234375,
+          777.5599975585938,
+          1193.43994140625
+        ],
+        "placement_matrix": [
+          196.67999267578125,
+          0.0,
+          0.0,
+          478.1999816894531,
+          580.8800048828125,
+          715.239990234375
+        ],
+        "image_metadata": {
+          "width": 1093,
+          "height": 2657,
+          "horizontal_dpi": 400.1220397949219,
+          "vertical_dpi": 400.0502014160156,
+          "bits_per_pixel": 1,
+          "colorspace": 10,
+          "marked_content_id": -1
+        },
+        "image_sha256": "3d4f8a38630edd6ccf7320e799aafe1fd4ba2bfeadc86daecdccc5f8ba549404",
+        "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-012/embedded_table_rasters/source/page-001-img-001-source.png",
+        "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-012/embedded_table_rasters/oriented/page-001-img-001-rot270cw-pad16.png",
+        "rotate_cw_deg": 270,
+        "oriented_size": [
+          2689,
+          1125
+        ],
+        "structure_verified": true,
+        "tables": [
+          {
+            "table_id": "p1-img1-p1-t0",
+            "bbox": [
+              16,
+              16,
+              2671,
+              1107
+            ],
+            "row_count": 12,
+            "col_count": 8,
+            "embedded_image_index": 1
+          }
+        ],
+        "cell_count": 96
+      }
+    ]
+  },
+  {
+    "source_basename": "WB3339-014  Device Location, Item 131 - Gradebin Stacker #1 (1 of ).pdf",
+    "source_sha256": "5b942882ed1406e5f64df1084e95096bdc65103f7a766221abbfb9d77d8c4fda",
+    "prefer_embedded": true,
+    "image_object_count": 1,
+    "structure_verified_count": 1,
+    "skipped": [],
+    "candidates": [
+      {
+        "image_index": 0,
+        "px_size": [
+          1820,
+          2838
+        ],
+        "source_bbox_pdf": [
+          449.9599914550781,
+          29.799999237060547,
+          777.5599975585938,
+          540.6400146484375
+        ],
+        "placement_matrix": [
+          327.6000061035156,
+          0.0,
+          0.0,
+          510.8399963378906,
+          449.9599914550781,
+          29.799999237060547
+        ],
+        "image_metadata": {
+          "width": 1820,
+          "height": 2838,
+          "horizontal_dpi": 400.0,
+          "vertical_dpi": 400.0,
+          "bits_per_pixel": 1,
+          "colorspace": 10,
+          "marked_content_id": -1
+        },
+        "image_sha256": "d41b17e5fe5026a29148acf39c719fb9d39e2718353009f3153ff147e71bde01",
+        "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-014/embedded_table_rasters/source/page-001-img-000-source.png",
+        "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-014/embedded_table_rasters/oriented/page-001-img-000-rot270cw-pad16.png",
+        "rotate_cw_deg": 270,
+        "oriented_size": [
+          2870,
+          1852
+        ],
+        "structure_verified": true,
+        "tables": [
+          {
+            "table_id": "p1-img0-p1-t0",
+            "bbox": [
+              16,
+              16,
+              2852,
+              1834
+            ],
+            "row_count": 21,
+            "col_count": 8,
+            "embedded_image_index": 0
+          }
+        ],
+        "cell_count": 168
+      }
+    ]
+  },
+  {
+    "source_basename": "WB3339-015  Device Location, Item 131 - Gradebin Stacker #1 (2 of ).pdf",
+    "source_sha256": "4c586d94b3562c2a574bdf4cb6f6ac115e7169f647a35093dc7208216027b324",
+    "prefer_embedded": true,
+    "image_object_count": 2,
+    "structure_verified_count": 2,
+    "skipped": [],
+    "candidates": [
+      {
+        "image_index": 1,
+        "px_size": [
+          3557,
+          3032
+        ],
+        "source_bbox_pdf": [
+          137.239990234375,
+          29.799999237060547,
+          777.5599975585938,
+          575.5599975585938
+        ],
+        "placement_matrix": [
+          640.3200073242188,
+          0.0,
+          0.0,
+          545.760009765625,
+          137.239990234375,
+          29.799999237060547
+        ],
+        "image_metadata": {
+          "width": 3557,
+          "height": 3032,
+          "horizontal_dpi": 399.9625244140625,
+          "vertical_dpi": 400.0,
+          "bits_per_pixel": 1,
+          "colorspace": 10,
+          "marked_content_id": -1
+        },
+        "image_sha256": "e71799d2dbeac7fc41216ec15e4b76088e7a57f3d4a31261cc599d64018d3b12",
+        "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-015/embedded_table_rasters/source/page-001-img-001-source.png",
+        "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-015/embedded_table_rasters/oriented/page-001-img-001-rot270cw-pad16.png",
+        "rotate_cw_deg": 270,
+        "oriented_size": [
+          3064,
+          3589
+        ],
+        "structure_verified": true,
+        "tables": [
+          {
+            "table_id": "p1-img1-p1-t0",
+            "bbox": [
+              16,
+              16,
+              3046,
+              3571
+            ],
+            "row_count": 42,
+            "col_count": 9,
+            "embedded_image_index": 1
+          }
+        ],
+        "cell_count": 275
+      },
+      {
+        "image_index": 0,
+        "px_size": [
+          2908,
+          3422
+        ],
+        "source_bbox_pdf": [
+          254.1199951171875,
+          577.47998046875,
+          777.5599975585938,
+          1193.43994140625
+        ],
+        "placement_matrix": [
+          523.4400024414062,
+          0.0,
+          0.0,
+          615.9599609375,
+          254.1199951171875,
+          577.47998046875
+        ],
+        "image_metadata": {
+          "width": 2908,
+          "height": 3422,
+          "horizontal_dpi": 400.0,
+          "vertical_dpi": 400.0000305175781,
+          "bits_per_pixel": 1,
+          "colorspace": 10,
+          "marked_content_id": -1
+        },
+        "image_sha256": "e7989852bb5dd0aa1ad54c746a47daf25613a04281318f8537946100d35a6a17",
+        "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-015/embedded_table_rasters/source/page-001-img-000-source.png",
+        "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-015/embedded_table_rasters/oriented/page-001-img-000-rot270cw-pad16.png",
+        "rotate_cw_deg": 270,
+        "oriented_size": [
+          3454,
+          2940
+        ],
+        "structure_verified": true,
+        "tables": [
+          {
+            "table_id": "p1-img0-p1-t0",
+            "bbox": [
+              16,
+              16,
+              3436,
+              2922
+            ],
+            "row_count": 46,
+            "col_count": 9,
+            "embedded_image_index": 0
+          }
+        ],
+        "cell_count": 335
+      }
+    ]
+  },
+  {
+    "source_basename": "WB3339-017  Device Location, Item 132 - Gradebin Stacker #2 (1 of ).pdf",
+    "source_sha256": "7971b8c5294d354a1a0f51167b5eef31a4b6c294766ea84173d38a22cb907023",
+    "prefer_embedded": true,
+    "image_object_count": 1,
+    "structure_verified_count": 1,
+    "skipped": [],
+    "candidates": [
+      {
+        "image_index": 0,
+        "px_size": [
+          1820,
+          2838
+        ],
+        "source_bbox_pdf": [
+          449.9599914550781,
+          29.799999237060547,
+          777.5599975585938,
+          540.6400146484375
+        ],
+        "placement_matrix": [
+          327.6000061035156,
+          0.0,
+          0.0,
+          510.8399963378906,
+          449.9599914550781,
+          29.799999237060547
+        ],
+        "image_metadata": {
+          "width": 1820,
+          "height": 2838,
+          "horizontal_dpi": 400.0,
+          "vertical_dpi": 400.0,
+          "bits_per_pixel": 1,
+          "colorspace": 10,
+          "marked_content_id": -1
+        },
+        "image_sha256": "f58b67a44167f3917b1f784c7c9b665b0a4339f04284b012f0adc15af8af94e0",
+        "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-017/embedded_table_rasters/source/page-001-img-000-source.png",
+        "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-017/embedded_table_rasters/oriented/page-001-img-000-rot270cw-pad16.png",
+        "rotate_cw_deg": 270,
+        "oriented_size": [
+          2870,
+          1852
+        ],
+        "structure_verified": true,
+        "tables": [
+          {
+            "table_id": "p1-img0-p1-t0",
+            "bbox": [
+              16,
+              16,
+              2852,
+              1834
+            ],
+            "row_count": 21,
+            "col_count": 8,
+            "embedded_image_index": 0
+          }
+        ],
+        "cell_count": 168
+      }
+    ]
+  },
+  {
+    "source_basename": "WB3339-018  Device Location, Item 132 - Gradebin Stacker #2 (2 of ).pdf",
+    "source_sha256": "4a43bef00ac089b0c604d0005f1e0945074081434b7e78e60224940f1581d796",
+    "prefer_embedded": true,
+    "image_object_count": 2,
+    "structure_verified_count": 2,
+    "skipped": [],
+    "candidates": [
+      {
+        "image_index": 1,
+        "px_size": [
+          3557,
+          3032
+        ],
+        "source_bbox_pdf": [
+          137.239990234375,
+          29.799999237060547,
+          777.5599975585938,
+          575.5599975585938
+        ],
+        "placement_matrix": [
+          640.3200073242188,
+          0.0,
+          0.0,
+          545.760009765625,
+          137.239990234375,
+          29.799999237060547
+        ],
+        "image_metadata": {
+          "width": 3557,
+          "height": 3032,
+          "horizontal_dpi": 399.9625244140625,
+          "vertical_dpi": 400.0,
+          "bits_per_pixel": 1,
+          "colorspace": 10,
+          "marked_content_id": -1
+        },
+        "image_sha256": "70e5165827759953b4efa0182820e418c0fd55bea812e31f4c2bcdbb30f6e0ea",
+        "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-018/embedded_table_rasters/source/page-001-img-001-source.png",
+        "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-018/embedded_table_rasters/oriented/page-001-img-001-rot270cw-pad16.png",
+        "rotate_cw_deg": 270,
+        "oriented_size": [
+          3064,
+          3589
+        ],
+        "structure_verified": true,
+        "tables": [
+          {
+            "table_id": "p1-img1-p1-t0",
+            "bbox": [
+              16,
+              16,
+              3046,
+              3571
+            ],
+            "row_count": 42,
+            "col_count": 9,
+            "embedded_image_index": 1
+          }
+        ],
+        "cell_count": 275
+      },
+      {
+        "image_index": 0,
+        "px_size": [
+          2908,
+          3422
+        ],
+        "source_bbox_pdf": [
+          254.1199951171875,
+          577.5999755859375,
+          777.5599975585938,
+          1193.5599365234375
+        ],
+        "placement_matrix": [
+          523.4400024414062,
+          0.0,
+          0.0,
+          615.9599609375,
+          254.1199951171875,
+          577.5999755859375
+        ],
+        "image_metadata": {
+          "width": 2908,
+          "height": 3422,
+          "horizontal_dpi": 400.0,
+          "vertical_dpi": 400.0000305175781,
+          "bits_per_pixel": 1,
+          "colorspace": 10,
+          "marked_content_id": -1
+        },
+        "image_sha256": "62cf31687dfc1e675260b9ded4b706600d88c382c0ce1581e5fb844b84386e36",
+        "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-018/embedded_table_rasters/source/page-001-img-000-source.png",
+        "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-018/embedded_table_rasters/oriented/page-001-img-000-rot270cw-pad16.png",
+        "rotate_cw_deg": 270,
+        "oriented_size": [
+          3454,
+          2940
+        ],
+        "structure_verified": true,
+        "tables": [
+          {
+            "table_id": "p1-img0-p1-t0",
+            "bbox": [
+              16,
+              16,
+              3436,
+              2922
+            ],
+            "row_count": 46,
+            "col_count": 9,
+            "embedded_image_index": 0
+          }
+        ],
+        "cell_count": 335
+      }
+    ]
+  },
+  {
+    "source_basename": "WB3339-021  Device Location, Item 135 - Corner Jump Roll Conveyor Upgrade (1 of ) by Customer.pdf",
+    "source_sha256": "aa3ce49df2e0aaf942c001b86f6daae0567e4c84af8540416d1da907e00340e1",
+    "prefer_embedded": true,
+    "image_object_count": 3,
+    "structure_verified_count": 2,
+    "skipped": [
+      {
+        "image_index": 1,
+        "reason": "too_small_for_table_candidate",
+        "px_size": [
+          146,
+          1806
+        ]
+      }
+    ],
+    "candidates": [
+      {
+        "image_index": 2,
+        "px_size": [
+          1393,
+          3483
+        ],
+        "source_bbox_pdf": [
+          526.8800048828125,
+          29.799999237060547,
+          777.5599975585938,
+          656.6799926757812
+        ],
+        "placement_matrix": [
+          250.67999267578125,
+          0.0,
+          0.0,
+          626.8800048828125,
+          526.8800048828125,
+          29.799999237060547
+        ],
+        "image_metadata": {
+          "width": 1393,
+          "height": 3483,
+          "horizontal_dpi": 400.0957336425781,
+          "vertical_dpi": 400.03826904296875,
+          "bits_per_pixel": 1,
+          "colorspace": 10,
+          "marked_content_id": -1
+        },
+        "image_sha256": "605f691c0126f1d4c2886fd386daa1d4b052086abc541024ba7d08bb419c7bc5",
+        "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-021/embedded_table_rasters/source/page-001-img-002-source.png",
+        "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-021/embedded_table_rasters/oriented/page-001-img-002-rot270cw-pad16.png",
+        "rotate_cw_deg": 270,
+        "oriented_size": [
+          3515,
+          1425
+        ],
+        "structure_verified": true,
+        "tables": [
+          {
+            "table_id": "p1-img2-p1-t0",
+            "bbox": [
+              16,
+              16,
+              3497,
+              1407
+            ],
+            "row_count": 22,
+            "col_count": 9,
+            "embedded_image_index": 2
+          }
+        ],
+        "cell_count": 170
+      },
+      {
+        "image_index": 0,
+        "px_size": [
+          786,
+          2615
+        ],
+        "source_bbox_pdf": [
+          636.0799560546875,
+          722.6799926757812,
+          777.5599365234375,
+          1193.43994140625
+        ],
+        "placement_matrix": [
+          141.47999572753906,
+          0.0,
+          0.0,
+          470.7599792480469,
+          636.0799560546875,
+          722.6799926757812
+        ],
+        "image_metadata": {
+          "width": 786,
+          "height": 2615,
+          "horizontal_dpi": 400.00006103515625,
+          "vertical_dpi": 399.9490661621094,
+          "bits_per_pixel": 1,
+          "colorspace": 10,
+          "marked_content_id": -1
+        },
+        "image_sha256": "5c75dd957694d6d6d1ab7d80cf95f0beb2153a30a061425f2976c1cda263237a",
+        "source_png": "tests/fixtures/project_review/native_table_evidence/WB3339-021/embedded_table_rasters/source/page-001-img-000-source.png",
+        "oriented_png": "tests/fixtures/project_review/native_table_evidence/WB3339-021/embedded_table_rasters/oriented/page-001-img-000-rot270cw-pad16.png",
+        "rotate_cw_deg": 270,
+        "oriented_size": [
+          2647,
+          818
+        ],
+        "structure_verified": true,
+        "tables": [
+          {
+            "table_id": "p1-img0-p1-t0",
+            "bbox": [
+              16,
+              16,
+              2629,
+              800
+            ],
+            "row_count": 10,
+            "col_count": 8,
+            "embedded_image_index": 0
+          }
+        ],
+        "cell_count": 80
+      }
+    ]
+  }
+]

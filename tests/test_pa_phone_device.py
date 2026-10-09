@@ -58,7 +58,7 @@ def test_devices_reports_unauthorized_without_ready(monkeypatch):
     status = phone.devices()
     assert status["ready"] is False
     assert status["devices"] == [{"id": "SERIAL", "state": "unauthorized"}]
-    assert "USB debugging" in status["detail"]
+    assert "debugging prompt" in status["detail"]
 
 
 def test_read_succeeds_when_cleanup_rm_fails_and_surfaces_warning(monkeypatch):
@@ -134,6 +134,62 @@ def test_run_check_false_does_not_raise_on_nonzero(monkeypatch):
         lambda *_a, **_k: _Proc(stdout=b"", returncode=1),
     )
     assert phone.run(["shell", "rm", "-f", "/sdcard/argus-window.xml"], check=False) == ""
+
+
+def test_parse_endpoint_rejects_public_ip():
+    with pytest.raises(ValueError, match="private LAN"):
+        phone._parse_endpoint("8.8.8.8:5555")
+
+
+def test_parse_endpoint_accepts_rfc1918():
+    assert phone._parse_endpoint("192.168.0.189:42827") == "192.168.0.189:42827"
+
+
+def test_wireless_connect_uses_adb_connect(monkeypatch):
+    captured = []
+
+    def fake_run(args, *, check=True):
+        captured.append(args)
+        if args[:1] == ["connect"]:
+            return "connected to 192.168.0.189:42827\n"
+        if args == ["devices"]:
+            return "List of devices attached\n192.168.0.189:42827\tdevice\n"
+        return ""
+
+    monkeypatch.setattr(phone, "adb_path", lambda: "/fake/adb")
+    monkeypatch.setattr(phone, "run", fake_run)
+    monkeypatch.setattr(phone, "_bonjour_wireless_endpoints", lambda: [])
+    status = phone.operate({"action": "connect", "endpoint": "192.168.0.189:42827"})
+    assert ["connect", "192.168.0.189:42827"] in captured
+    assert status["ready"] is True
+    assert status["devices"][0]["id"] == "192.168.0.189:42827"
+
+
+def test_wireless_pair_requires_six_digit_code(monkeypatch):
+    monkeypatch.setattr(phone, "adb_path", lambda: "/fake/adb")
+    with pytest.raises(ValueError, match="6-digit"):
+        phone.operate({"action": "pair", "endpoint": "192.168.0.189:37123", "pair_code": "12"})
+
+
+def test_devices_reconnects_when_empty(monkeypatch):
+    calls = {"n": 0}
+
+    def fake_run(args, *, check=True):
+        if args == ["devices"]:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return "List of devices attached\n"
+            return "List of devices attached\n192.168.0.189:42827\tdevice\n"
+        if args[:1] == ["connect"]:
+            return "connected to 192.168.0.189:42827\n"
+        return ""
+
+    monkeypatch.setattr(phone, "adb_path", lambda: "/fake/adb")
+    monkeypatch.setattr(phone, "run", fake_run)
+    monkeypatch.setattr(phone, "_bonjour_wireless_endpoints", lambda: ["192.168.0.189:42827"])
+    status = phone.devices()
+    assert status["ready"] is True
+    assert status["devices"][0]["id"] == "192.168.0.189:42827"
 
 
 def test_handle_get_returns_devices_payload_not_400_on_list_failure(monkeypatch):

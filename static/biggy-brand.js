@@ -90,7 +90,7 @@
   const ARGUS_VISION_SENSE_STATES = Object.freeze({
     overview: Object.freeze({
       state: 'available',
-      detail: 'Vision controls are ready. Select Visual Capture for intake/analyze, Camera for ThunderDome preview, or Presentation to record the desktop GUI.',
+      detail: 'Vision controls are ready. Select Visual Capture for intake/analyze, Camera for the Smedley OBSBOT preview, or Presentation to record the desktop GUI.',
     }),
     vision: Object.freeze({
       state: 'available',
@@ -151,6 +151,7 @@
   });
   const ORB_STATES = Object.freeze([
     'offline', 'online', 'thinking', 'speaking', 'tool-running', 'error',
+    'listening', 'dispatch', 'working', 'warning', 'success',
   ]);
   const SESSION_STORAGE_KEY = `hermes-gui-session:${GUI_ID}`;
   const PTT_CLIENT_STORAGE_KEY = `hermes-ptt-client:${GUI_ID}`;
@@ -205,6 +206,7 @@
   let conversationLaneRenderQueued = false;
   let activeSessionReconcileTimer = null;
   let activeSessionReconcileInFlight = false;
+  let activeSessionReconcileTickConsumed = false;
   let activeSessionReconcileSignature = '';
   let completionMessages = [];
   let completionMessagesSessionId = '';
@@ -524,6 +526,7 @@
       // loadSession made a healthy story look like a blank/frozen response.
       // The server deduplicates this trailing optimistic row before saving.
     try {
+      window.__biggyBootHydrationPhase = false;
       const lane = ensureArgusConversationLane();
       if (lane) delete lane.dataset.homeHidden;
       liveTurn.begin(existingLiveTranscript());
@@ -924,6 +927,7 @@
       const prior = window.autoReadLastAssistant;
       window.autoReadLastAssistant = function biggyAutoReadToSmedley() {
         try {
+          if (window.__biggyBootHydrationPhase) return;
           // Ask Argus hard-bind: spoken_text only + Alistar voice override.
           const msgs = (typeof S !== 'undefined' && Array.isArray(S.messages)) ? S.messages : [];
           let argusMsg = null;
@@ -1378,28 +1382,48 @@
     });
   }
 
-  function resetBiggyWorkspace() {
-    homeDismissedSession = currentHermesSessionId();
-    homeDismissedAt = Date.now() / 1000;
-    clearRagTrace();
-    document.getElementById('biggyRetrievedDocument')?.remove();
-    markGalaxyFilterSelection('', 0);
-    closeBiggyPlannerWorkspace({ restorePlanner: false, restoreFocus: false });
-    closeBiggyVisionSurface({ restoreFocus: false });
-    closeBiggyFleetDesktop();
+  function suppressBiggyStartupAsyncPanels() {
+    try {
+      if (typeof window.__biggyLiveDialogue?.hideForCleanHome === 'function') {
+        window.__biggyLiveDialogue.hideForCleanHome();
+      } else if (typeof window.__biggyLiveDialogue?.setVisible === 'function') {
+        window.__biggyLiveDialogue.setVisible(false, { cleanHome: true });
+      }
+    } catch (_) { /* ignore */ }
+    try {
+      document.getElementById('biggyLiveDialog')?.remove();
+      document.querySelector('#mainChat.biggy-live-dialog-open')?.classList.remove('biggy-live-dialog-open');
+    } catch (_) { /* ignore */ }
+    try {
+      if (typeof window.__biggyRoundTrip?.hideForCleanHome === 'function') {
+        window.__biggyRoundTrip.hideForCleanHome();
+      } else if (typeof window.__biggyRoundTrip?.setVisible === 'function') {
+        window.__biggyRoundTrip.setVisible(false, { cleanHome: true });
+      } else {
+        const monitor = document.getElementById('biggyCoreMonitor');
+        if (monitor) monitor.hidden = true;
+      }
+    } catch (_) { /* ignore */ }
+  }
 
-    // Hide the old turn while Home creates and binds a fresh conversation.
-    // The previous transcript remains in history.
-    const conversationLane = document.getElementById('biggyArgusConversationLane');
-    if (conversationLane) {
-      conversationLane.dataset.homeHidden = '1';
-      conversationLane.hidden = true;
-      syncNativeTranscriptPresentation(conversationLane);
-    }
+  function closeBiggyOverlayDialogs() {
+    try {
+      if (window.ArgusNowcoastMap && typeof window.ArgusNowcoastMap.close === 'function') {
+        window.ArgusNowcoastMap.close();
+      }
+    } catch (_) { /* ignore */ }
+    try {
+      if (window.ArgusMyradarDialog && typeof window.ArgusMyradarDialog.close === 'function') {
+        window.ArgusMyradarDialog.close();
+      }
+    } catch (_) { /* ignore */ }
+  }
 
+  function clearBiggyTravelDockChrome() {
     const dlg = document.getElementById('biggyTravelMapDialog');
     if (dlg) {
       if (typeof dlg.__biggySetCollapsed === 'function') dlg.__biggySetCollapsed(true);
+      else dlg.classList.add('is-collapsed');
       dlg.removeAttribute('data-rec-category');
       dlg.removeAttribute('data-active-category');
       dlg.classList.remove('has-lodging');
@@ -1425,20 +1449,73 @@
         button.setAttribute('aria-pressed', 'false');
       });
     }
-
     Object.keys(recommendationModelsByCategory).forEach((key) => {
       delete recommendationModelsByCategory[key];
     });
     lastMapModelKey = '';
-    // Home must also resume the iframe if a route map was in the middle of
-    // initializing.  Removing Mapbox alone leaves the Galaxy's renderer in
-    // its paused state.
     releaseTravelMap();
+  }
+
+  function clearBiggyVisualSurfaces() {
+    clearRagTrace();
+    document.getElementById('biggyRetrievedDocument')?.remove();
+    markGalaxyFilterSelection('', 0);
+    closeBiggyPlannerWorkspace({ restorePlanner: false, restoreFocus: false });
+    closeBiggyVisionSurface({ restoreFocus: false });
+    closeBiggyFleetDesktop();
+    document.querySelector('#biggyMediaDialog .biggy-vision-close-surface')?.click();
+    closeBiggyOverlayDialogs();
+    setArgusRagPanelVisible(false, document.getElementById('biggyCockpitRag'), false);
+    invalidateTravelVisuals();
+    clearBiggyTravelDockChrome();
+  }
+
+  function presentBiggyCleanHomeVisuals(options = {}) {
+    const markHomeDismissed = options.markHomeDismissed !== false;
+    if (options.lockHistoricalHydration) window.__biggyBootHydrationPhase = true;
+    const sid = currentHermesSessionId();
+    if (markHomeDismissed && sid) {
+      homeDismissedSession = sid;
+      homeDismissedAt = Date.now() / 1000;
+    }
+    clearBiggyVisualSurfaces();
+    suppressBiggyStartupAsyncPanels();
+    dismissedTravelCorrelation = '';
+    documentProgressSignature = '';
+    const conversationLane = document.getElementById('biggyArgusConversationLane');
+    if (conversationLane) {
+      conversationLane.dataset.homeHidden = '1';
+      conversationLane.hidden = true;
+      delete conversationLane.dataset.historyView;
+      syncNativeTranscriptPresentation(conversationLane);
+    }
+    if (!options.preserveCompletionTranscript) {
+      completionMessages = [];
+      completionMessagesSessionId = sid || '';
+    }
+    renderArgusConversationLane();
+  }
+
+  window.__biggyPresentCleanHomeAtBoot = (opts) => {
+    presentBiggyCleanHomeVisuals({
+      markHomeDismissed: true,
+      lockHistoricalHydration: true,
+      preserveCompletionTranscript: false,
+      ...(opts && typeof opts === 'object' ? opts : {}),
+    });
+  };
+
+  function resetBiggyWorkspace() {
+    presentBiggyCleanHomeVisuals({
+      markHomeDismissed: true,
+      lockHistoricalHydration: false,
+      preserveCompletionTranscript: true,
+    });
   }
 
   async function startFreshBiggyWorkspace() {
     const previousSid = currentHermesSessionId();
-    await newSession(false, { worktree: false });
+    await newSession(false, { worktree: false, cancelPrevious: true });
     const sid = currentHermesSessionId();
     if (!sid || sid === previousSid) throw new Error('Fresh conversation was not created');
     completionMessages = [];
@@ -1452,6 +1529,7 @@
     if (composer) composer.value = '';
     if (typeof S !== 'undefined') S.pendingFiles = [];
     if (typeof renderTray === 'function') renderTray();
+    window.__biggyRoundTrip?.seal?.(previousSid);
     window.__biggyRoundTrip?.view(sid, []);
     renderArgusConversationLane();
   }
@@ -1477,6 +1555,7 @@
         home.disabled = false;
       }
     });
+    home.dataset.railLocalReady = "true";
     return home;
   }
 
@@ -1492,7 +1571,16 @@
       + '<label>LEAD <input id="argusSpeechSyncLead" type="range" min="-250" max="300" step="10">'
       + '<output id="argusSpeechSyncLeadOut">+80 ms</output></label></div>';
     installArgusSpeechSyncTuner(sync);
+    sync.querySelector("button").dataset.railLocalReady = "true";
     return sync;
+  }
+
+  function recordRailEvidence(button, available, reason, checkedAt = Date.now()) {
+    if (!button) return;
+    let previous;
+    try { previous = JSON.parse(button.dataset.railEvidence || 'null'); } catch (_) { previous = null; }
+    if (previous && Number.isFinite(previous.checkedAt) && checkedAt < previous.checkedAt) return;
+    button.dataset.railEvidence = JSON.stringify({ available: !!available, reason, checkedAt });
   }
 
   function setCockpitAvailability(button, available) {
@@ -1505,6 +1593,7 @@
 
   async function refreshCockpitServiceAvailability() {
     if (document.hidden) return;
+    const observedAt = Date.now();
     const rag = document.getElementById('biggyCockpitRag');
     if (rag) {
       try {
@@ -1512,29 +1601,33 @@
           credentials: 'same-origin',
           cache: 'no-store',
         });
-        let available = response.ok;
-        if (available) {
+        let available = false;
+        if (response.ok) {
           try {
             const payload = await response.json();
             if (payload && typeof payload === 'object') {
+              available = payload.api_alive === true || payload.ok === true || /^(ok|healthy|ready|online)$/i.test(String(payload.status || ''));
               if (payload.api_alive === false || payload.ok === false) available = false;
               else if (payload.status && /^(down|error|offline)$/i.test(String(payload.status))) {
                 available = false;
               }
             }
           } catch (_err) {
-            // HTTP 200 with non-JSON body still counts as reachable.
+            // A malformed body cannot establish usable RAG service availability.
           }
         }
         setCockpitAvailability(rag, available);
+        recordRailEvidence(rag, available, available ? 'Existing RAG ingest health check responded successfully; corpus freshness and query quality are not tested.' : 'Existing RAG ingest health check failed.', observedAt);
       } catch (_err) {
         setCockpitAvailability(rag, false);
+        recordRailEvidence(rag, false, 'Existing RAG ingest health request failed.', observedAt);
       }
     }
     const vision = document.getElementById('biggyVision');
     if (vision) {
       // Native ARGUS Vision surface is host-local and always mountable here.
       setCockpitAvailability(vision, true);
+      vision.dataset.railLocalReady = String(!!document.getElementById('biggyVisionMenu'));
     }
   }
 
@@ -1681,7 +1774,7 @@
         return;
       }
       const s = document.createElement('script');
-      s.src = '/static/td-camera/viewer-overlay.js';
+      s.src = '/static/td-camera/viewer-overlay.js?v=egs-bg-20260921c';
       s.dataset.biggyTdCameraOverlay = '1';
       s.onload = () => resolve(window.BiggyTdCameraOverlay);
       s.onerror = () => reject(new Error('td_camera_overlay_failed'));
@@ -2189,6 +2282,107 @@
     try { exit.focus({ preventScroll: true }); } catch (_err) { /* ignore */ }
   }
 
+  // Audio follows the centered Vision pane contract, keeping the Orb available.
+  function openBiggyAudioPane() {
+    if (document.getElementById('biggyMediaDialog')) return;
+    const panel = document.createElement('section');
+    panel.id = 'biggyMediaDialog';
+    panel.className = 'biggy-vision-surface';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Audio');
+    const bar = document.createElement('div');
+    bar.className = 'biggy-vision-surface-bar';
+    const title = document.createElement('b'); title.textContent = 'Audio';
+    const close = document.createElement('button');
+    close.type = 'button'; close.textContent = 'Close';
+    close.className = 'biggy-vision-close-surface';
+    close.setAttribute('aria-label', 'Close Audio');
+    const nav = document.createElement('nav');
+    nav.className = 'biggy-vision-function-selector';
+    nav.setAttribute('aria-label', 'Audio views');
+    const frame = document.createElement('iframe');
+    frame.title = 'Receiver controls';
+    let selected = 'receiver';
+    let contentObserver;
+    const select = (view) => {
+      selected = view;
+      panel.dataset.audioView = view;
+      nav.querySelectorAll('button').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.audioView === view));
+      });
+      const path = view === 'library' ? '/biggy-music/' : '/biggy-media/';
+      frame.title = view === 'library' ? 'Navidrome music library' : `${view === 'receiver' ? 'Receiver' : view === 'shields' ? 'SHIELD' : 'Speaker'} controls`;
+      if (frame.getAttribute('src') !== path) frame.src = path;
+      else frame.contentWindow?.postMessage({type: 'argus-audio-view', view}, location.origin);
+      position();
+    };
+    for (const [view, label] of [['receiver', 'Receiver'], ['speakers', 'Speakers'], ['shields', 'SHIELD'], ['library', 'Library']]) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.textContent = label;
+      button.className = 'biggy-vision-function'; button.dataset.audioView = view;
+      button.addEventListener('click', () => select(view)); nav.append(button);
+    }
+    const position = () => {
+      const rail = document.querySelector('.biggy-top-rail-group');
+      const orb = document.getElementById('biggyArgusReactor') || document.getElementById('j-orb');
+      const top = Math.max(76, Math.round((rail?.getBoundingClientRect().bottom || 64) + 12));
+      const bottom = selected === 'shields' ? 90 : orb ? Math.max(96, Math.round(innerHeight - orb.getBoundingClientRect().top + 16)) : 220;
+      panel.style.top = `${top}px`;
+      let preferred = 680;
+      if (selected === 'receiver') {
+        preferred = innerWidth <= 620 ? 720 : 480;
+        try {
+          const doc = frame.contentDocument;
+          const content = doc?.querySelector('main');
+          if (content && doc.body.dataset.view === 'receiver') {
+            preferred = Math.ceil(content.getBoundingClientRect().height + bar.getBoundingClientRect().height + 4);
+          }
+        } catch (_) { /* retain bounded fallback during frame navigation */ }
+      }
+      panel.style.height = `${Math.min(preferred, Math.max(120, innerHeight - top - bottom))}px`;
+    };
+    const dismiss = () => {
+      contentObserver?.disconnect();
+      panel.remove(); window.removeEventListener('resize', position);
+      window.removeEventListener('message', receive); document.removeEventListener('keydown', escape);
+      window.removeEventListener('pagehide', dismiss);
+      document.getElementById('biggyMedia')?.focus({preventScroll: true});
+    };
+    const escape = event => { if (event.key === 'Escape') { event.preventDefault(); dismiss(); } };
+    const receive = event => {
+      if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
+      if (event.data?.type === 'argus-audio-close') dismiss();
+      if (event.data?.type === 'argus-audio-library') select('library');
+    };
+    frame.addEventListener('load', () => {
+      frame.contentWindow?.postMessage({type: 'argus-audio-view', view: selected}, location.origin);
+      // Both frames use the authenticated same-origin bridges. Escape works inside either.
+      try {
+        frame.contentDocument?.addEventListener('keydown', escape);
+        if (frame.getAttribute('src') === '/biggy-music/' && frame.contentDocument?.head) {
+          const doc = frame.contentDocument;
+          if (!doc.getElementById('argus-library-layout')) {
+            const style = doc.createElement('link');
+            style.id = 'argus-library-layout'; style.rel = 'stylesheet';
+            style.href = '/static/audio-library.css?v=20260927-fit1'; doc.head.append(style);
+          }
+        }
+        contentObserver?.disconnect();
+        const content = frame.contentDocument?.querySelector('main');
+        if (content) {
+          contentObserver = new ResizeObserver(position);
+          contentObserver.observe(content);
+        }
+        position();
+      } catch (_) { /* origin guard */ }
+    });
+    close.addEventListener('click', dismiss);
+    bar.append(title, nav, close); panel.append(bar, frame); document.body.append(panel);
+    window.addEventListener('resize', position); window.addEventListener('message', receive);
+    document.addEventListener('keydown', escape); window.addEventListener('pagehide', dismiss);
+    select('receiver'); position(); close.focus({preventScroll: true});
+  }
+
   function installBiggyVisionSurfaceLifecycle() {
     if (biggyVisionSurfaceBound) return;
     biggyVisionSurfaceBound = true;
@@ -2390,12 +2584,45 @@
   function renderFleetStrip(strip, payload) {
     if (!strip || !payload || !Array.isArray(payload.machines)) return;
     const machines = payload.machines;
+    const generated = Number(payload.generated_at) * 1000;
+    const previous = Number(strip.dataset.railFleetObservedAt || 0);
+    if (!Number.isFinite(generated) || generated <= 0 || generated < previous) return;
+    strip.dataset.railFleetObservedAt = String(generated);
     strip.innerHTML = '<span class="biggy-fleet-strip-label">FLEET</span>';
     machines.forEach((machine) => {
       const button = el('button', `biggy-fleet-machine is-${machine.state || 'offline'}`);
       button.type = 'button';
       button.dataset.machine = machine.id;
       button.dataset.kind = machine.kind;
+      const observed = Number(payload.generated_at) * 1000;
+      // Availability describes this button's launch route, not a logged-in
+      // desktop, running model or worker coding capability.
+      let routeValid = false;
+      if (machine.kind === 'hermes' && machine.id === 'SMEDLEY') {
+        routeValid = !!smedleyWebUiUrl();
+      } else if (machine.kind === 'rdp') {
+        routeValid = !!acceptedPrismDesktopUrl(machine.launch_url, machine.prism_host);
+      } else if (machine.kind === 'web' && machine.id === 'PLATO') {
+        try {
+          const target = new URL(String(machine.launch_url || ''));
+          routeValid = target.protocol === 'https:' && !target.username && !target.password
+            && target.hostname === '192.168.0.25' && target.pathname === '/';
+        } catch (_) { routeValid = false; }
+      }
+      const reportedReachable = machine.state === 'online' || machine.state === 'busy';
+      // Owner confirmed successful Smedley NAS login October 5. Availability
+      // still follows the current reachability report; TLS trust is advisory.
+      recordRailEvidence(button, routeValid && reportedReachable,
+        machine.id === 'PLATO' ? (!routeValid ? 'The PLATO NAS launch route is invalid or missing.'
+          : !reportedReachable ? `Existing PLATO reachability report: ${machine.detail || machine.state || 'unavailable'}.`
+          : 'Current fleet report says PLATO is reachable. Rick confirmed successful TrueNAS login on Smedley October 5. Certificate advisory: the current self-signed certificate covers localhost, not 192.168.0.25; browser trust is not repaired.')
+          : machine.id === 'SMEDLEY' ? !routeValid ? 'The Smedley launch route is invalid or missing.' : !reportedReachable ? 'Smedley desktop history was verified after repair, but the current fleet reachability report is unavailable.' : 'Smedley current-profile desktop history, attribution, scroll and unsent input verified after repair by mounted QA October 4. Mobile and foreign-profile restoration remain unverified.'
+          : !routeValid ? 'The intended launch route is invalid or missing.'
+          : !reportedReachable ? `Existing fleet reachability report: ${machine.detail || machine.state || 'unavailable'}.`
+          : machine.kind === 'rdp' ? 'Existing fleet report says the target is reachable and its accepted remote-desktop entry can be opened. Desktop sign-in is separate.'
+          : machine.kind === 'hermes' ? 'Existing fleet report says Smedley is reachable and the Smedley GUI launch route is available.'
+          : 'Existing fleet report says the NAS is reachable and its login entry is available. Signing in is separate.',
+        Number.isFinite(observed) && observed > 0 ? observed : 0);
       button.title = fleetButtonTitle(machine);
       button.setAttribute('aria-label', button.title);
       button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${machine.label}</span>`;
@@ -2417,6 +2644,7 @@
       strip.querySelectorAll('.biggy-fleet-machine').forEach((button) => {
         button.classList.remove('is-online', 'is-busy', 'is-error');
         button.classList.add('is-offline');
+        recordRailEvidence(button, false, 'Existing fleet status request failed.');
       });
     }
   }
@@ -2558,6 +2786,7 @@
       const railFilter = document.getElementById('biggyCatRail-filter');
       if (railFilter) railFilter.click();
     });
+    filter.dataset.railLocalReady = "true";
     strip.appendChild(filter);
 
     const rag = el('button', 'biggy-fleet-machine biggy-cockpit-rag is-offline');
@@ -2591,6 +2820,15 @@
       }
       strip.appendChild(node);
     });
+    const media = document.createElement('button');
+    media.type = 'button';
+    media.id = 'biggyMedia';
+    media.className = 'biggy-fleet-machine biggy-cockpit-action ok';
+    media.textContent = 'AUDIO';
+    media.title = 'Speaker playback and volume';
+    media.addEventListener('click', openBiggyAudioPane);
+    media.dataset.railLocalReady = 'true';
+    strip.appendChild(media);
     if (ptt) ptt.textContent = 'PTT';
     controls.remove();
     group.prepend(strip);
@@ -3552,6 +3790,72 @@
     }
   }
 
+  function installConversationSearchEntry(controls) {
+    if (!controls || controls.querySelector('#biggyConversationSearchEntry')) return;
+    const entry = el('button', 'biggy-settings-session-control');
+    entry.id = 'biggyConversationSearchEntry'; entry.type = 'button';
+    entry.textContent = 'Search conversations'; entry.setAttribute('aria-controls', 'panelChat');
+    entry.setAttribute('aria-expanded', 'false');
+    const notice = el('span', 'biggy-conversation-search-notice'); notice.setAttribute('role', 'status');
+    controls.append(entry, notice);
+    let opened = false, priorFocus = null, originalRole = null, originalLabel = null;
+    const chat = document.getElementById('panelChat'), search = document.getElementById('sessionSearch');
+    const settings = document.getElementById('mainSettings');
+    const main = document.querySelector('main.main');
+    const settingsOpen = () => !!settings && !!main?.classList.contains('showing-settings');
+    const list = document.getElementById('sessionList');
+    const empty = el('p', 'biggy-conversation-search-empty'); empty.setAttribute('role', 'status');
+    function syncEmpty() {
+      if (!opened || !list) return;
+      const query = search.value.trim();
+      // Native renderer retains batch/project/source controls even with zero result rows.
+      const hasNativeState = !!list.querySelector('.session-list-error, .session-empty-note, .skeleton-list, .skeleton-row');
+      const blank = query
+        ? !list.querySelector('.session-item') && !hasNativeState
+        : list.childElementCount === 0 && !list.textContent.trim();
+      empty.hidden = !blank;
+      const text = search.value.trim() ? 'No matching conversations.' : 'No conversations to display.';
+      if (empty.textContent !== text) empty.textContent = text;
+    }
+    const toolbar = el('div', 'biggy-conversation-search-toolbar');
+    const heading = el('strong'); heading.textContent = 'Search conversations';
+    const close = el('button', 'biggy-conversation-search-close'); close.type = 'button';
+    close.textContent = 'Close'; close.setAttribute('aria-label', 'Close conversation search');
+    toolbar.append(heading, close);
+    function restoreAttribute(node, name, value) { if (value === null) node.removeAttribute(name); else node.setAttribute(name, value); }
+    function dismiss(restoreFocus = true) {
+      if (!opened) return;
+      opened = false; document.body.classList.remove('biggy-conversation-search-open');
+      entry.setAttribute('aria-expanded', 'false');
+      restoreAttribute(chat, 'role', originalRole); restoreAttribute(chat, 'aria-label', originalLabel);
+      toolbar.remove(); empty.remove();
+      if (restoreFocus && priorFocus?.isConnected && settingsOpen()) priorFocus.focus();
+    }
+    entry.addEventListener('click', () => {
+      if (opened) { search.focus(); return; }
+      if (!chat || !search || !list || list.parentElement !== chat || !settingsOpen()) {
+        notice.textContent = 'Conversation search is unavailable in this view. Your conversation and draft are unchanged.'; return;
+      }
+      notice.textContent = ''; priorFocus = document.activeElement;
+      originalRole = chat.getAttribute('role'); originalLabel = chat.getAttribute('aria-label');
+      chat.setAttribute('role', 'dialog'); chat.setAttribute('aria-label', 'Search current-profile conversations');
+      chat.prepend(toolbar); chat.insertBefore(empty, list); opened = true; syncEmpty();
+      document.body.classList.add('biggy-conversation-search-open'); entry.setAttribute('aria-expanded', 'true'); search.focus();
+    });
+    close.addEventListener('click', () => dismiss());
+    // Own Escape at capture phase while this pane is open; native global Settings handlers must not consume it.
+    document.addEventListener('keydown', event => {
+      if (!opened || event.isComposing) return;
+      if (event.key === 'Escape' || event.key === 'Esc' || event.code === 'Escape') {
+        event.preventDefault(); event.stopImmediatePropagation(); dismiss();
+      }
+    }, true);
+    if (list) new MutationObserver(syncEmpty).observe(list, {childList: true, subtree: true});
+    // Native navigation and session selection retain ownership; presentation closes when Settings closes.
+    if (main) new MutationObserver(() => { if (opened && !settingsOpen()) dismiss(false); })
+      .observe(main, {attributes: true, attributeFilter: ['class']});
+  }
+
   function installSettingsSessionControls() {
     const settings = document.getElementById('mainSettings');
     if (!settings) return null;
@@ -3560,12 +3864,16 @@
       panel = el('section', 'biggy-settings-session-controls');
       panel.id = 'biggySettingsSessionControls';
       panel.setAttribute('aria-label', 'Biggy session controls');
-      panel.innerHTML = '<h3>SESSION CONTROLS</h3><p>Workspace, model, and reasoning stay native to Hermes.</p>';
+      panel.innerHTML = '<h3>SESSION CONTROLS</h3><p>Model and provider values are selected or service-reported. Model loading and actual use are unverified. Reasoning effort is requested; execution is unverified.</p>';
+      const evidence = el('p'); evidence.id = 'biggyModelEvidence'; evidence.setAttribute('aria-label', 'Model and provider evidence');
+      panel.appendChild(evidence);
       const controls = el('div', 'biggy-settings-session-control-row');
       panel.appendChild(controls);
       settings.insertBefore(panel, settings.firstChild);
     }
+    updateModelEvidenceNote();
     const controls = panel.querySelector('.biggy-settings-session-control-row');
+    installConversationSearchEntry(controls);
     const placeNativeMenuInSettings = (menuId) => {
       const place = () => {
         const menu = document.getElementById(menuId);
@@ -3657,13 +3965,85 @@
     });
     // Use the composer model picker: it is the live session control and its
     // menu can be re-anchored into this Settings surface.
-    makeProxy('composerModelChip', 'biggySettingsModelProxy', 'Change model', 'composerModelDropdown', () => {
+    makeProxy('composerModelChip', 'biggySettingsModelProxy', 'Change selected model (load and use unverified)', 'composerModelDropdown', () => {
       document.getElementById('composerModelChip')?.click();
     });
-    makeProxy('composerReasoningChip', 'biggySettingsEffortProxy', 'Change reasoning effort', 'composerReasoningDropdown', () => {
+    makeProxy('composerReasoningChip', 'biggySettingsEffortProxy', 'Change requested reasoning effort (execution unverified)', 'composerReasoningDropdown', () => {
       if (typeof window.toggleReasoningDropdown === 'function') window.toggleReasoningDropdown();
       else document.getElementById('composerReasoningChip')?.click();
     });
+    if (!controls.querySelector('#biggySettingsRoundTripToggle')) {
+      const ROUND_TRIP_KEY = 'biggy:round-trip-overlay:v1';
+      const overlayOn = () => {
+        if (typeof window.__biggyRoundTrip?.visible === 'function') {
+          return window.__biggyRoundTrip.visible();
+        }
+        try {
+          const stored = localStorage.getItem(ROUND_TRIP_KEY);
+          return stored === null ? false : stored !== '0';
+        } catch (_) { return false; }
+      };
+      const toggle = el('button', 'biggy-settings-session-control');
+      toggle.type = 'button';
+      toggle.id = 'biggySettingsRoundTripToggle';
+      const syncToggle = () => {
+        const on = overlayOn();
+        toggle.textContent = `Round Trip: ${on ? 'On' : 'Off'}`;
+        toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+        toggle.title = on ? 'Hide the round trip overlay' : 'Show the round trip overlay';
+        toggle.setAttribute('aria-label', toggle.title);
+      };
+      toggle.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const next = !overlayOn();
+        if (typeof window.__biggyRoundTrip?.setVisible === 'function') window.__biggyRoundTrip.setVisible(next);
+        else {
+          try { localStorage.setItem(ROUND_TRIP_KEY, next ? '1' : '0'); } catch (_) {}
+        }
+        syncToggle();
+      });
+      controls.appendChild(toggle);
+      syncToggle();
+    }
+    if (!controls.querySelector('#biggySettingsDialogueToggle')) {
+      const DIALOGUE_KEY = 'biggy:live-dialogue:v1';
+      const dialogueOn = () => {
+        if (typeof window.__biggyLiveDialogue?.isVisible === 'function') {
+          return window.__biggyLiveDialogue.isVisible();
+        }
+        try {
+          const stored = localStorage.getItem(DIALOGUE_KEY);
+          return stored === null ? false : stored !== '0';
+        } catch (_) { return false; }
+      };
+      const dialogue = el('button', 'biggy-settings-session-control');
+      dialogue.type = 'button';
+      dialogue.id = 'biggySettingsDialogueToggle';
+      const syncDialogue = () => {
+        const on = dialogueOn();
+        dialogue.textContent = `Dialogue: ${on ? 'On' : 'Off'}`;
+        dialogue.setAttribute('aria-pressed', on ? 'true' : 'false');
+        dialogue.title = on ? 'Hide the live dialogue pane' : 'Show the live dialogue pane';
+        dialogue.setAttribute('aria-label', dialogue.title);
+      };
+      dialogue.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const next = !dialogueOn();
+        if (typeof window.__biggyLiveDialogue?.setVisible === 'function') {
+          window.__biggyLiveDialogue.setVisible(next, { userInitiated: true });
+        }
+        else {
+          try { localStorage.setItem(DIALOGUE_KEY, next ? '1' : '0'); } catch (_) {}
+          // Cached dialog script may lack the API; still hide the pane on Off.
+          if (!next) document.getElementById('biggyLiveDialog')?.remove();
+        }
+        syncDialogue();
+      });
+      controls.appendChild(dialogue);
+      syncDialogue();
+    }
     return panel;
   }
 
@@ -3940,6 +4320,54 @@
     document.documentElement.dataset.sessionId = sid;
   }
 
+  function forgetUnavailableGuiSession(sid) {
+    if (!isValidSessionId(sid)) return;
+    // Clear only this confirmed-dead routing pointer, never drafts or receipts.
+    if (state.sessionId === sid) state.sessionId = '';
+    try {
+      if (localStorage.getItem(SESSION_STORAGE_KEY) === sid) localStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch (_) {}
+    for (const element of [document.body, document.documentElement]) {
+      if (element?.dataset?.sessionId === sid) delete element.dataset.sessionId;
+    }
+    if (typeof window.showToast === 'function') window.showToast(
+      'Saved Biggy conversation is unavailable. Choose an existing Biggy conversation from the sidebar. Your draft and history are preserved.',
+      8000, 'error');
+  }
+
+  let savedGuiSessionRecoveryInFlight = false;
+  async function recoverSavedGuiSession() {
+    if (savedGuiSessionRecoveryInFlight || typeof S === 'undefined' || !S?._bootReady || S.session || S.busy || S.activeStreamId) return false;
+    if (typeof _loadingSessionId !== 'undefined' && _loadingSessionId) return false;
+    const sid = readPersistedGuiSessionId();
+    if (!sid) return false;
+    const generation = typeof _loadSessionGeneration === 'undefined' ? null : _loadSessionGeneration;
+    const stillCurrent = () => !S.session && !S.busy && !S.activeStreamId && readPersistedGuiSessionId() === sid
+      && (typeof _loadingSessionId === 'undefined' || !_loadingSessionId)
+      && (generation === null || _loadSessionGeneration === generation);
+    savedGuiSessionRecoveryInFlight = true;
+    try {
+      const response = await fetch(`/api/session?session_id=${encodeURIComponent(sid)}&messages=0&resolve_model=0`,
+        { credentials: 'same-origin', cache: 'no-store' });
+      if (!stillCurrent()) return false;
+      if (response.status === 404) { forgetUnavailableGuiSession(sid); return false; }
+      if (!response.ok) return false; // Auth/network errors do not invalidate a saved conversation.
+      const payload = await response.json();
+      if (!stillCurrent() || payload?.session?.session_id !== sid || payload.session.profile !== PROFILE_ID) return false;
+      const reload = typeof window.loadSession === 'function' ? window.loadSession
+        : (typeof loadSession === 'function' ? loadSession : null);
+      if (!reload) return false;
+      await reload(sid, { force: true, preserveActiveInput: true, passiveBootRestore: true, skipProfileResolve: true });
+      if (S.session?.session_id === sid && typeof window.__biggyPresentCleanHomeAtBoot === 'function') {
+        window.__biggyPresentCleanHomeAtBoot({ reason: 'saved-session-recovery' });
+      }
+      return S.session?.session_id === sid;
+    } catch (_) { return false; }
+    finally { savedGuiSessionRecoveryInFlight = false; }
+  }
+  window.__biggyRecoverSavedSession = recoverSavedGuiSession;
+  window.__biggyForgetUnavailableSession = forgetUnavailableGuiSession;
+
   function currentHermesSessionId() {
     try {
       if (typeof S !== 'undefined' && S && S.session && S.session.session_id) {
@@ -3947,6 +4375,8 @@
         if (isValidSessionId(sid)) return sid;
       }
     } catch (_) {}
+    // Once boot has settled, an unloaded conversation is not an active routing target.
+    if (typeof S !== 'undefined' && S?._bootReady && !S.session) return '';
     try {
       const activeRow = document.querySelector('.session-item.active[data-sid]');
       const activeSid = activeRow && activeRow.dataset && activeRow.dataset.sid;
@@ -4204,6 +4634,11 @@
     let speechMeterKnownGeneration = '';
 
     function applyAudioRouteStatus(status) {
+      const routeKnown = ['room', 'headset'].includes(String(status.active_route || '').toLowerCase());
+      const changing = !!status.route_switching || routePending;
+      const selectedHeadset = String(status.desired_route || status.active_route || '').toLowerCase() === 'headset';
+      recordRailEvidence(routeBtn, status.pedal_alive === true && routeKnown && !changing && (!selectedHeadset || status.headset_available === true),
+        changing ? 'Audio route is switching.' : !routeKnown ? 'Audio route is not reported.' : status.pedal_alive !== true ? 'Existing pedal/route service is not connected.' : selectedHeadset && status.headset_available !== true ? 'Selected headset is not connected.' : status.output_muted ? 'Route control responds; output is intentionally muted. Physical playback is not tested.' : 'Existing route control reports the selected route available; physical playback is not tested.');
       const active = String(status.active_route || 'room').toLowerCase();
       const desired = String(status.desired_route || active).toLowerCase();
       const muted = !!status.output_muted;
@@ -4270,6 +4705,8 @@
     const PTT_INSTANCE = 'biggy';
 
     function applyPttStatus(status) {
+      recordRailEvidence(ptt, status.pedal_alive === true,
+        status.pedal_alive === true ? 'Existing status reports the foot pedal connected. This is a pedal-status function, not microphone/transcription verification.' : 'Existing status reports the foot pedal disconnected.');
       window.__biggyRoundTrip?.ptt(status, currentHermesSessionId(), existingLiveTranscript());
       const pedalAlive = !!status.pedal_alive;
       const phase = String(status.phase || 'idle');
@@ -4283,15 +4720,15 @@
       // Speech may be owned by the server-side Alistar queue even when the
       // physical pedal sidecar is not reporting alive.  The orb follows the
       // authoritative speaking phase, not pedal connectivity.
+      biggyPttPhase = ours ? phase : 'idle';
       if (ours && phase === 'speaking') {
         setArgusOrbState('speaking', 'Alistar voice active');
-      } else if (ours && phase === 'processing') {
-        stopArgusSpeechPulse();
-        setArgusOrbState('thinking', 'gathering information');
-      } else if (!argusSpeechPulseSignature && !argusOrbFlight) {
+      } else {
+        if (ours && phase === 'processing') stopArgusSpeechPulse();
         // A server-owned Alistar utterance is governed by the real audio
-        // envelope. An idle pedal/status tick must not cancel that pulse.
-        pollArgusHealth().catch(() => {});
+        // envelope. An idle pedal/status tick must not cancel that pulse, and
+        // health is polled only when activity ends, not on every PTT tick.
+        syncBiggyOrbActivity();
       }
       applyAudioRouteStatus(status);
     }
@@ -4310,9 +4747,11 @@
             startArgusSpeechPulse(meter);
             speechMeterKnownGeneration = generation;
           }
+          setArgusOrbSpeaker(generation);
           setArgusOrbState('speaking', 'Alistar voice active');
         } else {
           speechMeterKnownGeneration = '';
+          setArgusOrbSpeaker('');
           if (argusSpeechPulseSignature) {
             stopArgusSpeechPulse();
             if (!argusOrbFlight) pollArgusHealth().catch(() => {});
@@ -4424,7 +4863,7 @@
           }));
         }
         if (includeVisuals && typeof window.__biggyHandoffTravelVisualsFromMessages === 'function') {
-          await window.__biggyHandoffTravelVisualsFromMessages(accepted.messages);
+          await window.__biggyHandoffTravelVisualsFromMessages(accepted.messages, null, { liveCompletion: true });
         }
         return true;
       } catch (error) {
@@ -4440,6 +4879,7 @@
         status.linked_session_id || status.session_id || currentHermesSessionId() || ''
       ).trim();
       if (!isValidSessionId(sid)) return false;
+      if (phase === 'processing') pollBiggySyncProgress(sid);
       const now = Date.now();
       if (progressHydrationPromise || (now - lastProgressHydrationAt) < 1200) return false;
       lastProgressHydrationAt = now;
@@ -4515,6 +4955,8 @@
         ptt.classList.add('down');
         routeBtn.classList.remove('ok', 'active');
         routeBtn.classList.add('down');
+        recordRailEvidence(ptt, false, 'Existing pedal-status request failed.');
+        recordRailEvidence(routeBtn, false, 'Existing audio-route status request failed.');
       } finally {
         pttPollInFlight = false;
       }
@@ -4636,6 +5078,8 @@
     speaking: 'is-speak',
     'tool-running': 'is-think',
     error: 'is-error',
+    dispatch: 'is-think',
+    working: 'is-think',
   });
 
   function setArgusOrbState(state, detail) {
@@ -4644,8 +5088,10 @@
     const frame = document.getElementById('biggyV6World');
     if (frame && frame.contentWindow) {
       try {
+        // The world animates only 'thinking'; any active work should read as busy there.
+        const worldState = ['working', 'dispatch', 'tool-running'].includes(next) ? 'thinking' : next;
         frame.contentWindow.postMessage(
-          { type: 'biggy-argus-state', state: next },
+          { type: 'biggy-argus-state', state: worldState },
           window.location.origin,
         );
       } catch (_) {}
@@ -4657,6 +5103,79 @@
     const label = detail ? `${next}: ${detail}` : next;
     orb.setAttribute('title', `A.R.G.U.S. ${label}`);
     orb.setAttribute('aria-label', `A.R.G.U.S. ${label}`);
+  }
+
+  // The orb mirrors what the GUI is doing. Speech and Ask-Argus flights own it
+  // while active; a finished run holds its outcome briefly before health resumes.
+  let biggyPttPhase = 'idle';
+  let biggyOrbActive = '';
+  let biggyOrbHeld = { state: '', until: 0 };
+  let biggyOrbRun = { tools: false, failed: false };
+  const BIGGY_ORB_DETAIL = Object.freeze({
+    listening: 'listening',
+    thinking: 'Biggy thinking',
+    working: 'tool running',
+    warning: 'a tool call failed',
+    dispatch: 'handing off to A.R.G.U.S.',
+    success: 'done',
+    error: 'request failed',
+  });
+
+  function biggyOrbMessages() {
+    return (typeof S !== 'undefined' && S && Array.isArray(S.messages)) ? S.messages : [];
+  }
+
+  function biggyOrbActivity(sid) {
+    if (biggyPttPhase === 'listening') return 'listening';
+    const run = sid ? (biggyStreamRun(sid) || biggySyncRun(sid)) : null;
+    if (run) {
+      const tools = run.tools.filter((tc) => tc && tc.name);
+      if (tools.length) biggyOrbRun.tools = true;
+      if (tools.some((tc) => tc.done && tc.is_error)) biggyOrbRun.failed = true;
+      const last = tools[tools.length - 1];
+      if (last && !last.done) return 'working';
+      return last && last.is_error ? 'warning' : 'thinking';
+    }
+    const tail = biggyOrbMessages().at(-1);
+    if (tail && (tail.ask_argus_pending || tail.ask_jarvis_pending)) return 'dispatch';
+    if (typeof S !== 'undefined' && S && S.busy && S.session && S.session.session_id === sid) return 'thinking';
+    return biggyPttPhase === 'processing' ? 'thinking' : '';
+  }
+
+  function biggyOrbOutcome() {
+    const reply = [...biggyOrbMessages()].reverse().find((message) => message && message.role === 'assistant');
+    if (/^\s*\*\*Error:\*\*/.test(String(reply?.content || ''))) return 'error';
+    if (biggyOrbRun.failed) return 'warning';
+    return biggyOrbRun.tools ? 'success' : '';
+  }
+
+  function syncBiggyOrbActivity() {
+    if (argusSpeechPulseSignature || biggyPttPhase === 'speaking' || argusOrbFlight) return;
+    const next = biggyOrbActivity(currentHermesSessionId());
+    if (next) {
+      if (next !== biggyOrbActive || argusOrbState !== next) {
+        biggyOrbActive = next;
+        biggyOrbHeld = { state: '', until: 0 };
+        setArgusOrbSpeaker(next === 'dispatch' ? 'argus-' : (next === 'listening' ? '' : 'biggy-'));
+        setArgusOrbState(next, BIGGY_ORB_DETAIL[next]);
+      }
+      return;
+    }
+    if (biggyOrbActive) {
+      biggyOrbActive = '';
+      const outcome = biggyOrbOutcome();
+      biggyOrbRun = { tools: false, failed: false };
+      if (outcome) {
+        biggyOrbHeld = { state: outcome, until: Date.now() + (outcome === 'success' ? 2500 : 8000) };
+        setArgusOrbState(outcome, BIGGY_ORB_DETAIL[outcome]);
+        return;
+      }
+    } else if (!biggyOrbHeld.state || Date.now() < biggyOrbHeld.until) {
+      return;
+    }
+    biggyOrbHeld = { state: '', until: 0 };
+    setArgusOrbSpeaker('');
+    pollArgusHealth().catch(() => {});
   }
 
   let argusSpeechPulseFrame = null;
@@ -4721,6 +5240,15 @@
       orb.style.setProperty('--orb-scale', '1');
     }
     if (orb) orb.setAttribute('beat', '0');
+    setArgusOrbSpeaker('');
+  }
+
+  // speak_on_smedley.py prefixes the playback generation with the speaking voice.
+  function setArgusOrbSpeaker(generation) {
+    const orb = document.getElementById('j-orb');
+    if (!orb) return;
+    const label = String(generation || '').startsWith('biggy-') ? 'BIGGY' : 'A.R.G.U.S.';
+    if (orb.getAttribute('label') !== label) orb.setAttribute('label', label);
   }
 
   function renderArgusSpeechFrame() {
@@ -4813,10 +5341,29 @@
     return raw.split('/').pop() || raw;
   }
 
-  function setReactorModelChip(model) {
+  let reactorModelEvidence = { model: '', provider: '', observedAt: '' };
+  function updateModelEvidenceNote() {
+    const note = document.getElementById('biggyModelEvidence');
+    if (!note) return;
+    const e = reactorModelEvidence;
+    const text = e.model
+      ? `Last service report: ${e.model} · Provider: ${e.provider || 'not reported'} · Report received: ${e.observedAt}. Loaded/used: unverified.`
+      : 'Service model/provider report unavailable. Loaded/used: unverified.';
+    if (note.textContent !== text) note.textContent = text;
+  }
+  function setReactorModelChip(model, provider) {
     const orb = document.getElementById('j-orb');
-    const short = formatReactorModel(model);
-    if (orb) orb.setAttribute('model', short || '—');
+    const reported = typeof model === 'string' ? model.trim() : '';
+    const reportedProvider = typeof provider === 'string' ? provider.trim() : '';
+    const short = formatReactorModel(reported);
+    reactorModelEvidence = { model: reported, provider: reported ? reportedProvider : '', observedAt: reported ? new Date().toISOString() : '' };
+    if (orb) {
+      orb.setAttribute('model', short || '—');
+      orb.title = reported
+        ? `Service-reported model: ${reported}. Provider: ${reportedProvider || 'not reported'}. Model loading and actual use are unverified.`
+        : 'Service model report unavailable. Model loading and actual use are unverified.';
+    }
+    updateModelEvidenceNote();
   }
 
   function buildReactorHud() {
@@ -4921,17 +5468,24 @@
     if (note) note.textContent = reply.slice(0, 180);
   }
 
+  let argusHealthInFlight = false;
   async function pollArgusHealth() {
-    if (argusOrbFlight || argusSpeechPulseSignature) return;
+    if (document.hidden || argusHealthInFlight || argusOrbFlight || argusSpeechPulseSignature) return;
+    if (biggyOrbActive || biggyOrbHeld.state) return;
+    argusHealthInFlight = true;
     try {
       const data = await jsonGet(V6_HEALTH_PATH);
+      if (argusOrbFlight || argusSpeechPulseSignature || biggyOrbActive || biggyOrbHeld.state) return;
       const state = String((data && data.state) || (data && data.online ? 'online' : 'offline'));
       const detail = data && (data.model || data.error) ? String(data.model || data.error) : '';
       setArgusOrbState(ORB_STATES.includes(state) ? state : 'error', detail);
-      setReactorModelChip(data && data.model);
+      setReactorModelChip(data && data.model, data && data.provider);
     } catch (err) {
+      if (argusOrbFlight || argusSpeechPulseSignature) return;
       setArgusOrbState('error', String(err && err.message || err));
       setReactorModelChip('');
+    } finally {
+      argusHealthInFlight = false;
     }
   }
 
@@ -5311,7 +5865,7 @@
   reflexScript.src = '/static/core-reflex.js?v=20260923';
   document.head.appendChild(reflexScript);
   const monitorScript = document.createElement('script');
-  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-142a6fc85ddd`;
+  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-monitor-storm-home-20261008-v1`;
   document.head.appendChild(monitorScript);
 
   function ensureArgusConversationLane(mainChat) {
@@ -5410,6 +5964,12 @@
   // HOME dismisses a turn, including late completion/poll replies from that turn.
   let homeDismissedSession = '';
   let homeDismissedAt = 0;
+  window.__biggyHomeDismissBaseline = function homeDismissBaseline(sid) {
+    const s = String(sid || '');
+    if (!homeDismissedAt || s !== homeDismissedSession) return { session: '', at: 0 };
+    return { session: homeDismissedSession, at: homeDismissedAt };
+  };
+
   function isHomeDismissedTurn(messages, sid) {
     if (!homeDismissedAt || sid !== homeDismissedSession) return false;
     const owner = [...messages].reverse().find(message => message?.role === 'user');
@@ -5446,6 +6006,7 @@
   }
 
   function showDocumentProgress(message) {
+    if (window.__biggyBootHydrationPhase) return;
     if (!message || !message.document_progress) return;
     const signature = [currentHermesSessionId(), message._correlation_id, message.document_progress].join('|');
     if (signature === documentProgressSignature) return;
@@ -5482,16 +6043,121 @@
     label.textContent = (message.assistant_identity || 'RAG').toUpperCase() + ' · ' + source.split(/[\\/]/).pop();
     const close = document.createElement('button');
     close.textContent = '×'; close.setAttribute('aria-label', 'Close retrieved document');
-    close.onclick = () => panel.remove();
+    let viewerTimer;
+    close.onclick = () => { clearTimeout(viewerTimer); panel.remove(); };
     header.append(label, close);
     const frame = document.createElement('iframe');
     frame.title = 'Retrieved document: ' + source;
     frame.style.cssText = 'width:100%;flex:1;border:0;background:white';
     const page = Number(message.active_document?.page_hint || message.retrieval_receipt?.pdf_page || 0);
     frame.src = '/api/biggy/rag-file?path=' + encodeURIComponent(source) + (page > 0 ? '#page=' + Math.floor(page) : '');
-    frame.onload = () => { if (panel.isConnected) panel.dataset.presented = '1'; };
+    const status = document.createElement('div');
+    status.style.cssText = 'padding:6px 8px;color:#bdeaff';
+    status.setAttribute('role', 'status');
+    status.textContent = 'Document retrieved · opening viewer… ';
+    const open = document.createElement('a');
+    open.href = frame.src; open.target = '_blank'; open.rel = 'noopener';
+    open.textContent = 'Open document directly';
+    const viewerOwner = captureRoundTripOwner(message._correlation_id);
+    const setViewerStatus = (state, text) => {
+      if (!panel.isConnected) return;
+      panel.dataset.viewerState = state;
+      status.textContent = text + ' ';
+      status.append(open);
+      commitViewerStatus(viewerOwner, panel, state);
+    };
+    frame.onload = () => {
+      clearTimeout(viewerTimer);
+      // An iframe load event is not proof that a browser PDF renderer painted.
+      let failed = false;
+      try {
+        const type = frame.contentDocument?.contentType || '';
+        failed = /json|text\/plain/.test(type);
+      } catch (_) { /* Native PDF viewers may be opaque. */ }
+      setViewerStatus(failed ? 'error' : 'loaded', failed
+        ? 'Document could not be displayed.'
+        : 'Viewer loaded. If the page is blank, open the document directly.');
+    };
+    frame.onerror = () => { clearTimeout(viewerTimer); setViewerStatus('error', 'Viewer failed to load.'); };
     // Retain the verified trace through viewer loading and presentation.
-    panel.append(header, frame); document.body.appendChild(panel);
+    panel.append(header, frame, status); document.body.appendChild(panel);
+    setViewerStatus('loading', 'Document retrieved · opening viewer…');
+    viewerTimer = setTimeout(() => setViewerStatus('timeout', 'Viewer is taking longer than expected.'), 15000);
+  }
+
+  // An agent run can spend minutes in tool calls without assistant text, and the
+  // lane renders only text, so the live stream is summarised here while it runs.
+  let biggyWorkingSince = { stream: '', at: 0 };
+  let biggyWorkingRefresh = 0;
+  let biggySyncProgress = { sid: '', data: null, at: 0 };
+  let biggySyncProgressInFlight = false;
+
+  // Pedal turns run on the synchronous chat path, which has no event stream.
+  function pollBiggySyncProgress(sid) {
+    if (biggySyncProgressInFlight || Date.now() - biggySyncProgress.at < 900) return;
+    biggySyncProgressInFlight = true;
+    fetch(`/api/biggy/sync-progress?session_id=${encodeURIComponent(sid)}`, { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        biggySyncProgress = { sid, data, at: Date.now() };
+        if (data && data.active) requestAnimationFrame(renderArgusConversationLane);
+      })
+      .catch(() => {})
+      .finally(() => { biggySyncProgressInFlight = false; });
+  }
+
+  function biggyStreamRun(sid) {
+    if (typeof S === 'undefined' || !S || !S.busy || !S.activeStreamId) return null;
+    if (!S.session || S.session.session_id !== sid) return null;
+    const inflight = (typeof INFLIGHT === 'object' && INFLIGHT) ? INFLIGHT[sid] : null;
+    if (!inflight) return null;
+    if (biggyWorkingSince.stream !== S.activeStreamId) biggyWorkingSince = { stream: S.activeStreamId, at: Date.now() };
+    const live = (Array.isArray(inflight.messages) ? inflight.messages : [])
+      .filter((message) => message && message.role === 'assistant' && message._live).pop();
+    return {
+      tools: Array.isArray(inflight.toolCalls) ? inflight.toolCalls : [],
+      said: String(live?.content || '').trim(),
+      secs: Math.max(0, Math.round((Date.now() - biggyWorkingSince.at) / 1000)),
+    };
+  }
+
+  function biggySyncRun(sid) {
+    const { data, at } = biggySyncProgress;
+    if (biggySyncProgress.sid !== sid || !data || !data.active || Date.now() - at > 4000) return null;
+    return {
+      tools: Array.isArray(data.tools) ? data.tools : [],
+      said: String(data.text || '').trim(),
+      secs: Math.max(0, Number(data.elapsed_s) || 0),
+    };
+  }
+
+  function biggyAgentWorkingTurn(sid, lane) {
+    if (!sid || lane.dataset.historyView === '1') return null;
+    const run = biggyStreamRun(sid) || biggySyncRun(sid);
+    if (!run) return null;
+    const { said, secs } = run;
+    const tools = run.tools.filter((tc) => tc && tc.name).slice(-6);
+    const lines = tools.map((tc) => {
+      const preview = String(tc.preview || tc.snippet || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+      if (!tc.done) return `▸ ${tc.name}${preview ? ` — ${preview}` : ''}…`;
+      return tc.is_error ? `✗ ${tc.name} failed` : `✓ ${tc.name}`;
+    });
+    if (said) lines.push('', said.slice(-1400));
+    return {
+      identity: { key: 'biggy', label: 'BIGGY' },
+      pending: true,
+      index: 'working',
+      reflexCorrelation: '',
+      text: [`${tools.length || said ? 'Working' : 'Thinking'} · ${secs}s`, ...lines].join('\n'),
+    };
+  }
+
+  function scheduleBiggyWorkingRefresh() {
+    if (biggyWorkingRefresh) return;
+    biggyWorkingRefresh = setTimeout(() => {
+      biggyWorkingRefresh = 0;
+      requestAnimationFrame(renderArgusConversationLane);
+    }, 800);
   }
 
   function renderArgusConversationLane() {
@@ -5516,9 +6182,10 @@
     }
     if (window.__biggyRoundTrip) window.__biggyRoundTrip.view(activeSid, lane.dataset.historyView === '1' ? [] : source);
     showDocumentProgress([...source].reverse().find((message) => message && message.role === 'assistant'));
+    const working = biggyAgentWorkingTurn(activeSid, lane);
     const visible = source.filter((message) => message
       && (message.role === 'user' || message.role === 'assistant')
-      && !message.tool_only && !message._hidden);
+      && !message.tool_only && !message._hidden && !(working && message._live));
     // Rendering the conversation is presentation-only. Visual ownership is
     // applied at the direct-response or PTT-session completion boundary, not
     // repeatedly from this timer-driven transcript decorator.
@@ -5542,11 +6209,16 @@
       result.push({ identity, pending, text, index, reflexCorrelation });
       return result;
     }).filter((turn) => turn.text);
+    if (working && !visible.some((message) => message.ask_argus_pending || message.ask_jarvis_pending)) {
+      turns.push(working);
+      scheduleBiggyWorkingRefresh();
+    }
     const signature = JSON.stringify([activeSid, turns.map((turn) => [turn.identity.key, turn.pending, turn.text, turn.reflexCorrelation])]);
     if (lane.dataset.signature === signature) {
       if (window.__coreReflexDecorate) window.__coreReflexDecorate(lane, activeSid);
       if (lane.dataset.homeHidden === '1') lane.hidden = true;
       syncNativeTranscriptPresentation(lane);
+      noteDialogAfterPaint(activeSid, lane);
       return;
     }
     lane.dataset.signature = signature;
@@ -5558,12 +6230,77 @@
     syncArgusConversationLaneBoundary(lane);
     const body = lane.querySelector('.biggy-argus-conversation-turns');
     if (!body) return;
-    body.innerHTML = turns.map((turn) => `<article data-reflex-correlation="${esc(turn.reflexCorrelation || '')}" class="biggy-argus-dialog is-${turn.identity.key}${turn.pending ? ' is-pending' : ''}">`
+    body.innerHTML = turns.map((turn) => {
+      const turnKind = String(turn.index).endsWith('-ack') ? 'ack' : (turn.identity.key === 'operator' ? 'prompt' : 'answer');
+      return `<article data-turn-kind="${turnKind}" data-reflex-correlation="${esc(turn.reflexCorrelation || '')}" class="biggy-argus-dialog is-${turn.identity.key}${turn.pending ? ' is-pending' : ''}">`
       + `<div class="biggy-argus-dialog-role">${esc(turn.identity.label)}${turn.pending ? ' // WORKING' : ''}</div>`
       + `<div class="biggy-argus-dialog-copy">${esc(turn.text).replace(/\n/g, '<br>')}</div>`
-      + '</article>').join('');
+      + '</article>';
+    }).join('');
     if (window.__coreReflexDecorate) window.__coreReflexDecorate(lane, activeSid);
     body.scrollTop = body.scrollHeight;
+    noteDialogAfterPaint(activeSid, lane);
+  }
+
+  function noteDialogAfterPaint(activeSid, lane) {
+    const body = lane?.querySelector?.('.biggy-argus-conversation-turns');
+    if (!body) return;
+    const article = [...body.querySelectorAll('article[data-turn-kind="answer"]')].reverse()
+      .find((node) => !node.classList.contains('is-pending') && node.getAttribute('data-reflex-correlation'));
+    if (!article) return;
+    const owner = captureRoundTripOwner(article.getAttribute('data-reflex-correlation'));
+    presentSurfaceWhenVisible(owner, article, 'dialog', {useful: true, outcome: 'ready'});
+  }
+
+  function captureRoundTripOwner(correlation) {
+    const sid = currentHermesSessionId();
+    const gen = window.__biggyRoundTrip?.generation?.(sid);
+    return {sid, correlation: String(correlation || ''), id: gen?.id || 0};
+  }
+
+  function surfaceVisible(node) {
+    if (!node || node.isConnected === false) return false;
+    for (let cur = node; cur; cur = cur.parentElement || cur.parentNode) {
+      if (cur.hidden || cur.dataset?.homeHidden === '1') return false;
+      if (cur === document.body || cur === document.documentElement) break;
+    }
+    const rect = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect() : null;
+    return !!rect && rect.width > 0 && rect.height > 0;
+  }
+
+  const surfaceRetries = new WeakMap();
+
+  function presentSurfaceWhenVisible(owner, node, kind, detail) {
+    if (!owner || !owner.id || !owner.correlation || !node) return;
+    const key = `${owner.id}|${owner.correlation}|${kind}`;
+    const pending = surfaceRetries.get(node) || new Set();
+    if (pending.has(key)) return;
+    pending.add(key);
+    surfaceRetries.set(node, pending);
+    const stop = () => { pending.delete(key); };
+    // Retry until visible, detached, or the request changes. The monitor ignores marks after its deadline.
+    const check = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const current = window.__biggyRoundTrip?.generation?.(owner.sid);
+      if (!current || current.id !== owner.id || current.correlation !== owner.correlation) { stop(); return; }
+      if (node.isConnected === false) { stop(); return; }
+      if (!surfaceVisible(node)) { check(); return; }
+      stop();
+      window.__biggyRoundTrip?.presented?.(owner.sid, owner.correlation, kind, Object.assign({id: owner.id}, detail));
+    }));
+    check();
+  }
+
+  function finishOwnedSurface(owner, kind, detail) {
+    if (!owner || !owner.id || !owner.correlation) return;
+    window.__biggyRoundTrip?.presented?.(owner.sid, owner.correlation, kind, Object.assign({id: owner.id}, detail));
+  }
+
+  function commitViewerStatus(owner, panel, state) {
+    if (!owner) return;
+    window.__biggyRoundTrip?.viewer?.(owner, state);
+    if (state === 'loaded') presentSurfaceWhenVisible(owner, panel, 'viewer', {useful: true, outcome: 'ready'});
+    else if (state === 'error') finishOwnedSurface(owner, 'viewer', {outcome: 'error'});
+    else if (state === 'timeout') finishOwnedSurface(owner, 'viewer', {outcome: 'unavailable'});
   }
 
   window.__biggyRenderArgusConversationLaneNow = renderArgusConversationLane;
@@ -5572,6 +6309,7 @@
     const lane = ensureArgusConversationLane(mainChat);
     const revealForNewTurn = () => {
       if (!lane) return;
+      window.__biggyBootHydrationPhase = false;
       delete lane.dataset.homeHidden;
       delete lane.dataset.historyView;
       liveTurn.begin(existingLiveTranscript());
@@ -6632,8 +7370,236 @@
     }
   }
 
+  function isGulfStormBriefing(briefing) {
+    return !!(briefing && typeof briefing === 'object' && briefing.briefing_kind === 'gulf_storm_report');
+  }
+
+  const NOWCOAST_GULF_PRESET_URL =
+    'https://nowcoast.noaa.gov/?basemap=streets&mrms=on&tropical_cyclones=on%2Cly1%3Dtropical_cyclones%2Clp1%3D' +
+    'tropical_cyclone_observed_track%7Ctropical_cyclone_observed_locations%7Ctropical_cyclone_current_wind_extent%7C' +
+    'tropical_cyclone_cone_of_uncertainty_forecast%7Ctropical_cyclone_track_forecast%7Ctropical_cyclone_intensity_forecast%7C' +
+    'tropical_cyclone_watches_warnings%2Cly2%3Dtropical_ss%2Clp2%3Dinundation&wwa=on&satellite=on%2Cly1%3Dsatellite%2Cso1%3D' +
+    'goes_longwave_imagery&zone_forecasts=on%2Cly1%3Dcoastal_marine_zone_forecasts%2Cly2%3Doffshore_zone_forecasts&' +
+    'x=-9768417.593325749&y=3076843.668173871&z=5.67738&order=tropical_cyclones%2Cmrms%2Csatellite%2Czone_forecasts%2Cwwa%2Cs100%2Cnbs%2Cwater_levels';
+
+  const DEFAULT_NOWCOAST_VIEW_MODEL = {
+    schema: 'argus.nowcoast_view_model.v1',
+    available: true,
+    viewer_url: NOWCOAST_GULF_PRESET_URL,
+    window_name: 'argus_noaa_nowcoast_viewer',
+    window_features: 'width=1280,height=900,resizable=yes,scrollbars=yes',
+    embed_blocked: {
+      header: 'X-Frame-Options: SAMEORIGIN',
+      policy_note: 'NOAA nowCOAST opens in a separate window (embedding blocked).',
+    },
+    official_links: [{ label: 'NOAA nowCOAST (Gulf preset)', url: NOWCOAST_GULF_PRESET_URL }],
+  };
+
+  function resolveNowcoastViewModel(radarVm) {
+    if (radarVm && typeof radarVm === 'object' && radarVm.available !== false) return radarVm;
+    return DEFAULT_NOWCOAST_VIEW_MODEL;
+  }
+
+  let argusNowcoastMapScriptPromise = null;
+
+  function loadArgusNowcoastMapScript() {
+    if (window.ArgusNowcoastMap) return Promise.resolve();
+    if (!argusNowcoastMapScriptPromise) {
+      argusNowcoastMapScriptPromise = new Promise((resolve, reject) => {
+        const existing = document.querySelector('script[data-biggy-nowcoast-map]');
+        if (existing) {
+          existing.addEventListener('load', () => resolve());
+          existing.addEventListener('error', reject);
+          return;
+        }
+        const script = document.createElement('script');
+        script.src = 'static/argus-nowcoast-map.js';
+        script.async = true;
+        script.dataset.biggyNowcoastMap = '1';
+        script.onload = () => resolve();
+        script.onerror = reject;
+        document.head.appendChild(script);
+      });
+    }
+    return argusNowcoastMapScriptPromise;
+  }
+
+  const nowcoastAutoOpenedCorrelations = new Set();
+  let nowcoastDismissedCorrelation = '';
+
+  function markNowcoastUserDismissed() {
+    const corr = String(window.__askArgusActiveCorrelation || '').trim();
+    if (corr) nowcoastDismissedCorrelation = corr;
+  }
+
+  function radarMapAutoOpenProvider(radarVm) {
+    if (!radarVm || radarVm.auto_open_in_gui_dialog !== true) return '';
+    return 'nowcoast';
+  }
+
+  function shouldAutoOpenNowcoastDialog(radarVm, correlationId, liveCompletion) {
+    if (!liveCompletion) return false;
+    if (!radarMapAutoOpenProvider(radarVm)) return false;
+    const corr = String(correlationId || window.__askArgusActiveCorrelation || '').trim();
+    if (!corr) return false;
+    if (corr === nowcoastDismissedCorrelation) return false;
+    if (nowcoastAutoOpenedCorrelations.has(corr)) return false;
+    return true;
+  }
+
+  function noteNowcoastAutoOpened(correlationId) {
+    const corr = String(correlationId || window.__askArgusActiveCorrelation || '').trim();
+    if (corr) nowcoastAutoOpenedCorrelations.add(corr);
+  }
+
+  function tryLiveNowcoastAutoOpen(radarVm, correlationId, liveCompletion) {
+    if (!shouldAutoOpenNowcoastDialog(radarVm, correlationId, liveCompletion)) return false;
+    noteNowcoastAutoOpened(correlationId);
+    void openArgusNowcoastInGui(radarVm);
+    return true;
+  }
+
+  if (!window.__biggyNowcoastDismissHook) {
+    window.__biggyNowcoastDismissHook = true;
+    const onNowcoastClosed = markNowcoastUserDismissed;
+    document.addEventListener('argus-nowcoast-closed', onNowcoastClosed);
+    window.addEventListener('argus-nowcoast-closed', onNowcoastClosed);
+  }
+
+  function openArgusNowcoastInGui(radarVm) {
+    const vm = resolveNowcoastViewModel(radarVm);
+    return loadArgusNowcoastMapScript()
+      .then(() => (window.ArgusNowcoastMap && typeof window.ArgusNowcoastMap.open === 'function'
+        ? window.ArgusNowcoastMap.open({ radarVm: vm })
+        : false))
+      .catch((error) => {
+        console.error('[biggy] nowCOAST in-GUI map failed', error);
+        return false;
+      });
+  }
+
+  let argusMyradarDialogScriptPromise = null;
+
+  function loadArgusMyradarDialogScript() {
+    if (window.ArgusMyradarDialog) return Promise.resolve();
+    if (!argusMyradarDialogScriptPromise) {
+      argusMyradarDialogScriptPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'static/argus-myradar-dialog.js?v=storm-glass-myradar-v4-measured-height';
+        script.async = true;
+        script.onload = () => resolve();
+        script.onerror = reject;
+        document.head.appendChild(script);
+      });
+    }
+    return argusMyradarDialogScriptPromise;
+  }
+
+  function openArgusMyradarInGui() {
+    return loadArgusMyradarDialogScript()
+      .then(() => (window.ArgusMyradarDialog && typeof window.ArgusMyradarDialog.open === 'function'
+        ? window.ArgusMyradarDialog.open()
+        : false))
+      .catch((error) => {
+        console.error('[biggy] MyRadar in-GUI dialog failed', error);
+        return false;
+      });
+  }
+
+  function wireMyradarWeatherButton(dlg) {
+    const btn = dlg && dlg.querySelector('#biggyWeatherMyradarBtn');
+    if (!btn) return;
+    btn.onclick = () => {
+      openArgusMyradarInGui();
+    };
+  }
+
+  function wireNowcoastWeatherButton(dlg, radarVm) {
+    const btn = dlg && dlg.querySelector('#biggyWeatherNowcoastBtn');
+    if (!btn) return;
+    btn.onclick = () => {
+      openArgusNowcoastInGui(radarVm);
+    };
+  }
+
+  function renderGulfRadarPanel(dlg, radarVm) {
+    return renderGulfNowcoastPanel(dlg, radarVm);
+  }
+
+  window.__biggyOpenArgusNowcoastInGui = openArgusNowcoastInGui;
+  window.__biggyTryLiveNowcoastAutoOpen = tryLiveNowcoastAutoOpen;
+
+  function renderGulfNowcoastPanel(dlg, radarVm) {
+    const panel = dlg && dlg.querySelector('#biggyGulfRadarPanel');
+    if (panel) panel.hidden = true;
+    wireNowcoastWeatherButton(dlg, radarVm);
+    wireMyradarWeatherButton(dlg);
+    return true;
+  }
+
+  function renderArgusGulfStormBriefing(dlg, briefing, radarVm) {
+    if (!isGulfStormBriefing(briefing)) return false;
+    const state = dlg && dlg.querySelector('#biggyWeatherState');
+    if (state) state.hidden = false;
+    const periods = briefing.forecast && Array.isArray(briefing.forecast.periods)
+      ? briefing.forecast.periods.slice(0, 7)
+      : [];
+    const nhc = briefing.nhc && typeof briefing.nhc === 'object' ? briefing.nhc : {};
+    const tropical = briefing.tropical && typeof briefing.tropical === 'object' ? briefing.tropical : {};
+    const areas = Array.isArray(tropical.areas) ? tropical.areas : [];
+    const prov = briefing.provenance && typeof briefing.provenance === 'object' ? briefing.provenance : {};
+    const currents = briefing.currents && typeof briefing.currents === 'object' ? briefing.currents : {};
+    const status = dlg.querySelector('#biggyWeatherStatus');
+    const currentBox = dlg.querySelector('#biggyWeatherCurrent');
+    const forecastBox = dlg.querySelector('#biggyWeatherForecast');
+    const title = String(briefing.location_label || 'Gulf storm report');
+    if (currentBox) {
+      const nhcLine = [
+        nhc.name && `NHC ${nhc.name} (${nhc.storm_id || ''})`.trim(),
+        nhc.max_wind_mph && `${nhc.max_wind_mph} mph max winds`,
+        nhc.movement && `moving ${nhc.movement}`,
+        nhc.position && `at ${nhc.position}`,
+      ].filter(Boolean).join(' · ');
+      currentBox.innerHTML =
+        `<div class="biggy-weather-current-copy">` +
+        `<strong>${title}</strong>` +
+        `<span>${nhcLine || String(currents.summary || 'No active Gulf storm in NHC feed')}</span>` +
+        `<span>NHC advisory: ${String(nhc.advisory_issuance || prov.nhc_advisory_issuance || currents.observed_at || 'unknown')}</span>` +
+        (nhc.public_advisory_url ? `<span><a href="${esc(nhc.public_advisory_url)}" target="_blank" rel="noopener noreferrer">Public advisory</a></span>` : '') +
+        `</div>`;
+    }
+    if (forecastBox) {
+      if (!periods.length) {
+        forecastBox.innerHTML = '<div class="biggy-weather-unavailable">No storm-period forecast lines in this briefing.</div>';
+      } else {
+        forecastBox.innerHTML = periods.map((period) => (
+          `<article class="biggy-weather-day">` +
+          `<strong>${String(period.day || 'Period')}</strong>` +
+          `<div class="biggy-weather-day-temps">${period.high_f != null ? `${period.high_f}°` : ''}${period.low_f != null ? ` / ${period.low_f}°` : ''}</div>` +
+          `<span>${String(period.summary || '')}</span>` +
+          `${period.precip_percent != null ? `<small>${period.precip_percent}% precip</small>` : ''}` +
+          `</article>`
+        )).join('');
+      }
+    }
+    if (status) {
+      status.className = 'biggy-weather-status';
+      const alertNote = briefing.alerts_missing
+        ? 'NWS alert API unreachable; NHC advisory remains authoritative for the Gulf storm.'
+        : (Array.isArray(briefing.alerts) && briefing.alerts.length
+          ? `${briefing.alerts.length} Gulf storm-related NWS alert headline(s).`
+          : 'No supplemental NWS alert headlines in this briefing.');
+      status.textContent = `${alertNote} ${String(prov.advisory_timestamp_note || '')}`.trim();
+    }
+    renderGulfNowcoastPanel(dlg, radarVm);
+    return true;
+  }
+
   function renderArgusWeatherBriefing(dlg, briefing) {
     if (!briefing || typeof briefing !== 'object') return false;
+    if (isGulfStormBriefing(briefing)) {
+      return renderArgusGulfStormBriefing(dlg, briefing, null);
+    }
     const periods = briefing.forecast && Array.isArray(briefing.forecast.periods)
       ? briefing.forecast.periods.slice(0, 7)
       : [];
@@ -8053,10 +9019,20 @@
       `<label for="biggyWeatherZip">Weather ZIP</label>` +
       `<input id="biggyWeatherZip" name="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" pattern="[0-9]{5}" value="${savedWeatherZip()}" aria-label="Weather ZIP code">` +
       `<button type="submit">Load forecast</button>` +
-      `<a class="biggy-weather-radar-link" id="biggyWeatherRadarLink" href="myradar://open" data-testid="biggy-weather-myradar-primary" title="Open MyRadar on this device">Open MyRadar</a>` +
+      `<div class="biggy-weather-radar-row">` +
+      `<button type="button" class="biggy-weather-radar-link" id="biggyWeatherNowcoastBtn" data-testid="biggy-weather-nowcoast-primary" title="Open NOAA NowCast in ARGUS">NowCast</button>` +
+      `<button type="button" class="biggy-weather-radar-link" id="biggyWeatherMyradarBtn" data-testid="biggy-weather-myradar" title="Open MyRadar Gulf map in ARGUS">Open MyRadar</button>` +
+      `</div>` +
       `</form>` +
       `<div class="biggy-weather-current" id="biggyWeatherCurrent"></div>` +
       `<div class="biggy-weather-forecast" id="biggyWeatherForecast"></div>` +
+      `<section class="biggy-gulf-radar" id="biggyGulfRadarPanel" hidden>` +
+      `<div class="biggy-gulf-radar-title">Gulf regional radar · NOAA WMS</div>` +
+      `<div class="biggy-gulf-radar-meta" id="biggyGulfRadarMeta"></div>` +
+      `<img class="biggy-gulf-radar-image" id="biggyGulfRadarImage" alt="Gulf regional base reflectivity radar" decoding="async">` +
+      `<div class="biggy-gulf-radar-links" id="biggyGulfRadarLinks"></div>` +
+      `<div class="biggy-gulf-radar-status" id="biggyGulfRadarStatus"></div>` +
+      `</section>` +
       `<div class="biggy-weather-status" id="biggyWeatherStatus">Forecast has not been loaded yet.</div>` +
       `</section>` +
       `<section class="biggy-galaxy-filter-state" id="biggyGalaxyFilterState" hidden>` +
@@ -8204,6 +9180,8 @@
         }
         refreshWeatherPanel(dlg, zipCode);
       });
+      wireNowcoastWeatherButton(dlg, null);
+      wireMyradarWeatherButton(dlg);
     }
 
     const closeBtn = dlg.querySelector('#biggyTravelMapClose');
@@ -8749,16 +9727,21 @@
       const note = dlg.querySelector('#biggyTravelMapNote');
       if (note) note.textContent = 'Map unavailable: ' + String(mvm.reason || 'no route model');
       applyTravelMapZoomControls({ failed: true, hasImage: false });
+      finishOwnedSurface(captureRoundTripOwner(mvm.correlation_id), 'map', {outcome: 'unavailable', map: 'unavailable'});
       return false;
     }
     const mapSchema = String(mvm.schema || '');
     const mapEmitter = String(mvm.emitted_by || '');
     if (!['argus.map_view_model.v1', 'jarvis.map_view_model.v1'].includes(mapSchema) ||
         !['A.R.G.U.S. PA Tool', '3 AI Agent', 'Jarvis II PA Tool'].includes(mapEmitter)) {
+      finishOwnedSurface(captureRoundTripOwner(mvm.correlation_id), 'map', {outcome: 'unavailable', map: 'unavailable'});
       return false; // refuse untrusted map models
     }
     const dlg = ensureTravelMapDialog();
-    if (!dlg) return false;
+    if (!dlg) {
+      finishOwnedSurface(captureRoundTripOwner(mvm.correlation_id), 'map', {outcome: 'unavailable', map: 'unavailable'});
+      return false;
+    }
     dlg.hidden = false;
     if (typeof dlg.__biggySetActiveCategory === 'function') {
       dlg.__biggySetActiveCategory('travel', { open: true });
@@ -8857,10 +9840,15 @@
           String(cfg.token_env || 'BIGGY_MAPBOX_PUBLIC_TOKEN');
       }
       applyTravelMapZoomControls({ failed: true, hasImage: false });
+      finishOwnedSurface(captureRoundTripOwner(mvm.correlation_id), 'map', {outcome: 'unavailable', map: 'unavailable'});
       return false;
     }
+    let mapOwner = null;
     try {
-      if (!canvas) throw new Error('map_container_missing');
+      if (!canvas) {
+        finishOwnedSurface(captureRoundTripOwner(mvm.correlation_id), 'map', {outcome: 'unavailable', map: 'unavailable'});
+        throw new Error('map_container_missing');
+      }
       const padding = routeCameraPadding(measured.width, measured.height);
       const url = staticMapUrl(mvm, cfg.token, {
         width: measured.width,
@@ -8868,7 +9856,10 @@
         padding,
         zoomStep: mapZoomStep,
       });
-      if (!url) throw new Error('route_geometry_missing');
+      if (!url) {
+        finishOwnedSurface(captureRoundTripOwner(mvm.correlation_id), 'map', {outcome: 'unavailable', map: 'unavailable'});
+        throw new Error('route_geometry_missing');
+      }
       releaseTravelMap();
       applyTravelMapZoomControls({ loading: true, hasImage: false });
       lastMapModelKey = key;
@@ -8882,6 +9873,8 @@
       image.loading = 'eager';
       canvas.appendChild(image);
       if (note) note.textContent = 'Loading verified Mapbox route…';
+      mapOwner = captureRoundTripOwner(mvm.correlation_id || window.__askArgusActiveCorrelation);
+      window.__biggyRoundTrip?.hold?.(mapOwner.sid, mapOwner.correlation, mapOwner.id, 'map');
       await new Promise((resolve, reject) => {
         const timeout = window.setTimeout(() => reject(new Error('mapbox_static_timeout')), 12000);
         image.addEventListener('error', () => {
@@ -8900,6 +9893,7 @@
         return false;
       }
       staticMapImage = image;
+      if (renderEpoch === travelVisualEpoch) presentSurfaceWhenVisible(mapOwner, image, 'map', {useful: true, outcome: 'ready', map: 'image loaded'});
       if (note) note.textContent = 'Display only · Agent map_view_model · not a decision-maker';
       applyTravelMapZoomControls({ hasImage: true });
       return true;
@@ -8907,6 +9901,7 @@
       releaseTravelMap();
       applyTravelMapZoomControls({ failed: true, hasImage: false });
       if (note) note.textContent = 'Mapbox render failed: ' + String(err && err.message || err);
+      if (mapOwner && renderEpoch === travelVisualEpoch) finishOwnedSurface(mapOwner, 'map', {outcome: 'unavailable', map: 'unavailable'});
       return false;
     }
   }
@@ -9052,7 +10047,10 @@
         rvm.schema === 'jarvis.recommendation_view_model.v1' ||
         rvm.schema === 'jarvis.lodging_view_model.v1') &&
       (rvm.emitted_by === 'A.R.G.U.S. PA Tool' || rvm.emitted_by === '3 AI Agent' || rvm.emitted_by === 'Jarvis II PA Tool');
-    if (!okSchema) return { rendered: false, count: 0, category: null };
+    if (!okSchema) {
+      finishOwnedSurface(captureRoundTripOwner(rvm.correlation_id), 'card', {outcome: 'unavailable', card: 'unavailable'});
+      return { rendered: false, count: 0, category: null };
+    }
     const category = String(rvm.category || (/^(?:argus|jarvis)\.lodging_view_model\.v1$/.test(String(rvm.schema || '')) ? 'lodging' : '') || '');
     if (category) recommendationModelsByCategory[mapRecCategoryToRail(category)] = rvm;
     const title =
@@ -9065,13 +10063,22 @@
             ? 'Restaurants'
             : 'Recommendations');
     const dlg = ensureTravelMapDialog();
-    if (!dlg) return { rendered: false, count: 0, category };
+    if (!dlg) {
+      finishOwnedSurface(captureRoundTripOwner(rvm.correlation_id), 'card', {outcome: 'unavailable', card: 'unavailable'});
+      return { rendered: false, count: 0, category };
+    }
     const section = ensureTravelRecommendationSection(dlg);
-    if (!section) return { rendered: false, count: 0, category };
+    if (!section) {
+      finishOwnedSurface(captureRoundTripOwner(rvm.correlation_id), 'card', {outcome: 'unavailable', card: 'unavailable'});
+      return { rendered: false, count: 0, category };
+    }
     const cards = section.querySelector('#biggyTravelLodgingCards');
     const note = section.querySelector('#biggyTravelLodgingNote');
     const titleEl = section.querySelector('#biggyTravelRecTitle') || section.querySelector('.biggy-travel-lodging-title');
-    if (!cards) return { rendered: false, count: 0, category };
+    if (!cards) {
+      finishOwnedSurface(captureRoundTripOwner(rvm.correlation_id), 'card', {outcome: 'unavailable', card: 'unavailable'});
+      return { rendered: false, count: 0, category };
+    }
     if (titleEl) titleEl.textContent = title;
     dlg.hidden = false;
     dlg.classList.add('has-lodging');
@@ -9089,6 +10096,7 @@
       if (typeof dlg.__biggySetActiveCategory === 'function') {
         dlg.__biggySetActiveCategory(railKey, { open: true });
       }
+      finishOwnedSurface(captureRoundTripOwner(rvm.correlation_id), 'card', {outcome: 'unavailable', card: 'unavailable'});
       return { rendered: false, count: 0, category };
     }
     const options = Array.isArray(rvm.options) ? rvm.options : [];
@@ -9131,6 +10139,9 @@
           ? 'Display only · Agent recommendation_view_model · no booking/rates'
           : 'No safe public links to show';
     }
+    const cardOwner = captureRoundTripOwner(rvm.correlation_id);
+    if (rendered > 0) presentSurfaceWhenVisible(cardOwner, section, 'card', {useful: true, outcome: 'ready', card: 'rendered'});
+    else finishOwnedSurface(cardOwner, 'card', {useful: false, outcome: 'empty', card: 'empty'});
     if (typeof dlg.__biggySetActiveCategory === 'function') {
       // Prefer recommendation category after cards land; Travel remains on the rail.
       dlg.__biggySetActiveCategory(railKey, { open: true });
@@ -9175,16 +10186,35 @@
     return first ? renderRecommendationViewModel(first) : { rendered: false, count: 0, category: null };
   };
 
+  function isInGuiNowcoastRadarHref(href) {
+    const value = String(href || '').trim();
+    return value === 'radar://open' || value === 'radar://primary'
+      || value === 'nowcoast://open' || value === 'nowcoast://primary';
+  }
+
+  function wireArgusGuiRadarActionLink(anchor, href) {
+    if (!anchor) return;
+    const value = String(href || '').trim();
+    if (isInGuiNowcoastRadarHref(value)) {
+      anchor.addEventListener('click', (event) => {
+        event.preventDefault();
+        openArgusNowcoastInGui();
+      });
+      return;
+    }
+    if (value === 'myradar://open' || value === 'myradar://primary') {
+      anchor.addEventListener('click', (event) => {
+        event.preventDefault();
+        openArgusMyradarInGui();
+      });
+    }
+  }
+
   function safeArgusVisualActionHref(value) {
-    // The browser resolves this custom protocol on the workstation displaying
-    // Biggy.  Thus a TD browser opens TD's MyRadar, while Smedley opens its own.
-    // Never turn arbitrary model text into a custom-protocol launch link.
+    // Only allow known radar launcher contracts; generic radar:// opens NOAA NowCast in-GUI.
     const href = String(value || '').trim();
+    if (isInGuiNowcoastRadarHref(href)) return href;
     if (href === 'myradar://open' || href === 'myradar://primary') return href;
-    // Normalize the retired PA contract so cached/session view models cannot
-    // put the dead `radar://` scheme back onto the weather card.
-    if (href === 'radar://open') return 'myradar://open';
-    if (href === 'radar://primary') return 'myradar://primary';
     return '';
   }
 
@@ -9205,8 +10235,11 @@
     if (!dlg) return false;
     const weatherZip = extractWeatherZip(vm.location_echo || vm.location || vm.zip || vm.postal_code);
     refreshWeatherPanel(dlg, weatherZip || savedWeatherZip(), { persist: !!weatherZip });
-    const radarLink = dlg.querySelector('#biggyWeatherRadarLink');
-    if (radarLink && actions[0]) radarLink.href = actions[0].href;
+    const primaryHref = actions[0] && actions[0].href;
+    const myradarBtn = dlg.querySelector('#biggyWeatherMyradarBtn');
+    if (myradarBtn && primaryHref && String(primaryHref).startsWith('myradar://')) {
+      myradarBtn.dataset.myradarHref = primaryHref;
+    }
     const actionBox = dlg.querySelector('#biggyTravelMapActions');
     const note = dlg.querySelector('#biggyTravelMapNote');
     if (!actionBox) return false;
@@ -9217,12 +10250,24 @@
       a.className = 'biggy-travel-nav-btn';
       a.href = item.href;
       a.textContent = item.label;
-      a.setAttribute('data-testid', item.href === 'myradar://primary' ? 'biggy-weather-myradar-primary' : 'biggy-weather-myradar-secondary');
-      a.setAttribute('title', 'Opens MyRadar on this device after you click');
+      if (isInGuiNowcoastRadarHref(item.href)) {
+        a.setAttribute('data-testid', item.href === 'radar://primary' || item.href === 'nowcoast://primary'
+          ? 'biggy-weather-nowcoast-primary'
+          : 'biggy-weather-nowcoast-secondary');
+        a.setAttribute('title', 'Opens NOAA NowCast in ARGUS');
+      } else {
+        a.setAttribute('data-testid', item.href === 'myradar://primary' ? 'biggy-weather-myradar-primary' : 'biggy-weather-myradar-secondary');
+        a.setAttribute('title', 'Opens MyRadar in ARGUS after you click');
+      }
+      wireArgusGuiRadarActionLink(a, item.href);
       actionBox.appendChild(a);
     });
     if (note) {
-      note.textContent = String(vm.notice || 'Local MyRadar action · opens only after you click it.');
+      note.textContent = String(
+        vm.notice || (actions.some((item) => isInGuiNowcoastRadarHref(item.href))
+          ? 'NowCast opens the in-GUI NOAA map below the top rail.'
+          : 'Local radar action · opens only after you click it.'),
+      );
     }
     if (typeof dlg.__biggySetActiveCategory === 'function') {
       dlg.__biggySetActiveCategory('weather', { open: true });
@@ -9249,11 +10294,25 @@
     return true;
   }
 
-  async function handoffTravelVisualsFromMessages(messages, correlationId) {
+  function shouldDeferTravelHandoffForPendingUser(messages) {
     const list = Array.isArray(messages) ? messages : (typeof S !== 'undefined' && S && S.messages) || [];
+    if (!list.length) return false;
+    const last = list[list.length - 1];
+    return !!(last && last.role === 'user' && last._pending);
+  }
+  window.__biggyShouldDeferTravelHandoffForPendingUser = shouldDeferTravelHandoffForPendingUser;
+
+  async function handoffTravelVisualsFromMessages(messages, correlationId, options) {
+    if (shouldDeferTravelHandoffForPendingUser(messages)) return false;
+    const opts = options && typeof options === 'object' ? options : {};
+    const liveCompletion = !!opts.liveCompletion;
+    if (!liveCompletion && window.__biggyBootHydrationPhase) return false;
+    const list = Array.isArray(messages) ? messages : (typeof S !== 'undefined' && S && S.messages) || [];
+    const corrFilter = correlationId ? String(correlationId) : '';
     for (let i = list.length - 1; i >= 0; i--) {
       const m = list[i];
       if (!m || m.role !== 'assistant' || m.ask_argus_pending || m.ask_jarvis_pending) continue;
+      if (corrFilter && String(m._correlation_id || '') !== corrFilter) continue;
       const corr = String(correlationId || m._correlation_id || window.__askArgusActiveCorrelation || '');
       if (corr && corr === dismissedTravelCorrelation) return false;
       if (corr) window.__askArgusActiveCorrelation = corr;
@@ -9263,18 +10322,21 @@
       const lvm = m.lodging_view_model;
       const avm = m.visual_action_view_model;
       const weatherBriefing = m.weather_briefing;
+      const radarViewModel = m.radar_view_model;
       const calendarEvidence = m.calendar_evidence && typeof m.calendar_evidence === 'object'
         ? m.calendar_evidence
         : null;
       const hasCalendarEvidence = !!(calendarEvidence
         && Number.isFinite(Number(calendarEvidence.event_count)));
+      const hasGulfStormBriefing = isGulfStormBriefing(weatherBriefing);
       const hasVisual = [
         isUsableTravelVisual(mvm, 'map'),
         isUsableTravelVisual(rvm, 'recommendation'),
         isUsableTravelVisual(tpm, 'trip'),
         isUsableTravelVisual(lvm, 'lodging'),
         isUsableTravelVisual(avm, 'action'),
-        isUsableTravelVisual(weatherBriefing, 'weather'),
+        hasGulfStormBriefing || isUsableTravelVisual(weatherBriefing, 'weather'),
+        radarViewModel && typeof radarViewModel === 'object' && radarViewModel.available !== false,
         hasCalendarEvidence,
       ].some(Boolean);
       // Only the latest completed assistant turn is eligible.  Do not walk
@@ -9328,12 +10390,29 @@
         }
         if (weatherBriefing && typeof weatherBriefing === 'object') {
           const dlg = ensureTravelMapDialog();
-          const explicitZip = extractWeatherZip(weatherBriefing.location_echo);
-          const zipOverride = explicitZip
-            || extractWeatherZip(weatherBriefing.currents && weatherBriefing.currents.location)
-            || savedWeatherZip();
-          if (!renderArgusWeatherBriefing(dlg, weatherBriefing)) {
-            refreshWeatherPanel(dlg, zipOverride, { persist: !!explicitZip });
+          if (hasGulfStormBriefing) {
+            renderArgusGulfStormBriefing(dlg, weatherBriefing, radarViewModel);
+            if (shouldAutoOpenNowcoastDialog(radarViewModel, corr, liveCompletion)) {
+              tryLiveNowcoastAutoOpen(radarViewModel, corr, liveCompletion);
+            }
+          } else {
+            const explicitZip = extractWeatherZip(weatherBriefing.location_echo);
+            const zipOverride = explicitZip
+              || extractWeatherZip(weatherBriefing.currents && weatherBriefing.currents.location)
+              || savedWeatherZip();
+            if (!renderArgusWeatherBriefing(dlg, weatherBriefing)) {
+              refreshWeatherPanel(dlg, zipOverride, { persist: !!explicitZip });
+            }
+          }
+          if (dlg && typeof dlg.__biggySetActiveCategory === 'function') {
+            dlg.__biggySetActiveCategory('weather', { open: true });
+          }
+          visualActionOk = true;
+        } else if (radarViewModel && typeof radarViewModel === 'object') {
+          const dlg = ensureTravelMapDialog();
+          renderGulfRadarPanel(dlg, radarViewModel);
+          if (shouldAutoOpenNowcoastDialog(radarViewModel, corr, liveCompletion)) {
+            tryLiveNowcoastAutoOpen(radarViewModel, corr, liveCompletion);
           }
           if (dlg && typeof dlg.__biggySetActiveCategory === 'function') {
             dlg.__biggySetActiveCategory('weather', { open: true });
@@ -9411,29 +10490,36 @@
     ].join('|');
   }
 
-  async function reconcileActiveBiggySessionCompletion({ force = false, primeOnly = false } = {}) {
+  async function reconcileActiveBiggySessionCompletion({ force = false, primeOnly = false, early = false } = {}) {
+    if (!currentHermesSessionId()) await recoverSavedGuiSession();
     const sid = currentHermesSessionId();
     if (!isValidSessionId(sid) || activeSessionReconcileInFlight) return false;
     activeSessionReconcileInFlight = true;
+    let settled = false;
     try {
       const response = await fetch(
         `/api/session?session_id=${encodeURIComponent(sid)}&messages=1&msg_limit=24&resolve_model=0`,
         { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Biggy-Completion-Reason': 'glass-reconcile' } },
       );
+      if (response.status === 404) {
+        if (currentHermesSessionId() === sid) forgetUnavailableGuiSession(sid);
+        return false;
+      }
       if (!response.ok) return false;
       const payload = await response.json();
       if (currentHermesSessionId() !== sid) return false;
       const session = payload && payload.session;
       const messages = session && Array.isArray(session.messages) ? session.messages : null;
       if (!messages || session.active_stream_id || session.pending_user_message) return false;
+      settled = true;
       if (isHomeDismissedTurn(messages, sid)) return false;
-      if (!primeOnly) adoptServerLiveTurn(messages, sid);
       const signature = activeSessionCompletionSignature(sid, session, messages);
       if (!signature || (!force && signature === activeSessionReconcileSignature)) return false;
       activeSessionReconcileSignature = signature;
       // Persisted conversation history is not a startup command. Prime the
       // completion watermark without resurrecting its old visual cards.
-      if (primeOnly) return false;
+      if (primeOnly || window.__biggyBootHydrationPhase) return false;
+      if (!primeOnly) adoptServerLiveTurn(messages, sid);
       const accepted = liveTurn.accept(messages, liveTurn.serial());
       if (accepted.stale || !accepted.messages.length) {
         try {
@@ -9485,10 +10571,20 @@
       return false;
     } finally {
       activeSessionReconcileInFlight = false;
+      if (early && !settled) activeSessionReconcileTickConsumed = false;
     }
   }
 
   window.__biggyReconcileActiveSessionCompletion = reconcileActiveBiggySessionCompletion;
+
+  // Core has returned: take the next reconcile fetch now instead of on the tick.
+  // A fetch that finds the session settled stands in for the next tick.
+  window.__biggyReconcileActiveSessionCompletionEarly = (sid) => {
+    if (!isValidSessionId(sid) || sid !== currentHermesSessionId() || activeSessionReconcileInFlight) return false;
+    activeSessionReconcileTickConsumed = true;
+    reconcileActiveBiggySessionCompletion({ early: true }).catch(() => {});
+    return true;
+  };
 
   function installActiveSessionCompletionReconciler() {
     if (activeSessionReconcileTimer) clearInterval(activeSessionReconcileTimer);
@@ -9499,32 +10595,24 @@
     // normal-chat SSE completion. PTT and direct-response hooks remain the
     // fast path; every path converges on the persisted session as truth.
     activeSessionReconcileTimer = setInterval(() => {
+      if (activeSessionReconcileTickConsumed) { activeSessionReconcileTickConsumed = false; return; }
       reconcileActiveBiggySessionCompletion().catch(() => {});
     }, 2500);
   }
 
   async function scanMessagesForMapModel() {
-    // One boot-time restore for the latest completed turn. Live turns are
-    // owned by their direct-response/PTT completion boundaries.
-    const list = (typeof S !== 'undefined' && S && Array.isArray(S.messages)) ? S.messages : [];
-    const latestAssistant = [...list].reverse().find((message) => message
-      && message.role === 'assistant'
-      && !(message.ask_argus_pending || message.ask_jarvis_pending));
-    if (latestAssistant && isGalaxyTraceEligibleMessage(latestAssistant)
-        && galaxyTraceCitation(latestAssistant)) {
-      window.__biggyHandleDocumentResult(latestAssistant);
-      return;
-    }
-    await handoffTravelVisualsFromMessages(list);
-    const dlg = document.getElementById('biggyTravelMapDialog');
-    if (dlg && typeof dlg.__biggySetCollapsed === 'function') {
-      dlg.__biggySetCollapsed(true);
-    }
+    // Boot/refresh must land on HOME — never replay persisted travel/RAG cards.
+    presentBiggyCleanHomeVisuals({
+      markHomeDismissed: true,
+      lockHistoricalHydration: true,
+      preserveCompletionTranscript: false,
+    });
   }
 
   function applyShell() {
     const mainChat = document.getElementById('mainChat');
     if (!mainChat) return false;
+    window.__biggyBootHydrationPhase = true;
     document.body.classList.add(BODY_CLASS);
     if (!customElements.get('argus-cockpit-pet') && !document.getElementById('argusCockpitObjectRuntime')) {
       const objectScript = document.createElement('script');
@@ -9612,13 +10700,14 @@
       document.head.appendChild(css);
       const script = document.createElement('script');
       script.id = 'biggyPetsRuntime';
-      script.src = `/static/biggy-pets.js?v=${BUILD_ID}`;
+      script.src = `/static/biggy-pets.js?v=orb-object-listener-20261004-v1`;
       script.onload = () => window.BiggyPets?.mount(document.getElementById('biggyPromptDeck'));
       script.onerror = () => script.remove();
       document.head.appendChild(script);
     }
     if (typeof window.closeWorkspacePanel === 'function') window.closeWorkspacePanel();
     installActiveSessionCompletionReconciler();
+    void scanMessagesForMapModel();
     return true;
   }
 
@@ -9631,6 +10720,7 @@
       return;
     }
     started = true;
+    document.body.dataset.biggyShellReady = "true";
     installGuiDiagnostics();
     installDiagnosticsHotkey();
     // The ARGUS landing is intentionally sessionless. Native Hermes creates
@@ -9651,6 +10741,14 @@
 
   function start() {
     tryStart().catch(() => {});
+    setInterval(syncBiggyOrbActivity, 1000);
+    // A typed send starts a turn before the next orb tick; pick it up promptly.
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey && event.target?.id === 'msg') setTimeout(syncBiggyOrbActivity, 250);
+    }, true);
+    document.addEventListener('click', (event) => {
+      if (event.target?.closest?.('#btnSend')) setTimeout(syncBiggyOrbActivity, 250);
+    }, true);
   }
 
   window.addEventListener('resize', () => {
@@ -9673,3 +10771,12 @@ document.addEventListener('click',event=>{
  event.preventDefault();const modal=document.createElement('dialog');modal.setAttribute('aria-label','Review PA task');modal.style.cssText='width:min(900px,94vw);height:88vh;background:#071118;color:#d9e9ed;padding:12px;border:1px solid #305360';
  const close=document.createElement('button');close.textContent='Return to conversation';close.onclick=()=>modal.close();const frame=document.createElement('iframe');frame.title='PA task review';frame.src=url.pathname+url.search;frame.style.cssText='width:100%;height:calc(100% - 40px);border:0';modal.append(close,frame);modal.addEventListener('close',()=>modal.remove());document.body.append(modal);modal.showModal();
 });
+
+// Owner-requested Home coordination viewer; independent of the composer session.
+(() => {
+  if (document.getElementById('biggyLiveDialogLoader')) return;
+  const script = document.createElement('script');
+  script.id = 'biggyLiveDialogLoader';
+  script.src = '/static/biggy-live-dialog.js?v=storm-home-20261008-v1';
+  document.head.appendChild(script);
+})();

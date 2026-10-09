@@ -46,3 +46,10 @@ body.workspace-board .visual-form-block{max-height:36vh}
  .visual-board-toolbar select{min-width:0;width:100%}
  .visual-form-block{max-height:30vh}
 }
+
+/* Owner-requested Planner fit/status correction, 2026-10-04. */
+body.workspace-board .visual-board-output{width:auto;height:auto;min-height:0;flex:none}body.workspace-board .visual-board-output svg.visual-plan-chart{max-width:none;height:auto}body.workspace-board .board-status-legend{display:flex;flex-wrap:wrap;gap:8px;flex:none}body.workspace-board .board-status-legend span{padding:3px 10px;border:1px solid #a5b8c5;border-radius:4px;color:#fff;font-size:12px}body.workspace-board .legend-complete{background:#165738}body.workspace-board .legend-active{background:#164a80}body.workspace-board .legend-blocked{background:#742b32}body.workspace-board .legend-pending{background:#364451}body.workspace-board .board-current-position{margin:0;font-size:12px;color:#e4f0f8;flex:none}body.workspace-board .board-node-details{flex:none;max-height:150px;overflow:auto;border-top:1px solid #456070;font-size:12px}body.workspace-board .board-node-details p{margin:6px 0;overflow-wrap:anywhere}body.workspace-board .visual-board-stage{min-height:100px}body.workspace-board .visual-board-toolbar select{min-width:0;max-width:310px}body.workspace-board .visual-board-toolbar label{margin:0!important}body.workspace-board .visual-board-toolbar button{margin:0!important}
+
+body.workspace-board .visual-board>p[role="status"]{margin:0;flex:none}body.workspace-board #visual-panel::details-content{display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden}body.workspace-board .visual-board-stage{width:100%;flex-shrink:0}
+
+body.workspace-board #visual-workspace{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden}

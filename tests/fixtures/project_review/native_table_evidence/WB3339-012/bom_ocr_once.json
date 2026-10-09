@@ -1,0 +1,81 @@
+{
+  "rotate_cw_deg": 270,
+  "header": [
+    [
+      0,
+      "REV"
+    ],
+    [
+      1,
+      "ITEM"
+    ],
+    [
+      2,
+      "GLOBE"
+    ],
+    [
+      3,
+      "QTY"
+    ],
+    [
+      4,
+      "DESCRIPTION"
+    ],
+    [
+      5,
+      "CATALOG"
+    ],
+    [
+      6,
+      "MFG"
+    ],
+    [
+      7,
+      "SPARE"
+    ]
+  ],
+  "item1": [
+    [
+      0,
+      ""
+    ],
+    [
+      1,
+      "1"
+    ],
+    [
+      2,
+      "7204.1523.17"
+    ],
+    [
+      3,
+      "1"
+    ],
+    [
+      4,
+      "SENSOR, PHOTOELECTRIC M18 LASER 2.0M 24VDC M12 PNP/NPN 2-NO/ 2NC ANALOG OUT V/mA"
+    ],
+    [
+      5,
+      "OGD551"
+    ],
+    [
+      6,
+      "IFM"
+    ],
+    [
+      7,
+      "Cc"
+    ]
+  ],
+  "grid": {
+    "rows": 12,
+    "cols": 8,
+    "bbox": [
+      16,
+      16,
+      2671,
+      1107
+    ]
+  }
+}

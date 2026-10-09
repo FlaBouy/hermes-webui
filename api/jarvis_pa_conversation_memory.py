@@ -46,6 +46,7 @@ def recent_context(session_id: str | None) -> list[dict[str, Any]]:
                 "summary": turn["summary"],
                 "tools": turn["tools"],
                 "context": turn.get("context") or {},
+                **({"cards": turn["cards"]} if turn.get("cards") else {}),
             }
             for turn in kept
         ]
@@ -59,6 +60,7 @@ def record_turn(
     spoken_summary: str,
     tools: list[Any] | None,
     context: dict[str, Any] | None = None,
+    cards: str = "",
 ) -> None:
     """Keep one bounded, non-durable PA turn for same-chat follow-ups only."""
     key = _safe_session_id(session_id)
@@ -81,6 +83,9 @@ def record_turn(
         "tools": safe_tools,
         "context": {"trip": safe_trip} if safe_trip else {},
     }
+    if str(cards or "").strip():
+        # What the owner saw on the cards, so "the second hotel" resolves on a follow-up.
+        turn["cards"] = str(cards).strip()[:2400]
     with _LOCK:
         recent_context(key)
         _TURNS[key].append(turn)

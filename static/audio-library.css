@@ -1,0 +1,8 @@
+/* Embedded Navidrome: show the menu scroll affordance inside the Audio pane. */
+.MuiDrawer-paper>div{overflow-y:auto!important;scrollbar-width:thin!important;scrollbar-color:#64777e #20292d;max-height:100%;overscroll-behavior:contain}
+.MuiDrawer-paper>div::-webkit-scrollbar{display:block!important;width:8px}
+.MuiDrawer-paper>div::-webkit-scrollbar-track{background:#20292d}
+.MuiDrawer-paper>div::-webkit-scrollbar-thumb{background:#64777e;border-radius:4px}
+/* Twelve navigation rows plus48px toolbar and36px menu spacing, with4px clearance. */
+.MuiDrawer-paper .MuiMenuItem-root{box-sizing:border-box;min-height:24px;height:clamp(24px,calc((100dvh - 88px)/12),32px);padding-top:2px;padding-bottom:2px}
+.MuiDrawer-paper .MuiMenuItem-root .MuiSvgIcon-root{width:20px;height:20px}

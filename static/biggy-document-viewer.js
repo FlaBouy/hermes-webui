@@ -31,9 +31,51 @@
 .biggy-document-title{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;font:600 14px system-ui}
 .biggy-document-close{color:#fff;background:#29485b;border:1px solid #7196aa;border-radius:4px;min-height:32px;padding:4px 12px;cursor:pointer}
 .biggy-document-frame{flex:1;width:100%;min-height:0;border:0;background:white}
+.biggy-document-text{display:flex;flex:1;min-height:0;flex-direction:column;background:#fff;color:#182230;overflow:hidden}.biggy-document-status{padding:10px 16px;flex-shrink:0}.biggy-document-original{margin:0;padding:16px;flex:1;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:14px ui-monospace,monospace}
 .biggy-document-resize{position:absolute;bottom:0;right:0;width:24px;height:24px;background:#29485b;color:white;border:0;border-top-left-radius:5px;cursor:nwse-resize;touch-action:none;font-size:18px}
 `;
     document.head.append(style);
+  }
+  const TEXT_MAX_BYTES = 1024 * 1024;
+  async function readOriginalText(url, signal) {
+    const response = await fetch(url, {
+      credentials: 'same-origin', referrerPolicy: 'same-origin',
+      redirect: 'error', cache: 'no-store', signal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`Original unavailable (HTTP ${response.status}).`);
+    }
+    const type = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    if (!['text/plain', 'text/markdown', 'text/csv', 'application/json', 'application/yaml', 'text/yaml'].includes(type)) {
+      await response.body?.cancel();
+      throw new Error('Original did not return a supported text document.');
+    }
+    const lengthHeader = response.headers.get('Content-Length');
+    const expectedLength = lengthHeader == null ? null : Number(lengthHeader);
+    if (expectedLength != null && (!Number.isSafeInteger(expectedLength) || expectedLength < 0 || expectedLength > TEXT_MAX_BYTES)) {
+      await response.body?.cancel();
+      throw new Error('Original is too large to display here (maximum 1 MiB).');
+    }
+    if (!response.body?.getReader) throw new Error('Original text could not be read by this browser.');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let size = 0, text = '';
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        size += chunk.value.byteLength;
+        if (size > TEXT_MAX_BYTES) throw new Error('Original is too large to display here (maximum 1 MiB).');
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+      text += decoder.decode();
+      if (expectedLength != null && expectedLength !== size) throw new Error('Original transfer was incomplete.');
+      return text;
+    } catch (error) {
+      await reader.cancel().catch(() => {});
+      throw error;
+    } finally { reader.releaseLock(); }
   }
   function open(value, title, opener) {
     const url = documentURL(value);
@@ -50,6 +92,7 @@
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Document viewer');
     panel.setAttribute('data-testid', 'biggy-document-viewer');
+    panel.setAttribute('data-build', 'biggy-document-text-20261003-v1');
     const header = document.createElement('div'); header.className = 'biggy-document-header';
     header.tabIndex = 0; header.setAttribute('aria-label', 'Move document window');
     const heading = document.createElement('h2'); heading.className = 'biggy-document-title';
@@ -66,6 +109,20 @@
       media.controls = true;
       media.playsInline = true;
       media.setAttribute('data-testid', 'biggy-presentation-video');
+    }
+    const originalURL = new URL(url);
+    const originalPath = originalURL.pathname === '/api/biggy/rag-file'
+      ? (originalURL.searchParams.get('path') || '') : originalURL.pathname;
+    const isTextDocument = /\.(md|markdown|txt|csv|json|ya?ml)$/i.test(originalPath);
+    const textAbort = isTextDocument ? new AbortController() : null;
+    let textStatus = null, textBody = null, closed = false;
+    const textTimer = isTextDocument ? setTimeout(() => textAbort.abort(), 30000) : null;
+    if (isTextDocument) {
+      media = document.createElement('section'); media.className = 'biggy-document-text';
+      textStatus = document.createElement('div'); textStatus.className = 'biggy-document-status';
+      textStatus.setAttribute('role', 'status'); textStatus.textContent = 'Loading original document…';
+      textBody = document.createElement('pre'); textBody.className = 'biggy-document-original'; textBody.hidden = true;
+      media.append(textStatus, textBody);
     }
     const resize = document.createElement('button'); resize.type = 'button'; resize.className = 'biggy-document-resize'; resize.textContent = '↘'; resize.setAttribute('aria-label','Resize document window');
     header.append(heading,close); panel.append(header,media,resize);
@@ -93,6 +150,7 @@
         e.preventDefault();if(mode==='move'){box.x+=delta[0];box.y+=delta[1];}else{box.w+=delta[0];box.h+=delta[1];}layout();});
     }
     function remove(){
+      closed = true; clearTimeout(textTimer); textAbort?.abort();
       finish();window.removeEventListener('resize',layout);viewers.delete(panel);
       if (media.tagName === 'VIDEO') { try { media.pause(); media.removeAttribute('src'); media.load(); } catch (_) {} }
       else { media.src = 'about:blank'; }
@@ -101,11 +159,23 @@
     close.addEventListener('click',remove);panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();remove();}});
     panel.addEventListener('pointerdown',raise);window.addEventListener('resize',layout);
     (document.fullscreenElement||document.body).append(panel);viewers.add(panel);raise();layout();
-    media.src = url;
+    if (isTextDocument) {
+      readOriginalText(url, textAbort.signal).then(text => {
+        if (closed) return;
+        textStatus.textContent = text ? 'Original document loaded.' : 'Original document is empty.';
+        textBody.textContent = text; textBody.hidden = !text;
+        media.setAttribute('data-state', 'ready');
+      }).catch(error => {
+        if (closed) return;
+        textStatus.textContent = textAbort.signal.aborted
+          ? 'Could not open original: request timed out.' : `Could not open original: ${error.message}`;
+        textStatus.setAttribute('role', 'alert'); media.setAttribute('data-state', 'error');
+      }).finally(() => clearTimeout(textTimer));
+    } else { media.src = url; }
     close.focus({preventScroll:true});
     return true;
   }
-  window.BiggyDocumentViewer = { open, supportsPresentation: true };
+  window.BiggyDocumentViewer = { open, supportsPresentation: true, supportsTextDocuments: true, build: 'biggy-document-text-20261003-v1' };
   const watched = new WeakSet();
   function watch(doc) {
     if(watched.has(doc))return; watched.add(doc);

@@ -5,8 +5,11 @@
  let button,panel,frame,healthTimer=0;
  const HEALTH_PATH='/sentinel/health';
 
- function setAvailability(available){
+ function setAvailability(available,observedAt=Date.now()){
   if(!button)return;
+  let previous;try{previous=JSON.parse(button.dataset.railEvidence||'null');}catch(_){previous=null;}
+  if(previous&&Number.isFinite(previous.checkedAt)&&observedAt<previous.checkedAt)return;
+  button.dataset.railEvidence=JSON.stringify({available:!!available,checkedAt:observedAt,reason:available?'Existing Sentinel service and release responded; the Sentinel exploration window is available. External imagery/provider freshness is separate.':'Existing Sentinel health request failed.'});
   button.classList.toggle('is-online',!!available);
   button.classList.toggle('is-offline',!available);
   // Availability must never set selection chrome (ok / border / text).
@@ -15,11 +18,14 @@
 
  async function refreshAvailability(){
   if(!button||document.hidden)return;
+  const observedAt=Date.now();
   try{
    const response=await fetch(HEALTH_PATH,{credentials:'same-origin',cache:'no-store'});
-   setAvailability(response.ok);
+   const payload=response.ok?await response.json():null;
+   const available=response.ok&&payload&&typeof payload==='object'&&((payload.service==='sentinel-exploration'&&typeof payload.release==='string'&&payload.release.trim())||payload.ok===true||payload.api_alive===true||/^(ok|healthy|ready|online)$/i.test(String(payload.status||'')))&&payload.ok!==false&&payload.api_alive!==false&&!/^(down|error|offline)$/i.test(String(payload.status||''));
+   setAvailability(!!available,observedAt);
   }catch(_err){
-   setAvailability(false);
+   setAvailability(false,observedAt);
   }
  }
 
@@ -71,9 +77,59 @@
   healthTimer=window.setInterval(()=>{refreshAvailability().catch(()=>{});},15000);
  }
 
- const observer=new MutationObserver(install);
+ // WORKSPACE rail control: delegates to the PA Planner "Open Workspace" entry so the
+ // host keeps sole ownership of the embedded Workspace URL, session and single instance.
+ let workspaceButton,workspaceWasOpen=false,workspaceFromRail=false;
+ function workspaceOpen(){
+  const surface=document.getElementById('biggyPlannerWorkspace');
+  return !!surface&&surface.getAttribute('data-surface-kind')!=='whiteboard';
+ }
+ function syncWorkspace(){
+  if(!workspaceButton)return;
+  const open=workspaceOpen();
+  workspaceButton.setAttribute('aria-expanded',String(open));
+  workspaceButton.disabled=!document.getElementById('biggyPlannerOpenWorkspace');
+  if(workspaceWasOpen&&!open&&workspaceFromRail){
+   workspaceFromRail=false;
+   if(!document.activeElement||document.activeElement===document.body)workspaceButton.focus();
+  }
+  workspaceButton.dataset.railLocalReady=String(!!document.getElementById('biggyPlannerOpenWorkspace'));
+  workspaceWasOpen=open;
+ }
+ function openWorkspace(event){
+  event.preventDefault();
+  const entry=document.getElementById('biggyPlannerOpenWorkspace');
+  if(!entry)return;
+  entry.click();
+  workspaceFromRail=workspaceOpen();
+  if(!workspaceFromRail)workspaceButton.focus();
+  syncWorkspace();
+ }
+ function installWorkspace(){
+  const sentinel=document.getElementById('biggyCockpitSentinel');
+  const ptt=document.getElementById('biggyPtt');
+  if(!sentinel&&!ptt)return;
+  if(!workspaceButton||!workspaceButton.isConnected){
+   workspaceButton=document.getElementById('biggyCockpitWorkspace')||document.createElement('button');
+   if(!workspaceButton.id){
+    workspaceButton.id='biggyCockpitWorkspace';
+    workspaceButton.type='button';
+    workspaceButton.className='biggy-fleet-machine is-online';
+    workspaceButton.title='Open Biggy Workspace';
+    workspaceButton.setAttribute('data-testid','biggy-cockpit-workspace');
+    workspaceButton.setAttribute('aria-controls','biggyPlannerWorkspace');
+    workspaceButton.innerHTML='<span class="biggy-fleet-state" aria-hidden="true"></span><span>WORKSPACE</span>';
+    workspaceButton.onclick=openWorkspace;
+   }
+  }
+  if(sentinel){if(sentinel.nextElementSibling!==workspaceButton)sentinel.after(workspaceButton);}
+  else if(ptt.previousElementSibling!==workspaceButton)ptt.before(workspaceButton);
+  syncWorkspace();
+ }
+
+ const observer=new MutationObserver(()=>{install();installWorkspace();});
  observer.observe(document.body,{childList:true,subtree:true});
- install();
+ install();installWorkspace();
  window.addEventListener('resize',position);
  window.addEventListener('message',event=>{
   if(event.origin===location.origin&&event.source===frame?.contentWindow&&event.data?.type==='argus-sentinel:close')close();

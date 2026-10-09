@@ -1,3 +1,7 @@
+export function unrotatePoint(x, y, turns) {
+  return [{x, y}, {x: y, y: 1 - x}, {x: 1 - x, y: 1 - y}, {x: 1 - y, y: x}][turns];
+}
+
 // The popup belongs to the top-level cockpit so planner iframe bounds cannot clip it.
 export function openPhoneScreen(device, name) {
   if (!device) throw Error('Choose a connected phone first.');
@@ -40,6 +44,25 @@ export function openPhoneScreen(device, name) {
   const picture = make('img'); picture.alt = 'Current phone screen'; picture.draggable = false;
   picture.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;display:block;touch-action:none;user-select:none;cursor:crosshair';
   stage.append(picture);
+  let rotation = 0, nativeWidth = 0, nativeHeight = 0;
+  function sizePicture() {
+    if (!nativeWidth || !nativeHeight) return;
+    const swapped = rotation % 2;
+    const scale = Math.min(stage.clientWidth / (swapped ? nativeHeight : nativeWidth), stage.clientHeight / (swapped ? nativeWidth : nativeHeight));
+    picture.style.maxWidth = picture.style.maxHeight = 'none';
+    picture.style.flexShrink = '0';
+    picture.style.width = nativeWidth * scale + 'px'; picture.style.height = nativeHeight * scale + 'px';
+    picture.style.transform = `rotate(${rotation * 90}deg)`;
+  }
+  function fitImage() {
+    if (!nativeWidth) return;
+    const area = bounds();
+    const landscape = rotation % 2 ? nativeHeight > nativeWidth : nativeWidth > nativeHeight;
+    const w = Math.min(landscape ? 1000 : 420, host.innerWidth - 24);
+    box.style.width = w + 'px'; box.style.height = area.bottom - area.top + 'px';
+    box.style.left = Math.max(12, (host.innerWidth - w) / 2) + 'px';
+    fit(); sizePicture();
+  }
   let busy = false, closed = false, frame = null, expires = 0, expiryTimer, pointer, drag;
   const abort = new AbortController();
   const actionButtons = [];
@@ -62,6 +85,7 @@ export function openPhoneScreen(device, name) {
     const r = box.getBoundingClientRect();
     box.style.left = Math.max(12, Math.min(r.left, host.innerWidth - r.width - 12)) + 'px';
     box.style.top = Math.max(area.top, Math.min(r.top, area.bottom - r.height)) + 'px';
+    sizePicture();
   }
   const observer = new host.ResizeObserver(fit);
   header.append(title); button('Close', close, header).setAttribute('aria-label', 'Close phone screen');
@@ -78,6 +102,9 @@ export function openPhoneScreen(device, name) {
     if (closed) return;
     if (typeof data.image !== 'string' || !data.image.startsWith('data:image/png;base64,')) throw Error('Phone screenshot unavailable.');
     picture.src = data.image; await picture.decode(); if (closed) return;
+    const changed = nativeWidth !== picture.naturalWidth || nativeHeight !== picture.naturalHeight;
+    nativeWidth = picture.naturalWidth; nativeHeight = picture.naturalHeight;
+    if (changed) { rotation = 0; fitImage(); } else sizePicture();
     frame = data.frame; expires = Date.now() + data.expires_in * 1000;
     clearTimeout(expiryTimer);
     expiryTimer = setTimeout(() => { frame = null; if (!closed) status.textContent = 'Screenshot paused. Refresh before tapping or swiping.'; }, data.expires_in * 1000);
@@ -98,6 +125,11 @@ export function openPhoneScreen(device, name) {
   for (const [label, action] of [['Refresh', 'screen'], ['Home', 'home'], ['Recents', 'recents']]) {
     actionButtons.push(button(label, () => perform({action})));
   }
+  for (const [label, delta] of [['Rotate left', 3], ['Rotate right', 1]]) {
+    const b = button(label, () => { rotation = (rotation + delta) % 4; pointer = null; fitImage(); });
+    b.title = 'Rotate this view; the photo on your phone is unchanged';
+  }
+  button('Fit', fitImage);
   for (const [label, start, end] of [['←', .8, .2], ['→', .2, .8]]) {
     const b = button(label, () => {
       if (busy || !frame || Date.now() >= expires) {
@@ -125,7 +157,7 @@ export function openPhoneScreen(device, name) {
   actionButtons.push(button('Close app', () => perform({action: 'close_app'}), appControls));
   function point(event) {
     const r = picture.getBoundingClientRect();
-    return {x: Math.max(0, Math.min(1, (event.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (event.clientY - r.top) / r.height))};
+    return unrotatePoint(Math.max(0, Math.min(1, (event.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (event.clientY - r.top) / r.height)), rotation);
   }
   picture.onpointerdown = event => {
     if (event.button !== 0 || !event.isPrimary || busy || !frame || Date.now() >= expires) {

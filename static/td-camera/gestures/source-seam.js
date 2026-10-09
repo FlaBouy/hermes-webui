@@ -1,8 +1,8 @@
 /**
  * Interchangeable frame source seam.
- * Existing TD relay (~5fps 640x480 authenticated same-origin) and a future
- * browser-local webcam are both adapters behind this interface.
- * This POC never increases relay traffic or touches tokens.
+ * Live frames come from the shared Camera overlay lease (Smedley OBSBOT,
+ * ~5fps 640x480 authenticated same-origin). A browser-local getUserMedia
+ * adapter remains unused. This path never opens a second camera lease.
  */
 
 export const SOURCE_KINDS = Object.freeze({

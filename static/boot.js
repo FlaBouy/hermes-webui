@@ -3762,7 +3762,7 @@ window._mirrorSpeechSettingsFromServer=_mirrorSpeechSettingsFromServer;
         await renderSessionList();await _finalizeComposerPrefillOnBoot(prefillIntent);if(typeof startGatewaySSE==='function')startGatewaySSE();
         return;
       }
-      await loadSession(saved, {preserveActiveInput:true});
+      await loadSession(saved, {preserveActiveInput:true,passiveBootRestore:!urlSession});
       // Hard refresh starts from the static HTML model list. Hydrate the live
       // catalog after the saved session is known, then re-apply that session's
       // model before S._bootReady lets syncModelChip reveal the composer label.
@@ -3809,8 +3809,29 @@ window._mirrorSpeechSettingsFromServer=_mirrorSpeechSettingsFromServer;
         _workspacePanelMode='browse';
       }
       S._bootReady=true;
+      if(String(S.activeProfile||'').toLowerCase()==='biggy'&&typeof window.__biggyPresentCleanHomeAtBoot==='function'){
+        window.__biggyPresentCleanHomeAtBoot({reason:urlSession?'session-url':'saved-session'});
+      }
       syncTopbar();syncWorkspacePanelState();await renderSessionList();if(typeof startGatewaySSE==='function')startGatewaySSE();await checkInflightOnBoot(saved);await _finalizeComposerPrefillOnBoot(prefillIntent);return;}
-    catch(e){localStorage.removeItem('hermes-webui-session');}
+    catch(e){
+      if(e && e.code==='saved_session_profile_deferred'){
+        // Preserve the saved ID and all history. Show the existing profile's
+        // session browser; do not choose, create or modify a conversation.
+        S._bootReady=true;
+        syncTopbar();syncWorkspacePanelState();
+        const empty=$('emptyState');
+        empty.style.display='';
+        const message=document.createElement('p');
+        message.setAttribute('role','status');
+        message.textContent=`Your saved conversation belongs to the ${e.profile} profile. Your current profile is unchanged. Choose a conversation from the sidebar or select that profile using the profile control. Your saved conversation is preserved.`;
+        empty.prepend(message);
+        await renderSessionList();
+        if(typeof _openProfileSwitchSessionBrowser==='function') _openProfileSwitchSessionBrowser();
+        if(typeof startGatewaySSE==='function')startGatewaySSE();
+        return;
+      }
+      localStorage.removeItem('hermes-webui-session');
+    }
   }
   // no saved session - show empty state, wait for user to hit +
   S._bootReady=true;
@@ -3861,6 +3882,10 @@ window.addEventListener('pageshow', async (event) => {
   if (S.session && S.session.session_id && typeof loadSession === 'function') {
     try {
       await loadSession(S.session.session_id);
+      if (String(S.activeProfile || '').toLowerCase() === 'biggy'
+          && typeof window.__biggyPresentCleanHomeAtBoot === 'function') {
+        window.__biggyPresentCleanHomeAtBoot({ reason: 'bfcache-restore' });
+      }
       if (S.session && S.session.session_id && typeof checkInflightOnBoot === 'function') {
         try { await checkInflightOnBoot(S.session.session_id); } catch (_) {}
       }

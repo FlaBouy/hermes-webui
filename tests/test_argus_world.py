@@ -528,9 +528,13 @@ def test_saved_travel_cards_are_not_replayed_into_clean_boot():
     start = BIGGY_JS.index("async function scanMessagesForMapModel()")
     end = BIGGY_JS.index("\n  function applyShell()", start)
     boot_scan = BIGGY_JS[start:end]
-    assert "await handoffTravelVisualsFromMessages(list)" in boot_scan
-    assert "dlg.__biggySetCollapsed(true)" in boot_scan
+    assert "presentBiggyCleanHomeVisuals" in boot_scan
+    assert "handoffTravelVisualsFromMessages(list)" not in boot_scan
+    assert "__biggyBootHydrationPhase" in BIGGY_JS
+    assert "__biggyPresentCleanHomeAtBoot" in BIGGY_JS
     assert "setTimeout(scanMessagesForMapModel" not in BIGGY_JS
+    boot = (ROOT / "static" / "boot.js").read_text(encoding="utf-8")
+    assert "__biggyPresentCleanHomeAtBoot" in boot
     assert "AUGMENTED RETRIEVAL &amp; GROUNDED UNDERSTANDING SYSTEM" in BIGGY_JS
     assert "data-argus-ingest-action" in BIGGY_JS
 

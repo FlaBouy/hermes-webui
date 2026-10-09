@@ -286,6 +286,11 @@ def test_workspace_viewer_never_opens_camera_for_td():
     assert "getUserMedia" not in o_src
     assert "getDisplayMedia" not in o_src
     assert "view/start" in o_src
+    assert "OBSBOT Meet Flip" in o_src
+    assert "Logitech C920" not in o_src
+    assert "ThunderDome" not in o_src
+    stop_fn = o_src.split("async function stopPreview", 1)[1].split("async function freezeFrame", 1)[0]
+    assert "feed.remove()" in stop_fn
 
 
 def _require_playwright():

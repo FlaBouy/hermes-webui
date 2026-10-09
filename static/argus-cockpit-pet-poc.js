@@ -196,7 +196,7 @@
 
     syncLabels() {
       if (!this.shadowRoot) return;
-      const model = this.getAttribute('model') || 'GPT-OSS-120B';
+      const model = this.getAttribute('model') || '—';
       const status = (this.getAttribute('status') || 'ONLINE').toUpperCase();
       const label = (this.getAttribute('label') || 'A.R.G.U.S.').trim().slice(0, 20) || 'A.R.G.U.S.';
       const requestedSize = Number(this.getAttribute('size') || 100);

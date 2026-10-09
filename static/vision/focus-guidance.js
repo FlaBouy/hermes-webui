@@ -717,12 +717,12 @@
       blob: payload.blob,
       contentType: payload.contentType || "image/jpeg",
       capturedAt: new Date().toISOString(),
-      source: payload.source || "td_camera_raw",
+      source: payload.source || "obsbot_local_raw",
       kind: "image_intake",
-      host: "td_camera",
+      host: "obsbot_local",
       sourceState: "ok",
       gen: myGen,
-      targetLabel: payload.source || "td_camera_raw",
+      targetLabel: payload.source || "obsbot_local_raw",
     };
     pendingFreeze = null;
     setStatus(`Camera freeze · ${payload.source || "raw"} — select task to save.`);

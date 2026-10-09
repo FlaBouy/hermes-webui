@@ -1403,6 +1403,7 @@ async function newSession(flash, options={}){
       profile:S.activeProfile||'default',
     };
     if(S.session&&S.session.session_id) reqBody.prev_session_id=S.session.session_id;
+    if(options?.cancelPrevious === true) reqBody.cancel_previous=true;
     // Three-value worktree contract (#6022): explicit true/false is forwarded
     // verbatim; an ABSENT key lets the server apply the agent's config-level
     // `worktree:` default. Auto-bind paths pass worktree:false explicitly so a
@@ -1482,6 +1483,7 @@ async function newSession(flash, options={}){
         ||null;
     }
     const data=await api('/api/session/new',{method:'POST',body:JSON.stringify(reqBody)});
+    if(data.home_warning && typeof showToast==='function') showToast(data.home_warning,6000);
     if(consumedExplicitModelOverride&&typeof _clearEmptyComposerModelOverride==='function'){
       _clearEmptyComposerModelOverride();
     }
@@ -1825,6 +1827,20 @@ async function loadSession(sid){
     data = await api(`/api/session?session_id=${encodeURIComponent(sid)}&messages=0&resolve_model=0`);
   } catch(e) {
     const profileMismatch=_sessionProfileMismatchFromError(e);
+    // A root-page restore is passive: a saved conversation must not change
+    // the current profile or mint/sign profile cookies as a boot side effect.
+    if(profileMismatch && opts.passiveBootRestore && !currentSid){
+      if (!_isCurrentLoad()) {
+        _rearmActiveSessionStream();
+        return;
+      }
+      _loadingSessionId = null;
+      _clearSameSessionForceReloadHint(sid);
+      const deferred = new Error('Saved conversation belongs to another profile.');
+      deferred.code = 'saved_session_profile_deferred';
+      deferred.profile = profileMismatch.profile;
+      throw deferred;
+    }
     if(profileMismatch && profileMismatch.profile && !opts.skipProfileResolve){
       if (!_isCurrentLoad()) {
         _rearmActiveSessionStream();
@@ -6278,6 +6294,8 @@ function stopGatewaySSE(){
 
 let _searchDebounceTimer = null;
 let _contentSearchResults = [];  // results from /api/sessions/search content scan
+let _sessionSearchRequestEpoch = 0;
+let _contentSearchContextKey = '';
 let _lastSessionSearchQuery = '';
 let _hideSearchPreviewsAfterSelect = false;
 let _archivedSearchPagingQueryActive = false;
@@ -6456,13 +6474,26 @@ function _syncArchivedSearchPagingRefresh(query){
   if(typeof renderSessionList==='function') void renderSessionList({deferWhileInteracting:false});
 }
 
+function _sessionSearchContextKey(){
+  const profile=(typeof S.activeProfile==='string'&&S.activeProfile.trim())?S.activeProfile.trim():'default';
+  return JSON.stringify([profile,!!S.activeProfileIsDefault,typeof _showAllProfiles!=='undefined'&&!!_showAllProfiles]);
+}
+function _sessionSearchCurrentContentResults(query){
+  if(String(query||'').trim()!==_lastSessionSearchQuery||_contentSearchContextKey!==_sessionSearchContextKey()) return [];
+  return _contentSearchResults;
+}
+
 function filterSessions(){
   // Immediate client-side title filter (no flicker)
   // Debounced content search via API for message text
   syncSessionSearchClear();
   const q = ($('sessionSearch').value || '').trim();
+  const requestedContext=_sessionSearchContextKey();
+  const epoch=++_sessionSearchRequestEpoch;
   _syncArchivedSearchPagingRefresh(q);
-  if(q!==_lastSessionSearchQuery){
+  if(q!==_lastSessionSearchQuery||requestedContext!==_contentSearchContextKey){
+    _contentSearchResults=[];
+    _contentSearchContextKey=requestedContext;
     _lastSessionSearchQuery=q;
     _hideSearchPreviewsAfterSelect=false;
   }
@@ -6474,7 +6505,7 @@ function filterSessions(){
     try {
       const data = await api(`/api/sessions/search?q=${encodeURIComponent(requestedQ)}&content=1&depth=5`);
       const currentQ = ($('sessionSearch').value || '').trim();
-      if(currentQ!==requestedQ) return;
+      if(currentQ!==requestedQ||epoch!==_sessionSearchRequestEpoch||requestedContext!==_sessionSearchContextKey()) return;
       const directAndTitleMatches=_sessionSearchDirectAndTitleMatches(_allSessions,currentQ);
       const directOrTitleIds=new Set(directAndTitleMatches.map(s=>s.session_id));
       _contentSearchResults = (data.sessions||[]).filter(s => s.match_type === 'content' && !directOrTitleIds.has(s.session_id));
@@ -7549,7 +7580,7 @@ function renderSessionListFromCache(){
   // Merge direct session-id/link matches, title matches, then content matches (deduped).
   // Direct matches must not disable content search: if a user pasted the same
   // session id into another conversation, that content hit should still appear.
-  const searchMatches=_sessionSearchMergeMatches(sidebarRows,searchQueryRaw,_contentSearchResults);
+  const searchMatches=_sessionSearchMergeMatches(sidebarRows,searchQueryRaw,_sessionSearchCurrentContentResults(searchQueryRaw));
   const allMatched=_ensureActiveSessionRowPresent(searchMatches,sidebarRows);
   const {
     cliSessionCount,

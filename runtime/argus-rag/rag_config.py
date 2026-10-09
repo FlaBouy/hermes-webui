@@ -15,8 +15,8 @@ import subprocess
 import urllib.request
 
 # ---------- models ----------
-CHAT_MODEL_FAST = "qwen/qwen3-14b"      # fast lookups: part numbers, simple specs, voice
-CHAT_MODEL_DEEP = "qwen/qwen3.6-27b"    # project docs, Brewton specs, NEC, design review
+CHAT_MODEL_FAST = "qwen/qwen3.5-35b-a3b"      # fast lookups: part numbers, simple specs, voice
+CHAT_MODEL_DEEP = "qwen/qwen3.8-27b"    # project docs, Brewton specs, NEC, design review
 DEFAULT_MODEL   = CHAT_MODEL_DEEP       # 27B is the default answer model (GUI Mods_V3 #2)
 
 EMBED_MODEL = "text-embedding-nomic-embed-text-v1.5"

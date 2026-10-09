@@ -1515,9 +1515,11 @@
         if(!role)return;
         const name=role.querySelector('.msg-role-name');
         const icon=role.querySelector('.role-icon.assistant');
-        if(name)name.textContent='Jarvis';
-        if(icon)icon.textContent='J';
-        if(turn)turn.dataset.responseAgent='jarvis';
+        // The branding observer watches childList. Equal textContent writes
+        // replace text nodes, requeueing this callback before browser paint.
+        if(name&&name.textContent!=='Jarvis')name.textContent='Jarvis';
+        if(icon&&icon.textContent!=='J')icon.textContent='J';
+        if(turn&&turn.dataset.responseAgent!=='jarvis')turn.dataset.responseAgent='jarvis';
       });
     }catch(_){}
   }

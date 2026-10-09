@@ -59,6 +59,12 @@ _ASK_JARVIS_META_ROLE = re.compile(
     rf"(?i)\b(?:you will|you'll|biggy(?:'s)? role|point\s*3|number\s*3|conduit|hand(?:ing)?\s+(?:the\s+)?prompt)\b.*\bask(?:ed|ing)?\s+{_ASSISTANT_NAME}\b"
     rf"|\bask(?:ed|ing)?\s+{_ASSISTANT_NAME}\b.*\b(?:speak to me directly|using his own voice|respond to my ask)\b"
 )
+_ARGUS_OWNER_CORRECTION = re.compile(
+    r"(?i)\b(?:i\s+said|what\s+i\s+said\s+was|no[,!]?\s+i\s+meant)\s*,?\s*argus\b"
+)
+_GENERIC_WEATHER_CARD_SPOKEN = re.compile(
+    r"(?i)\b(?:loaded|put|showing)\b.{0,48}\b(?:forecast|weather)\b.{0,48}\b(?:card|screen)\b"
+)
 
 # Strip citation / receipt tails from Jarvis speak for TTS only — do not alter routing.
 _CITATION_SPLIT = re.compile(
@@ -167,6 +173,28 @@ def try_argus_pa_core(
         session_present=bool(session_id),
         objective_length=len(str(objective or "")),
     )
+    from api.governed_presentation import native_governed_storm_pa_response
+
+    native_storm = native_governed_storm_pa_response(
+        session_id,
+        objective,
+        correlation_id=corr,
+        request_started=request_started,
+    )
+    if native_storm is not None:
+        return native_storm
+
+    from api.biggy_voice_route import is_governed_weather_or_storm_request
+
+    if is_governed_weather_or_storm_request(objective):
+        from api.argus_storm_report import build_gulf_storm_pa_response
+
+        return build_gulf_storm_pa_response(
+            objective,
+            correlation_id=corr,
+            session_id=session_id,
+            request_started=request_started,
+        )
     token = _pa_core_token()
     if not token:
         terminal_event(corr, component="biggy", ok=False, error="pa_core_auth_unavailable")
@@ -180,6 +208,8 @@ def try_argus_pa_core(
     # never to the per-request correlation ID.  A correlation ID is unique to
     # one request and would make "yes, dig deeper" look like a new chat.
     session = str(session_id or "").strip()
+    handoff_rid_for_clear: str | None = None
+    sess_obj: Any = None
     payload = {
         "objective": str(objective or "").strip(), "authority": "owner_local_biggy_chat",
         "source": "biggy", "requester": "biggy", "correlation_id": corr,
@@ -192,6 +222,69 @@ def try_argus_pa_core(
         from api.jarvis_pa_conversation_memory import recent_context
 
         payload["conversation_context"] = recent_context(session)
+    governed_native_active = False
+    if session:
+        try:
+            from api.models import get_session
+
+            sess = get_session(session)
+            sess_obj = sess
+            from api.biggy_gpt_governed_bridge import (
+                clear_pa_plan_envelope,
+                enrich_pa_core_payload,
+                heavy_inference_tier_requested,
+            )
+
+            pending_env = getattr(sess, "_gpt_governed_handoff_pending", None)
+            handoff_rid = None
+            if isinstance(pending_env, dict):
+                handoff_rid = str(pending_env.get("request_id") or "").strip() or None
+            bound_env = getattr(sess, "_gpt_pa_plan_envelope", None)
+            if not handoff_rid and isinstance(bound_env, dict):
+                handoff_rid = str(bound_env.get("bound_request_id") or "").strip() or None
+            governed_native_active = bool(
+                (isinstance(pending_env, dict) and pending_env.get("reason") == "agent_turn")
+                or (isinstance(bound_env, dict) and isinstance(bound_env.get("gpt_planning"), dict))
+            )
+            payload = enrich_pa_core_payload(payload, sess, handoff_request_id=handoff_rid)
+            from api.pa_core_gpt_plan_adapter import enrich_webhook_body_with_native_plan
+
+            payload = enrich_webhook_body_with_native_plan(payload)
+            handoff_rid_for_clear = handoff_rid
+            session_heavy = bool(getattr(sess, "_gpt_heavy_inference_selected", False))
+            if heavy_inference_tier_requested(objective, session_flag=session_heavy):
+                payload["inference_tier"] = "heavy"
+            elif "inference_tier" not in payload:
+                payload["inference_tier"] = payload.get("gpt_planning", {}).get("tier", "ordinary")
+        except ValueError as exc:
+            terminal_event(corr, component="biggy", ok=False, error="native_governed_routing_failure")
+            return {
+                "handled": True,
+                "ok": False,
+                "reply": "**Error:** Native governed plan routing failed.",
+                "spoken_text": "Native governed plan routing failed.",
+                "spoken_reply": "Native governed plan routing failed.",
+                "citations": [],
+                "correlation_id": corr,
+                "transport": "jarvis_ii_pa_core",
+                "error": "native_governed_routing_failure",
+                "routing_detail": str(exc),
+            }
+        except Exception:
+            if governed_native_active:
+                terminal_event(corr, component="biggy", ok=False, error="native_governed_routing_failure")
+                return {
+                    "handled": True,
+                    "ok": False,
+                    "reply": "**Error:** Native governed plan routing failed.",
+                    "spoken_text": "Native governed plan routing failed.",
+                    "spoken_reply": "Native governed plan routing failed.",
+                    "citations": [],
+                    "correlation_id": corr,
+                    "transport": "jarvis_ii_pa_core",
+                    "error": "native_governed_routing_failure",
+                }
+            logger.debug("PA Core GPT plan envelope unavailable", exc_info=True)
     result: Any = None
     last_error: Exception | None = None
     try:
@@ -230,6 +323,8 @@ def try_argus_pa_core(
             )
         else:
             result = json.loads(raw.decode("utf-8"))
+            if sess_obj is not None and handoff_rid_for_clear:
+                clear_pa_plan_envelope(sess_obj, handoff_request_id=handoff_rid_for_clear)
             record_event(
                 corr,
                 component="n8n",
@@ -313,8 +408,38 @@ def try_argus_pa_core(
     spoken = str(result.get("spokenText") or "").strip()
     if not spoken:
         spoken = "Argus could not verify that request." if not completed else "Argus completed the request."
+    weather_briefing = result.get("weather_briefing") if isinstance(result.get("weather_briefing"), dict) else None
+    radar_view_model = (
+        result.get("radar_view_model") if isinstance(result.get("radar_view_model"), dict) else None
+    )
+    from api.argus_storm_report import apply_gulf_storm_to_pa_response
+
+    spoken, weather_briefing, storm_radar = apply_gulf_storm_to_pa_response(
+        objective=objective,
+        spoken=spoken,
+        weather_briefing=weather_briefing,
+    )
+    if storm_radar:
+        radar_view_model = storm_radar
+    if weather_briefing and not storm_radar:
+        from api.biggy_voice_route import is_governed_weather_or_storm_request
+
+        if (
+            not is_governed_weather_or_storm_request(objective)
+            and str(weather_briefing.get("briefing_kind") or "") != "gulf_storm_report"
+        ):
+            enrich_weather_briefing_from_hal_snapshot(weather_briefing)
+            briefing_spoken = build_weather_briefing_spoken(weather_briefing)
+            if briefing_spoken and (
+                not spoken
+                or _GENERIC_WEATHER_CARD_SPOKEN.search(spoken)
+            ):
+                spoken = briefing_spoken
+    if weather_briefing:
+        weather_briefing["spoken"] = spoken
     try:
         from api.jarvis_pa_conversation_memory import record_turn
+        from api.pa_rail_context import summarize_cards
 
         map_model = result.get("map_view_model") if isinstance(result.get("map_view_model"), dict) else {}
         destination = map_model.get("destination") if isinstance(map_model.get("destination"), dict) else {}
@@ -334,6 +459,7 @@ def try_argus_pa_core(
                     "event_date": window.get("start"),
                 }
             },
+            cards=summarize_cards(result),
         )
     except Exception:
         logger.exception("Jarvis II PA short-term conversation record failed")
@@ -369,9 +495,8 @@ def try_argus_pa_core(
         "trip_plan_view_model": result.get("trip_plan_view_model")
         if isinstance(result.get("trip_plan_view_model"), dict)
         else None,
-        "weather_briefing": result.get("weather_briefing")
-        if isinstance(result.get("weather_briefing"), dict)
-        else None,
+        "weather_briefing": weather_briefing,
+        "radar_view_model": radar_view_model,
         "calendar_evidence": result.get("calendar_evidence")
         if isinstance(result.get("calendar_evidence"), dict)
         else None,
@@ -537,6 +662,7 @@ def _queue_smedley_speak(
     once_set: set[str] | None = None,
     wait_complete: bool = False,
     wait_final_before_speak: bool = False,
+    still_current=None,
 ) -> dict[str, Any]:
     """Queue one Smedley /speak. Optional once_set enforces single fire per correlation.
 
@@ -584,6 +710,7 @@ def _queue_smedley_speak(
         t_http_start = None
         t_http_end = None
         playback_complete_at = None
+        playback_started_at = None
         final_gate = None
         try:
             if wait_final_before_speak and corr:
@@ -595,6 +722,8 @@ def _queue_smedley_speak(
                     )
             if delay:
                 time.sleep(delay)
+            if still_current is not None and not still_current():
+                return
             t_http_start = time.time()
             req = urllib.request.Request(
                 _SMEDLEY_SPEAK_URL,
@@ -606,6 +735,12 @@ def _queue_smedley_speak(
                 body = resp.read().decode("utf-8", errors="replace")
             t_http_end = time.time()
             speak_http_ms = _ms(t_http_start, t_http_end)
+            try:
+                candidate = float(json.loads(body).get("playback_started_at") or 0)
+                if t_http_start <= candidate <= t_http_end:
+                    playback_started_at = candidate
+            except (ValueError, TypeError, AttributeError):
+                pass
             if wait_complete:
                 playback_complete_at = t_http_end
             logger.info(
@@ -628,10 +763,14 @@ def _queue_smedley_speak(
                 f"{prefix}_tts_queue_start": t_queue_utc,
                 f"{prefix}_tts_speak_http_start": _utc(t_http_start) if t_http_start else None,
                 f"{prefix}_tts_speak_http_end": _utc(t_http_end) if t_http_end else None,
+                f"{prefix}_playback_started": _utc(playback_started_at) if playback_started_at else None,
             },
             "segments_ms": {
                 f"{prefix}_tts_dispatch_delay_ms": int(round(delay * 1000)),
                 f"{prefix}_tts_speak_http_ms": speak_http_ms,
+                f"{prefix}_tts_http_to_playback_start_ms": (
+                    _ms(t_http_start, playback_started_at) if playback_started_at else None
+                ),
                 f"{prefix}_tts_queue_to_speak_http_end_ms": (
                     _ms(t_queue, t_http_end) if t_http_end else None
                 ),
@@ -716,6 +855,19 @@ def queue_biggy_austin_ack(
     )
 
 
+def stop_home_speech() -> bool:
+    """Stop the existing local speech owner without changing its audio route."""
+    import urllib.request
+    request = urllib.request.Request(_SMEDLEY_SPEAK_URL + "/stop", data=b"{}",
+        headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=2) as response:
+            return 200 <= response.status < 300
+    except Exception:
+        logger.warning("Home could not confirm local speech stop", exc_info=True)
+        return False
+
+
 def queue_argus_smedley_tts(
     spoken_text: str,
     *,
@@ -723,6 +875,7 @@ def queue_argus_smedley_tts(
     correlation_id: str | None = None,
     timing_path: Path | None = None,
     delay_s: float = 0.0,
+    still_current=None,
 ) -> dict[str, Any]:
     """Queue Ask Argus final spoken_text as Alistar — once per correlation.
 
@@ -740,11 +893,17 @@ def queue_argus_smedley_tts(
         delay_s=delay_s,
         once_set=_FINAL_ONCE,
         wait_complete=True,
+        still_current=still_current,
     )
 
 
 def is_argus_command(message: str) -> bool:
     msg = str(message or "")
+    if _ARGUS_OWNER_CORRECTION.search(msg):
+        from api.biggy_voice_route import is_governed_weather_or_storm_request
+
+        if is_governed_weather_or_storm_request(msg) or _ARGUS_ACTION.search(msg):
+            return True
     if not (
         _ASK_JARVIS_LEADING.match(msg)
         or _ASK_JARVIS_EMBEDDED.search(msg)
@@ -1134,6 +1293,173 @@ def _bearing_to_cardinal(deg: Any) -> str | None:
         return None
     d = d % 360.0
     return _CARDINALS[int(round(d / 45.0)) % 8]
+
+
+def _storm_signal_in_summary(summary: str) -> bool:
+    return bool(
+        re.search(
+            r"(?i)\b(?:tropical|hurricane|storm\s+conditions|gale|surge|warning|watch)\b",
+            str(summary or ""),
+        )
+    )
+
+
+def enrich_weather_briefing_from_hal_snapshot(briefing: dict[str, Any]) -> None:
+    """Attach HAL tropical/alert evidence the PA weather card adapter may have dropped."""
+    if not isinstance(briefing, dict):
+        return
+    zip_code = str(briefing.get("location_echo") or "32444").strip()
+    if not re.fullmatch(r"\d{5}", zip_code):
+        zip_code = "32444"
+    try:
+        from api.biggy_pa_sources import weather_snapshot
+
+        snap = weather_snapshot(zip_code)
+    except Exception:
+        logger.debug("HAL weather enrich skipped", exc_info=True)
+        return
+    if not snap.get("ok"):
+        return
+    prov = briefing.setdefault("provenance", {})
+    if isinstance(prov, dict):
+        prov["hal_feed_updated"] = str(snap.get("feed_updated") or snap.get("updated") or "")
+        prov["hal_source"] = str(snap.get("source") or "")
+    if isinstance(snap.get("tropical"), dict):
+        briefing["tropical"] = snap["tropical"]
+    if "alerts" in snap:
+        briefing["alerts"] = snap["alerts"]
+    if snap.get("alerts_missing") is True:
+        briefing["alerts_missing"] = True
+
+
+def build_weather_briefing_spoken(briefing: dict[str, Any] | None) -> str:
+    """Speakable storm/forecast summary from a verified weather_briefing payload only."""
+    if not isinstance(briefing, dict):
+        return ""
+    outcome = str(briefing.get("outcome") or "")
+    if str(briefing.get("briefing_kind") or "") == "gulf_storm_report":
+        if outcome not in {"ok", "stale", "partial"}:
+            return ""
+    elif outcome != "ok":
+        return ""
+    if str(briefing.get("briefing_kind") or "") == "gulf_storm_report":
+        location = str(briefing.get("location_label") or "the Gulf of Mexico").strip()
+        nhc = briefing.get("nhc") if isinstance(briefing.get("nhc"), dict) else {}
+        prov = briefing.get("provenance") if isinstance(briefing.get("provenance"), dict) else {}
+        clauses: list[str] = []
+        issuance = str(nhc.get("advisory_issuance") or prov.get("nhc_advisory_issuance") or "").strip()
+        if issuance:
+            from api.argus_storm_report import format_nhc_issuance_for_speech
+
+            spoken_issuance = format_nhc_issuance_for_speech(issuance)
+            clauses.append(f"NHC public advisory issued {spoken_issuance}.")
+        name = str(nhc.get("name") or "").strip()
+        storm_id = str(nhc.get("storm_id") or "").strip()
+        if name:
+            wind = nhc.get("max_wind_mph")
+            move = str(nhc.get("movement") or "").strip()
+            headline = f"{name}"
+            if storm_id:
+                headline += f" ({storm_id})"
+            if wind:
+                headline += f" at {wind} miles per hour maximum sustained winds"
+            if move:
+                headline += f", moving {move}"
+            clauses.append(headline + ".")
+        landfall = str(nhc.get("landfall_timing") or "").strip()
+        if landfall:
+            clauses.append(landfall)
+        surge = str(nhc.get("storm_surge_ft") or "").strip()
+        if surge:
+            clauses.append(f"Storm surge up to {surge} is possible in warned areas.")
+        for warning in (nhc.get("warnings") or [])[:2]:
+            w = str(warning or "").strip()
+            if w:
+                clauses.append(w if w.endswith(".") else w + ".")
+        alerts = briefing.get("alerts")
+        if isinstance(alerts, list) and alerts:
+            from api.argus_storm_report import prioritize_gulf_storm_alerts
+
+            ranked = prioritize_gulf_storm_alerts([a for a in alerts if isinstance(a, dict)])
+            for alert in ranked[:1]:
+                headline = str(alert.get("headline") or alert.get("event") or "").strip()
+                if headline and "rip current" not in headline.lower():
+                    clauses.append(f"Alert: {headline}.")
+        if not clauses:
+            return "I could not verify an active Gulf storm advisory from NHC right now."
+        return " ".join(clauses)
+    else:
+        location = str(briefing.get("location_label") or briefing.get("location_echo") or "the area").strip()
+    prov = briefing.get("provenance") if isinstance(briefing.get("provenance"), dict) else {}
+    feed_updated = str(prov.get("hal_feed_updated") or "").strip()
+    clauses: list[str] = []
+    periods = []
+    forecast = briefing.get("forecast") if isinstance(briefing.get("forecast"), dict) else {}
+    if isinstance(forecast.get("periods"), list):
+        periods = [p for p in forecast["periods"] if isinstance(p, dict)]
+    storm_days = [
+        p for p in periods[:5] if _storm_signal_in_summary(str(p.get("summary") or ""))
+    ]
+    for period in storm_days[:3]:
+        day = str(period.get("day") or "Upcoming").strip()
+        summary = str(period.get("summary") or "").strip()
+        if not summary:
+            continue
+        pop = period.get("precip_percent")
+        pop_clause = ""
+        if pop is not None:
+            try:
+                pop_words = _int_to_words(int(round(float(pop))))
+            except Exception:
+                pop_words = None
+            if pop_words:
+                pop_clause = f", {pop_words} percent chance of rain"
+        clauses.append(f"{day}, {summary}{pop_clause}.")
+    tropical = briefing.get("tropical") if isinstance(briefing.get("tropical"), dict) else {}
+    areas = tropical.get("areas") if isinstance(tropical.get("areas"), list) else []
+    for area in areas[:2]:
+        if not isinstance(area, dict):
+            continue
+        name = str(area.get("loc") or area.get("name") or "tropical system").strip()
+        basin = str(area.get("basin") or "").strip()
+        cat = str(area.get("cat") or "").strip()
+        move = str(area.get("move") or "").strip()
+        parts = [f"Gulf tracking {name}"]
+        if basin:
+            parts[0] = f"{basin} tracking {name}"
+        if cat:
+            parts.append(f"category {cat}")
+        if move:
+            parts.append(f"moving {move}")
+        clauses.append(", ".join(parts) + ".")
+    alerts = briefing.get("alerts")
+    if alerts is None and briefing.get("alerts_missing"):
+        pass
+    elif isinstance(alerts, list) and alerts:
+        for alert in alerts[:2]:
+            if isinstance(alert, dict):
+                headline = str(alert.get("headline") or alert.get("event") or alert.get("summary") or "").strip()
+            else:
+                headline = str(alert or "").strip()
+            if headline:
+                clauses.append(f"Alert: {headline}.")
+    elif isinstance(alerts, list) and alerts is not None and len(alerts) == 0:
+        clauses.append("No active alert headlines were attached to this weather feed.")
+    if not clauses and periods:
+        first = periods[0]
+        summary = str(first.get("summary") or "").strip()
+        day = str(first.get("day") or "Today").strip()
+        if summary:
+            clauses.append(f"For {location}, {day} looks like {summary}.")
+    if feed_updated and str(briefing.get("briefing_kind") or "") == "gulf_storm_report":
+        clauses.insert(0, f"Source feed timestamp {feed_updated}.")
+    if not clauses:
+        return ""
+    opener = f"For {location}, "
+    body = " ".join(clauses)
+    if body.lower().startswith("for "):
+        return body
+    return opener + body
 
 
 def build_weather_speech_from_currents(currents: dict[str, Any] | None) -> dict[str, Any] | None:

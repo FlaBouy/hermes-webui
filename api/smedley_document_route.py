@@ -363,6 +363,9 @@ def is_document_request(text: object, *, allow_ask_jarvis: bool = False) -> bool
     msg = str(text or "").strip()
     if not msg or len(msg) > 4000:
         return False
+    from api.specialist_document import is_antigravity_task
+    if is_antigravity_task(msg):
+        return False
     # Ask-Jarvis traffic normally belongs to the PA briefing path.  The caller
     # may explicitly opt in when it is a document/schematic request so that it
     # takes the governed n8n retrieval path instead of generic synthesis.
@@ -2318,8 +2321,21 @@ def is_engineering_rag_question(query: object) -> bool:
     if extract_query_part_numbers(msg) and _ELECTRICAL_FACT_RE.search(msg):
         return True
     tokens = set(re.findall(r"[a-z]{3,}", msg.lower()))
-    return bool(tokens & _ENGINEERING_TERMS)
-
+    # Retrieval scoring accepts broad terms, but routing needs physical-engineering
+    # evidence. Words such as current, channel, card and terminal also describe
+    # ordinary software coordination and cannot select this lane on their own.
+    physical_terms = {
+        "bearing", "circuit", "concrete", "electrical", "excavation", "footing",
+        "fuse", "fused", "fusing", "hardness", "ifm", "mechanical", "motor",
+        "pipe", "pump", "shaft", "structural", "voltage", "volt", "welding",
+        "wiring",
+    }
+    return bool(tokens & physical_terms or re.search(
+        r"\b(?:amp(?:s|ere|eres|acity)?|watts?|ohms?|conductors?|breakers?|"
+        r"copper|steel|conduit|torque|backplane|terminal\s+block|"
+        r"(?:load|bearing)\s+capacity)\b|\b\d+(?:\.\d+)?\s*(?:v|vac|vdc|kv|ma|amps?)\b",
+        msg, re.I,
+    ))
 
 def select_engineering_evidence_match(
     matches: object, *, query: object = ""
@@ -2997,6 +3013,9 @@ def try_engineering_rag_answer(
     sources must themselves be part/family-validated — never an unrelated "closest hit".
     """
     msg = str(query or "").strip()
+    from api.specialist_document import is_antigravity_task
+    if is_antigravity_task(msg):
+        return None
     compatibility = is_active_part_compatibility_followup(msg, active_document)
     chassis_followup = is_active_chassis_power_followup(msg, active_document)
     chassis_topic = bool(

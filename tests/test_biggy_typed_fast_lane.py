@@ -106,3 +106,18 @@ def test_project_review_dialog_remains_available_when_evidence_needs_review():
     assert "dispatch.disabled = !selected || !ready" in BRAND
     assert "openDialog.disabled = !selected;" in BRAND
     assert "openDialog.disabled = !selected || !ready" not in BRAND
+
+def test_fast_voice_owned_completion_map_handoff():
+    marker = "if(startData.biggy_fast_voice_route)"
+    start = MESSAGES.index(marker)
+    end = MESSAGES.index("// Ask Jarvis hard-bind", start)
+    block = MESSAGES[start:end]
+    assert "BiggyFastVoiceCompletion" in block
+    assert "runFastVoiceMapHandoff" in block
+    assert "shouldApplyReturnedSession" in block
+    assert "GPT → A.R.G.U.S." in block
+    assert "governed_pa" in block
+    helper = (ROOT / "static" / "biggy_fast_voice_completion.js").read_text(encoding="utf-8")
+    assert "shouldOpenFastVoiceMap" in helper
+    assert "findLatestOwnedAssistant" in helper
+

@@ -747,7 +747,8 @@ def test_cockpit_td_camera_overlay_root_gui(cockpit_td_embed_server):
             "() => !!(window.BiggyTdCameraOverlay && !window.BiggyTdCameraOverlay.isViewing())",
             timeout=10000,
         )
-        expect(page.get_by_test_id("biggy-td-camera-canvas")).to_be_hidden()
+        expect(page.get_by_test_id("biggy-td-camera-overlay")).to_have_count(0)
+        expect(page.get_by_test_id("biggy-td-camera-canvas")).to_have_count(0)
 
         # Reopen settings starts Off; no auto preview
         snaps_before = info["state"]["snaps"]
@@ -756,7 +757,8 @@ def test_cockpit_td_camera_overlay_root_gui(cockpit_td_embed_server):
         page.get_by_test_id("biggy-vision-camera").click()
         expect(page.get_by_test_id("biggy-td-camera-settings")).to_be_visible()
         assert page.get_by_test_id("biggy-td-camera-backdrop").input_value() in ("off", "blur", "custom")
-        expect(page.get_by_test_id("biggy-td-camera-canvas")).to_be_hidden()
+        expect(page.get_by_test_id("biggy-td-camera-overlay")).to_have_count(0)
+        expect(page.get_by_test_id("biggy-td-camera-canvas")).to_have_count(0)
         page.wait_for_timeout(400)
         assert info["state"]["snaps"] == snaps_before
 

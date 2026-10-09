@@ -8,7 +8,9 @@ async function api(path,opts={}){
   const timeoutMs=Object.prototype.hasOwnProperty.call(opts,'timeoutMs')?opts.timeoutMs:30000;
   const timeoutToast=opts.timeoutToast!==false;
   const redirect401=opts.redirect401!==false;
-  const maxAttempts=Object.prototype.hasOwnProperty.call(opts,'retries')?Math.max(0,Number(opts.retries)||0)+1:3;
+  // A lost response does not mean a write failed. Never replay a mutation here.
+  const safeToRetry=['GET','HEAD'].includes(String(opts.method||'GET').toUpperCase());
+  const maxAttempts=safeToRetry?(Object.prototype.hasOwnProperty.call(opts,'retries')?Math.max(0,Number(opts.retries)||0)+1:3):1;
   const retryTimeouts=opts.retryTimeouts===true;
   const retryStatuses=Array.isArray(opts.retryStatuses)?opts.retryStatuses.map(Number).filter(Number.isFinite):[];
   const retryDelayMs=Object.prototype.hasOwnProperty.call(opts,'retryDelayMs')?Math.max(0,Number(opts.retryDelayMs)||0):350;
@@ -98,6 +100,13 @@ async function api(path,opts={}){
       ]):await requestPromise;
     }catch(e){
       lastErr=e;
+      if(opts.signal?.aborted) throw e;
+      if(!safeToRetry && (didTimeout || e instanceof TypeError || e?.name==='TimeoutError')){
+        const uncertain=new Error('The response was lost. This action may have completed; check its result before trying again.');
+        uncertain.name='UncertainResultError';
+        uncertain.uncertain=true;
+        throw uncertain;
+      }
       const isTimeout=didTimeout||(e&&(e.timeout===true||e.name==='TimeoutError'));
       if(isTimeout){
         if(retryTimeouts&&attempt<2&&attempt<maxAttempts-1){
