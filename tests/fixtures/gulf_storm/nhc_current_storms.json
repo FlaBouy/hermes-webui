@@ -1,0 +1,24 @@
+{
+  "activeStorms": [
+    {
+      "id": "al092026",
+      "binNumber": "AT4",
+      "name": "Isaias",
+      "classification": "HU",
+      "intensity": "75",
+      "pressure": "975",
+      "latitude": "24.0N",
+      "longitude": "89.8W",
+      "latitudeNumeric": 24.0,
+      "longitudeNumeric": -89.8,
+      "movementDir": 60,
+      "movementSpeed": 10,
+      "lastUpdate": "2026-10-08T18:00:00.000Z",
+      "publicAdvisory": {
+        "advNum": "008a",
+        "issuance": "2026-10-08T18:00:00.000Z",
+        "url": "https://www.nhc.noaa.gov/text/MIATCPAT4.shtml"
+      }
+    }
+  ]
+}
