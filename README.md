@@ -721,7 +721,7 @@ The WebUI is still coupled to Hermes Agent internals for runtime execution, prov
 - [`docs/supervisor.md`](docs/supervisor.md) — launchd, systemd, supervisord, runit, and s6 process-supervisor setup
 - [`docs/wsl-autostart.md`](docs/wsl-autostart.md) — WSL2 auto-start at Windows login
 - [`docs/onboarding-agent-checklist.md`](docs/onboarding-agent-checklist.md) — safety rules and pass/fail checks for assistant-led install/reinstall support
-- [`docs/t_420720ff-tracking-delivery-STATUS.md`](docs/t_420720ff-tracking-delivery-STATUS.md) — t_420720ff Gulf map handoff status (owner PTT verification **OPEN**)
+- [`docs/t_420720ff-tracking-delivery-STATUS.md`](docs/t_420720ff-tracking-delivery-STATUS.md) — t_420720ff Gulf map delivery closeout (owner-accepted PTT + presentation; TTS receipt audit gap documented)
 
 **Contributing & design**
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution style, PR expectations, and local verification
