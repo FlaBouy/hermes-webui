@@ -49,7 +49,7 @@ Without thread reset or unsupported dynamic tool upgrade:
 
 ### n8n PA Core (approved plan execution)
 
-Active workflow id `cD6uUqpzXQl3n3iU`, version `8aaa1578-1252-400b-8695-17957dce582f` (Root-deployed). Git representation: sanitized export under `jarvis-n8n` (credential IDs and inline auth placeholders redacted; re-bind in n8n UI). Offline candidate SHA256 (orchestrator): `98dfb7ffe17d5a065ac7a63df568933c751a3ac962902f035cade3b7b3d342fc`. Graph tests: `tests/test_n8n_pa_core_graph.py`.
+Active workflow id `cD6uUqpzXQl3n3iU`, version `8aaa1578-1252-400b-8695-17957dce582f` (Root-deployed). Git representation: sanitized export under `jarvis-n8n/workflows/p0/Jarvis-II-PA-Core-POC-gpt-tier.json` (credential IDs and inline auth placeholders redacted; re-bind in n8n UI). Hermes and `biggy-workspace` mirror the same sanitized graph at `tests/fixtures/pa_core_gpt_tier_workflow.json` (SHA256 `18abb6d029945518828ac9cddd88b03ac744945fb59ac0a3535e865ff2923dbd`, 79 nodes) for offline graph tests—no owner-local Codex paths. Graph tests: `tests/test_n8n_pa_core_graph.py`.
 
 Pipeline expectations: `plannerPath: native_gpt_plan` preserved through Governed PA Response; `calendar_window` normalized through calendar-only retrieve path; agenda formatting via `api/core_trip_tools.py` (`format_calendar_agenda_spoken`, `calendar_evidence`).
 

@@ -1,0 +1,2947 @@
+{
+  "createdAt": "2026-08-19T11:02:29.540Z",
+  "updatedAt": "2026-10-08T14:47:37.581Z",
+  "id": "cD6uUqpzXQl3n3iU",
+  "name": "Jarvis II — PA Core POC",
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jarvis-ii-pa",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "pa_1",
+      "name": "Jarvis II PA Ingress",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "1a44247f-521f-462e-b33f-b9058b519e9a"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "pa_12",
+      "name": "PA Controlled Test Ingress",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -256,
+        -208
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fixture-objective",
+              "name": "objective",
+              "value": "Remember that I prefer black coffee for future conversations.",
+              "type": "string"
+            },
+            {
+              "id": "fixture-authority",
+              "name": "authority",
+              "value": "owner_test",
+              "type": "string"
+            },
+            {
+              "id": "fixture-source",
+              "name": "source",
+              "value": "controlled_test",
+              "type": "string"
+            },
+            {
+              "id": "fixture-requester",
+              "name": "requester",
+              "value": "biggy",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "pa_13",
+      "name": "Controlled Travel Fixture",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        0,
+        -208
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const uuid=()=>('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx').replace(/[xy]/g,c=>{const r=Math.floor(Math.random()*16);return(c==='x'?r:(r&3|8)).toString(16)}); const b=$json.body&&typeof $json.body==='object'?$json.body:$json; const h=$json.headers&&typeof $json.headers==='object'?$json.headers:{}; const expected=String($env.GPT_BIGGY_PROPOSE_TOKEN||'').trim(); const supplied=String(h.authorization||h.Authorization||'').replace(/^Bearer\\s+/i,'').trim(); const inferenceTier=String(b.inference_tier||'ordinary'); const gptPlanning=(b.gpt_planning&&typeof b.gpt_planning==='object')?b.gpt_planning:null; const gptPrimaryUnavailable=Boolean(b.gpt_primary_unavailable); const objective=String(b.objective||b.conversation_text||'').trim(); const correlationId=String(b.correlation_id||uuid()); const idempotencyKey=String(b.idempotency_key||''); const sessionId=String(b.session_id||'').trim(); const conversationContext=Array.isArray(b.conversation_context)?b.conversation_context.slice(-10):[]; const authorized=Boolean(expected)&&supplied===expected; const retiredRequest=String(b.source||'').startsWith('chief_')||String(b.mode||'').startsWith('CHIEF_')||String(b.authority||'').startsWith('owner_chief')||Object.prototype.hasOwnProperty.call(b,'chief_target')||Object.prototype.hasOwnProperty.call(b,'chief_ticket'); const valid=authorized&&Boolean(objective)&&String(b.authority||'').startsWith('owner_')&&!retiredRequest; return [{json:{inferenceTier,gptPlanning,gptPrimaryUnavailable,valid,correlationId,idempotencyKey,sessionId,conversationContext,objective,source:String(b.source||'biggy'),mode:String(b.mode||'POC'),principal:String(b.requester||'biggy'),auditChain:[{stage:'ingress',status:valid?'accepted':(authorized?'rejected':'unauthorized')}]}}];"
+      },
+      "id": "pa_2",
+      "name": "Validate PA Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const base=$json; const destination=base.map_view_model?.destination||base.destinationEvidence?.place||{}; const label=String(destination.label||base.answer?.destination||base.destination||''); const labelZips=[...label.matchAll(/\\b(\\d{5})(?:-\\d{4})?\\b/g)].map(match=>match[1]); const destinationZip=String(destination.postal_code||labelZips[labelZips.length-1]||'').trim(); const tools=Array.isArray(base.requestedTools)?[...base.requestedTools]:[]; const trip=tools.some(tool=>tool==='maps'||tool==='lodging_poi'); const wantsWeather=tools.includes('weather'); if(trip&&wantsWeather&&!destinationZip){const index=tools.indexOf('weather'); if(index>=0)tools.splice(index,1);} const missingNote=trip&&wantsWeather&&!destinationZip?' I could not verify a destination ZIP, so I did not substitute the home forecast.':''; return [{json:{...base,requestedTools:tools,weatherLocation:destinationZip||base.weatherLocation,spokenText:String(base.spokenText||'')+missingNote,auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'destination_weather_context',status:destinationZip?'resolved':(trip&&wantsWeather?'unavailable':'not_required'),zip:destinationZip||null}]}}];"
+      },
+      "id": "argus-weather-prepare-after-travel",
+      "name": "Prepare Destination Weather",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3408,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "pa_3",
+      "name": "Request Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{json:{correlationId:$json.correlationId,operationId:null,status:'INVALID_REQUEST',spokenText:'I need an authorized request before I can proceed.',answer:'Request rejected before planning.',citations:[],auditChain:$json.auditChain}}];"
+      },
+      "id": "pa_4",
+      "name": "Invalid PA Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        784
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8790/api/jarvis-ii/pa-context",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer REDACTED + $env.GPT_BIGGY_PROPOSE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({sections:['memory','user','soul','strategy']}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "pa_8",
+      "name": "Load Durable Context",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'You are Jarvis II, the governed PA decision coordinator. Plan the handoff only; downstream governed nodes execute tools and verify evidence. Return one JSON object and no prose with exactly these keys: intent, required_tools, origin, destination, evidence_required, memory_action, requires_approval, spoken_summary, calendar_window. Understand natural phrasing instead of copying sentence tails. For travel, destination is only the physical place the owner means: exclude dates, relative times such as next weekend, calendar clauses, weather clauses, and other requested actions. Default origin to Lynn Haven, Florida unless the owner supplies another origin. For calendar requests, calendar_window must contain time_min and time_max as ISO-8601 UTC values plus expression; resolve relative time from current UTC '+new Date().toISOString()+'. A weekend window spans Saturday 00:00 through Monday 00:00. required_tools may use only rag_core, maps, lodging_poi, calendar_read, weather, gmail_read, research. For travel include maps and lodging_poi; for calendar include calendar_read. A named venue, plant, attraction, or ordinary address is valid without city/state and must be verified downstream. Conversation memory can recover a follow-up target but is not evidence. Durable memory writes are forbidden. Conversation context: '+JSON.stringify($('Validate PA Request').first().json.conversationContext||[])+'. Durable strategy context: '+JSON.stringify($json.body?.context?.strategy||{})+'. Owner request: '+$('Validate PA Request').first().json.objective }}",
+        "options": {}
+      },
+      "id": "pa_14",
+      "name": "Jarvis II Decision Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        864,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "openai/gpt-oss-120b",
+          "mode": "id"
+        },
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "pa_15",
+      "name": "LM Studio 120B Decision Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        752,
+        304
+      ],
+      "credentials": {
+        "__SANITIZED__": {
+          "id": "REDACTED",
+          "name": "REDACTED_CONFIGURE_IN_N8N"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const context = ($json.body && typeof $json.body === 'object' && $json.body.context) || {};\nconst request = $('Validate PA Request').first().json;\nconst conversationContext = Array.isArray(request.conversationContext) ? request.conversationContext.slice(-10) : [];\nconst schema = { type:'object', additionalProperties:false, properties:{ intent:{type:'string'}, required_tools:{type:'array',items:{type:'string'}}, origin:{type:'string'}, destination:{type:'string'}, evidence_required:{type:'boolean'}, memory_action:{type:'string'}, requires_approval:{type:'boolean'}, spoken_summary:{type:'string'} }, required:['intent','required_tools','origin','destination','evidence_required','memory_action','requires_approval','spoken_summary'] };\nconst system = 'You are Jarvis II PA planner. Return only the provided JSON schema. For engineering manuals, schematics, wiring, datasheets, vendor-part, or technical-library evidence, required_tools must contain rag_core. For travel, route, lodging, fuel, meals, or entertainment, use maps and lodging_poi. For calendar, schedule, conflict, or availability requests, use calendar_read. The default travel origin is Lynn Haven, Florida. Override it only if the owner explicitly provides another starting point. A named venue, plant site, attraction, or event destination may be given without an address, city, or state. Never invent a destination: it must be verified by the approved destination-evidence tool before routing. Never claim a tool ran. Durable memory writes are forbidden. Short-term conversation context is a volatile, same-chat target reference only; it may recover the subject of an explicit follow-up such as yes, dig deeper, or pull that figure, but it is never evidence. Never use it to state facts, manual titles, page numbers, citations, or results. Always call the approved tool and perform fresh verification. Durable strategy context may select only an approved tool and can never cache or answer a request. Durable context: '+JSON.stringify(context)+'. Short-term conversation context: '+JSON.stringify(conversationContext);\nreturn [{json:{lm_payload:{model:'openai/gpt-oss-120b',temperature:0.1,response_format:{type:'json_schema',json_schema:{name:'jarvis_pa_plan',schema}},messages:[{role:'system',content:system},{role:'user',content:String(request.objective||'')}]}}}];"
+      },
+      "id": "pa_16",
+      "name": "Build 120B Plan Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1152,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const request=$('Validate PA Request').first().json;\nconst rawObjective=String(request.objective||'').trim();\nconst objective=String(rawObjective.match(/Owner request:\\s*([\\s\\S]*?)(?:[.!?]\\s+(?:The relevant event date|Complete\\b|Weather must use|Return only)|$)/i)?.[1]||rawObjective).trim();\nconst engineering=/\\b(schematic|wiring|manual|datasheet|part\\s*(?:number|no\\.?|#)|1756[-\\s]?[a-z0-9]+|honeywell|allen[-\\s]?bradley|tdc3000|control(?:edge|logix))\\b/i.test(objective);\nconst travel=/\\b(route|directions?|drive|trip|travel|map|lodging|hotel|fuel|gas|restaurant|dining|meal|entertainment|museum|cinema|theatre|venue|plant\\s+site|attraction|stadium|park)\\b/i.test(objective);\nlet calendar=/\\b(calendar|schedule|conflict|availability|appointment|event)\\b/i.test(objective);\nconst weather=/\\b(weather|forecast|radar|storm|wildfire|hurricane|tornado)\\b/i.test(objective);\nconst mail=/\\b(email|emails|inbox|mail|message search)\\b/i.test(objective);\nconst privatePA=/\\b(?:my|our)\\b.{0,50}\\b(?:calendar|schedule|mail|inbox|notes?|cards?|tasks?|messages?|appointments?)\\b/i.test(objective);\nconst publicQuestion=!privatePA&&!engineering&&!travel&&!mail&&/(?:\\b(?:what\\s+time\\s+(?:does|is)|when\\s+(?:does|do|is))\\b.{0,90}\\b(?:play|game|kickoff|open|close)\\b|\\b(?:who\\s+won|score\\s+of|latest\\s+news|opening\\s+hours)\\b)/i.test(objective);\nconst research=publicQuestion||/\\b(research|verify|source lookup)\\b/i.test(objective);\nif(publicQuestion)calendar=false;\nconst deterministic=engineering||travel||calendar||weather||mail||research;\nconst tools=[]; if(engineering)tools.push('rag_core'); if(travel)tools.push('maps','lodging_poi'); if(calendar)tools.push('calendar_read'); if(weather)tools.push('weather'); if(mail)tools.push('gmail_read'); if(research)tools.push('research');\nlet destination=''; if(travel){destination=objective.replace(/^.*?\\b(?:route|directions?|drive|trip|travel|map)\\b(?:\\s+me)?(?:\\s+a)?(?:\\s+route)?(?:\\s+from\\s+.+?)?\\s+to\\s+/i,'').replace(/\\s+(?:and|while)\\s+(?:check|checking|make|find|show)\\b[\\s\\S]*$/i,'').replace(/[.!?]\\s+(?:I(?:'ll| will)|we(?:'ll| will)|check|please|show|find)\\b[\\s\\S]*$/i,'').replace(/\\s+(?:on|for|during|between)\\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)\\b[\\s\\S]*$/i,'').replace(/[.!?]+$/,'').trim(); if(!destination||destination===objective)destination=objective;}\nconst plan={intent:engineering?'engineering_retrieval':travel?'travel':calendar?'calendar':weather?'weather':mail?'mail':research?'research':'ambiguous',required_tools:[...new Set(tools)],origin:travel?'Lynn Haven, Florida':'',destination,evidence_required:deterministic,memory_action:'read_none',requires_approval:false,spoken_summary:travel?'I am verifying the destination and approved travel sources now.':engineering?'I am retrieving verified technical-library evidence now.':'I am checking the approved source now.'};\nconst body={choices:[{message:{content:JSON.stringify(plan)}}]};\nreturn [{json:{...$json,decisionStartedAt:Date.now(),deterministic,plannerPath:deterministic?'deterministic_fast_lane':'local_120b',body}}];"
+      },
+      "id": "pa_16a",
+      "name": "Classify Deterministic Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "pa-deterministic-fast-lane",
+              "leftValue": "={{ $json.deterministic ? 'FAST' : 'MODEL' }}",
+              "rightValue": "FAST",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "pa_16b",
+      "name": "Deterministic Plan?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1536,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:1234/v1/chat/completions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.lm_payload) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 90000
+        }
+      },
+      "id": "pa_5",
+      "name": "Local 120B Plan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1152,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const resolveNativeWeatherLocation=(weatherOp,weatherParams)=>{const params=weatherParams&&typeof weatherParams==='object'?weatherParams:{};const postal=String(params.postal_code||'').trim();if(postal)return postal;const label=String(params.location_label||'').trim();const m=label.match(/\\b(\\d{5})(?:-\\d{4})?\\b/);if(m)return m[1];if(String(weatherOp||'none')==='gulf_storm_tracking')return '';return '';};const nativePlannerPath=String($json.plannerPath||'');\nif(nativePlannerPath==='native_gpt_plan'){\n  const req=$('Continue Validated PA Request').first().json;\n  const body=$json.body||{};\n  let plan={};\n  try{plan=JSON.parse(body.choices?.[0]?.message?.content||'{}')}catch(e){}\n  const rawTools=Array.isArray(plan.required_tools)?plan.required_tools:[];\n  const canonical=x=>{const t=String(x||'').toLowerCase(); if(/gmail/.test(t))return 'gmail_read'; if(/calendar/.test(t))return 'calendar_read'; if(/weather/.test(t))return 'weather'; if(/lodging/.test(t))return 'lodging_poi'; if(/map/.test(t))return 'maps'; if(/rag/.test(t))return 'rag_core'; if(/research/.test(t))return 'research'; return String(x||'')};\n  const requested=rawTools.map(canonical).filter(x=>['rag_core','weather','maps','lodging_poi','calendar_read','gmail_read','research'].includes(String(x)));\n  const objective=String(plan.read_objective||req.objective||'').trim();\n  const spoken=String(plan.spoken_summary||'Executing the native governed read plan on approved tools.');\n  const uuid=()=>('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx').replace(/[xy]/g,c=>{const r=Math.floor(Math.random()*16);return (c==='x'?r:((r&3)|8)).toString(16)});\n  const weatherParams=(plan.weather_parameters&&typeof plan.weather_parameters==='object')?plan.weather_parameters:{};\n  const weatherOp=String(plan.weather_operation||'none');\n  if(weatherOp==='gulf_storm_tracking'){const wi=requested.indexOf('weather');if(wi>=0)requested.splice(wi,1);}\n  if(!requested.length&&weatherOp!=='gulf_storm_tracking') throw new Error('native_plan_has_no_n8n_tools');\n  const weatherLocation=resolveNativeWeatherLocation(weatherOp,weatherParams);\n  const radarRequested=weatherOp==='gulf_storm_tracking'||plan.delivery_presentation==='gulf_storm_tracking_map';\n  const operationId=uuid();\n  const preservedPlan={...plan,weather_operation:weatherOp,weather_parameters:weatherParams,delivery_presentation:String(plan.delivery_presentation||'text_only')};\n  return [{json:{schemaVersion:1,plannerPath:'native_gpt_plan',routeKind:String($json.routeKind||'native_gpt'),correlationId:req.correlationId,operationId,status:'TOOL_PENDING',intent:String(plan.intent||'owner_read'),routingObjective:objective,origin:String(plan.origin||'').trim(),destination:String(plan.destination||'').trim(),destinationQuery:objective,weatherLocation,weather_operation:weatherOp,weather_parameters:weatherParams,radarRequested,calendarWindow:plan.calendar_window||null,destinationResearchRequired:false,requestedTools:requested,evidenceRequired:Boolean(plan.evidence_required),requiresApproval:false,memory:{action:'read_none',writeAllowed:false},spokenText:spoken,answer:{plan:preservedPlan,evidence:null,notice:'native_gpt_plan_preserve'},citations:[],auditChain:[...(req.auditChain||[]),{stage:'pa_plan',status:'completed',path:'native_gpt_plan',model:'native_gpt_json_final'}]}}];\n}\nconst uuid=()=>('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx').replace(/[xy]/g,c=>{const r=Math.floor(Math.random()*16);return (c==='x'?r:((r&3)|8)).toString(16)});\nconst req=$('Continue Validated PA Request').first().json; const body=$json.body||{}; let plan={}; try{plan=JSON.parse(body.choices?.[0]?.message?.content||'{}')}catch(e){}\nconst calendarWindow=plan.calendar_window&&typeof plan.calendar_window==='object'?plan.calendar_window:null; const rawTools=Array.isArray(plan.required_tools)?plan.required_tools:[]; const canonical=x=>{const t=String(x||'').toLowerCase(); if(/firecrawl|public_web_research|\\bresearch\\b/.test(t))return 'research'; if(/gmail/.test(t))return 'gmail_read'; if(/calendar/.test(t))return 'calendar_read'; if(/weather/.test(t))return 'weather'; if(/lodging/.test(t))return 'lodging_poi'; if(/map/.test(t))return 'maps'; if(/rag/.test(t))return 'rag_core'; return String(x||'')};\nconst requested=rawTools.map(canonical).filter(x=>['rag_core','weather','maps','lodging_poi','calendar_read','gmail_read','research'].includes(String(x))); const objective=String(req.objective||''); const ownerRequestMatch=objective.match(/Owner request:\\s*([\\s\\S]*?)(?:[.!?]\\s+(?:The relevant event date|Complete\\b|Weather must use|Return only)|$)/i); const routingObjective=String(ownerRequestMatch?.[1]||objective).trim(); if(routingObjective!==objective)requested.splice(0,requested.length); if(plan.intent==='research'&&!/\\b(?:my|our)\\b.{0,50}\\b(?:calendar|schedule|mail|inbox|notes?|cards?|tasks?|messages?|appointments?)\\b/i.test(routingObjective)&&!requested.includes('research'))requested.push('research'); const shortTermTurns=Array.isArray(req.conversationContext)?req.conversationContext.slice(-10):[]; const followUp=/^(?:yes|yeah|yep|please|selection\\s*\\d+|option\\s*\\d+)\\b|\\b(?:dig\\s+deeper|pull\\s+(?:that|the)\\s+(?:figure|page|manual|schematic)|previous\\s+(?:manual|figure|page|schematic)|take\\s+a\\s+look)\\b/i.test(objective.trim()); const priorRagTurn=followUp?[...shortTermTurns].reverse().find(turn=>turn&&Array.isArray(turn.tools)&&turn.tools.includes('rag_core')&&String(turn.objective||'').trim()):null; const recoveredTarget=priorRagTurn?String(priorRagTurn.objective).trim().slice(0,500):''; const effectiveRagObjective=recoveredTarget?(recoveredTarget+' Follow-up request: '+objective).slice(0,700):objective;\nconst ragRequested=requested.includes('rag_core')||/\\b(schematic|wiring|manual|datasheet|part\\s*(number|no\\.?|#)|1756[-\\s]?[a-z0-9]+|honeywell|allen[-\\s]?bradley|tdc3000|control(edge|logix))\\b/i.test(routingObjective); if(ragRequested&&!requested.includes('rag_core'))requested.push('rag_core');\nconst tripRequested=requested.includes('maps')||requested.includes('lodging_poi')||/\\b(route|drive|trip|travel|lodging|hotel|fuel|gas|restaurant|eat|dining|meal|entertainment|museum|cinema|theatre|venue|plant\\s+site|attraction|sight)\\b/i.test(routingObjective); if(tripRequested&&!requested.some(x=>x==='maps'||x==='lodging_poi'))requested.push('maps','lodging_poi');\nconst calendarRequested=requested.includes('calendar_read')||/\\b(calendar|schedule|conflict|availability)\\b/i.test(routingObjective); if(calendarRequested&&!requested.includes('calendar_read'))requested.push('calendar_read'); const weatherRequested=requested.includes('weather')||/\\b(weather|forecast|radar|myradar|storm|wildfire|hurricane|tornado)\\b/i.test(routingObjective); if(weatherRequested&&!requested.includes('weather'))requested.push('weather'); const radarRequested=/\\b(?:radar|myradar)\\b/i.test(routingObjective); const explicitWeatherZips=[...objective.matchAll(/\\b(\\d{5})(?:-\\d{4})?\\b/g)].map(match=>match[1]); const explicitWeatherZip=explicitWeatherZips[explicitWeatherZips.length-1]||''; const contextWeatherZip=[...shortTermTurns].reverse().map(turn=>{const structured=String(turn&&turn.context&&turn.context.trip&&turn.context.trip.postal_code||''); if(structured)return structured; const source=String(turn?.summary||turn?.objective||''); const matches=[...source.matchAll(/\\b(\\d{5})(?:-\\d{4})?\\b/g)]; return matches.length?matches[matches.length-1][1]:''}).find(Boolean)||''; const weatherLocation=explicitWeatherZip||contextWeatherZip||'32444'; const researchRequested=requested.includes('research')||/\\b(research|verify|source lookup)\\b/i.test(routingObjective); const mailRequested=requested.includes('gmail_read')||/\\b(email|emails|inbox|mail|message search)\\b/i.test(routingObjective);\nconst eventDestination=tripRequested&&/\\b(?:game|match|vs\\.?|concert|festival|race|tournament)\\b/i.test(routingObjective); const explicitOrigin=/\\b(?:from|leaving\\s+from|starting\\s+(?:from|in|at))\\s+[^,.!?]+/i.test(routingObjective); const origin=tripRequested?(explicitOrigin?String(plan.origin||'').trim()||'Lynn Haven, Florida':'Lynn Haven, Florida'):''; const plannedDestination=String(plan.destination||'').trim(); const destination=ragRequested?effectiveRagObjective:(eventDestination?'':plannedDestination); const destinationQuery=tripRequested?(eventDestination?routingObjective:(plannedDestination||routingObjective)):'';\nconst memoryAction=String(plan.memory_action||'read_none'); const memoryWrite=memoryAction.includes('write')||/\\b(remember|store|save|retain|lasting preference|durable memory)\\b/i.test(objective); const operationId=uuid(); const status=memoryWrite?'MEMORY_WRITE_REQUIRES_OWNER_POLICY':researchRequested?'RESEARCH_EVIDENCE_REQUIRED':(weatherRequested||calendarRequested||mailRequested||tripRequested)?'TOOL_PENDING':'PLANNED';\nconst spoken=memoryWrite?'Durable memory is read-only until you approve its retention and write policy.':tripRequested?'I am verifying the destination and checking the approved Mapbox travel sources now.':weatherRequested?(radarRequested?'I am opening the current radar source for the selected location.':'I am loading the destination forecast for ZIP '+weatherLocation+' now.'):calendarRequested?'I am checking your calendar for the requested date.':String(plan.spoken_summary||'I have a plan ready.'); const plannerPath=String($json.plannerPath||'local_120b');\nreturn [{json:{schemaVersion:1,correlationId:req.correlationId,operationId,status,intent:String(plan.intent||'unknown'),routingObjective,origin,destination,destinationQuery,weatherLocation,radarRequested,calendarWindow,destinationResearchRequired:eventDestination,requestedTools:requested,evidenceRequired:Boolean(plan.evidence_required),requiresApproval:Boolean(plan.requires_approval)||memoryWrite,memory:{action:memoryAction,writeAllowed:false},spokenText:spoken,answer:{plan,evidence:null,notice:'Tool results, if any, are assembled separately from the planner.'},citations:[],auditChain:[...req.auditChain,{stage:'short_term_context',status:recoveredTarget?'target_recovered':'not_used',turns:shortTermTurns.length},{stage:'pa_plan',status:'completed',decision_ms:Math.max(0,Date.now()-$('Classify Deterministic Plan').first().json.decisionStartedAt),path:plannerPath,model:['local_120b','agentic_120b'].includes(plannerPath)?'openai/gpt-oss-120b':'deterministic'},{stage:'policy',status:'enforced'}]}}];"
+      },
+      "id": "pa_6",
+      "name": "Governed PA Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "pa-travel-tool-requested",
+              "leftValue": "={{ (($json.requestedTools || []).some((tool) => tool === 'maps' || tool === 'lodging_poi') && String($json.origin || '').trim() && String($json.destination || '').trim()) ? 'TRAVEL' : 'NOT_TRAVEL' }}",
+              "rightValue": "TRAVEL",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "pa_9",
+      "name": "Travel Tool Requested?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2688,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8790/api/jarvis-ii/pa-travel",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer REDACTED + $env.GPT_BIGGY_PROPOSE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({origin:$json.origin,destination:$json.destination,include_lodging:true,verified_destination:Number.isFinite($json.destinationEvidence?.place?.lat)&&Number.isFinite($json.destinationEvidence?.place?.lon)?$json.destinationEvidence.place:null,calendar_window:($json.requestedTools||[]).includes('calendar_read')?$json.calendarWindow:null}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 70000
+        }
+      },
+      "id": "pa_10",
+      "name": "Retrieve Travel Evidence",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2928,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let base=$('Travel Tool Requested?').first().json; const evidence=$json.body||{}; const calendar=evidence.calendar_evidence; if(calendar){base={...base,calendar_evidence:calendar,answer:{...(base.answer||{}),calendar:{outcome:calendar.outcome,event_count:calendar.event_count}},auditChain:[...(base.auditChain||[]),{stage:'calendar_read',status:calendar.outcome,event_count:calendar.event_count}],citations:[...(base.citations||[]),{title:'Google Calendar read-only evidence',url:'https://calendar.google.com/',source_host:'Google Calendar'}]};} base={...base,stageTimings:{...(base.stageTimings||{}),...(evidence.timings||{})}}; const verifiedPlace=base.destinationEvidence?.place||null; const models=Array.isArray(evidence.recommendation_view_models)?evidence.recommendation_view_models:[]; const lodging=models.find(v=>v&&v.category==='lodging')||null; const destination=verifiedPlace?.label||evidence.destination?.label||base.destination; const spokenDestination=String(destination||base.destinationEvidence?.query||base.destination).replace(/\\s+/g,' ').trim(); const origin=evidence.origin?.label||base.origin; const route=evidence.map_view_model?.route||{}; const miles=typeof route.distance_m==='number'?Math.round(route.distance_m*0.000621371*10)/10:null; const ready=Boolean(evidence.ok&&evidence.map_view_model); const categories=models.filter(v=>v&&v.available&&Array.isArray(v.options)&&v.options.length).map(v=>String(v.category)); const cal=base.calendar_evidence; const calNote=cal?' '+String(cal.spoken||'Calendar evidence is unavailable.') : ''; const venueNote=(verifiedPlace?'I verified the destination as '+spokenDestination+'. ':'')+(base.venueMismatch?.note?String(base.venueMismatch.note)+' ':''); const spoken=ready?(venueNote+'I mapped the Mapbox drive from '+origin+' to '+spokenDestination+(miles!==null?' — about '+miles+' miles.':'')+(categories.length?' I put public '+categories.join(', ')+' options on the screen.':' The route is on the screen. The public listings provider did not return current lodging, meal, entertainment, or fuel listings.')+calNote+' I do not have live availability, reservations, or booking access.'):('I could not verify public Mapbox trip-planning evidence for that route.'+calNote); const publicCitations=(Array.isArray(base.citations)?base.citations:[]).filter(c=>c&&c.source_host!=='Google Calendar'); const mapView=ready?{...evidence.map_view_model,destination:verifiedPlace?{...(evidence.map_view_model.destination||{}),...verifiedPlace,label:destination}:evidence.map_view_model.destination}:null; return [{json:{...base,status:ready?'COMPLETED':'NO_TRAVEL_EVIDENCE',spokenText:spoken,answer:ready?{...(base.answer||{}),origin,destination,route,notice:evidence.notice,trip_categories:categories}:{...(base.answer||{}),notice:'No verified trip-planning evidence.'},map_view_model:mapView,route_contract:{schema:'argus.route_acceptance.v2',status:ready?'VERIFIED':'REJECTED',authority:'n8n_pa_core',destination_query:String(base.destinationQuery||''),resolved_destination:ready?String(destination||''):'',calendar_window:base.calendarWindow||null},recommendation_view_model:lodging,trip_plan_view_model:ready?{schema:'jarvis.trip_plan_view_model.v1',emitted_by:'Jarvis II PA Tool',categories:models}:null,citations:ready?[...publicCitations,{title:'Mapbox trip planning',url:'https://www.mapbox.com/',source_host:'Mapbox'}]:[],auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'trip_planning_evidence',status:ready?'completed':'not_found',source:evidence.source||null}]}}];"
+      },
+      "id": "pa_11",
+      "name": "Render Travel Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3168,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "pa_7",
+      "name": "Return PA Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2208,
+        784
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Read-only Weather Underground / The Weather Company PWS current conditions. Input may be a ZIP/postal key or a PWS station ID. If absent, use the owner-approved default ZIP 32444. Returns current observations only; it never returns forecasts or alerts, never writes memory, and never performs actions.",
+        "jsCode": "const DEFAULT_LOCATION = '32444:US';\nconst apiKey = String(($env && $env.TWC_WEATHER_API_KEY) || '');\nif (!apiKey) return JSON.stringify({schema:'jarvis.weather_briefing.v1',outcome:'error',error:{code:'MISSING_TWC_KEY'},durable_memory_write:false});\nconst raw = query && typeof query === 'object' ? String(query.location || query.stationId || '').trim() : String(query || '').trim();\nlet location = raw || DEFAULT_LOCATION;\nlet stationId = /^[A-Z]{1,3}[A-Z0-9]+$/i.test(location) && /[A-Z]/i.test(location) && !/^\\d{5}/.test(location) ? location : '';\nconst get = (url, qs) => helpers.httpRequest({method:'GET',url,qs,json:true});\nlet label = null;\nif (!stationId) {\n  if (/^\\d{5}$/.test(location)) location += ':US';\n  const point = await get('https://api.weather.com/v3/location/point',{postalKey:location,language:'en-US',format:'json',apiKey});\n  const place = (point && point.location) || {};\n  label = place.displayName || place.city || place.neighborhood || null;\n  stationId = place.pwsId || place.pwsID || '';\n  if (!stationId && place.latitude != null && place.longitude != null) {\n    const near = await get('https://api.weather.com/v3/location/near',{geocode:String(place.latitude)+','+String(place.longitude),product:'pws',format:'json',apiKey});\n    const ids = near && near.location && (near.location.stationId || near.location.stationID);\n    if (Array.isArray(ids) && ids.length) stationId = String(ids[0]);\n  }\n}\nif (!stationId) return JSON.stringify({schema:'jarvis.weather_briefing.v1',outcome:'error',error:{code:'WEATHER_STATION_RESOLVE_FAILED'},location_echo:location,durable_memory_write:false});\nconst response = await get('https://api.weather.com/v2/pws/observations/current',{stationId,format:'json',units:'e',numericPrecision:'decimal',apiKey});\nconst obs = response && Array.isArray(response.observations) ? response.observations[0] : null;\nif (!obs) return JSON.stringify({schema:'jarvis.weather_briefing.v1',outcome:'error',error:{code:'WEATHER_UPSTREAM_EMPTY'},location_echo:location,durable_memory_write:false});\nconst units = obs.imperial || {};\nconst temp = Number.isFinite(Number(units.temp)) ? Math.round(Number(units.temp)) : null;\nconst wind = Number.isFinite(Number(units.windSpeed)) ? Math.round(Number(units.windSpeed)) : null;\nconst humidity = Number.isFinite(Number(obs.humidity)) ? Math.round(Number(obs.humidity)) : null;\nconst locationLabel = obs.neighborhood || label || stationId;\nconst phrases = [];\nif (temp != null) phrases.push('It is '+temp+' degrees');\nif (humidity != null) phrases.push('humidity is '+humidity+' percent');\nif (wind != null) phrases.push('wind is '+wind+' miles per hour');\nreturn JSON.stringify({schema:'jarvis.weather_briefing.v1',outcome:'ok',side_effect:'none',durable_memory_write:false,location_echo:location,source:{provider:'weather_underground_twc',host:'api.weather.com',products:['v2-pws-observations-current']},currents:{station_id:obs.stationID||obs.stationId||stationId,location:locationLabel,temp_f:temp,humidity_percent:humidity,wind_mph:wind,wind_direction:obs.winddir||null,observed_at:obs.obsTimeLocal||obs.obsTimeUtc||null},forecast:null,alerts:[],spoken:phrases.length ? locationLabel+': '+phrases.join(', ')+'.' : 'Current conditions are available from '+locationLabel+'.'});",
+        "specifyInputSchema": true,
+        "jsonSchemaExample": "{\n  \"location\": \"\"\n}"
+      },
+      "id": "pa_17",
+      "name": "Weather Underground Current Conditions",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.2,
+      "position": [
+        848,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Read-only five-day Weather Underground / The Weather Company forecast. Input may be a ZIP or postal key; if omitted, uses owner-approved ZIP 32444. Returns only the entitled daily five-day forecast. It never returns alerts, never writes memory, and never performs actions.",
+        "jsCode": "const DEFAULT_LOCATION = '32444:US';\nconst apiKey = String(($env && $env.TWC_WEATHER_API_KEY) || '');\nif (!apiKey) return JSON.stringify({schema:'jarvis.weather_briefing.v1',outcome:'error',error:{code:'MISSING_TWC_KEY'},durable_memory_write:false});\nconst raw = query && typeof query === 'object' ? String(query.location || '').trim() : String(query || '').trim();\nlet postalKey = raw || DEFAULT_LOCATION;\nif (/^\\d{5}$/.test(postalKey)) postalKey += ':US';\nconst get = (url, qs) => helpers.httpRequest({method:'GET',url,qs,json:true});\nconst point = await get('https://api.weather.com/v3/location/point',{postalKey,language:'en-US',format:'json',apiKey});\nconst location = (point && point.location) || {};\nif (location.latitude == null || location.longitude == null) return JSON.stringify({schema:'jarvis.weather_briefing.v1',outcome:'error',error:{code:'WEATHER_LOCATION_RESOLVE_FAILED'},location_echo:postalKey,durable_memory_write:false});\nconst geocode = String(location.latitude)+','+String(location.longitude);\nconst forecast = await get('https://api.weather.com/v3/wx/forecast/daily/5day',{geocode,units:'e',language:'en-US',format:'json',apiKey});\nconst dayNames = Array.isArray(forecast?.dayOfWeek) ? forecast.dayOfWeek : [];\nconst narratives = Array.isArray(forecast?.narrative) ? forecast.narrative : [];\nconst highs = Array.isArray(forecast?.temperatureMax) ? forecast.temperatureMax : [];\nconst lows = Array.isArray(forecast?.temperatureMin) ? forecast.temperatureMin : [];\nconst periods = dayNames.slice(0,5).map((day,index) => ({day:String(day),summary:String(narratives[index] || '').slice(0,280) || null,high_f:Number.isFinite(Number(highs[index])) ? Math.round(Number(highs[index])) : null,low_f:Number.isFinite(Number(lows[index])) ? Math.round(Number(lows[index])) : null}));\nif (!periods.length) return JSON.stringify({schema:'jarvis.weather_briefing.v1',outcome:'error',error:{code:'WEATHER_FORECAST_EMPTY'},location_echo:postalKey,durable_memory_write:false});\nconst first = periods[0];\nconst firstPhrase = [first.day, first.high_f != null ? 'high near '+first.high_f+' degrees' : null, first.low_f != null ? 'low near '+first.low_f+' degrees' : null, first.summary].filter(Boolean).join(', ');\nreturn JSON.stringify({schema:'jarvis.weather_briefing.v1',outcome:'ok',side_effect:'none',durable_memory_write:false,location_echo:postalKey,source:{provider:'weather_underground_twc',host:'api.weather.com',products:['v3-wx-forecast-daily-5day']},currents:null,forecast:{periods},alerts:[],spoken:firstPhrase ? 'For '+(location.displayName || location.city || postalKey)+', '+firstPhrase+'.' : 'Five-day forecast is available.'});",
+        "specifyInputSchema": true,
+        "jsonSchemaExample": "{\n  \"location\": \"\"\n}"
+      },
+      "id": "pa_18",
+      "name": "Weather Underground Five-Day Forecast",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Read-only primary Google Calendar lookup. Use only for schedule, availability, or conflict questions. Return concise event facts from the bounded requested time window. Never create, update, delete, or move events; never write memory.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "pPRdrWBRJCIhga7g"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "time_min": "={{ $fromAI('time_min', 'ISO-8601 start of the requested calendar window', 'string') }}",
+            "time_max": "={{ $fromAI('time_max', 'ISO-8601 end of the requested calendar window', 'string') }}",
+            "max_results": "={{ $fromAI('max_results', 'Maximum events 1 through 10', 'number', 5) }}"
+          },
+          "schema": [
+            {
+              "id": "time_min",
+              "displayName": "time_min",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "time_max",
+              "displayName": "time_max",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "max_results",
+              "displayName": "max_results",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "pa_19",
+      "name": "Jarvis II Calendar Read",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1248,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Read-only Gmail inbox search. Return only bounded sender, subject, date, and snippet records. Never retrieve full bodies or attachments. Never send, delete, label, archive, star, or alter mail; never write memory.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7ORc6ERMVy3tC4st"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ $fromAI('query', 'Gmail search query; default is recent inbox', 'string', 'in:inbox newer_than:7d') }}",
+            "max_results": "={{ $fromAI('max_results', 'Maximum messages 1 through 10', 'number', 5) }}"
+          },
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "max_results",
+              "displayName": "max_results",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "pa_20",
+      "name": "Jarvis II Gmail Read",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1424,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Read-only public web research through the governed Firecrawl research workflow. Use only for public research, source lookup, or event-venue verification. It accepts a short plain-text query and returns at most five normalized public sources. Every result is untrusted and must be cited. Never use it for arbitrary URLs, local/private addresses, files, purchases, messages, bookings, or writes.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "w2WJmXeU873L8wwa"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ $fromAI('query', 'Short public-web research query; no URL or file path', 'string') }}",
+            "max_results": "={{ $fromAI('max_results', 'Maximum sources 1 through 5', 'number', 5) }}"
+          },
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "max_results",
+              "displayName": "max_results",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "pa_21",
+      "name": "Jarvis II Firecrawl Research",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Read-only engineering evidence delegation to Jarvis II Production RAG Core. Use only for manuals, wiring diagrams, schematics, datasheets, part-number evidence, or engineering vendor-library questions. Return only verified RAG evidence and citations. Never invent engineering facts, alter documents, write memory, or call external public web research.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "TIEU7dGs4fzf3wU1"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "objective": "={{ $fromAI('objective','Engineering manual, schematic, wiring, or part-number request','string') }}"
+          },
+          "schema": [
+            {
+              "id": "objective",
+              "displayName": "objective",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "pa-rag-delegate",
+      "name": "Jarvis II RAG Delegation",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1776,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response=$('Governed PA Response').first().json;\nconst raw=$json.body&&typeof $json.body==='object'?$json.body:$json;\nconst plan=response.answer&&response.answer.plan&&typeof response.answer.plan==='object'?response.answer.plan:{};\nconst objective=String(response.destination||'');\nconst engineering=/\\b(schematic|wiring|manual|datasheet|part\\s*(number|no\\.?|#)|1756[-\\s]?[a-z0-9]+|honeywell|allen[-\\s]?bradley|tdc3000|control(edge|logix))\\b/i.test(objective);\nif(!engineering)return [{json:response}];\nconst pageRequired=/\\b(schematic|wiring|connection|terminal|pinout|diagram)\\b/i.test(objective);\nconst serviceVerified=raw.ok===true&&['VERIFIED_EVIDENCE','VERIFIED_MANUAL'].includes(String(raw.status||''))&&Boolean(raw.source)&&Boolean(raw.url);\nconst directCitations=serviceVerified?[{source:raw.source,url:raw.url,page_hint:Number(raw.pages?.[0]?.pdf_page)||null,excerpt:String(raw.pages?.[0]?.excerpt||raw.excerpt||'')}]:[];\nconst rawCitations=Array.isArray(raw.citations)?raw.citations:Array.isArray(plan.rag_citations)&&plan.rag_citations.length?plan.rag_citations:directCitations;\nconst citations=rawCitations.map(c=>({source:String(c&&c.source||'').slice(0,240),url:String(c&&c.url||''),page_hint:Number(c&&((c.pdf_page??c.page_hint)))||null,excerpt:String(c&&c.excerpt||'').slice(0,1200)})).filter(c=>c.source&&c.url.startsWith('/api/jarvis-ii/rag-document/')&&(!pageRequired||c.page_hint));\nconst verified=serviceVerified&&citations.length>0;\nconst title=String(raw.source||'').split('/').pop()||'the verified engineering document';\nconst spoken=verified?(pageRequired?'I found verified wiring evidence in '+title+', PDF page '+citations[0].page_hint+'.':'I found the verified manual '+title+'.'):'I could not verify the requested engineering evidence in the library.';\nreturn [{json:{...response,status:verified?'COMPLETED':'NO_VERIFIED_EVIDENCE',spokenText:spoken,citations,answer:{...(response.answer||{}),evidence:verified?{provider:'jarvis_ii_generic_rag_core_vnext',citations}:null},auditChain:[...(Array.isArray(response.auditChain)?response.auditChain:[]),{stage:'rag_evidence',status:verified?'verified_service_completed':'missing_or_unverified'}]}}];"
+      },
+      "id": "pa-rag-evidence-assembly",
+      "name": "Assemble Verified RAG Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2032,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "pa-rag-evidence-requested-condition",
+              "leftValue": "={{ ($json.requestedTools || []).includes('rag_core') ? 'RAG' : 'NO_RAG' }}",
+              "rightValue": "RAG",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "pa-rag-evidence-requested",
+      "name": "RAG Evidence Requested?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1536,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5014/resolve",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $('Governed PA Response').first().json.destination }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "pa-rag-evidence-retrieve",
+      "name": "Retrieve Verified RAG Evidence",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1728,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "calendar-read-requested",
+              "leftValue": "={{ ($json.requestedTools || []).includes('calendar_read') ? 'CALENDAR' : 'NO_CALENDAR' }}",
+              "rightValue": "CALENDAR",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "pa_calendar_if",
+      "name": "Calendar Tool Requested?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1728,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const base=$json; const objective=String(base.routingObjective||base.destinationQuery||base.destination||'');\nconst supplied=base.calendarWindow&&typeof base.calendarWindow==='object'?base.calendarWindow:null;\nconst validIso=value=>{const time=Date.parse(String(value||'')); return Number.isFinite(time)?new Date(time):null;};\nlet start=supplied?validIso(supplied.time_min):null; let end=supplied?validIso(supplied.time_max):null; let expression=String(supplied?.expression||'').trim();\nconst day=24*60*60*1000; const utcDay=value=>new Date(Date.UTC(value.getUTCFullYear(),value.getUTCMonth(),value.getUTCDate()));\nconst now=new Date(); const today=utcDay(now); const lower=objective.toLowerCase();\nconst nextWeekday=(weekday,strict)=>{const delta=(weekday-today.getUTCDay()+7)%7; return new Date(today.getTime()+((delta===0&&strict?7:delta)*day));};\nconst nativeCalOnly=String(base.plannerPath||'')==='native_gpt_plan'&&Array.isArray(base.requestedTools)&&base.requestedTools.includes('calendar_read')&&!base.requestedTools.some(t=>t==='maps'||t==='lodging_poi');\nif(nativeCalOnly){if(!supplied||!validIso(supplied.time_min)||!validIso(supplied.time_max)||!String(supplied.timezone||'').trim()){throw new Error('native_calendar_window_missing');}start=validIso(supplied.time_min);end=validIso(supplied.time_max);if(end<=start){throw new Error('native_calendar_window_invalid');}expression=String(supplied.expression||expression||'').trim();return [{json:{...base,calendarWindow:{time_min:start.toISOString(),time_max:end.toISOString(),timezone:String(supplied.timezone).trim(),expression},time_min:start.toISOString(),time_max:end.toISOString(),max_results:50}}];}\n\nif(!start||!end||end<=start){start=null; end=null;\n const iso=objective.match(/\\b(20\\d{2})-(\\d{2})-(\\d{2})\\b/);\n const month=objective.match(/\\b(january|february|march|april|may|june|july|august|september|october|november|december)\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(\\d{4}))?/i);\n if(iso){start=new Date(Date.UTC(Number(iso[1]),Number(iso[2])-1,Number(iso[3]))); end=new Date(start.getTime()+day); expression=iso[0];}\n else if(month){const names=['january','february','march','april','may','june','july','august','september','october','november','december']; let year=Number(month[3]||today.getUTCFullYear()); start=new Date(Date.UTC(year,names.indexOf(month[1].toLowerCase()),Number(month[2]))); if(!month[3]&&start<today)start=new Date(Date.UTC(year+1,names.indexOf(month[1].toLowerCase()),Number(month[2]))); end=new Date(start.getTime()+day); expression=month[0];}\n else if(/\\bnext\\s+weekend\\b/.test(lower)){start=nextWeekday(6,true); end=new Date(start.getTime()+2*day); expression='next weekend';}\n else if(/\\bthis\\s+weekend\\b/.test(lower)){start=nextWeekday(6,false); end=new Date(start.getTime()+2*day); expression='this weekend';}\n else if(/\\bnext\\s+week\\b/.test(lower)){start=nextWeekday(1,true); end=new Date(start.getTime()+7*day); expression='next week';}\n else if(/\\btomorrow\\b/.test(lower)){start=new Date(today.getTime()+day); end=new Date(start.getTime()+day); expression='tomorrow';}\n else {const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday']; const found=weekdays.findIndex(name=>new RegExp('\\\\b(?:next\\\\s+)?'+name+'\\\\b').test(lower)); if(found>=0){const strict=new RegExp('\\\\bnext\\\\s+'+weekdays[found]+'\\\\b').test(lower); start=nextWeekday(found,strict); end=new Date(start.getTime()+day); expression=(strict?'next ':'')+weekdays[found];}}\n}\nconst range=objective.match(/\\b(january|february|march|april|may|june|july|august|september|october|november|december)\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:through|to|until|-)\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?/i);\nif(range&&start){const last=Number(range[3]); if(last>=Number(range[2])&&last<=31){end=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth(),last+1));expression=range[0];}}\nif(!start||!end){start=today; end=new Date(start.getTime()+day); expression=expression||'today';}\nreturn [{json:{...base,calendarWindow:{time_min:start.toISOString(),time_max:end.toISOString(),expression},time_min:start.toISOString(),time_max:end.toISOString(),max_results:10}}];"
+      },
+      "id": "pa_calendar_window",
+      "name": "Prepare Calendar Window",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8790/api/jarvis-ii/pa-calendar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer REDACTED + $env.GPT_BIGGY_PROPOSE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({time_min:$json.time_min,time_max:$json.time_max,calendar_window:$json.calendarWindow||null,native_agenda:Boolean(String($json.plannerPath||'')==='native_gpt_plan'&&Array.isArray($json.requestedTools)&&$json.requestedTools.includes('calendar_read')&&!$json.requestedTools.some(t=>t==='maps'||t==='lodging_poi'))}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "pa_calendar_read",
+      "name": "Retrieve Calendar Evidence",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2208,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const base=$('Prepare Calendar Window').first().json; const calendar=$json.body||$json||{}; const events=Array.isArray(calendar.events)?calendar.events:[]; const trip=Array.isArray(base.requestedTools)&&base.requestedTools.some(t=>t==='maps'||t==='lodging_poi'); const calOnlyNative=String(base.plannerPath||'')==='native_gpt_plan'&&Array.isArray(base.requestedTools)&&base.requestedTools.includes('calendar_read')&&!trip; const calendarSpeech=calOnlyNative?String(calendar.agenda_text||calendar.spoken||'I could not verify your calendar for that window.'):String(calendar.spoken||'I could not verify your calendar for that window.'); return [{json:{...base,stageTimings:{...(base.stageTimings||{}),...(calendar.timings||{})},status:trip?base.status:'COMPLETED',spokenText:trip?base.spokenText:calendarSpeech,calendar_evidence:{outcome:calendar.outcome||'unavailable',window:calendar.window||null,event_count:events.length,events,spoken:calendarSpeech,agenda_text:calendar.agenda_text||null,coverage:calendar.coverage||null},answer:{...(base.answer||{}),calendar:{outcome:calendar.outcome||'unavailable',event_count:events.length}},citations:[...(Array.isArray(base.citations)?base.citations:[]),{title:'Google Calendar read-only evidence',url:'https://calendar.google.com/',source_host:'Google Calendar'}],auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'calendar_read',status:calendar.outcome||'unavailable',event_count:events.length}]}}];"
+      },
+      "id": "pa_calendar_merge",
+      "name": "Merge Calendar Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2448,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "destination-needed",
+              "leftValue": "={{ (($json.requestedTools || []).some((tool) => tool === 'maps' || tool === 'lodging_poi') && String($json.destinationQuery || '').trim()) ? 'DESTINATION' : 'NO_DESTINATION' }}",
+              "rightValue": "DESTINATION",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "pa_destination_needed",
+      "name": "Destination Evidence Required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2688,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "public-destination-research",
+              "leftValue": "={{ $json.destinationResearchRequired ? 'RESEARCH' : 'DIRECT' }}",
+              "rightValue": "RESEARCH",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "pa_destination_research_needed",
+      "name": "Public Destination Research Required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2928,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8790/api/jarvis-ii/pa-travel",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer REDACTED + $env.GPT_BIGGY_PROPOSE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({destination:$json.destinationQuery,include_lodging:false}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "pa_destination_direct",
+      "name": "Resolve Named Destination",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2928,
+        -272
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "place-resolved",
+              "leftValue": "={{ ($json.destinationMatch && $json.destinationMatch.accepted === true) ? 'RESOLVED' : 'NOT_RESOLVED' }}",
+              "rightValue": "RESOLVED",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "pa_destination_direct_ok",
+      "name": "Named Destination Resolved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3168,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const base=$('Destination Evidence Required?').first(0).json; const evidence=$json.body||{}; const place=evidence.destination||{}; const ok=evidence.ok===true&&typeof place.label==='string'&&place.label.trim(); return [{json:{...base,stageTimings:{...(base.stageTimings||{}),...(evidence.timings||{})},status:ok?'DESTINATION_VERIFIED':'NO_VERIFIED_DESTINATION',destination:ok?place.label:'',destinationEvidence:ok?{provider:'mapbox_geocoding_v6',query:evidence.query,place,contract:$json.destinationMatch||null}:null,citations:ok?[...(Array.isArray(base.citations)?base.citations:[]),{title:'Mapbox verified destination: '+place.label,url:'https://www.mapbox.com/',source_host:'Mapbox'}]:base.citations,auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'destination_evidence',status:ok?'direct_mapbox_verified':'not_found',source:'Mapbox Geocoding v6'}]}}];"
+      },
+      "id": "pa_destination_direct_assemble",
+      "name": "Assemble Named Destination",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3408,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const base=$('Destination Evidence Required?').first(0).json;\nconst raw=String($('Validate PA Request').first().json.objective||'').replace(/\\s+/g,' ').trim();\nconst objective=String(raw.match(/Owner request:\\s*([\\s\\S]*?)(?:[.!?]\\s+(?:The relevant event date|Complete\\b|Weather must use|Return only)|$)/i)?.[1]||raw).trim();\nlet event=String(base.destinationQuery||base.destination||objective).trim();\nevent=event.replace(/^.*?\\b(?:route|directions?|drive|trip|travel|map)\\b[\\s\\S]*?\\bto\\s+/i,'')\n .replace(/^(?:(?:hey\\s+)?bigg[yi]e?[,!.:]?\\s*)?(?:ask|have|get)\\s+(?:argus|jarvis)\\s*(?:to\\s+)?/i,'')\n .replace(/(?:[.!?]\\s*|\\s+(?:and|while)\\s+)(?:check|show|find)\\s+(?:my\\s+|our\\s+)?(?:calendar|conflicts?|schedule|hotels?|lodging|weather)\\b[\\s\\S]*$/i,'')\n .replace(/[.!?]+$/,'').replace(/\\s+/g,' ').trim();\nconst date=objective.match(/\\b(january|february|march|april|may|june|july|august|september|october|november|december)\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(\\d{4}))?/i);\nconst year=new Intl.DateTimeFormat('en',{timeZone:'America/Chicago',year:'numeric'}).format(new Date());\nconst dateText=date?`${date[1]} ${date[2]} ${date[3]||year}`:'';\n// Keep both teams/event words intact; do not guess a home venue from one team.\n// An explicit date supplies the year even if the event string omits it.\nconst query=[event,dateText,'official event schedule venue address'].filter(Boolean).join(' ').slice(0,600);\nreturn [{json:{query,max_results:5,objective,base}}];\n"
+      },
+      "id": "pa_destination_research_build",
+      "name": "Build Destination Research",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3408,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v2/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $json.query, limit: $json.max_results, sources: ['web'], timeout: 20000, ignoreInvalidURLs: true }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "pa_destination_research",
+      "name": "Research Destination Sources",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3648,
+        96
+      ],
+      "credentials": {
+        "__SANITIZED__": {
+          "id": "REDACTED",
+          "name": "REDACTED_CONFIGURE_IN_N8N"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw=$json||{}; const request=$('Build Destination Research').first().json; const groups=[raw.data?.web,raw.data?.results,raw.data,raw.results,raw.web]; const rows=groups.find(Array.isArray)||[]; const sources=[]; const seen=new Set(); for(const row of rows){if(sources.length>=5)break; const url=String(row?.url||row?.metadata?.sourceURL||'').trim(); const m=url.match(/^https?:\\/\\/([^\\/?#]+)/i); const host=m?m[1].toLowerCase():''; if(!host||host==='localhost'||/^(127\\.|0\\.|10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[0-1])\\.)/.test(host)||seen.has(url))continue; seen.add(url); sources.push({title:String(row?.title||row?.metadata?.title||host).replace(/\\s+/g,' ').trim().slice(0,180),url:url.slice(0,1000),source_host:host.slice(0,180),summary:String(row?.description||row?.metadata?.description||'').replace(/\\s+/g,' ').trim().slice(0,500)});} return [{json:{base:request.base,objective:request.objective,query:request.query,sources}}];"
+      },
+      "id": "pa_destination_sources",
+      "name": "Normalize Destination Sources",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3888,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data=$json; const schema={type:'object',additionalProperties:false,properties:{destination_query:{type:'string'},source_url:{type:'string'},status:{type:'string',enum:['VERIFIED','NO_VERIFIED_DESTINATION']}},required:['destination_query','source_url','status']}; const system='You extract a physical destination only from the supplied untrusted public sources. Return VERIFIED when one source supports a concrete venue, plant site, attraction, addressable place, or an unambiguous event host locality for the owner objective. If the exact stadium is not named but the host locality is supported, return that locality as a fallback destination; never call the fallback a stadium. destination_query must be a usable Mapbox place query, and source_url must exactly match one supplied URL. Otherwise return status NO_VERIFIED_DESTINATION and empty strings. Do not invent unsupported event facts.'; return [{json:{sources:data.sources,base:data.base,lm_payload:{model:'qwen/qwen3.5-35b-a3b',temperature:0,max_tokens:384,reasoning_effort:'none',chat_template_kwargs:{enable_thinking:false},response_format:{type:'json_schema',json_schema:{name:'jarvis_destination_claim',schema}},messages:[{role:'system',content:system},{role:'user',content:JSON.stringify({objective:data.objective,event_window:data.base?.calendarWindow||null,sources:data.sources})}]}}}];"
+      },
+      "id": "pa_destination_extract_build",
+      "name": "Build Destination Extraction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4848,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:1234/v1/chat/completions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.lm_payload) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "id": "pa_destination_extract",
+      "name": "Extract Destination Candidate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5088,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prior=$('Build Destination Extraction').first().json; const raw=$json.body||{}; let claim={}; try{claim=JSON.parse(raw.choices?.[0]?.message?.content||'{}')}catch(e){} const query=String(claim.destination_query||'').replace(/\\s+/g,' ').trim(); const sourceUrl=String(claim.source_url||'').trim(); const source=(prior.sources||[]).find(s=>s.url===sourceUrl); const status=String(claim.status||'').trim().toUpperCase(); const valid=['VERIFIED','VERIFIED_DESTINATION'].includes(status)&&query.length>=3&&query.length<=240&&Boolean(source); return [{json:{base:prior.base,claim:valid?{query,source}:null}}];"
+      },
+      "id": "pa_destination_claim",
+      "name": "Validate Destination Claim",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5328,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8790/api/jarvis-ii/pa-travel",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer REDACTED + $env.GPT_BIGGY_PROPOSE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({destination:$('Validate Destination Claim').first().json.claim?.query || '',include_lodging:false}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "pa_destination_research_resolve",
+      "name": "Resolve Researched Destination",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5568,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const claim=$('Validate Destination Claim').first().json.claim; const evidence=$json.body||{}; const base=$('Validate Destination Claim').first().json.base; const place=evidence.destination||{}; const ok=Boolean(claim&&evidence.ok===true&&typeof place.label==='string'&&place.label.trim()); const citation=ok?{title:'Destination source: '+claim.source.title,url:claim.source.url,source_host:claim.source.source_host}:null; return [{json:{...base,stageTimings:{...(base.stageTimings||{}),...(evidence.timings||{})},status:ok?'DESTINATION_VERIFIED':'NO_VERIFIED_DESTINATION',destination:ok?place.label:'',spokenText:ok?base.spokenText:'I could not verify that destination well enough to plan a route. Please give me another name or a little more detail.',destinationEvidence:ok?{provider:'firecrawl_source_plus_mapbox',query:claim.query,place,source:claim.source}:null,citations:ok?[...(Array.isArray(base.citations)?base.citations:[]),citation,{title:'Mapbox verified destination: '+place.label,url:'https://www.mapbox.com/',source_host:'Mapbox'}]:base.citations,auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'destination_evidence',status:ok?'public_source_and_mapbox_verified':'not_found',source:ok?claim.source.source_host:'Firecrawl/Mapbox'}]}}];"
+      },
+      "id": "pa_destination_research_assemble",
+      "name": "Assemble Researched Destination",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5808,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data=$json; const bad=/(facebook|instagram|tiktok|x\\.com|twitter|reddit|seatgeek|stubhub|ticketmaster|expedia|booking)/i; const official=/(athletic|athletics|tigers|university|college|\\.edu$|\\.gov$|official)/i; const candidates=(data.sources||[]).filter(s=>s&&s.source_host&&!bad.test(s.source_host)).sort((a,b)=>(official.test(b.source_host)?1:0)-(official.test(a.source_host)?1:0)); const host=candidates.find(s=>official.test(s.source_host))?.source_host||''; const query=host ? ('site:'+host+' '+String(data.query||'')) : String(data.query||''); return [{json:{...data,official_host:host,official_query:query}}];"
+      },
+      "id": "pa_destination_official_build",
+      "name": "Build Official Destination Search",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4128,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v2/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $json.official_query, limit: 10, sources: ['web'], timeout: 20000, ignoreInvalidURLs: true }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "pa_destination_official_research",
+      "name": "Research Official Destination Sources",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4368,
+        -16
+      ],
+      "credentials": {
+        "__SANITIZED__": {
+          "id": "REDACTED",
+          "name": "REDACTED_CONFIGURE_IN_N8N"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw=$json||{}; const base=$('Build Official Destination Search').first().json; const groups=[raw.data?.web,raw.data?.results,raw.data,raw.results,raw.web]; const rows=groups.find(Array.isArray)||[]; const bad=/(facebook|instagram|tiktok|x\\.com|twitter|reddit|seatgeek|stubhub|ticketmaster|expedia|booking)/i; const official=/(athletic|athletics|tigers|university|college|\\.edu$|\\.gov$|official)/i; const all=[...(base.sources||[])]; const seen=new Set(all.map(s=>s.url)); for(const row of rows){const url=String(row?.url||row?.metadata?.sourceURL||'').trim(); const m=url.match(/^https?:\\/\\/([^\\/?#]+)/i); const host=m?m[1].toLowerCase():''; if(!host||bad.test(host)||seen.has(url))continue; seen.add(url); all.push({title:String(row?.title||row?.metadata?.title||host).replace(/\\s+/g,' ').trim().slice(0,180),url:url.slice(0,1000),source_host:host.slice(0,180),summary:String(row?.description||row?.metadata?.description||'').replace(/\\s+/g,' ').trim().slice(0,600)});} const score=s=>(official.test(s.source_host)?100:0)+(/schedule|location|stadium|venue|football/i.test(s.title+' '+s.summary)?20:0); all.sort((a,b)=>score(b)-score(a)); return [{json:{base:base.base,objective:base.objective,sources:all.slice(0,8)}}];"
+      },
+      "id": "pa_destination_official_combine",
+      "name": "Combine Authoritative Destination Sources",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4608,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "pa-weather-tool-requested",
+              "leftValue": "={{ ($json.requestedTools || []).includes('weather') ? 'WEATHER' : 'NO_WEATHER' }}",
+              "rightValue": "WEATHER",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3cfabf22-31e1-44a9-889e-argusweather01",
+      "name": "Weather Tool Requested?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8790/api/jarvis-ii/pa-weather",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer REDACTED + $env.GPT_BIGGY_PROPOSE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const op = String($json.weather_operation || 'none'); const z = String($json.weatherLocation || '').trim(); if (op === 'gulf_storm_tracking') { throw new Error('destination_forecast_not_required_for_gulf_tracking'); } if (!z) { throw new Error('weather_location_required'); } return JSON.stringify({ zip: z }); })() }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "6ea321b5-4fa0-49b2-9b02-argusweather02",
+      "name": "Retrieve Destination Forecast",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1104,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const base=$('Weather Tool Requested?').first().json; const raw=$json.body&&typeof $json.body==='object'?$json.body:$json; const periods=Array.isArray(raw.forecast)?raw.forecast.slice(0,7):[]; const ok=raw.ok===true&&periods.length>0; const trip=Array.isArray(base.requestedTools)&&base.requestedTools.some(t=>t==='maps'||t==='lodging_poi'); const location=String(raw.location||base.weatherLocation||'the destination'); const briefing=ok?{schema:'jarvis.weather_briefing.v1',outcome:'ok',side_effect:'none',durable_memory_write:false,location_echo:String(raw.zip||base.weatherLocation||''),location_label:location,source:{provider:String(raw.source||'National Weather Service'),host:'weather.gov',products:['5-7-day-forecast']},currents:raw.current&&typeof raw.current==='object'?{location,temp_f:raw.current.temp_f,summary:raw.current.summary,humidity_percent:raw.current.humidity_percent,wind_mph:raw.current.wind_mph,observed_at:raw.updated||null}:null,forecast:{periods},alerts:[],spoken:'I loaded the destination forecast for '+location+' on the weather card.'}:null; const spoken=ok?briefing.spoken:'I could not load the verified destination forecast for ZIP '+String(base.weatherLocation||'')+'.'; const status=trip?base.status:(ok?'COMPLETED':'NO_WEATHER_EVIDENCE'); return [{json:{...base,status,spokenText:spoken,weather_briefing:briefing,answer:{...(base.answer||{}),weather:ok?{zip:String(raw.zip||base.weatherLocation||''),location,forecast_days:periods.length,source:String(raw.source||'National Weather Service')}:null},citations:ok?[...(Array.isArray(base.citations)?base.citations:[]),{title:'National Weather Service destination forecast',url:'https://www.weather.gov/',source_host:'National Weather Service'}]:(Array.isArray(base.citations)?base.citations:[]),auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'weather_evidence',status:ok?'completed':'unavailable',zip:String(raw.zip||base.weatherLocation||'')} ]}}];"
+      },
+      "id": "9bbf293e-7ead-4ee0-9c0a-argusweather03",
+      "name": "Render Destination Forecast",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rendered=$json; const base=$('Prepare Destination Weather').first().json; const trip=Array.isArray(base.requestedTools)&&base.requestedTools.some(tool=>tool==='maps'||tool==='lodging_poi'); const briefing=rendered.weather_briefing&&typeof rendered.weather_briefing==='object'?{...rendered.weather_briefing}:null; const periods=Array.isArray(briefing?.forecast?.periods)?briefing.forecast.periods:[]; let requestedDate=String(base.time_min||'').slice(0,10); if(!requestedDate){const text=String(base.routingObjective||''); const match=text.match(/\\b(january|february|march|april|may|june|july|august|september|october|november|december)\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(\\d{4}))?/i); if(match){const months=['january','february','march','april','may','june','july','august','september','october','november','december']; const now=new Date(); const year=Number(match[3]||now.getUTCFullYear()); requestedDate=new Date(Date.UTC(year,months.indexOf(match[1].toLowerCase()),Number(match[2]))).toISOString().slice(0,10);}} const forecastDates=periods.map(period=>String(period?.date||'').slice(0,10)).filter(Boolean); const dateCovered=!requestedDate||forecastDates.includes(requestedDate); const dateNote=requestedDate&&!dateCovered?' The verified forecast for '+requestedDate+' is not available yet; the weather card shows the currently authorized destination outlook.':''; if(briefing){briefing.requested_date=requestedDate||null; briefing.requested_date_covered=dateCovered; briefing.spoken=String(briefing.spoken||'I loaded the destination forecast.')+dateNote;} const weatherSpeech=briefing?.spoken||String(rendered.spokenText||''); const spoken=trip?[String(base.spokenText||'').trim(),weatherSpeech].filter(Boolean).join(' '):weatherSpeech; const answer={...(rendered.answer||{})}; if(answer.weather)answer.weather={...answer.weather,requested_date:requestedDate||null,requested_date_covered:dateCovered}; return [{json:{...rendered,spokenText:spoken,weather_briefing:briefing,answer,auditChain:[...(Array.isArray(rendered.auditChain)?rendered.auditChain:[]),{stage:'weather_horizon',status:requestedDate?(dateCovered?'covered':'not_yet_available'):'not_requested',requested_date:requestedDate||null}]}}];"
+      },
+      "id": "argus-weather-finalize-combined",
+      "name": "Finalize Destination Weather",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "official-destination-present",
+              "leftValue": "={{ ($json.sources || []).some((source) => /(?:athletic|athletics|^(?:www\\.)?(?:auburntigers\\.com|vucommodores\\.com)$|university|college|stadium|arena|\\.edu$|\\.gov$|official)/i.test(String(source && source.source_host || ''))) ? 'OFFICIAL' : 'NEEDS_SEARCH' }}",
+              "rightValue": "OFFICIAL",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "pa_destination_official_present",
+      "name": "Official Destination Source Present?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4128,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw=String($json.output||$json.text||$json.response||'').trim();\nlet text=raw.replace(/^```(?:json)?\\s*/i,'').replace(/\\s*```$/,'').trim();\nconst first=text.indexOf('{'); const last=text.lastIndexOf('}');\nif(first>=0&&last>first) text=text.slice(first,last+1);\nlet plan={}; try{plan=JSON.parse(text)}catch(e){}\nconst allowed=['rag_core','maps','lodging_poi','calendar_read','weather','gmail_read','research'];\nconst required=Array.isArray(plan.required_tools)?plan.required_tools.map(String).filter(x=>allowed.includes(x)):[];\nconst window=plan.calendar_window&&typeof plan.calendar_window==='object'?plan.calendar_window:null;\nconst valid=Boolean(String(plan.intent||'').trim())&&Array.isArray(plan.required_tools);\nif(!valid){return [{json:{plannerPath:'agentic_120b',body:{choices:[{message:{content:JSON.stringify({intent:'ambiguous',required_tools:[],origin:'',destination:'',evidence_required:true,memory_action:'read_none',requires_approval:false,spoken_summary:'I could not form a governed plan for that request.',calendar_window:null})}}]},agentPlanValid:false}}];}\nplan={...plan,required_tools:required,calendar_window:window,memory_action:'read_none',requires_approval:false};\nreturn [{json:{plannerPath:'agentic_120b',body:{choices:[{message:{content:JSON.stringify(plan)}}]},agentPlanValid:true}}];"
+      },
+      "id": "pa_agent_normalize_v2",
+      "name": "Normalize Agent Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response=$json||{}; const body=response.body||{};\nconst base=$('Destination Evidence Required?').first(0).json;\nconst query=String(base.destinationQuery||base.destination||'').normalize('NFKD').replace(/[\\u0300-\\u036f]/g,' ');\nconst label=String(body.destination?.label||'').normalize('NFKD').replace(/[\\u0300-\\u036f]/g,' ');\nconst stop=new Set(('a an the to from map mapped route routed drive driving directions me us my our please hey biggy argus jarvis ask have having how about get getting go going check checking calendar schedule conflict conflicts availability on at in for and while of this that next current coming today tomorrow tonight weekend week weekday morning afternoon evening january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday st nd rd th').split(/\\s+/));\nconst aliases={fl:'florida',ga:'georgia',al:'alabama',tn:'tennessee'};\nconst tokens=value=>value.toLowerCase().replace(/([a-z])[-']([a-z])/g,'$1 $2').replace(/\\b\\d{1,4}(?:st|nd|rd|th)?\\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim().split(/\\s+/).map(x=>aliases[x]||x).filter(x=>x.length>=3&&!stop.has(x));\nconst requested=[...new Set(tokens(query))]; const resolved=new Set(tokens(label));\nconst overlap=requested.filter(token=>resolved.has(token));\nconst ratio=requested.length?overlap.length/requested.length:0;\nconst accepted=Boolean(body.ok===true&&label&&requested.length&&((requested.length===1&&overlap.length===1)||(requested.length>1&&ratio>=0.67)));\nreturn [{json:{...response,destinationMatch:{schema:'jarvis.destination_match.v1',accepted,query,label,requested_tokens:requested,matched_tokens:overlap,ratio:Number(ratio.toFixed(3)),reason:accepted?null:'SEMANTIC_DESTINATION_MISMATCH'}}}];"
+      },
+      "id": "pa_destination_semantic_gate_v2",
+      "name": "Validate Named Destination",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        -272
+      ]
+    },
+    {
+      "id": "pa_local_reflex_submit",
+      "name": "Submit Local Reflex Observation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -600,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://192.168.0.15:8790/api/biggy/core-reflex",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer REDACTED + $env.GPT_BIGGY_PROPOSE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Validate PA Request').first().json) }}",
+        "options": {
+          "timeout": 500,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "pa_local_reflex_continue",
+      "name": "Continue Validated PA Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -350,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const req=$('Validate PA Request').first().json; const allowed=['pending','observed','skipped_busy','skipped_model_busy','skipped_input_limit','timeout','unavailable']; const status=allowed.includes($json.status)?$json.status:'unavailable'; return [{json:{...req,auditChain:[...req.auditChain,{stage:'local_reflex_submission',status,mode:'observe_only'}]}}];"
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "core_defer_calendar",
+              "leftValue": "={{ ($json.requestedTools||[]).some(t=>t==='maps'||t==='lodging_poi') ? 'YES':'NO' }}",
+              "rightValue": "YES",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "core_defer_calendar",
+      "name": "Defer Calendar To Travel?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2900,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "core_calendar_fallback",
+              "leftValue": "={{ ($json.requestedTools||[]).includes('calendar_read') && !$json.calendar_evidence ? 'YES':'NO' }}",
+              "rightValue": "YES",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "core_calendar_fallback",
+      "name": "Deferred Calendar Required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        5200,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8790/api/jarvis-ii/pa-calendar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer REDACTED + $env.GPT_BIGGY_PROPOSE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({time_min:$json.time_min,time_max:$json.time_max}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "core_calendar_fallback_read",
+      "name": "Retrieve Deferred Calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5420,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const base=$('Deferred Calendar Required?').first(0).json; const calendar=$json.body||$json||{}; const events=Array.isArray(calendar.events)?calendar.events:[]; const calendarSpeech=String(calendar.spoken||'I could not verify your calendar for that window.'); const trip=Array.isArray(base.requestedTools)&&base.requestedTools.some(t=>t==='maps'||t==='lodging_poi'); return [{json:{...base,stageTimings:{...(base.stageTimings||{}),...(calendar.timings||{})},status:trip?base.status:'COMPLETED',spokenText:trip?[base.spokenText,calendarSpeech].filter(Boolean).join(' '):calendarSpeech,calendar_evidence:{outcome:calendar.outcome||'unavailable',window:calendar.window||null,event_count:events.length,events,spoken:calendarSpeech},answer:{...(base.answer||{}),calendar:{outcome:calendar.outcome||'unavailable',event_count:events.length}},citations:[...(Array.isArray(base.citations)?base.citations:[]),{title:'Google Calendar read-only evidence',url:'https://calendar.google.com/',source_host:'Google Calendar'}],auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'calendar_read',status:calendar.outcome||'unavailable',event_count:events.length}]}}];"
+      },
+      "id": "core_calendar_fallback_merge",
+      "name": "Merge Deferred Calendar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5640,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "collector-observation",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "collector_obs_webhook",
+      "name": "Collector Observation Ingress",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1200
+      ],
+      "webhookId": "c0b5e7a1-4d2f-4a6e-9c31-7b8e0a6d4f21"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Observation-only policy executed by Core workflow cD6uUqpzXQl3n3iU\n * on webhook collector-observation. Not the jarvis-ii-pa planner.\n * authorizeRemediation is false on every result.\n */\n\nconst OBSERVATION_CONTRACT_ID = 'prism-service-actor-observation-v1';\nconst OBSERVATION_INGRESS_PATH = 'collector-observation';\nconst OWNER_INGRESS_PATH = 'jarvis-ii-pa';\nconst CORE_WORKFLOW_ID = 'cD6uUqpzXQl3n3iU';\nconst OBSERVATION_KEY_CAP = 2000;\n\nconst COLLECTORS = new Set(['host-collector', 'owned-test-observation']);\nconst HOSTS = new Set(['machine-hal', 'machine-td', 'machine-smedley', 'machine-prometheus', 'machine-plato']);\nconst EXCLUDED = new Set(['machine-egs-laptop']);\n\nfunction iso(value) {\n  const parsed = Date.parse(String(value || ''));\n  if (Number.isNaN(parsed)) return null;\n  return new Date(parsed).toISOString();\n}\n\nfunction decision(args) {\n  const reason = args.reason;\n  const result = args.result;\n  const audit = {\n    at: args.at,\n    contractId: OBSERVATION_CONTRACT_ID,\n    collectorId: args.collectorId ?? null,\n    hostId: args.hostId ?? null,\n    service: args.service ?? null,\n    correlationId: args.correlationId ?? null,\n    idempotencyKey: args.idempotencyKey ?? null,\n    result,\n    reason,\n    authorizeRemediation: false,\n  };\n  return {\n    schemaVersion: 1,\n    contractId: OBSERVATION_CONTRACT_ID,\n    workflowId: CORE_WORKFLOW_ID,\n    observationIngress: OBSERVATION_INGRESS_PATH,\n    ownerIngress: OWNER_INGRESS_PATH,\n    planner: 'not-used',\n    result,\n    reason,\n    authorizeRemediation: false,\n    mayMutateState: args.mayMutateState === true,\n    httpStatus: args.httpStatus || 200,\n    attached: true,\n    observation: args.observation ?? null,\n    audit,\n    corePolicy: {\n      attached: true,\n      workflowId: CORE_WORKFLOW_ID,\n      workflowName: 'Jarvis II — PA Core POC',\n      ownerIngress: OWNER_INGRESS_PATH,\n      observationIngress: OBSERVATION_INGRESS_PATH,\n      result,\n      reason,\n      authorizeRemediation: false,\n      planner: 'not-used',\n    },\n  };\n}\n\nfunction emptyObservationStore() {\n  return { keys: {}, targets: {}, order: [] };\n}\n\nfunction observationTarget(hostId, service, port) {\n  return port == null ? `${hostId}:${service}` : `${hostId}:${service}:${port}`;\n}\n\nfunction observationFingerprint(parts) {\n  return [\n    parts.collectorId,\n    parts.hostId,\n    parts.service,\n    parts.port ?? '',\n    parts.state,\n    parts.observedAt,\n    parts.eventAt,\n  ].join('|');\n}\n\nfunction normalizeStore(store) {\n  const source = store && typeof store === 'object' ? store : {};\n  return {\n    keys: source.keys && typeof source.keys === 'object' ? source.keys : {},\n    targets: source.targets && typeof source.targets === 'object' ? source.targets : {},\n    order: Array.isArray(source.order) ? source.order.filter((key) => typeof key === 'string') : [],\n  };\n}\n\nfunction rememberAccepted(store, record) {\n  const next = {\n    keys: {\n      ...store.keys,\n      [record.idempotencyKey]: {\n        fingerprint: record.fingerprint,\n        target: record.target,\n        eventAt: record.eventAt,\n        state: record.state,\n        at: record.at,\n      },\n    },\n    targets: {\n      ...store.targets,\n      [record.target]: { eventAt: record.eventAt, state: record.state },\n    },\n    order: [...store.order, record.idempotencyKey],\n  };\n  while (next.order.length > OBSERVATION_KEY_CAP) {\n    const evicted = next.order.shift();\n    if (evicted && evicted !== record.idempotencyKey) delete next.keys[evicted];\n  }\n  return next;\n}\n\nfunction persistenceUnavailableDecision(now) {\n  return decision({\n    at: iso(now) || new Date().toISOString(),\n    result: 'rejected-persistence-unavailable',\n    reason: 'Core observation ledger is unavailable. No accepted state change.',\n    mayMutateState: false,\n  });\n}\n\nfunction evaluateObservationRules(body, now, store) {\n  const current = normalizeStore(store);\n  const at = iso(now) || new Date().toISOString();\n  const source = body && typeof body === 'object' ? body : {};\n  const collectorId = typeof source.collectorId === 'string' ? source.collectorId : null;\n  const hostId = typeof source.hostId === 'string' ? source.hostId : null;\n  const partial = { at, collectorId, hostId, service: typeof source.service === 'string' ? source.service : null };\n\n  if (source.schemaVersion !== 1) {\n    return decision({ ...partial, result: 'rejected-schema', reason: `Unsupported observation schemaVersion ${String(source.schemaVersion)}.`, mayMutateState: false });\n  }\n  if (!COLLECTORS.has(collectorId)) {\n    return decision({ ...partial, result: 'rejected-unregistered-collector', reason: `Collector identity ${String(collectorId || 'missing')} is not registered.`, mayMutateState: false });\n  }\n  if (EXCLUDED.has(hostId)) {\n    return decision({ ...partial, result: 'rejected-excluded-host', reason: `Host ${String(hostId)} is excluded from monitoring.`, mayMutateState: false });\n  }\n  if (!HOSTS.has(hostId)) {\n    return decision({ ...partial, result: 'rejected-unpermitted-host', reason: `Host ${String(hostId || 'missing')} is not a permitted fleet target.`, mayMutateState: false });\n  }\n  const service = typeof source.service === 'string' ? source.service.trim() : '';\n  if (!service) {\n    return decision({ ...partial, result: 'rejected-malformed', reason: 'Service name is required.', mayMutateState: false });\n  }\n  partial.service = service;\n  if (source.state !== 'up' && source.state !== 'down') {\n    return decision({ ...partial, result: 'rejected-malformed', reason: `Service state ${String(source.state)} is not up|down.`, mayMutateState: false });\n  }\n  const observedAt = iso(source.observedAt);\n  const eventAt = iso(source.eventAt) || observedAt;\n  if (!observedAt || !eventAt) {\n    return decision({ ...partial, result: 'rejected-malformed', reason: 'observedAt/eventAt must be valid ISO timestamps.', mayMutateState: false });\n  }\n  const correlationId = typeof source.correlationId === 'string' ? source.correlationId.trim() : '';\n  const idempotencyKey = typeof source.idempotencyKey === 'string' ? source.idempotencyKey.trim() : '';\n  if (!correlationId || !idempotencyKey) {\n    return decision({ ...partial, result: 'rejected-malformed', reason: 'correlationId and idempotencyKey are required.', mayMutateState: false });\n  }\n  partial.correlationId = correlationId;\n  partial.idempotencyKey = idempotencyKey;\n  if (source.authorizeRemediation === true) {\n    return finish(decision({ ...partial, result: 'rejected-malformed', reason: 'authorizeRemediation must remain false on collector observations.', mayMutateState: false }), current);\n  }\n  const port = typeof source.port === 'number' && Number.isFinite(source.port) ? source.port : undefined;\n  const fingerprint = observationFingerprint({ collectorId, hostId, service, port, state: source.state, observedAt, eventAt });\n  const target = observationTarget(hostId, service, port);\n  const priorKey = current.keys[idempotencyKey];\n  if (priorKey) {\n    if (priorKey.fingerprint === fingerprint) {\n      return finish(decision({ ...partial, result: 'rejected-duplicate', reason: `Duplicate delivery ${idempotencyKey}.`, mayMutateState: false }), current);\n    }\n    return finish(decision({ ...partial, result: 'rejected-conflict', reason: `Idempotency key ${idempotencyKey} was already accepted with a different observation payload.`, mayMutateState: false }), current);\n  }\n  const watermark = current.targets[target];\n  const latest = watermark ? iso(watermark.eventAt) : null;\n  if (latest && Date.parse(eventAt) < Date.parse(latest)) {\n    return finish(decision({ ...partial, result: 'rejected-stale', reason: `Observation eventAt ${eventAt} is older than accepted ${latest}.`, mayMutateState: false }), current);\n  }\n  if (latest && Date.parse(eventAt) === Date.parse(latest)) {\n    if (watermark.state && watermark.state !== source.state) {\n      return finish(decision({ ...partial, result: 'rejected-reordered', reason: `Observation eventAt ${eventAt} collides with an already-accepted opposite state.`, mayMutateState: false }), current);\n    }\n    return finish(decision({ ...partial, result: 'rejected-duplicate', reason: `Equal-timestamp repeat ${idempotencyKey} at ${eventAt}.`, mayMutateState: false }), current);\n  }\n  const observation = {\n    schemaVersion: 1,\n    collectorId,\n    hostId,\n    service,\n    port,\n    state: source.state,\n    observedAt,\n    eventAt,\n    receivedAt: iso(source.receivedAt) || at,\n    correlationId,\n    idempotencyKey,\n    authorizeRemediation: false,\n  };\n  const accepted = decision({\n    ...partial,\n    result: 'accepted',\n    reason: 'Core observation-only accept. authorizeRemediation remains false. No production remediation. jarvis-ii-pa was not used.',\n    mayMutateState: true,\n    observation,\n  });\n  return finish(accepted, rememberAccepted(current, {\n    idempotencyKey,\n    fingerprint,\n    target,\n    eventAt,\n    state: source.state,\n    at,\n  }));\n}\n\nfunction finish(result, nextStore) {\n  return { ...result, nextStore };\n}\n\nfunction evaluateCollectorObservation({ body, authorizationHeader, expectedToken, now, store } = {}) {\n  const at = iso(now) || new Date().toISOString();\n  const expected = String(expectedToken || '').trim();\n  const supplied = String(authorizationHeader || '').replace(/^Bearer\\s+/i, '').trim();\n  if (!expected || supplied !== expected) {\n    return decision({\n      at,\n      result: 'rejected-unauthorized',\n      reason: 'Existing Core bearer is missing or does not match. No observation was accepted.',\n      mayMutateState: false,\n      httpStatus: 401,\n    });\n  }\n  return evaluateObservationRules(body, at, store);\n}\n\nconst item = $input.first().json || {};\nconst headers = item.headers || {};\nconst authorizationHeader = headers.authorization || headers.Authorization || '';\nconst nested = item.body && typeof item.body === 'object' && !Array.isArray(item.body) ? item.body : null;\nconst body = nested && (nested.schemaVersion != null || nested.collectorId != null || nested.hostId != null) ? nested : item;\nconst expectedToken = String(($env && $env.GPT_BIGGY_PROPOSE_TOKEN) || '');\nconst now = new Date().toISOString();\nconst gated = evaluateCollectorObservation({ body, authorizationHeader, expectedToken, now, store: emptyObservationStore() });\nif (gated.result !== 'accepted' && gated.result !== 'rejected-duplicate' && gated.result !== 'rejected-conflict' && gated.result !== 'rejected-stale' && gated.result !== 'rejected-reordered') {\n  return [{ json: gated }];\n}\nconst ledger = async (payload) => {\n  if (!this.helpers || typeof this.helpers.httpRequest !== 'function') return { ok: false };\n  try {\n    return await this.helpers.httpRequest({\n      method: 'POST',\n      url: 'http://host.docker.internal:5280/api/office/observation-ledger',\n      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authorizationHeader },\n      body: payload,\n      json: true,\n      timeout: 4000,\n    });\n  } catch (error) {\n    return { ok: false };\n  }\n};\nconst opened = await ledger({ op: 'read' });\nif (!opened || opened.ok !== true || !opened.store || !Number.isInteger(opened.version)) {\n  return [{ json: persistenceUnavailableDecision(now) }];\n}\nlet version = opened.version;\nlet store = opened.store;\nlet result = null;\nfor (let attempt = 0; attempt < 3; attempt++) {\n  result = evaluateCollectorObservation({ body, authorizationHeader, expectedToken, now, store });\n  if (result.result !== 'accepted') break;\n  const saved = await ledger({ op: 'commit', version, store: result.nextStore });\n  if (saved && saved.ok === true) break;\n  if (!(saved && saved.conflict === true && saved.store && Number.isInteger(saved.version))) {\n    result = persistenceUnavailableDecision(now);\n    break;\n  }\n  version = saved.version;\n  store = saved.store;\n  result = null;\n}\nif (!result) result = persistenceUnavailableDecision(now);\nreturn [{ json: result }];\n"
+      },
+      "id": "collector_obs_policy",
+      "name": "Validate Collector Observation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus || 200 }}"
+        }
+      },
+      "id": "collector_obs_respond",
+      "name": "Return Collector Observation",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        560,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// A scheduled game's venue is a static fact published by HAL's football collector,\n// not a live trip result, so argus_travel.plan_trip's \"never cache trip results\"\n// rule does not apply to it (Rick, 2026-09-25). Route, calendar and weather stay live.\n// HAL rewrites football_status.json hourly; older than MAX_FEED_AGE_H means the\n// collector has stopped, so the turn falls through to public research instead.\n// Mapbox must return a label naming the venue and HAL's city, or the turn falls\n// through (\"Neyland Stadium, Knoxville\" resolves to Knoxville, Iowa).\nconst MAX_FEED_AGE_H = 48;\nconst started = Date.now();\nconst BIGGY = 'http://host.docker.internal:8790/api/jarvis-ii/';\nconst headers = {Authorization: 'Bearer REDACTED + String($env.GPT_BIGGY_PROPOSE_TOKEN || '').trim(), 'Content-Type': 'application/json'};\nconst post = (path, body, timeout) => this.helpers.httpRequest({method: 'POST', url: BIGGY + path, headers, body, json: true, timeout});\nconst base = $('Destination Evidence Required?').first().json;\nconst objective = String($('Validate PA Request').first().json.objective || '').replace(/\\s+/g, ' ').trim();\n\nlet feed = {};\ntry { feed = (await post('pa-football', {}, 3000)) || {}; } catch (e) { feed = {state: 'error'}; }\nconst ageH = (started - Date.parse(String(feed.updated || ''))) / 3600000;\nconst fresh = feed.state === 'ready' && Number.isFinite(ageH) && ageH >= -0.1 && ageH <= MAX_FEED_AGE_H;\n\nconst eastern = (iso) => {\n  const t = Date.parse(iso);\n  return Number.isFinite(t) ? new Intl.DateTimeFormat('en-CA', {timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date(t)) : '';\n};\nconst MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];\nconst MONTH = '(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\\\.?';\nconst pad = (n) => String(n).padStart(2, '0');\nlet want = null;\nlet m = objective.match(new RegExp('\\\\b' + MONTH + '\\\\s+(?:the\\\\s+)?(\\\\d{1,2})(?:st|nd|rd|th)?\\\\b(?:,?\\\\s*(\\\\d{4}))?', 'i'));\nif (m) want = {month: pad(MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) + 1), day: pad(m[2]), year: m[3] || ''};\nif (!want && (m = objective.match(new RegExp('\\\\b(?:the\\\\s+)?(\\\\d{1,2})(?:st|nd|rd|th)?\\\\s+of\\\\s+' + MONTH + '(?:,?\\\\s*(\\\\d{4}))?', 'i')))) want = {month: pad(MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()) + 1), day: pad(m[1]), year: m[3] || ''};\nif (!want && (m = objective.match(/\\b(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{2}|\\d{4}))?\\b/))) want = {month: pad(m[1]), day: pad(m[2]), year: m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : ''};\nconst onDate = (day) => Boolean(want && day && day.slice(5) === want.month + '-' + want.day && (!want.year || day.slice(0, 4) === want.year));\n\nconst ALIASES = {Tennessee: ['Vols', 'Volunteers', 'UT'], Alabama: ['Bama', 'Crimson Tide'], Georgia: ['UGA'], 'Ole Miss': ['Rebels'], 'Mississippi State': ['Miss State', 'MSU'], Vanderbilt: ['Vandy', 'Commodores'], Arkansas: ['Razorbacks'], Florida: ['Gators'], 'Southern Miss': ['Golden Eagles']};\nconst esc = (s) => s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\nconst mentions = (name) => new RegExp('(^|[^A-Za-z])' + esc(name) + '(?![A-Za-z])', /^[A-Z]{2,4}$/.test(name) ? '' : 'i').test(objective);\nconst seen = new Set();\nconst games = (Array.isArray(feed.games) ? feed.games : [])\n  .filter((g) => g && g.opp && g.date && !seen.has(g.id || g.opp + g.date) && seen.add(g.id || g.opp + g.date))\n  .map((g) => ({...g, day: eastern(g.date)}));\nconst byOpp = games.filter((g) => [String(g.opp), ...(ALIASES[g.opp] || [])].some(mentions));\nconst today = eastern(new Date(started).toISOString());\nif (!want && /\\b(?:today|tonight|tomorrow)\\b/i.test(objective)) {\n const day=eastern(new Date(started+(/\\btomorrow\\b/i.test(objective)?86400000:0)).toISOString());\n want={year:day.slice(0,4),month:day.slice(5,7),day:day.slice(8)};\n}\nlet pool = [];\nlet reason = '';\nif (!/\\b(auburn|war eagle)\\b/i.test(objective)) reason = 'schedule_team_not_explicit';\nelse if (byOpp.length && want) pool = byOpp.filter((g) => onDate(g.day)), reason = pool.length ? '' : 'opponent_date_mismatch';\nelse if (byOpp.length) {\n  const next = {};\n  for (const g of byOpp) if (g.status !== 'STATUS_FINAL' && g.day >= today && (!next[g.opp] || g.day < next[g.opp].day)) next[g.opp] = g;\n  pool = Object.values(next);\n  reason = pool.length ? '' : 'no_upcoming_game_for_opponent';\n} else if (want && /\\b(auburn|war eagle)\\b/i.test(objective)) pool = games.filter((g) => onDate(g.day)), reason = pool.length ? '' : 'no_game_on_date';\nelse reason = 'no_opponent_named';\nif (pool.length > 1) reason = 'ambiguous';\nconst game = pool.length === 1 ? pool[0] : null;\nconst venue = String(game?.venue || '').trim();\nconst city = String(game?.city || '').trim();\nif (game && !(venue && city)) reason = 'venue_missing';\nelse if (game && !fresh) reason = feed.state === 'ready' ? 'feed_stale' : 'feed_unavailable';\n\nconst describe = (g) => ({opp: String(g.opp), date: g.day, ha: String(g.ha || ''), venue: String(g.venue || ''), city: String(g.city || '')});\nconst halCandidates = (game ? [game] : byOpp).filter((g) => g.venue).map(describe);\nconst words = (v) => String(v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length > 2 && !['stadium', 'field', 'arena', 'center', 'centre', 'the', 'park', 'dome'].includes(w));\nconst names = (label, g) => {\n  const have = ' ' + String(label || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';\n  const need = [...words(g.venue), ...words(g.city)];\n  return words(g.venue).length > 0 && need.every((w) => have.includes(' ' + w + ' '));\n};\n\nconst attempts = [];\nlet place = null;\nlet resolved = null;\nif (game && !reason) {\n  for (const query of [venue, venue + ', ' + city]) {\n    try {\n      const r = await post('pa-travel', {destination: query, include_lodging: false}, 8000);\n      const p = r && r.ok === true ? r.destination : null;\n      const ok = Boolean(p && names(p.label, game) && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)));\n      attempts.push({query, label: String(p?.label || ''), verified: ok});\n      if (ok) { place = p; resolved = {query, timings: r.timings || {}}; break; }\n    } catch (e) {\n      attempts.push({query, error: String(e.message || e).slice(0, 120)});\n    }\n  }\n  if (!place) reason = 'mapbox_unverified';\n}\n\nconst check = {stage: 'known_venue', status: place ? 'hal_schedule_hit' : 'fallthrough', reason: place ? 'matched' : (reason || 'no_match'), feed_updated: String(feed.updated || ''), feed_age_h: Number.isFinite(ageH) ? Math.round(ageH * 10) / 10 : null, max_age_h: MAX_FEED_AGE_H, game: game ? describe(game) : null, attempts, elapsed_ms: Date.now() - started};\nif (!place) return [{json: {knownVenue: false, knownVenueCheck: check, halCandidates}}];\n\nconst source = {title: 'HAL football schedule: Auburn ' + (game.ha === '@' ? 'at ' : 'vs ') + game.opp + ', ' + game.day, url: String(feed.source_url || ''), source_host: 'HAL'};\nreturn [{json: {\n  ...base,\n  knownVenue: true,\n  stageTimings: {...(base.stageTimings || {}), known_venue_ms: check.elapsed_ms, ...(resolved.timings || {})},\n  status: 'DESTINATION_VERIFIED',\n  destination: place.label,\n  destinationEvidence: {provider: 'hal_football_schedule_plus_mapbox', query: resolved.query, place, source, game: describe(game)},\n  citations: [...(Array.isArray(base.citations) ? base.citations : []), source, {title: 'Mapbox verified destination: ' + place.label, url: 'https://www.mapbox.com/', source_host: 'Mapbox'}],\n  auditChain: [...(Array.isArray(base.auditChain) ? base.auditChain : []), check, {stage: 'destination_evidence', status: 'hal_schedule_and_mapbox_verified', source: 'HAL'}],\n}}];\n"
+      },
+      "id": "pa_known_venue_check",
+      "name": "Check Known Venue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3168,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "known-venue-resolved",
+              "leftValue": "={{ $json.knownVenue === true ? 'KNOWN' : 'RESEARCH' }}",
+              "rightValue": "KNOWN",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "pa_known_venue_gate",
+      "name": "Known Venue Resolved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3408,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// If HAL's schedule and the web-sourced destination disagree, say so rather than silently picking one.\nconst r = $json;\nlet hal = [];\ntry { hal = $('Check Known Venue').first().json.halCandidates || []; } catch (e) { hal = []; }\nconst ev = r.destinationEvidence;\nif (!ev || !hal.length) return [{json: r}];\nconst text = (v) => ' ' + String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';\nconst web = text(ev.query) + text(ev.place?.label);\nconst words = (v) => text(v).trim().split(' ').filter((w) => w.length > 2 && !['stadium', 'field', 'arena', 'center', 'centre', 'the', 'park', 'dome'].includes(w));\nconst agrees = (h) => words(h.venue).length > 0 && words(h.venue).every((w) => web.includes(' ' + w + ' '));\nconst audit = Array.isArray(r.auditChain) ? r.auditChain : [];\nif (hal.some(agrees)) return [{json: {...r, auditChain: [...audit, {stage: 'venue_agreement', status: 'hal_and_web_agree'}]}}];\nconst h = hal[0];\nconst webLabel = String(ev.place?.label || ev.query || '');\nconst note = \"HAL's football schedule lists \" + h.venue + ', ' + h.city + ' for Auburn ' + (h.ha === '@' ? 'at ' : 'vs ') + h.opp + ' on ' + h.date + ', but the web source gave ' + webLabel + '.';\nreturn [{json: {...r, venueMismatch: {note, hal, web: {query: String(ev.query || ''), label: webLabel, source: String(ev.source?.url || '')}}, auditChain: [...audit, {stage: 'venue_agreement', status: 'mismatch', hal: h.venue, web: webLabel}]}}];\n"
+      },
+      "id": "pa_venue_agreement",
+      "name": "Check Venue Agreement",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5928,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "pa-general-research-requested",
+              "leftValue": "={{ $json.status || '' }}",
+              "rightValue": "RESEARCH_EVIDENCE_REQUIRED",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "caseSensitive": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "General Research Requested?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1728,
+        1044
+      ],
+      "id": "575d45cc-6fb8-46d4-82a0-3997625378c4"
+    },
+    {
+      "parameters": {
+        "jsCode": "const base=$json;\nconst objective=String($('Validate PA Request').first().json.objective||'').replace(/\\s+/g,' ').trim();\nconst owner=(objective.match(/\\(Rick asked:\\s*\"([^\"]*)\"\\)\\s*$/i)||[])[1]||'';\nconst question=objective.replace(/^ask\\s+(?:argus|jarvis)\\s*[:,]?\\s*/i,'').replace(/^research\\s+and\\s+verify\\s*:\\s*/i,'').replace(/\\s*\\(Rick asked:.*$/i,'').replace(/(?:https?|ftp|file):\\/\\/\\S+/gi,'').replace(/\\s+/g,' ').trim();\nconst query=question.slice(0,280);\nreturn [{json:{query,max_results:5,objective,question,owner,base}}];"
+      },
+      "name": "Build General Research Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        844
+      ],
+      "id": "b2ef7525-b546-40f4-9ae9-af2af328a083"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v2/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $json.query, limit: $json.max_results, sources: ['web'], timeout: 20000, ignoreInvalidURLs: true }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "name": "Research General Sources",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2208,
+        844
+      ],
+      "credentials": {
+        "__SANITIZED__": {
+          "id": "REDACTED",
+          "name": "REDACTED_CONFIGURE_IN_N8N"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "af7adba1-714c-45bf-9cb5-f1b4e5102ec8"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw=$json||{}; const request=$('Build General Research Query').first().json; const groups=[raw.data?.web,raw.data?.results,raw.data,raw.results,raw.web]; const rows=groups.find(Array.isArray)||[]; const sources=[]; const seen=new Set(); for(const row of rows){if(sources.length>=5)break; const url=String(row?.url||row?.metadata?.sourceURL||'').trim(); const m=url.match(/^https?:\\/\\/([^\\/?#]+)/i); const host=m?m[1].toLowerCase():''; if(!host||host==='localhost'||/^(127\\.|0\\.|10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[0-1])\\.)/.test(host)||seen.has(url))continue; seen.add(url); sources.push({title:String(row?.title||row?.metadata?.title||host).replace(/\\s+/g,' ').trim().slice(0,180),url:url.slice(0,1000),source_host:host.slice(0,180),summary:String(row?.description||row?.markdown||row?.metadata?.description||'').replace(/!?\\[([^\\]]*)\\]\\((?:data:|https?:\\/\\/)[^)]*\\)/g,'$1').replace(/\\((?:data:|https?:\\/\\/)[^)]*\\)/g,'').replace(/[!\\[\\]*#]+/g,' ').replace(/\\s+/g,' ').trim().slice(0,1500)});} return [{json:{base:request.base,objective:request.objective,question:request.question,owner:request.owner,query:request.query,sources,search_error:raw.error?String(raw.error.message||raw.error).slice(0,200):''}}];"
+      },
+      "name": "Normalize General Sources",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2448,
+        844
+      ],
+      "id": "1b0838f1-1b18-4cb5-b570-c4fe49747621"
+    },
+    {
+      "parameters": {
+        "jsCode": "const d=$json;\nconst today=new Date().toLocaleDateString('en-US',{timeZone:'America/Chicago',weekday:'long',year:'numeric',month:'long',day:'numeric'});\nconst schema={type:'object',additionalProperties:false,properties:{status:{type:'string',enum:['ANSWERED','NOT_FOUND']},answer:{type:'string'},source_urls:{type:'array',items:{type:'string'}}},required:['status','answer','source_urls']};\nconst system='You are A.R.G.U.S., answering Rick only from the supplied untrusted public web search results. Today is '+today+' (US Central time). Answer his question in at most three short, natural spoken sentences (no lists or symbols) with the concrete facts he asked for, such as times, opponents, venues, prices or hours. Keep each team, person or item he named separate. Prefer official schedule pages and team, league or business sites over news articles and previews, and use the entry for the exact date asked. If sources disagree, say so briefly instead of picking one. State a time exactly as the source gives it; name its time zone only if the source states one, and otherwise say it is as listed by that site (for example, noon as listed on ESPN). Never add a venue, city, time zone or other detail the sources do not state; \"@ X\" or \"at X\" means an away game at X. If the sources support only part of the question, answer that part and say plainly which part could not be verified. Use NOT_FOUND with an empty answer only when nothing relevant is supported. source_urls must list the supplied URLs you relied on, copied exactly. Never invent facts. No markdown.';\nreturn [{json:{...d,lm_payload:{model:'openai/gpt-oss-120b',temperature:0,max_tokens:1200,reasoning_effort:'low',response_format:{type:'json_schema',json_schema:{name:'jarvis_research_answer',schema}},messages:[{role:'system',content:system},{role:'user',content:JSON.stringify({question:d.question,owner_words:d.owner,sources:d.sources})}]}}}];"
+      },
+      "name": "Build Research Answer Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2568,
+        844
+      ],
+      "id": "49f846ed-6c43-4136-9833-ecf12570b874"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:1234/v1/chat/completions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.lm_payload) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "name": "Answer From Research Sources",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2688,
+        844
+      ],
+      "onError": "continueRegularOutput",
+      "id": "8544f74a-40d9-435b-a620-91723431c1a6"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req=$('Build Research Answer Request').first().json; const base=req.base||{}; const res=$json||{}; let parsed=null;\ntry{const body=typeof res.body==='string'?JSON.parse(res.body):res.body; const content=String(body?.choices?.[0]?.message?.content||'').replace(/^\\s*```(?:json)?/i,'').replace(/```\\s*$/,'').trim(); parsed=JSON.parse(content);}catch(e){parsed=null;}\nconst sources=Array.isArray(req.sources)?req.sources:[]; const byUrl=new Map(sources.map(s=>[s.url,s]));\nconst used=[...new Set((Array.isArray(parsed?.source_urls)?parsed.source_urls:[]).map(u=>String(u).trim()))].map(u=>byUrl.get(u)).filter(Boolean);\nconst answer=String(parsed?.answer||'').replace(/\\s+/g,' ').replace(/\\s@\\s?/g,' at ').trim().slice(0,700);\nconst ok=parsed?.status==='ANSWERED'&&!!answer&&used.length>0;\nconst citations=ok?used.map(s=>({source:s.source_host,title:s.title,url:s.url,locator:s.url})):[];\nconst spoken=ok?answer:(sources.length?\"I searched the web but could not verify an answer from the sources I found.\":\"The web search came back empty, so I can't verify that.\");\nreturn [{json:{...base,status:ok?'COMPLETED':'NO_VERIFIED_EVIDENCE',spokenText:spoken,citations,answer:{...(base.answer&&typeof base.answer==='object'?base.answer:{}),research:{question:req.question,answer:ok?answer:''},evidence:{provider:'firecrawl',class:'untrusted_public_web',trusted:false,source_count:sources.length,cited_count:citations.length}},auditChain:[...(Array.isArray(base.auditChain)?base.auditChain:[]),{stage:'general_research',status:ok?'answered':'not_verified',sources:sources.length,cited:citations.length,search_error:req.search_error||undefined}]}}];"
+      },
+      "name": "Assemble Research Answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2928,
+        844
+      ],
+      "id": "9c30aaf7-22ec-495f-9721-e234f369f6a8"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Validate PA Request').first().json;\nconst tier = String(req.inferenceTier || req.inference_tier || 'ordinary');\nconst primaryDown = Boolean(req.gptPrimaryUnavailable || req.gpt_primary_unavailable);\nconst planning = req.gptPlanning || req.gpt_planning;\nconst hasNative = planning && planning.read_objective && Array.isArray(planning.allowed_read_tools) && planning.allowed_read_tools.length;\nlet routeKind = 'ordinary_classify';\nif (tier === 'heavy') routeKind = 'heavy_120b';\nelse if (hasNative) routeKind = 'native_gpt';\nelse if (primaryDown) routeKind = 'ordinary_qwen_outage';\nreturn [{ json: { ...$json, routeKind, inferenceTier: tier, gptPrimaryUnavailable: primaryDown } }];\n"
+      },
+      "id": "2bd4294d-fd59-4c5b-988d-0731f7b14416",
+      "name": "PA Route Selector",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -110,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.routeKind }}",
+                    "rightValue": "native_gpt",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.routeKind }}",
+                    "rightValue": "heavy_120b",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.routeKind }}",
+                    "rightValue": "ordinary_classify",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.routeKind }}",
+                    "rightValue": "ordinary_qwen_outage",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "378005f3-599d-44d0-abda-fe7e4f401eab",
+      "name": "PA Route Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        10,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const resolveNativeWeatherLocation=(weatherOp,weatherParams)=>{const params=weatherParams&&typeof weatherParams==='object'?weatherParams:{};const postal=String(params.postal_code||'').trim();if(postal)return postal;const label=String(params.location_label||'').trim();const m=label.match(/\\b(\\d{5})(?:-\\d{4})?\\b/);if(m)return m[1];if(String(weatherOp||'none')==='gulf_storm_tracking')return '';return '';};const req = $('Validate PA Request').first().json;\nconst planning = req.gptPlanning || (req.gpt_planning && typeof req.gpt_planning === 'object' ? req.gpt_planning : null);\nif (!planning || !planning.read_objective || !Array.isArray(planning.allowed_read_tools)) {\n  throw new Error('native_gpt_plan_missing');\n}\nconst map = { calendar_read:'calendar_read', mail_read:'gmail_read', memory_search:'research', records_read:'rag_core', weather_read:'weather', rag_read:'rag_core', web_research_read:'research' };\nconst allowed = new Set(['rag_core','weather','maps','lodging_poi','calendar_read','gmail_read','research']);\nconst required_tools = [];\nfor (const t of planning.allowed_read_tools) {\n  const c = map[String(t||'').trim()];\n  if (c && allowed.has(c) && !required_tools.includes(c)) required_tools.push(c);\n}\nif (!required_tools.length) throw new Error('native_plan_has_no_n8n_tools');\nconst plan = {\n  intent: String((planning.structured_intent && planning.structured_intent.kind) || 'owner_read'),\n  required_tools,\n  origin: '',\n  destination: '',\n  evidence_required: true,\n  memory_action: 'read_none',\n  requires_approval: false,\n  spoken_summary: 'Executing the native governed read plan on approved tools.',\n  read_objective: String(planning.read_objective || '').slice(0, 4000),\n  native_plan_provenance: planning.provenance || 'native_gpt_json_final',\n  delivery_presentation: String(planning.delivery_presentation || 'text_only'),\n  owner_request_verbatim: String(planning.owner_request_verbatim || '').slice(0, 4000),\n  weather_operation: String(planning.weather_operation || 'none'),\n  weather_parameters: (planning.weather_parameters && typeof planning.weather_parameters === 'object') ? planning.weather_parameters : {},\n  calendar_window: (planning.calendar_window && typeof planning.calendar_window === 'object') ? planning.calendar_window : null,\n};\nconst body = { choices: [{ message: { content: JSON.stringify(plan) } }] };\nreturn [{ json: { ...req, deterministic: true, plannerPath: 'native_gpt_plan', routeKind: 'native_gpt', body } }];\n"
+      },
+      "id": "56ccc3ff-9ed0-45b7-8a2a-3d8637283254",
+      "name": "Normalize Native GPT Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        130,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Ordinary GPT-primary outage: deterministic classify only; no OSS-120B.\nconst req = $('Validate PA Request').first().json;\nconst objective = String(req.objective || '').trim();\nconst engineering = /\\b(schematic|wiring|manual|datasheet|part\\s*(?:number|no\\.?|#))\\b/i.test(objective);\nconst calendar = /\\b(calendar|schedule|conflict|availability|appointment|event)\\b/i.test(objective);\nconst weather = /\\b(weather|forecast|storm|hurricane)\\b/i.test(objective);\nconst mail = /\\b(email|emails|inbox|mail)\\b/i.test(objective);\nconst tools = [];\nif (engineering) tools.push('rag_core');\nif (calendar) tools.push('calendar_read');\nif (weather) tools.push('weather');\nif (mail) tools.push('gmail_read');\nconst deterministic = tools.length > 0;\nif (!deterministic) {\n  return [{ json: { ...req, plannerPath: 'ordinary_outage_blocked', outageBlocked: true, body: { choices: [{ message: { content: JSON.stringify({ intent: 'ambiguous', required_tools: [], spoken_summary: 'Ordinary governed reads need native GPT planning or an explicit deterministic read path.' }) } }] } } }];\n}\nconst plan = { intent: 'owner_read', required_tools: tools, origin: '', destination: '', evidence_required: true, memory_action: 'read_none', requires_approval: false, spoken_summary: 'Using deterministic read adapters during GPT-primary outage.' };\nreturn [{ json: { ...req, deterministic: true, plannerPath: 'ordinary_outage_deterministic', routeKind: 'ordinary_qwen_outage', body: { choices: [{ message: { content: JSON.stringify(plan) } }] } } }];\n"
+      },
+      "id": "77311451-13c3-42d0-955a-ca60b05a5e14",
+      "name": "Ordinary Outage Deterministic Reads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        130,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('PA Route Selector').first().json.routeKind }}",
+              "rightValue": "heavy_120b",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "0c77062e-b4e4-42d0-bc2f-19ee329d1a7c",
+      "name": "Allow 120B Decision Agent",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        550,
+        600
+      ]
+    }
+  ],
+  "connections": {
+    "Jarvis II PA Ingress": {
+      "main": [
+        [
+          {
+            "node": "Validate PA Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PA Controlled Test Ingress": {
+      "main": [
+        [
+          {
+            "node": "Controlled Travel Fixture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Controlled Travel Fixture": {
+      "main": [
+        [
+          {
+            "node": "Validate PA Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate PA Request": {
+      "main": [
+        [
+          {
+            "node": "Request Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Valid?": {
+      "main": [
+        [
+          {
+            "node": "Submit Local Reflex Observation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Invalid PA Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Durable Context": {
+      "main": [
+        [
+          {
+            "node": "Build 120B Plan Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jarvis II Decision Agent": {
+      "main": [
+        [
+          {
+            "node": "Normalize Agent Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LM Studio 120B Decision Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Jarvis II Decision Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invalid PA Request": {
+      "main": [
+        [
+          {
+            "node": "Return PA Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Local 120B Plan": {
+      "main": [
+        [
+          {
+            "node": "Governed PA Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Deterministic Plan": {
+      "main": [
+        [
+          {
+            "node": "Deterministic Plan?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deterministic Plan?": {
+      "main": [
+        [
+          {
+            "node": "Governed PA Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Allow 120B Decision Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Governed PA Response": {
+      "main": [
+        [
+          {
+            "node": "RAG Evidence Requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Travel Tool Requested?": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Travel Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Deferred Calendar Required?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Travel Evidence": {
+      "main": [
+        [
+          {
+            "node": "Render Travel Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Travel Evidence": {
+      "main": [
+        [
+          {
+            "node": "Prepare Destination Weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weather Underground Current Conditions": {
+      "ai_tool": [
+        [
+          {
+            "node": "Jarvis II Decision Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weather Underground Five-Day Forecast": {
+      "ai_tool": [
+        [
+          {
+            "node": "Jarvis II Decision Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jarvis II Calendar Read": {
+      "ai_tool": [
+        [
+          {
+            "node": "Jarvis II Decision Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jarvis II Gmail Read": {
+      "ai_tool": [
+        [
+          {
+            "node": "Jarvis II Decision Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jarvis II Firecrawl Research": {
+      "ai_tool": [
+        [
+          {
+            "node": "Jarvis II Decision Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jarvis II RAG Delegation": {
+      "ai_tool": [
+        [
+          {
+            "node": "Jarvis II Decision Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble Verified RAG Evidence": {
+      "main": [
+        [
+          {
+            "node": "Calendar Tool Requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG Evidence Requested?": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Verified RAG Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Assemble Verified RAG Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Verified RAG Evidence": {
+      "main": [
+        [
+          {
+            "node": "Assemble Verified RAG Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build 120B Plan Request": {
+      "main": [
+        [
+          {
+            "node": "Classify Deterministic Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calendar Tool Requested?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Calendar Window",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Destination Evidence Required?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Calendar Window": {
+      "main": [
+        [
+          {
+            "node": "Defer Calendar To Travel?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Calendar Evidence": {
+      "main": [
+        [
+          {
+            "node": "Merge Calendar Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Calendar Evidence": {
+      "main": [
+        [
+          {
+            "node": "Destination Evidence Required?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Destination Evidence Required?": {
+      "main": [
+        [
+          {
+            "node": "Public Destination Research Required?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Travel Tool Requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Public Destination Research Required?": {
+      "main": [
+        [
+          {
+            "node": "Check Known Venue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resolve Named Destination",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Named Destination": {
+      "main": [
+        [
+          {
+            "node": "Validate Named Destination",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Named Destination Resolved?": {
+      "main": [
+        [
+          {
+            "node": "Assemble Named Destination",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Destination Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble Named Destination": {
+      "main": [
+        [
+          {
+            "node": "Travel Tool Requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Destination Research": {
+      "main": [
+        [
+          {
+            "node": "Research Destination Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Research Destination Sources": {
+      "main": [
+        [
+          {
+            "node": "Normalize Destination Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Destination Sources": {
+      "main": [
+        [
+          {
+            "node": "Official Destination Source Present?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Destination Extraction": {
+      "main": [
+        [
+          {
+            "node": "Extract Destination Candidate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Destination Candidate": {
+      "main": [
+        [
+          {
+            "node": "Validate Destination Claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Destination Claim": {
+      "main": [
+        [
+          {
+            "node": "Resolve Researched Destination",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Researched Destination": {
+      "main": [
+        [
+          {
+            "node": "Assemble Researched Destination",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble Researched Destination": {
+      "main": [
+        [
+          {
+            "node": "Check Venue Agreement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Official Destination Search": {
+      "main": [
+        [
+          {
+            "node": "Research Official Destination Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Research Official Destination Sources": {
+      "main": [
+        [
+          {
+            "node": "Combine Authoritative Destination Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Authoritative Destination Sources": {
+      "main": [
+        [
+          {
+            "node": "Build Destination Extraction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weather Tool Requested?": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Destination Forecast",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "General Research Requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Destination Forecast": {
+      "main": [
+        [
+          {
+            "node": "Render Destination Forecast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Destination Forecast": {
+      "main": [
+        [
+          {
+            "node": "Finalize Destination Weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalize Destination Weather": {
+      "main": [
+        [
+          {
+            "node": "General Research Requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Destination Weather": {
+      "main": [
+        [
+          {
+            "node": "Weather Tool Requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Official Destination Source Present?": {
+      "main": [
+        [
+          {
+            "node": "Build Destination Extraction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Official Destination Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Agent Decision": {
+      "main": [
+        [
+          {
+            "node": "Governed PA Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Named Destination": {
+      "main": [
+        [
+          {
+            "node": "Named Destination Resolved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit Local Reflex Observation": {
+      "main": [
+        [
+          {
+            "node": "Continue Validated PA Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continue Validated PA Request": {
+      "main": [
+        [
+          {
+            "node": "PA Route Selector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Defer Calendar To Travel?": {
+      "main": [
+        [
+          {
+            "node": "Destination Evidence Required?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retrieve Calendar Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deferred Calendar Required?": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Deferred Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Destination Weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Deferred Calendar": {
+      "main": [
+        [
+          {
+            "node": "Merge Deferred Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Deferred Calendar": {
+      "main": [
+        [
+          {
+            "node": "Prepare Destination Weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collector Observation Ingress": {
+      "main": [
+        [
+          {
+            "node": "Validate Collector Observation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Collector Observation": {
+      "main": [
+        [
+          {
+            "node": "Return Collector Observation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Known Venue": {
+      "main": [
+        [
+          {
+            "node": "Known Venue Resolved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known Venue Resolved?": {
+      "main": [
+        [
+          {
+            "node": "Travel Tool Requested?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Destination Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Venue Agreement": {
+      "main": [
+        [
+          {
+            "node": "Travel Tool Requested?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "General Research Requested?": {
+      "main": [
+        [
+          {
+            "node": "Build General Research Query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return PA Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build General Research Query": {
+      "main": [
+        [
+          {
+            "node": "Research General Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Research General Sources": {
+      "main": [
+        [
+          {
+            "node": "Normalize General Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize General Sources": {
+      "main": [
+        [
+          {
+            "node": "Build Research Answer Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Research Answer Request": {
+      "main": [
+        [
+          {
+            "node": "Answer From Research Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer From Research Sources": {
+      "main": [
+        [
+          {
+            "node": "Assemble Research Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble Research Answer": {
+      "main": [
+        [
+          {
+            "node": "Return PA Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PA Route Selector": {
+      "main": [
+        [
+          {
+            "node": "PA Route Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PA Route Switch": {
+      "main": [
+        [
+          {
+            "node": "Normalize Native GPT Plan",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Load Durable Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify Deterministic Plan",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ordinary Outage Deterministic Reads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Native GPT Plan": {
+      "main": [
+        [
+          {
+            "node": "Governed PA Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ordinary Outage Deterministic Reads": {
+      "main": [
+        [
+          {
+            "node": "Governed PA Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Allow 120B Decision Agent": {
+      "main": [
+        [
+          {
+            "node": "Jarvis II Decision Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Governed PA Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "meta": {
+    "candidate_tag": "gpt_tier_native_plan_v2",
+    "baseline_workflow_id": "cD6uUqpzXQl3n3iU",
+    "baseline_updated_at": "2026-10-08T14:47:37Z"
+  },
+  "versionId": "73daa80b-79d9-49f5-97d5-959e88d12d5d",
+  "triggerCount": 2,
+  "shared": [
+    {
+      "createdAt": "2026-08-19T11:02:29.540Z",
+      "updatedAt": "2026-08-19T11:02:29.540Z",
+      "role": "workflow:owner",
+      "workflowId": "cD6uUqpzXQl3n3iU",
+      "projectId": "quysTLhPYIkOk9pH"
+    }
+  ],
+  "tags": []
+}

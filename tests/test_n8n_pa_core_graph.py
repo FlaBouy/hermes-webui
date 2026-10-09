@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -20,17 +21,17 @@ FORBIDDEN_ORDINARY_NATIVE = frozenset(
 
 NODE_BIN = shutil.which("node")
 
+# Tracked sanitized export (mirrors jarvis-n8n/workflows/p0/Jarvis-II-PA-Core-POC-gpt-tier.json).
+PA_CORE_GPT_TIER_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "pa_core_gpt_tier_workflow.json"
+PA_CORE_GPT_TIER_FIXTURE_SHA256 = "18abb6d029945518828ac9cddd88b03ac744945fb59ac0a3535e865ff2923dbd"
+PA_CORE_GPT_TIER_WORKFLOW_ID = "cD6uUqpzXQl3n3iU"
+PA_CORE_GPT_TIER_NODE_COUNT = 79
+
 
 def _workflow_path() -> Path:
-    candidates = [
-        Path(
-            "/Users/rick/Documents/Codex/2026-10-08/plugin-creator-plugin-plugin-connector-1p-9/work/workspace-ask-biggy/offline-n8n/pa-core-gpt-tier-workflow.json"
-        ),
-    ]
-    for p in candidates:
-        if p.is_file():
-            return p
-    raise FileNotFoundError("pa-core-gpt-tier-workflow.json missing")
+    if not PA_CORE_GPT_TIER_FIXTURE.is_file():
+        raise FileNotFoundError(f"missing tracked fixture {PA_CORE_GPT_TIER_FIXTURE}")
+    return PA_CORE_GPT_TIER_FIXTURE
 
 
 def _load() -> dict:
@@ -93,6 +94,13 @@ def _run_node_json(node_name: str, prelude: str, input_json: dict | None = None)
 
 
 class N8nPaCoreGraphTests(unittest.TestCase):
+    def test_tracked_workflow_fixture_identity(self) -> None:
+        raw = PA_CORE_GPT_TIER_FIXTURE.read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), PA_CORE_GPT_TIER_FIXTURE_SHA256)
+        wf = _load()
+        self.assertEqual(wf.get("id"), PA_CORE_GPT_TIER_WORKFLOW_ID)
+        self.assertEqual(len(wf.get("nodes") or []), PA_CORE_GPT_TIER_NODE_COUNT)
+
     def test_workflow_name_not_suffixed_offline(self) -> None:
         wf = _load()
         self.assertEqual(wf.get("name"), "Jarvis II — PA Core POC")
