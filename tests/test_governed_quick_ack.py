@@ -53,6 +53,18 @@ class GovernedQuickAckTests(unittest.TestCase):
             LANE_SMEDLEY,
             resolve_governed_ack_delivery_lane_from_chat_body({"ptt_owned_tts": True}),
         )
+        self.assertEqual(
+            LANE_BROWSER,
+            resolve_governed_ack_delivery_lane_from_chat_body(
+                {"display_message": "Hey Biggy, Gulf map"}
+            ),
+        )
+        self.assertEqual(
+            LANE_SMEDLEY,
+            resolve_governed_ack_delivery_lane_from_chat_body(
+                {"ptt_owned_tts": True, "display_message": "Hey Biggy, Gulf map"}
+            ),
+        )
 
     def test_queue_once_per_request_id_journal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -89,6 +101,19 @@ class GovernedQuickAckTests(unittest.TestCase):
         mock_ack.assert_not_called()
         mock_sync.assert_called_once()
         self.assertTrue(out.get("client_playback"))
+
+    def test_smedley_lane_publishes_sync_progress_for_gui_receipt(self) -> None:
+        with patch("api.argus_route.queue_biggy_austin_ack", return_value={"queued": True}), patch(
+            "api.biggy_sync_progress.set_governed_quick_ack"
+        ) as mock_sync, patch("api.biggy_sync_progress.start"):
+            out = queue_governed_native_accept_ack(
+                "req-smedley-sync-1",
+                conversation_scope="biggy:1413dff0aabc",
+                delivery_lane=LANE_SMEDLEY,
+            )
+        mock_sync.assert_called_once()
+        self.assertFalse(out.get("client_playback"))
+        self.assertEqual(mock_sync.call_args.args[1].get("delivery_lane"), LANE_SMEDLEY)
 
     def test_ack_failure_does_not_raise(self) -> None:
         with patch("api.argus_route.queue_biggy_austin_ack", side_effect=RuntimeError("sidecar")):

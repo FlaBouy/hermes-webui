@@ -622,13 +622,16 @@ def test_map_handoff_is_single_flight_and_uses_static_map_not_second_webgl_scene
 
 def test_ptt_completion_is_retryable_and_rehydrates_dialogs_and_cards():
     assert "async function refreshCompletedPttTurn(status, reason)" in BIGGY_JS
+    assert "function bindPedalProcessingQuickAck(pttStatus, sid, data)" in BIGGY_JS
+    assert "pollBiggySyncProgress(sid, null, status)" in BIGGY_JS
+    assert "server_lane_receipt" in BIGGY_JS
     assert "renderArgusConversationLane();" in BIGGY_JS
-    assert "await window.__biggyHandoffTravelVisualsFromMessages(messages);" in BIGGY_JS
+    assert "await window.__biggyHandoffTravelVisualsFromMessages(accepted.messages" in BIGGY_JS
     assert "if (refreshed) lastCompletionTimestamp = completionTs" in BIGGY_JS
     assert "await syncActiveSession(completionSid)" in BIGGY_JS
     assert "completion hydration returned no messages" in BIGGY_JS
     assert "await loadSess(completionSid" not in BIGGY_JS
-    assert "__biggyHandoffTravelVisualsFromMessages(messages)" in BIGGY_JS
+    assert "window.__biggyHandoffTravelVisualsFromMessages" in BIGGY_JS
     assert "async function refreshPttProgress(status)" in BIGGY_JS
     assert "phase !== 'processing' && phase !== 'speaking'" in BIGGY_JS
     assert "{ includeVisuals: false }" in BIGGY_JS

@@ -416,6 +416,12 @@ body.biggy-brand:has(#mainSettings[data-biggy-settings-menu="composerReasoningDr
 .biggy-fleet-machine:hover{color:#e2e8f0;border-color:rgba(148,163,184,.55);background:rgba(23,32,43,.92)}
 .biggy-fleet-state{width:7px;height:7px;border-radius:50%;background:#64748b;box-shadow:0 0 7px rgba(100,116,139,.55)}
 .biggy-fleet-machine.is-online .biggy-fleet-state{background:#34d399;box-shadow:0 0 8px rgba(52,211,153,.9)}
+.biggy-fleet-chief.is-online{
+  border-color:#2f7d42;color:#55c96b;background:#0d1a10;cursor:default;
+}
+.biggy-fleet-chief.is-online:hover{
+  border-color:#2f7d42;color:#55c96b;background:#0d1a10;
+}
 .biggy-fleet-machine.is-busy .biggy-fleet-state{background:#f0b429;box-shadow:0 0 8px rgba(240,180,41,.9)}
 .biggy-fleet-machine.is-error .biggy-fleet-state,
 .biggy-fleet-machine.is-offline .biggy-fleet-state{background:#f06464;box-shadow:0 0 8px rgba(240,100,100,.8)}

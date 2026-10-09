@@ -211,6 +211,7 @@
   let completionMessages = [];
   let completionMessagesSessionId = '';
   let liveTurnPhase = '';
+  let pttProcessingTurnFloor = 0;
 
   function createLiveTurnBoundary() {
     let serial = 0;
@@ -319,11 +320,14 @@
     const instance = String(status.ptt_instance || '');
     if (instance && instance !== 'biggy') return;
     if (phase === 'processing' && liveTurnPhase !== 'processing') {
-      liveTurn.begin(existingLiveTranscript(), Date.now() / 1000 - 2);
+      pttProcessingTurnFloor = Date.now() / 1000 - 2;
+      liveTurn.begin(existingLiveTranscript(), pttProcessingTurnFloor);
       completionMessages = [];
       const lane = document.getElementById('biggyArgusConversationLane');
       if (lane) delete lane.dataset.signature;
       renderArgusConversationLane();
+    } else if (liveTurnPhase === 'processing' && phase !== 'processing') {
+      pttProcessingTurnFloor = 0;
     }
     if (phase === 'error') {
       if (!liveTurn.bound()) {
@@ -1203,6 +1207,36 @@
       : machine.kind === 'hermes' ? 'Open Smedley Hermes GUI'
       : 'Open TrueNAS login';
     return `${machine.id} · ${state}${worker} · ${action}`;
+  }
+
+  function isChiefFleetStaticButton(button) {
+    return !!button && button.dataset.fleetChiefStatic === 'true';
+  }
+
+  function makeChiefFleetControl() {
+    const chief = el('button', 'biggy-fleet-machine biggy-fleet-chief is-online');
+    chief.type = 'button';
+    chief.id = 'biggyFleetChief';
+    chief.dataset.machine = 'CHIEF';
+    chief.dataset.fleetChiefStatic = 'true';
+    chief.setAttribute('aria-label', 'CHIEF');
+    chief.setAttribute('data-testid', 'biggy-fleet-chief');
+    chief.innerHTML = '<span class="biggy-fleet-state" aria-hidden="true"></span><span>CHIEF</span>';
+    return chief;
+  }
+
+  function ensureChiefFleetControl(strip) {
+    if (!strip) return null;
+    let chief = strip.querySelector('[data-fleet-chief-static="true"]');
+    if (!chief) {
+      chief = makeChiefFleetControl();
+      strip.appendChild(chief);
+    }
+    chief.classList.remove('is-offline', 'is-busy', 'is-error');
+    chief.classList.add('is-online', 'biggy-fleet-chief');
+    chief.removeAttribute('title');
+    chief.setAttribute('aria-label', 'CHIEF');
+    return chief;
   }
 
   function launchFleetMachine(machine) {
@@ -2632,6 +2666,7 @@
       });
       strip.appendChild(button);
     });
+    ensureChiefFleetControl(strip);
   }
 
   async function refreshFleetStrip(strip) {
@@ -2642,10 +2677,12 @@
       renderFleetStrip(strip, await response.json());
     } catch (_) {
       strip.querySelectorAll('.biggy-fleet-machine').forEach((button) => {
+        if (isChiefFleetStaticButton(button)) return;
         button.classList.remove('is-online', 'is-busy', 'is-error');
         button.classList.add('is-offline');
         recordRailEvidence(button, false, 'Existing fleet status request failed.');
       });
+      ensureChiefFleetControl(strip);
     }
   }
 
@@ -4879,7 +4916,7 @@
         status.linked_session_id || status.session_id || currentHermesSessionId() || ''
       ).trim();
       if (!isValidSessionId(sid)) return false;
-      if (phase === 'processing') pollBiggySyncProgress(sid);
+      if (phase === 'processing') pollBiggySyncProgress(sid, null, status);
       const now = Date.now();
       if (progressHydrationPromise || (now - lastProgressHydrationAt) < 1200) return false;
       lastProgressHydrationAt = now;
@@ -6184,20 +6221,58 @@
 
   function maybePlayGovernedQuickAckFromSync(data, sid, requestId) {
     const ack = data && data.governed_quick_ack;
-    if (!ack || !ack.client_playback || !ack.queued) return;
+    if (!ack || !ack.queued) return;
     const rid = String(ack.request_id || requestId || '').trim();
     if (!rid || !governedQuickAckMatchesBoundTurn(sid, rid)) return;
     if (governedQuickAckDisposition(sid, rid)) return;
     const text = String(ack.spoken_text || '').trim();
     if (!text) return;
-    if (routeOutputMuted()) {
-      markGovernedQuickAckDisposition(sid, rid, { muted_skip: true, client_intent: true });
-      requestAnimationFrame(renderArgusConversationLane);
+    if (ack.client_playback) {
+      if (routeOutputMuted()) {
+        markGovernedQuickAckDisposition(sid, rid, { muted_skip: true, client_intent: true });
+        requestAnimationFrame(renderArgusConversationLane);
+        return;
+      }
+      markGovernedQuickAckDisposition(sid, rid, { dispatched: true, client_intent: true });
+      const voiceId = String(ack.voice_id || '').trim();
+      speakOnSmedley(text, voiceId ? { voice_id: voiceId } : {});
       return;
     }
-    markGovernedQuickAckDisposition(sid, rid, { dispatched: true, client_intent: true });
-    const voiceId = String(ack.voice_id || '').trim();
-    speakOnSmedley(text, voiceId ? { voice_id: voiceId } : {});
+    markGovernedQuickAckDisposition(sid, rid, { server_lane_receipt: true });
+    revealConversationLaneForOutgoingTurn(sid, rid);
+    requestAnimationFrame(renderArgusConversationLane);
+  }
+
+  function pttStatusInstance(pttStatus) {
+    return String(
+      (pttStatus && (pttStatus.ptt_instance || pttStatus.instance)) || '',
+    ).trim().toLowerCase();
+  }
+
+  function bindPedalProcessingQuickAck(pttStatus, sid, data) {
+    const phase = String(pttStatus && pttStatus.phase || '').toLowerCase();
+    if (phase !== 'processing') return;
+    const instance = pttStatusInstance(pttStatus);
+    if (instance !== 'biggy') return;
+    const sessionKey = String(sid || '').trim();
+    const visible = currentHermesSessionId();
+    if (!isValidSessionId(sessionKey) || !isValidSessionId(visible) || sessionKey !== visible) return;
+    const pedalSid = String(pttStatus.session_id || '').trim();
+    if (pedalSid && pedalSid !== visible) return;
+    const linked = String(pttStatus.linked_session_id || '').trim();
+    if (linked && linked !== visible) return;
+    if (!data || !data.active) return;
+    const floor = Number(pttProcessingTurnFloor || 0);
+    const started = Number(data.started || 0);
+    if (!floor || !started || started + 0.25 < floor) return;
+    const ack = data.governed_quick_ack;
+    if (!ack || !ack.queued) return;
+    if (ack.client_playback) return;
+    if (String(ack.delivery_lane || '').trim() !== 'smedley_server') return;
+    const rid = String(ack.request_id || '').trim();
+    if (!rid || !String(ack.spoken_text || '').trim()) return;
+    if (governedQuickAckDisposition(visible, rid)) return;
+    bindGovernedQuickAckPoll(visible, rid);
   }
 
   function bindGovernedQuickAckPoll(sid, requestId) {
@@ -6222,7 +6297,7 @@
   window.__biggyClearGovernedQuickAckPoll = clearGovernedQuickAckPoll;
 
   // Pedal turns run on the synchronous chat path, which has no event stream.
-  function pollBiggySyncProgress(sid, requestId) {
+  function pollBiggySyncProgress(sid, requestId, pttStatus) {
     if (requestId) bindGovernedQuickAckPoll(sid, requestId);
     if (biggySyncProgressInFlight || Date.now() - biggySyncProgress.at < 900) return;
     biggySyncProgressInFlight = true;
@@ -6230,6 +6305,7 @@
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
         biggySyncProgress = { sid, data, at: Date.now() };
+        bindPedalProcessingQuickAck(pttStatus, sid, data);
         if (data && data.active) {
           if (data.governed_quick_ack && governedQuickAckMatchesBoundTurn(sid, requestId || data.governed_quick_ack.request_id)) {
             revealConversationLaneForOutgoingTurn(sid, requestId || data.governed_quick_ack.request_id);

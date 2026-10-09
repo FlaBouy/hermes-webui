@@ -28,6 +28,10 @@ def composer_requires_biggy_gpt_gate(session, text: str, *, has_attachments: boo
     """Ordinary Biggy typed/PTT must hit GPT gate (or honest config failure) before legacy Argus bind."""
     if not composer_is_biggy_profile(session) or has_attachments:
         return False
+    from api.governed_quick_ack import chat_body_physical_pedal_transport
+
+    if chat_body_physical_pedal_transport(body) and composer_is_biggy_profile(session):
+        return True
     if is_explicit_deterministic_weather_ui_from_body(body):
         return False
     from api.biggy_voice_route import should_use_fast_conversation_route, specialist_requires_governed_route
@@ -273,6 +277,12 @@ def complete_sync_governed_handoff(
         user_message,
         active_request_id=str(request_id or getattr(session, "last_request_id", "") or "") or None,
     )
+    bound_request_id = str(
+        (fin.get("request_id") if isinstance(fin, dict) else None)
+        or request_id
+        or getattr(session, "last_request_id", "")
+        or ""
+    ).strip() or None
     if isinstance(fin, dict) and not fin.get("ok", True):
         reason = str(fin.get("status") or fin.get("error") or "governed_handoff_blocked")
         if reason == "provider_unavailable":
@@ -302,8 +312,9 @@ def complete_sync_governed_handoff(
         "spoken_text": direct.get("spoken_text") or direct.get("reply") or "",
         "backend": "governed_pa",
         "delivery_state": "completed" if direct.get("ok", True) else "governed_read_failed",
-        "timing": {"request_id": request_id, "lane": "governed_pa_direct"},
+        "timing": {"request_id": bound_request_id, "lane": "governed_pa_direct"},
         "direct_governed_read": True,
+        "governed_handoff_request_id": bound_request_id,
     }
     attach_presentation_fields(out, direct)
     for _k in ("owner_request_verbatim", "weather_parameters", "transport"):
@@ -315,7 +326,7 @@ def complete_sync_governed_handoff(
 
     out.update(
         governed_ack_http_fields(
-            request_id,
+            bound_request_id,
             conversation_scope=conversation_scope_for(session),
             ack_receipt=out.get("governed_quick_ack_receipt")
             if isinstance(out.get("governed_quick_ack_receipt"), dict)

@@ -22,20 +22,43 @@ def resolve_governed_ack_delivery_lane(*, pedal_owned: bool, server_speak: bool)
     return LANE_BROWSER
 
 
+def _truthy_body_flag(value: object) -> bool:
+    if value is True or value == 1:
+        return True
+    return isinstance(value, str) and value.strip().lower() in {"1", "true", "yes"}
+
+
+def chat_body_biggy_local_voice(body: dict | None) -> bool:
+    """Browser-local Biggy mic lane (not physical pedal)."""
+    b = body if isinstance(body, dict) else {}
+    return _truthy_body_flag(b.get("biggy_local_voice"))
+
+
+def chat_body_pedal_owned_tts(body: dict | None) -> bool:
+    """Physical pedal must assert ``ptt_owned_tts`` on sync ``/api/chat`` (see jarvis-pedal)."""
+    b = body if isinstance(body, dict) else {}
+    if chat_body_biggy_local_voice(b):
+        return False
+    return _truthy_body_flag(b.get("ptt_owned_tts"))
+
+
+def chat_body_physical_pedal_transport(body: dict | None) -> bool:
+    """Authoritative physical PTT transport — not display_message or utterance heuristics."""
+    b = body if isinstance(body, dict) else {}
+    if chat_body_biggy_local_voice(b):
+        return False
+    marker = str(b.get("voice_transport") or "").strip()
+    return marker == "jarvis_physical_pedal" or chat_body_pedal_owned_tts(b)
+
+
 def resolve_governed_ack_delivery_lane_from_chat_body(body: dict | None, **kwargs: Any) -> str:
     """Map chat POST body flags to ack lane (typed browser vs pedal/local voice)."""
     b = body if isinstance(body, dict) else {}
-    ptt = b.get("ptt_owned_tts")
-    local = b.get("biggy_local_voice")
-    ptt_on = ptt is True or ptt == 1 or (
-        isinstance(ptt, str) and ptt.strip().lower() in {"1", "true", "yes"}
-    )
-    local_on = local is True or local == 1 or (
-        isinstance(local, str) and local.strip().lower() in {"1", "true", "yes"}
-    )
+    ptt_on = bool(kwargs.get("pedal_owned")) or chat_body_pedal_owned_tts(b)
+    local_on = bool(kwargs.get("server_speak")) or chat_body_biggy_local_voice(b)
     return resolve_governed_ack_delivery_lane(
-        pedal_owned=bool(kwargs.get("pedal_owned")) or ptt_on,
-        server_speak=bool(kwargs.get("server_speak")) or local_on,
+        pedal_owned=ptt_on,
+        server_speak=local_on,
     )
 
 
@@ -156,8 +179,17 @@ def queue_governed_native_accept_ack(
             payload = dict(result) if isinstance(result, dict) else {"queued": False}
             payload.update(base)
             payload["state"] = "queued_smedley" if payload.get("queued") else "dispatch_failed"
+            payload["client_playback"] = False
             if not payload.get("queued"):
                 payload["playback_complete"] = False
+            if sid:
+                try:
+                    from api import biggy_sync_progress
+
+                    biggy_sync_progress.start(sid)
+                    biggy_sync_progress.set_governed_quick_ack(sid, payload)
+                except Exception:
+                    logger.debug("sync-progress smedley quick ack publish failed", exc_info=True)
         else:
             from api.argus_route import austin_voice_id
 

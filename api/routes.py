@@ -24803,14 +24803,15 @@ def _handle_chat_start(handler, body, diag=None):
                     }
                 )
                 ws_light["workspace_discussion"] = True
+                _pedal_owned, _server_speak = _sync_voice_route_flags(body)
                 return _return_biggy_fast_voice_route(
                     handler,
                     s,
                     msg,
                     ws_light,
-                    server_speak=False,
+                    server_speak=_server_speak,
                     personality="biggy",
-                    pedal_owned=False,
+                    pedal_owned=_pedal_owned,
                 )
         if not workspace_governed_continue and "workspace_discussion" not in body and not attachments:
             from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
@@ -24832,14 +24833,15 @@ def _handle_chat_start(handler, body, diag=None):
                 record_pending_gpt_handoff=record_pending_gpt_handoff,
             )
             if _entry.get("status") == "handled_completed":
+                _pedal_owned, _server_speak = _sync_voice_route_flags(body)
                 return _return_biggy_fast_voice_route(
                     handler,
                     s,
                     msg,
                     _entry["light"],
-                    server_speak=False,
+                    server_speak=_server_speak,
                     personality=_entry_personality,
-                    pedal_owned=False,
+                    pedal_owned=_pedal_owned,
                 )
             if _entry.get("status") == "governed_continue":
                 composer_governed_continue = True
@@ -24904,14 +24906,15 @@ def _handle_chat_start(handler, body, diag=None):
                     )
                     composer_governed_continue = True
                 else:
+                    _pedal_owned, _server_speak = _sync_voice_route_flags(body)
                     return _return_biggy_fast_voice_route(
                         handler,
                         s,
                         msg,
                         light,
-                        server_speak=False,
+                        server_speak=_server_speak,
                         personality=conversation_personality,
-                        pedal_owned=False,
+                        pedal_owned=_pedal_owned,
                     )
         except Exception:
             if isinstance(locals().get("light"), dict) and light.get("backend") == "gpt":
@@ -25999,27 +26002,33 @@ def _handle_chat_start(handler, body, diag=None):
             if not response.get("ok", True):
                 light["error"] = response.get("error") or "governed_read_failed"
             from api.governed_quick_ack import governed_ack_http_fields
+            from api.governed_presentation import governed_delivery_personality_from_routed
 
+            delivery_personality = governed_delivery_personality_from_routed(light)
+            _pedal_owned, _server_speak = _sync_voice_route_flags(body)
+            _ack_rid = str(
+                (light.get("timing") or {}).get("request_id")
+                or light.get("governed_handoff_request_id")
+                or body.get("request_id")
+                or ""
+            ).strip()
             light.update(
                 governed_ack_http_fields(
-                    body.get("request_id"),
+                    _ack_rid or None,
                     conversation_scope=f"{getattr(s, 'profile', 'default')}:{getattr(s, 'session_id', '')}",
                     ack_receipt=light.get("governed_quick_ack_receipt")
                     if isinstance(light.get("governed_quick_ack_receipt"), dict)
                     else None,
                 )
             )
-            from api.governed_presentation import governed_delivery_personality_from_routed
-
-            delivery_personality = governed_delivery_personality_from_routed(light)
             return _return_biggy_fast_voice_route(
                 handler,
                 s,
                 msg,
                 light,
-                server_speak=False,
+                server_speak=_server_speak,
                 personality=delivery_personality,
-                pedal_owned=False,
+                pedal_owned=_pedal_owned,
             )
         status = int(response.pop("_status", 200) or 200)
         if status >= 400 and recovery_cleared_for_start is not None:
@@ -26083,12 +26092,29 @@ def _normalize_chat_attachments(raw_attachments):
 
 
 def _chat_body_ptt_owned_tts(body) -> bool:
-    if not isinstance(body, dict):
-        return False
-    value = body.get("ptt_owned_tts")
-    if value is True or value == 1:
-        return True
-    return isinstance(value, str) and value.strip().lower() in {"1", "true", "yes"}
+    from api.governed_quick_ack import chat_body_pedal_owned_tts
+
+    return chat_body_pedal_owned_tts(body if isinstance(body, dict) else None)
+
+
+def _chat_body_physical_pedal_transport(body) -> bool:
+    from api.governed_quick_ack import chat_body_physical_pedal_transport
+
+    return chat_body_physical_pedal_transport(body if isinstance(body, dict) else None)
+
+
+def _physical_biggy_pedal_sync(body, session) -> bool:
+    """Physical pedal native-GPT-first lane applies only to the Biggy profile."""
+    return _chat_body_physical_pedal_transport(body) and _profiles_match(
+        getattr(session, "profile", None), "biggy"
+    )
+
+
+def _sync_voice_route_flags(body) -> tuple[bool, bool]:
+    """Pedal vs browser-local mic ownership for sync fast-voice returns."""
+    pedal_owned = _chat_body_ptt_owned_tts(body)
+    server_speak = _chat_body_biggy_local_voice(body)
+    return pedal_owned, server_speak
 
 
 def _chat_body_biggy_local_voice(body) -> bool:
@@ -26512,7 +26538,9 @@ def _return_biggy_fast_voice_route(
     if not reply:
         _finish_browser_governed_sync_progress()
         return send(handler, {"error": "V6 light voice route returned an empty response"}, status=502)
-    request_id = (routed.get("timing") or {}).get("request_id")
+    request_id = (routed.get("timing") or {}).get("request_id") or routed.get(
+        "governed_handoff_request_id"
+    )
     def acknowledge_gpt_history():
         if routed.get("backend") == "gpt" and request_id:
             from api.biggy_gpt import acknowledge_history
@@ -26701,6 +26729,8 @@ def _return_biggy_fast_voice_route(
                 if pedal_owned and argus_wants_server:
                     last_row["ask_jarvis_hard_bind"] = True
                     last_row["argus_speech_failed"] = True
+                    last_row["tts_owner"] = ""
+                    tts_owner = ""
                     argus_speech_failed = True
             try:
                 s.save()
@@ -26725,6 +26755,8 @@ def _return_biggy_fast_voice_route(
             last_row["ask_jarvis_hard_bind"] = True
             last_row["argus_speech_failed"] = True
             last_row["tts_final_queue_failed"] = True
+            last_row["tts_owner"] = ""
+            tts_owner = ""
             try:
                 s.save()
             except Exception:
@@ -26732,6 +26764,10 @@ def _return_biggy_fast_voice_route(
 
     if argus_server_queued and isinstance(s.messages[-1], dict):
         tts_owner = "server_argus_alistar"
+    last_assistant = s.messages[-1] if isinstance(s.messages, list) and s.messages else {}
+    pedal_hard_bind = bool(
+        isinstance(last_assistant, dict) and last_assistant.get("ask_jarvis_hard_bind")
+    )
     if server_speak and personality == "argus":
         pass
     elif server_speak and not argus_wants_server:
@@ -26776,12 +26812,12 @@ def _return_biggy_fast_voice_route(
             "story_response": bool((routed or {}).get("story")),
             "provider_calls": routed.get("provider_calls", 1),
             "voice_timing": (routed or {}).get("timing") or {},
-            "ptt_owned_tts": bool(server_speak or argus_server_queued),
+            "ptt_owned_tts": bool(pedal_owned or server_speak or argus_server_queued),
             "tts_owner": tts_owner,
             "voice_personality": personality,
             "dialog_speaker": personality,
             "assistant_identity": personality,
-            "ask_jarvis_hard_bind": bool(argus_server_queued),
+            "ask_jarvis_hard_bind": pedal_hard_bind,
             "tts_server_queued": bool(argus_server_queued),
             "tts_final_queued": bool(argus_server_queued),
             "tts_final_queue_failed": bool(tts_final_queue_failed),
@@ -27745,205 +27781,210 @@ def _handle_chat_sync(handler, body):
     if pa_result is not None:
         return pa_result
     ptt_owned = _chat_body_ptt_owned_tts(body)
-    # A pedal/synchronous Ask-Jarvis request for an engineering document is a
-    # governed document retrieval, not a PA-briefing request.  This endpoint
-    # previously skipped the document-first branch used by /api/chat/start and
-    # therefore launched the legacy hard-bind instead (including its extra
-    # acknowledgement/final-response cycle).  Keep the response as one
-    # persisted Jarvis turn and stop before the legacy path can run.
-    try:
-        from api.argus_route import is_argus_command as _is_aj_document_sync
-        from api.smedley_document_route import (
-            is_document_request,
-            try_active_document_review,
-            try_document_route,
-        )
-
-        ask_document = (
-            try_document_route(
-                display_msg,
-                public_origin=_request_base_url(handler),
-                allow_ask_jarvis=True,
-            )
-            if _is_aj_document_sync(display_msg)
-            and is_document_request(display_msg, allow_ask_jarvis=True)
-            else None
-        )
-        if (
-            isinstance(ask_document, dict)
-            and ask_document.get("handled")
-            and re.search(r"\b(?:wiring|schematic|connection\s+diagram|pinout)\b", display_msg, re.I)
-            and isinstance(ask_document.get("active_document"), dict)
-        ):
-            extracted = try_active_document_review(
-                "extract the wiring schematic",
-                ask_document["active_document"],
-                public_origin=_request_base_url(handler),
-            )
-            if isinstance(extracted, dict) and extracted.get("handled"):
-                ask_document = dict(ask_document)
-                ask_document["reply"] = extracted.get("reply") or ask_document.get("reply")
-                ask_document["spoken_reply"] = extracted.get("spoken_reply") or ask_document.get("spoken_reply")
-                if isinstance(extracted.get("active_document"), dict):
-                    ask_document["active_document"] = extracted["active_document"]
-    except Exception:
-        logger.exception("synchronous Ask Jarvis document route failed closed to legacy path")
-        ask_document = None
-    if isinstance(ask_document, dict) and ask_document.get("handled"):
-        reply = str(ask_document.get("reply") or "").strip()
-        spoken = str(ask_document.get("spoken_reply") or "").strip() or None
-        # This is an A.R.G.U.S.-owned result.  A voice label on the persisted
-        # message is not enough: the pedal suppresses its local Austin fallback
-        # only when the server has explicitly taken ownership of final TTS.
-        # Queue Alistar here and return the authoritative ownership gate.
-        from api.argus_route import (
-            mint_correlation_id,
-            queue_argus_smedley_tts,
-            timing_path_for,
-            wait_final_playback_complete,
-        )
-
-        corr = mint_correlation_id()
-        tpath = timing_path_for(corr)
-        tts_final = {"queued": False}
-        final_gate = {"ok": False, "skipped": True}
-        active_document = ask_document.get("active_document")
-        s.active_document = active_document if isinstance(active_document, dict) and active_document.get("source") else None
-        now_ts = int(time.time())
-        if not isinstance(getattr(s, "messages", None), list):
-            s.messages = []
-        final_message = {
-            "role": "assistant", "content": reply, "timestamp": now_ts + 1,
-            "document_route": True, "assistant_identity": "argus", "argus_response": True, "jarvis_response": True,
-            "ask_jarvis_hard_bind": True, "spoken_reply": spoken, "spoken_text": spoken,
-            "tts_voice_id": "rvugSNzdY0NcpG2PKe4B", "tts_voice_profile": "argus_alistar",
-            "_correlation_id": corr, "_tts_final_server_queued": False,
-            "_tts_final_gate": final_gate, "active_document": s.active_document,
-            "retrieval_receipt": ask_document.get("retrieval_receipt")
-            if isinstance(ask_document.get("retrieval_receipt"), dict) else None,
-            "smedley_document_sidecar": "governed_document_route",
-        }
-        s.messages.extend([
-            {"role": "user", "content": display_msg, "timestamp": now_ts, "_ask_jarvis": True,
-             "_correlation_id": corr},
-            final_message,
-        ])
-        s.pending_user_message = None
-        s.active_stream_id = None
-        if hasattr(s, "pending_started_at"):
-            s.pending_started_at = None
-        # Publish the final text before Alistar begins. PTT/browser progress
-        # hydration can now paint the answer while the existing playback gate
-        # continues to own the speaking lifecycle.
+    physical_pedal = _physical_biggy_pedal_sync(body, s)
+    if not physical_pedal:
+        # A pedal/synchronous Ask-Jarvis request for an engineering document is a
+        # governed document retrieval, not a PA-briefing request.  This endpoint
+        # previously skipped the document-first branch used by /api/chat/start and
+        # therefore launched the legacy hard-bind instead (including its extra
+        # acknowledgement/final-response cycle).  Keep the response as one
+        # persisted Jarvis turn and stop before the legacy path can run.
         try:
-            s.save()
-        except Exception:
-            logger.exception("failed to persist synchronous Ask Jarvis document turn for %s", s.session_id)
-            return bad(handler, "failed to persist Ask Jarvis document-route turn", 500)
-        if spoken:
-            try:
-                tts_final = queue_argus_smedley_tts(
-                    spoken,
-                    voice_id="rvugSNzdY0NcpG2PKe4B",
-                    correlation_id=corr,
-                    timing_path=tpath,
-                    delay_s=0.0,
-                    still_current=lambda: getattr(s, "_home_generation", 0) == home_generation,
-                )
-            except Exception:
-                logger.exception("synchronous document-route Alistar TTS queue failed")
-                tts_final = {"queued": False, "reason": "exception"}
-        if tts_final.get("queued"):
-            final_gate = wait_final_playback_complete(corr, timeout_s=180.0)
-        final_message["_tts_final_server_queued"] = bool(tts_final.get("queued"))
-        final_message["_tts_final_gate"] = final_gate
-        try:
-            s.save()
-        except Exception:
-            logger.exception("failed to persist synchronous Ask Jarvis document turn for %s", s.session_id)
-            return bad(handler, "failed to persist Ask Jarvis document-route turn", 500)
-        return j(handler, {
-            "session_id": s.session_id, "answer": reply, "reply": reply,
-            "spoken_reply": spoken, "spoken_text": spoken,
-            "document_route": True, "assistant_identity": "argus", "argus_response": True, "jarvis_response": True, "ask_argus_hard_bind": True, "ask_jarvis_hard_bind": True,
-            "tts_voice_id": "rvugSNzdY0NcpG2PKe4B", "tts_voice_profile": "argus_alistar",
-            "correlation_id": corr,
-            "tts_server_handled": True,
-            "tts_final_queued": bool(tts_final.get("queued")),
-            "tts_final_complete": bool(final_gate.get("ok")),
-            "ptt_owned_tts": ptt_owned,
-            "matches": ask_document.get("matches") or [],
-            "collection": ask_document.get("collection") or "",
-            "active_document": getattr(s, "active_document", None),
-            "retrieval_receipt": ask_document.get("retrieval_receipt") or None,
-            "error": ask_document.get("error"),
-        })
-    # PTT Ask Jarvis must hard-bind here (pedal uses /api/chat, not /api/chat/start).
-    # Detect on display_message (raw utterance) first — wrapped message may bury the cue.
-    try:
-        from api.argus_route import is_argus_command as _is_aj_sync
-    except Exception:
-        logger.exception("ask_jarvis sync import failed; falling through to ordinary chat")
-    else:
-        # display_message is the raw owner utterance.  The wrapped message also
-        # carries voice/operator instructions containing phrases such as
-        # "Never say Jarvis online" and "Open ..."; classifying that appendix
-        # routed ordinary requests like "tell me a story" into Argus.
-        has_display_message = "display_message" in body
-        explicit_objective = _is_aj_sync(display_msg)
-        if explicit_objective:
-            try:
-                from api.biggy_voice_route import should_use_fast_conversation_route
+            from api.argus_route import is_argus_command as _is_aj_document_sync
+            from api.smedley_document_route import (
+                is_document_request,
+                try_active_document_review,
+                try_document_route,
+            )
 
-                # "Ask Argus what he thinks" selects Argus's personality; it
-                # does not justify waking the PA workflow.  The same classifier
-                # already protects typed chat, so PTT must not invent a second
-                # routing policy.
-                if should_use_fast_conversation_route(
+            ask_document = (
+                try_document_route(
                     display_msg,
-                    profile=_fast_voice_default_personality(s),
-                    has_attachments=False,
-                ):
-                    explicit_objective = False
-            except Exception:
-                logger.exception("Argus PTT conversational gate failed closed")
-        if not has_display_message and not explicit_objective:
-            explicit_objective = _is_aj_sync(msg)
-        _jarvis_followup_objective = (
-            None
-            if explicit_objective
-            else _argus_travel_followup_objective(s, display_msg)
-        )
-        from api.native_gpt_entry import should_defer_argus_hard_bind
-
-        if (explicit_objective or _jarvis_followup_objective) and not should_defer_argus_hard_bind(s, display_msg, body=body):
-            ask_objective = display_msg if explicit_objective else _jarvis_followup_objective
-            return _handle_argus_sync_hard_bind(handler, s, ask_objective)
-        if has_display_message and _profiles_match(getattr(s, "profile", None), "biggy"):
-            try:
-                from api.biggy_voice_route import (
-                    LOOKUP_ACK,
-                    argus_escalation_objective,
-                    is_governed_weather_or_storm_request,
-                    is_web_lookup,
+                    public_origin=_request_base_url(handler),
+                    allow_ask_jarvis=True,
                 )
-                web_lookup = is_web_lookup(display_msg) or is_governed_weather_or_storm_request(display_msg)
+                if _is_aj_document_sync(display_msg)
+                and is_document_request(display_msg, allow_ask_jarvis=True)
+                else None
+            )
+            if (
+                isinstance(ask_document, dict)
+                and ask_document.get("handled")
+                and re.search(r"\b(?:wiring|schematic|connection\s+diagram|pinout)\b", display_msg, re.I)
+                and isinstance(ask_document.get("active_document"), dict)
+            ):
+                extracted = try_active_document_review(
+                    "extract the wiring schematic",
+                    ask_document["active_document"],
+                    public_origin=_request_base_url(handler),
+                )
+                if isinstance(extracted, dict) and extracted.get("handled"):
+                    ask_document = dict(ask_document)
+                    ask_document["reply"] = extracted.get("reply") or ask_document.get("reply")
+                    ask_document["spoken_reply"] = extracted.get("spoken_reply") or ask_document.get("spoken_reply")
+                    if isinstance(extracted.get("active_document"), dict):
+                        ask_document["active_document"] = extracted["active_document"]
+        except Exception:
+            logger.exception("synchronous Ask Jarvis document route failed closed to legacy path")
+            ask_document = None
+        if isinstance(ask_document, dict) and ask_document.get("handled"):
+            reply = str(ask_document.get("reply") or "").strip()
+            spoken = str(ask_document.get("spoken_reply") or "").strip() or None
+            # This is an A.R.G.U.S.-owned result.  A voice label on the persisted
+            # message is not enough: the pedal suppresses its local Austin fallback
+            # only when the server has explicitly taken ownership of final TTS.
+            # Queue Alistar here and return the authoritative ownership gate.
+            from api.argus_route import (
+                mint_correlation_id,
+                queue_argus_smedley_tts,
+                timing_path_for,
+                wait_final_playback_complete,
+            )
+
+            corr = mint_correlation_id()
+            tpath = timing_path_for(corr)
+            tts_final = {"queued": False}
+            final_gate = {"ok": False, "skipped": True}
+            active_document = ask_document.get("active_document")
+            s.active_document = active_document if isinstance(active_document, dict) and active_document.get("source") else None
+            now_ts = int(time.time())
+            if not isinstance(getattr(s, "messages", None), list):
+                s.messages = []
+            final_message = {
+                "role": "assistant", "content": reply, "timestamp": now_ts + 1,
+                "document_route": True, "assistant_identity": "argus", "argus_response": True, "jarvis_response": True,
+                "ask_jarvis_hard_bind": True, "spoken_reply": spoken, "spoken_text": spoken,
+                "tts_voice_id": "rvugSNzdY0NcpG2PKe4B", "tts_voice_profile": "argus_alistar",
+                "_correlation_id": corr, "_tts_final_server_queued": False,
+                "_tts_final_gate": final_gate, "active_document": s.active_document,
+                "retrieval_receipt": ask_document.get("retrieval_receipt")
+                if isinstance(ask_document.get("retrieval_receipt"), dict) else None,
+                "smedley_document_sidecar": "governed_document_route",
+            }
+            s.messages.extend([
+                {"role": "user", "content": display_msg, "timestamp": now_ts, "_ask_jarvis": True,
+                 "_correlation_id": corr},
+                final_message,
+            ])
+            s.pending_user_message = None
+            s.active_stream_id = None
+            if hasattr(s, "pending_started_at"):
+                s.pending_started_at = None
+            # Publish the final text before Alistar begins. PTT/browser progress
+            # hydration can now paint the answer while the existing playback gate
+            # continues to own the speaking lifecycle.
+            try:
+                s.save()
             except Exception:
-                logger.exception("Biggy web-lookup gate failed closed")
-                web_lookup = False
-            if web_lookup and not should_defer_argus_hard_bind(s, display_msg, body=body):
-                return _handle_argus_sync_hard_bind(
-                    handler, s, argus_escalation_objective(display_msg, display_msg),
-                    owner_text=display_msg, ack_text=LOOKUP_ACK)
+                logger.exception("failed to persist synchronous Ask Jarvis document turn for %s", s.session_id)
+                return bad(handler, "failed to persist Ask Jarvis document-route turn", 500)
+            if spoken:
+                try:
+                    tts_final = queue_argus_smedley_tts(
+                        spoken,
+                        voice_id="rvugSNzdY0NcpG2PKe4B",
+                        correlation_id=corr,
+                        timing_path=tpath,
+                        delay_s=0.0,
+                        still_current=lambda: getattr(s, "_home_generation", 0) == home_generation,
+                    )
+                except Exception:
+                    logger.exception("synchronous document-route Alistar TTS queue failed")
+                    tts_final = {"queued": False, "reason": "exception"}
+            if tts_final.get("queued"):
+                final_gate = wait_final_playback_complete(corr, timeout_s=180.0)
+            final_message["_tts_final_server_queued"] = bool(tts_final.get("queued"))
+            final_message["_tts_final_gate"] = final_gate
+            try:
+                s.save()
+            except Exception:
+                logger.exception("failed to persist synchronous Ask Jarvis document turn for %s", s.session_id)
+                return bad(handler, "failed to persist Ask Jarvis document-route turn", 500)
+            return j(handler, {
+                "session_id": s.session_id, "answer": reply, "reply": reply,
+                "spoken_reply": spoken, "spoken_text": spoken,
+                "document_route": True, "assistant_identity": "argus", "argus_response": True, "jarvis_response": True, "ask_argus_hard_bind": True, "ask_jarvis_hard_bind": True,
+                "tts_voice_id": "rvugSNzdY0NcpG2PKe4B", "tts_voice_profile": "argus_alistar",
+                "correlation_id": corr,
+                "tts_server_handled": True,
+                "tts_final_queued": bool(tts_final.get("queued")),
+                "tts_final_complete": bool(final_gate.get("ok")),
+                "ptt_owned_tts": ptt_owned,
+                "matches": ask_document.get("matches") or [],
+                "collection": ask_document.get("collection") or "",
+                "active_document": getattr(s, "active_document", None),
+                "retrieval_receipt": ask_document.get("retrieval_receipt") or None,
+                "error": ask_document.get("error"),
+            })
+        # PTT Ask Jarvis must hard-bind here (pedal uses /api/chat, not /api/chat/start).
+        # Detect on display_message (raw utterance) first — wrapped message may bury the cue.
+        try:
+            from api.argus_route import is_argus_command as _is_aj_sync
+        except Exception:
+            logger.exception("ask_jarvis sync import failed; falling through to ordinary chat")
+        else:
+            # display_message is the raw owner utterance.  The wrapped message also
+            # carries voice/operator instructions containing phrases such as
+            # "Never say Jarvis online" and "Open ..."; classifying that appendix
+            # routed ordinary requests like "tell me a story" into Argus.
+            has_display_message = "display_message" in body
+            explicit_objective = _is_aj_sync(display_msg)
+            if explicit_objective:
+                try:
+                    from api.biggy_voice_route import should_use_fast_conversation_route
+
+                    # "Ask Argus what he thinks" selects Argus's personality; it
+                    # does not justify waking the PA workflow.  The same classifier
+                    # already protects typed chat, so PTT must not invent a second
+                    # routing policy.
+                    if should_use_fast_conversation_route(
+                        display_msg,
+                        profile=_fast_voice_default_personality(s),
+                        has_attachments=False,
+                    ):
+                        explicit_objective = False
+                except Exception:
+                    logger.exception("Argus PTT conversational gate failed closed")
+            if not has_display_message and not explicit_objective:
+                explicit_objective = _is_aj_sync(msg)
+            _jarvis_followup_objective = (
+                None
+                if explicit_objective
+                else _argus_travel_followup_objective(s, display_msg)
+            )
+            from api.native_gpt_entry import should_defer_argus_hard_bind
+
+            if (explicit_objective or _jarvis_followup_objective) and not should_defer_argus_hard_bind(s, display_msg, body=body):
+                ask_objective = display_msg if explicit_objective else _jarvis_followup_objective
+                return _handle_argus_sync_hard_bind(handler, s, ask_objective)
+            if has_display_message and _profiles_match(getattr(s, "profile", None), "biggy"):
+                try:
+                    from api.biggy_voice_route import (
+                        LOOKUP_ACK,
+                        argus_escalation_objective,
+                        is_governed_weather_or_storm_request,
+                        is_web_lookup,
+                    )
+                    web_lookup = is_web_lookup(display_msg) or is_governed_weather_or_storm_request(display_msg)
+                except Exception:
+                    logger.exception("Biggy web-lookup gate failed closed")
+                    web_lookup = False
+                if web_lookup and not should_defer_argus_hard_bind(s, display_msg, body=body):
+                    return _handle_argus_sync_hard_bind(
+                        handler, s, argus_escalation_objective(display_msg, display_msg),
+                        owner_text=display_msg, ack_text=LOOKUP_ACK)
     try:
         from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
         from api.biggy_voice_route import request_fast_voice_reply, resolve_fast_voice_personality
         from api.native_gpt_entry import execute_sync_composer_gpt_primary_turn
 
-        voice_personality = resolve_fast_voice_personality(
-            display_msg,
-            default=_fast_voice_default_personality(s),
-        )
+        if physical_pedal:
+            voice_personality = _fast_voice_default_personality(s)
+        else:
+            voice_personality = resolve_fast_voice_personality(
+                display_msg,
+                default=_fast_voice_default_personality(s),
+            )
         generation = getattr(s, "_home_generation", 0)
         sync_turn = execute_sync_composer_gpt_primary_turn(
             s,
@@ -28009,6 +28050,19 @@ def _handle_chat_sync(handler, body):
             {
                 "session_id": s.session_id,
                 "error": "GPT-primary composer entry failed before completion",
+                "status": "gpt_routing_error",
+                "backend": "gpt",
+                "request_id": body.get("request_id"),
+            },
+            status=409,
+        )
+
+    if physical_pedal:
+        return j(
+            handler,
+            {
+                "session_id": s.session_id,
+                "error": "physical_pedal_requires_native_gpt_completion",
                 "status": "gpt_routing_error",
                 "backend": "gpt",
                 "request_id": body.get("request_id"),

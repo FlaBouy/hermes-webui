@@ -4,8 +4,8 @@ Qualified task **t_420720ff** (Hermes WebUI). Governed dialog quick-ack lane on 
 
 ## Deployed scope (2026-10-09)
 
-- Branch `fix/v6-embed-console-cleanup` on private `hermes-webui-smedley`; main governed quick-ack source at commit `c0279f99`.
-- Client glass follow-up (clean HOME lane reveal) activated on `ai.biggy.webui` at clear-journal gate; scoped to that host only.
+- Branch `fix/v6-embed-console-cleanup` on private `hermes-webui-smedley`.
+- **Root activation (2026-10-09 09:58Z):** scoped WebUI + pedal stack at idle after review; Chief green / no-tooltip / unwired static fleet pill included in reviewed client bundle.
 
 ## Root glass verification (2026-10-09, bounded)
 
@@ -13,7 +13,15 @@ Qualified task **t_420720ff** (Hermes WebUI). Governed dialog quick-ack lane on 
 
 **Prior speech-order evidence (passed, separate request):** Request `c6f6677a-d3d2-43aa-8bc1-0bfb4ab9b9f9` — Austin `/speak` (`wait:true`, HTTP 200) completed before ARGUS Alistar playback in service trace; no stale speech replay on reload; blank HOME confirmed before send.
 
-**Not claimed:** physical hearing, Windows/tablet remote audio, fleet-wide acoustic proof, or owner acceptance beyond scoped UI verification.
+**Clean HOME + Chief (2026-10-09, actual Chrome):** blank HOME at boot; static green **CHIEF** fleet pill visible (no tooltip), unwired.
+
+**Typed GUI quick receipt (2026-10-09, in progress — not final map):** natural-language Send accepted; request `28602a1e-d797-4822-b79c-2ddebfc861e5` showed **BIGGY // WORKING** and visible **On it.** in the live lane. Screenshot: `outputs/gui-map-quick-receipt-20261009.png` (orchestrator bundle). **Do not** claim final Gulf/map render until Root qualifies that frame separately.
+
+**Earlier production pedal evidence (transcript / service trace, not physical PTT):** request `4c533…` path — completed turn + server audio-ownership proof from live pedal functions and traces; **not** physical pedal press or acoustic acceptance.
+
+**Direct NowCast button:** physical UI proof available separately; UI weather data freshness is **not** weather advice.
+
+**Not claimed:** physical PTT, acoustic hearing, Windows/tablet remote audio, final map for `28602a1e-…`, owner task closure, or fleet-wide deploy proof. Actual PTT owner reply pending.
 
 Workspace Ask Biggy GPT discussion and schedule delivery were verified on earlier Root passes; pre-submit quarantine markers clear only on exact match.
 
@@ -34,6 +42,15 @@ After native GPT `turn/start` is **accepted**, emit one Biggy receipt (`"On it."
 - **`static/biggy-brand.js`** — Browser ack requires **non-empty** bound `session_id` + `request_id` (exact match); no replay on reload without binding. `sessionStorage` disposition; mute at dispatch. Pedal/server sync-progress presentation unchanged when binding does not match.
 - **Clean HOME glass** — `revealConversationLaneForOutgoingTurn` / `clearHomeDismissForOutgoingTurn` clear `homeHidden` and home-dismiss baseline for the current send; `isHomeDismissedTurn` honors `_ts` / `_pending` owner rows and `governedOutgoingQuickReceiptActive` so sync-progress `"On it."` renders in the live lane while GPT runs (not a fake final assistant turn).
 
+## PTT physical transport (2026-10-09, Root review)
+
+- **Owner rule:** native GPT interprets the raw prompt; **no** utterance-keyword endpoint or intent shortcuts for Biggy physical PTT.
+- **Rejected:** late journal reconcile / unlocked `conversation.json` overwrite; `_is_ask_jarvis_prompt` selecting `/api/chat/start` on the pedal; Biggy keyword RAG-skip / story-stream / local working-filler ack before native accept.
+- **Pedal (launchd `com.flabo.smedley.jarvis-pedal`):** `_post_chat` always `POST /api/chat` with `ptt_owned_tts: true` + `voice_transport: jarvis_physical_pedal`; `_biggy_server_owns_final_voice` fail-closed receiver (no Austin on ARGUS/server-owned/speech-failed finals). `ask_webui` emits `processing` heartbeat **after** session validate/rotate/replace (and again after session replacement on 404/500). GUI completion hydration is **`completion_timestamp`-gated** (not `completion_generation`).
+- **Quick ACK GUI receipt (pedal/smedley_server):** journal + server Austin queue unchanged; additionally publish `governed_quick_ack` to `biggy_sync_progress` with `client_playback: false` so cockpit can show “On it.” without double-speaking. Bind via `bindPedalProcessingQuickAck` on current processing turn/session only.
+- **WebUI sync:** `_physical_biggy_pedal_sync` (transport + Biggy profile) bypasses keyword hard-bind/document shortcuts; Smedley preimage keeps document lane with the same transport flags; `composer_requires_biggy_gpt_gate` forces native GPT for physical pedal on Biggy only; physical Biggy sync uses profile-default voice personality (not prompt-regex); `/api/chat/start` governed returns honor body pedal flags + journal `request_id`.
+- **Tracked runtime snapshot (no live git):** `docs/repair/runtime/jarvis-webui-voice-pedal.py` + `jarvis-webui-voice-pedal.manifest.md` (SHA-256, launchd label, restore limits). Live path `/Users/rick/jarvis-pedal/jarvis-webui-voice-pedal.py` unchanged after capture.
+
 ## Sync progress lifecycle
 
 - **`api/biggy_sync_progress.py`** — `set_governed_quick_ack` does not re-enter `_LOCK` via `start()`. `finish_governed_browser_ack_progress(sid, request_id)` ends only the matching `queued_browser` ack turn.
@@ -42,13 +59,41 @@ After native GPT `turn/start` is **accepted**, emit one Biggy receipt (`"On it."
 ## Verification (focused)
 
 ```bash
-./scripts/test.sh tests/test_governed_quick_ack.py tests/test_governed_chat_start_sync_poll.py tests/test_governed_quick_ack_lifecycle.py tests/test_governed_quick_receipt_glass.py tests/test_governed_fast_voice_server_tts.py tests/test_biggy_gpt_thread_lifecycle.py tests/test_governed_chat_handler_entry.py
+./scripts/test.sh \
+  tests/test_governed_quick_ack.py \
+  tests/test_governed_chat_start_sync_poll.py \
+  tests/test_governed_quick_ack_lifecycle.py \
+  tests/test_governed_quick_receipt_glass.py \
+  tests/test_governed_fast_voice_server_tts.py \
+  tests/test_biggy_gpt_thread_lifecycle.py \
+  tests/test_governed_chat_handler_entry.py \
+  tests/test_ptt_governed_quick_ack.py \
+  tests/test_ptt_gui_hydration_semantic.py \
+  tests/test_biggy_physical_pedal_transport.py \
+  tests/test_ptt_pedal_quick_ack_bind_semantic.py \
+  tests/test_argus_world.py::test_ptt_completion_is_retryable_and_rehydrates_dialogs_and_cards
+node --check static/biggy-brand.js
 ```
+
+## Candidate changes (2026-10-09 final binding review)
+
+- **`static/biggy-brand.js`** — `pttProcessingTurnFloor` on processing-phase edge in `bindLiveTurnFromStatus`; `bindPedalProcessingQuickAck` fail-closed unless Biggy `ptt_instance`/`instance`, visible session match, active sync-progress, `started` ≥ floor, queued `smedley_server` ack with `client_playback: false`, and journal disposition allows bind. Server-lane receipt still via `maybePlayGovernedQuickAckFromSync` (no `speakOnSmedley`).
+- **`api/biggy_sync_progress.py`** — `snapshot()` exposes `started` for client freshness (existing run field; no new route).
+- **Semantic tests** — `tests/fixtures/run_ptt_pedal_quick_ack_bind_vm.mjs` + `tests/test_ptt_pedal_quick_ack_bind_semantic.py` (production bind helpers); `tests/test_ptt_gui_hydration_semantic.py` executes production `ask_webui` with mocks (validate/replace/rotate before heartbeat; 404 retry re-heartbeat). Prior string-order mirror removed.
+
+## Chief fleet visual (glass spec, unwired)
+
+- Static **CHIEF** pill appended on fleet strip (`data-fleet-chief-static="true"`, `data-testid="biggy-fleet-chief"`): always **online** green, **no** dynamic tooltip/title, not driven by fleet status API failures. Decorative only — no launch/handler wiring in this task.
+
+## Validation limits (this pass)
+
+- **87 passed, 3 subtests** on the focused command above (Root-reviewed candidate, 2026-10-09) including pedal-bind VM + AST `ask_webui` heartbeat tests; `node --check` on `static/biggy-brand.js`.
+- Tests prefer live pedal path on Rick Mac; CI uses `docs/repair/runtime/jarvis-webui-voice-pedal.py` when live path absent.
+- Does **not** claim physical HAL acceptance, deploy/restart, acoustic proof, or full-repo pytest green. Repair **not** marked owner-accepted; map final qualification separate.
 
 ## Not claimed
 
 - Acoustic proof of ack or ARGUS final
 - Pedal binary changes
 - Full-repo pytest green or production deploy without Root allowlist
-
-Focused batch (2026-10-09, incl. glass receipt): **53 passed** via the command above. Not a full-suite green claim.
+- Owner physical acceptance or fleet-wide deploy from this SOURCE/TESTS-only pass

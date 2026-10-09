@@ -139,6 +139,8 @@ class GovernedFastVoiceServerTtsTests(unittest.TestCase):
             )
         self.assertFalse(body.get("tts_server_queued"))
         self.assertTrue(body.get("tts_final_queue_failed"))
+        self.assertTrue(body.get("argus_speech_failed"))
+        self.assertTrue(body.get("ask_jarvis_hard_bind"))
         self.assertIn("radar_view_model", body)
 
     @patch("api.argus_route.queue_argus_smedley_tts")

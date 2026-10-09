@@ -126,6 +126,7 @@ def snapshot(sid: str) -> dict:
         ack = run.get("governed_quick_ack")
         return {
             "active": not run["ended"],
+            "started": run["started"],
             "elapsed_s": round((run["ended"] or now) - run["started"]),
             "tools": [dict(t) for t in run["tools"]],
             "text": run["text"],
