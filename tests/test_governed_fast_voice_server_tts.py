@@ -250,6 +250,28 @@ class GovernedFastVoiceServerTtsTests(unittest.TestCase):
         routed = {"transport": "jarvis_ii_pa_core", "spoken_text": "One event."}
         self.assertFalse(governed_argus_fast_route_needs_server_tts(routed, personality="biggy"))
 
+    @patch("api.argus_route.timing_path_for")
+    @patch("api.argus_route.queue_argus_smedley_tts")
+    def test_try_queue_passes_timing_path_for_correlation(self, mock_queue, mock_timing) -> None:
+        from pathlib import Path
+
+        corr = "corr-timing-bind-1"
+        tpath = Path("/tmp/hermes-test-timing/corr-timing-bind-1.json")
+        mock_timing.return_value = tpath
+        mock_queue.return_value = {"queued": True}
+        queued, _final = try_queue_governed_argus_server_tts(
+            dict(_GULF_ROUTED, correlation_id=corr),
+            personality="argus",
+            home_generation=1,
+            session=_session(),
+            server_tts_eligible=True,
+            correlation_id=corr,
+        )
+        self.assertTrue(queued)
+        mock_timing.assert_called_once_with(corr)
+        mock_queue.assert_called_once()
+        self.assertEqual(mock_queue.call_args.kwargs.get("timing_path"), tpath)
+
     @patch("api.argus_route.queue_argus_smedley_tts")
     def test_try_queue_respects_server_tts_eligible_false(self, mock_queue) -> None:
         queued, _final = try_queue_governed_argus_server_tts(

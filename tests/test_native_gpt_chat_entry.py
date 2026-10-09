@@ -34,6 +34,8 @@ class NativeGptChatEntryTests(unittest.TestCase):
 
         self.assertIn("prose alone does not deliver artifacts", WORKSPACE_AGENT_HANDOFF_RULE)
         self.assertIn("delivery_presentation other than text_only", WORKSPACE_AGENT_HANDOFF_RULE)
+        self.assertIn("owner-visible delivery", WORKSPACE_AGENT_HANDOFF_RULE.lower())
+        self.assertIn("delegation-only", WORKSPACE_AGENT_HANDOFF_RULE.lower())
 
     def test_storm_map_ask_needs_gpt_before_hard_bind(self) -> None:
         with patch("api.native_gpt_entry.composer_gpt_primary_active", return_value=True):

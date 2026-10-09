@@ -613,11 +613,16 @@
   function open(options) {
     const opts = options && typeof options === 'object' ? options : {};
     const vm = opts.radarVm || opts;
+    const shouldOpen = () => {
+      if (typeof opts.shouldOpen !== 'function') return true;
+      return !!opts.shouldOpen();
+    };
     if (opts.restoreFocus !== false) {
       lastFocusEl = document.activeElement;
     }
     return ensureLeaflet()
       .then(() => {
+        if (!shouldOpen()) return false;
         const backdrop = ensureDialog();
         const panel = backdrop.querySelector('.biggy-nowcoast-dialog');
         positionBelowTopRail(panel);
@@ -628,6 +633,8 @@
         return fetchCatalog(!!opts.forceCatalog);
       })
       .then((catalog) => {
+        if (catalog === false) return false;
+        if (!shouldOpen()) return false;
         if (!catalog || catalog.ok === false) {
           setStatus('Catalog unavailable from NOAA GetCapabilities.', 'error');
           setLoading(false);

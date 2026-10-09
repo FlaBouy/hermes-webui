@@ -4900,7 +4900,19 @@
           }));
         }
         if (includeVisuals && typeof window.__biggyHandoffTravelVisualsFromMessages === 'function') {
-          await window.__biggyHandoffTravelVisualsFromMessages(accepted.messages, null, { liveCompletion: true });
+          await window.__biggyHandoffTravelVisualsFromMessages(
+            accepted.messages,
+            null,
+            { liveCompletion: true },
+          );
+          const latest = [...accepted.messages].reverse().find((message) => message
+            && message.role === 'assistant'
+            && !(message.ask_argus_pending || message.ask_jarvis_pending));
+          const corr = String((latest && latest._correlation_id) || window.__askArgusActiveCorrelation || '');
+          if (typeof window.__biggyNowcoastMapDeliveryBlocksPttHydration === 'function'
+              && window.__biggyNowcoastMapDeliveryBlocksPttHydration(corr)) {
+            return false;
+          }
         }
         return true;
       } catch (error) {
@@ -4913,7 +4925,7 @@
       const phase = String(status.phase || '').toLowerCase();
       if (phase !== 'processing' && phase !== 'speaking') return false;
       const sid = String(
-        status.linked_session_id || status.session_id || currentHermesSessionId() || ''
+        pttLinkedSessionIdFromStatus(status) || currentHermesSessionId() || ''
       ).trim();
       if (!isValidSessionId(sid)) return false;
       if (phase === 'processing') pollBiggySyncProgress(sid, null, status);
@@ -4967,7 +4979,9 @@
         const status = await proxyJson('/ptt/status');
         applyPttStatus(status);
         bindLiveTurnFromStatus(status);
-        await syncActiveSession(status.linked_session_id || status.session_id || status.completion_session_id);
+        await syncActiveSession(
+          pttLinkedSessionIdFromStatus(status) || status.completion_session_id,
+        );
         await refreshPttProgress(status);
         const completionTs = Number(status.completion_timestamp || 0);
         if (!completionBaselineEstablished) {
@@ -6249,6 +6263,19 @@
     ).trim().toLowerCase();
   }
 
+  function pttLinkedSessionIdFromStatus(pttStatus) {
+    const inst = pttStatusInstance(pttStatus) || 'biggy';
+    const map = pttStatus && pttStatus.linked_sessions;
+    if (map && typeof map === 'object' && !Array.isArray(map)) {
+      const perInst = String(map[inst] || '').trim();
+      if (perInst) return perInst;
+    }
+    return String(
+      (pttStatus && pttStatus.linked_session_id) || (pttStatus && pttStatus.session_id) || '',
+    ).trim();
+  }
+  window.__biggyPttLinkedSessionIdFromStatus = pttLinkedSessionIdFromStatus;
+
   function bindPedalProcessingQuickAck(pttStatus, sid, data) {
     const phase = String(pttStatus && pttStatus.phase || '').toLowerCase();
     if (phase !== 'processing') return;
@@ -6259,7 +6286,7 @@
     if (!isValidSessionId(sessionKey) || !isValidSessionId(visible) || sessionKey !== visible) return;
     const pedalSid = String(pttStatus.session_id || '').trim();
     if (pedalSid && pedalSid !== visible) return;
-    const linked = String(pttStatus.linked_session_id || '').trim();
+    const linked = pttLinkedSessionIdFromStatus(pttStatus);
     if (linked && linked !== visible) return;
     if (!data || !data.active) return;
     const floor = Number(pttProcessingTurnFloor || 0);
@@ -7656,7 +7683,13 @@
   }
 
   const nowcoastAutoOpenedCorrelations = new Set();
+  const nowcoastAutoOpenAttemptTotals = new Map();
+  const nowcoastAutoOpenTerminalFailed = new Set();
   let nowcoastDismissedCorrelation = '';
+
+  const NOWCOAST_AUTO_OPEN_MAX_ATTEMPTS_TOTAL = 9;
+  const NOWCOAST_AUTO_OPEN_ATTEMPTS_PER_INVOCATION = 3;
+  const NOWCOAST_AUTO_OPEN_RETRY_MS = 400;
 
   function markNowcoastUserDismissed() {
     const corr = String(window.__askArgusActiveCorrelation || '').trim();
@@ -7668,13 +7701,27 @@
     return 'nowcoast';
   }
 
+  function nowcoastDialogVisible() {
+    const el = document.getElementById('biggyNowcoastBackdrop');
+    return !!(el && !el.hidden);
+  }
+
+  function nowcoastDeliverySatisfied(correlationId) {
+    const corr = String(correlationId || window.__askArgusActiveCorrelation || '').trim();
+    if (!corr) return false;
+    if (nowcoastAutoOpenedCorrelations.has(corr)) return true;
+    if (corr === nowcoastDismissedCorrelation) return true;
+    if (nowcoastAutoOpenTerminalFailed.has(corr)) return true;
+    return false;
+  }
+
   function shouldAutoOpenNowcoastDialog(radarVm, correlationId, liveCompletion) {
     if (!liveCompletion) return false;
     if (!radarMapAutoOpenProvider(radarVm)) return false;
     const corr = String(correlationId || window.__askArgusActiveCorrelation || '').trim();
     if (!corr) return false;
-    if (corr === nowcoastDismissedCorrelation) return false;
-    if (nowcoastAutoOpenedCorrelations.has(corr)) return false;
+    if (nowcoastDeliverySatisfied(corr)) return false;
+    if (nowcoastAutoOpenTerminalFailed.has(corr)) return false;
     return true;
   }
 
@@ -7683,11 +7730,74 @@
     if (corr) nowcoastAutoOpenedCorrelations.add(corr);
   }
 
-  function tryLiveNowcoastAutoOpen(radarVm, correlationId, liveCompletion) {
-    if (!shouldAutoOpenNowcoastDialog(radarVm, correlationId, liveCompletion)) return false;
-    noteNowcoastAutoOpened(correlationId);
-    void openArgusNowcoastInGui(radarVm);
+  function nowcoastAutoOpenStillValid(radarVm, correlationId, liveCompletion, guard) {
+    const corr = String(correlationId || window.__askArgusActiveCorrelation || '').trim();
+    if (corr && corr === nowcoastDismissedCorrelation) return false;
+    const g = guard && typeof guard === 'object' ? guard : {};
+    if (g.homeDismissed) return false;
+    const startSid = String(g.sessionId || '').trim();
+    if (startSid && currentHermesSessionId() !== startSid) return false;
+    if (g.epoch != null && typeof liveTurn !== 'undefined' && liveTurn
+        && liveTurn.serial() !== g.epoch) return false;
+    if (!liveCompletion) return false;
+    if (!radarMapAutoOpenProvider(radarVm)) return false;
+    if (!corr) return false;
+    if (nowcoastAutoOpenTerminalFailed.has(corr)) return false;
+    if (nowcoastAutoOpenedCorrelations.has(corr)) return false;
     return true;
+  }
+
+  function nowcoastOpenProviderSucceeded(providerResult) {
+    return !!providerResult && nowcoastDialogVisible();
+  }
+
+  async function tryLiveNowcoastAutoOpen(radarVm, correlationId, liveCompletion, guard) {
+    const corr = String(correlationId || window.__askArgusActiveCorrelation || '').trim();
+    if (nowcoastDeliverySatisfied(corr)) return true;
+    if (!shouldAutoOpenNowcoastDialog(radarVm, correlationId, liveCompletion)) return false;
+    const g = Object.assign({ sessionId: currentHermesSessionId() }, guard || {});
+    if (g.epoch == null && typeof liveTurn !== 'undefined' && liveTurn) {
+      g.epoch = liveTurn.serial();
+    }
+    const openGuard = Object.assign({}, g, {
+      radarVm,
+      correlationId: corr,
+      liveCompletion,
+    });
+    let bursts = 0;
+    while (bursts < NOWCOAST_AUTO_OPEN_ATTEMPTS_PER_INVOCATION) {
+      if (!nowcoastAutoOpenStillValid(radarVm, correlationId, liveCompletion, g)) return false;
+      const total = Number(nowcoastAutoOpenAttemptTotals.get(corr) || 0);
+      if (total >= NOWCOAST_AUTO_OPEN_MAX_ATTEMPTS_TOTAL) {
+        nowcoastAutoOpenTerminalFailed.add(corr);
+        return false;
+      }
+      const providerOk = await openArgusNowcoastInGui(radarVm, openGuard);
+      nowcoastAutoOpenAttemptTotals.set(corr, total + 1);
+      if (nowcoastOpenProviderSucceeded(providerOk)) {
+        noteNowcoastAutoOpened(correlationId);
+        return true;
+      }
+      bursts += 1;
+      if (!nowcoastAutoOpenStillValid(radarVm, correlationId, liveCompletion, g)) return false;
+      const after = Number(nowcoastAutoOpenAttemptTotals.get(corr) || 0);
+      if (after >= NOWCOAST_AUTO_OPEN_MAX_ATTEMPTS_TOTAL) {
+        nowcoastAutoOpenTerminalFailed.add(corr);
+        return false;
+      }
+      if (bursts < NOWCOAST_AUTO_OPEN_ATTEMPTS_PER_INVOCATION) {
+        await new Promise((resolve) => { setTimeout(resolve, NOWCOAST_AUTO_OPEN_RETRY_MS); });
+      }
+    }
+    return false;
+  }
+
+  function nowcoastMapDeliveryBlocksPttHydration(correlationId) {
+    const corr = String(correlationId || '').trim();
+    if (!corr || nowcoastDeliverySatisfied(corr)) return false;
+    if (nowcoastAutoOpenTerminalFailed.has(corr)) return false;
+    const total = Number(nowcoastAutoOpenAttemptTotals.get(corr) || 0);
+    return total > 0 && total < NOWCOAST_AUTO_OPEN_MAX_ATTEMPTS_TOTAL;
   }
 
   if (!window.__biggyNowcoastDismissHook) {
@@ -7697,12 +7807,29 @@
     window.addEventListener('argus-nowcoast-closed', onNowcoastClosed);
   }
 
-  function openArgusNowcoastInGui(radarVm) {
+  function openArgusNowcoastInGui(radarVm, openGuard) {
     const vm = resolveNowcoastViewModel(radarVm);
+    const guard = openGuard && typeof openGuard === 'object' ? openGuard : null;
+    const stillValid = () => {
+      if (!guard) return true;
+      return nowcoastAutoOpenStillValid(
+        guard.radarVm || radarVm,
+        guard.correlationId,
+        guard.liveCompletion,
+        guard,
+      );
+    };
     return loadArgusNowcoastMapScript()
-      .then(() => (window.ArgusNowcoastMap && typeof window.ArgusNowcoastMap.open === 'function'
-        ? window.ArgusNowcoastMap.open({ radarVm: vm })
-        : false))
+      .then(() => {
+        if (!(window.ArgusNowcoastMap && typeof window.ArgusNowcoastMap.open === 'function')) {
+          return false;
+        }
+        return window.ArgusNowcoastMap.open({
+          radarVm: vm,
+          shouldOpen: stillValid,
+        });
+      })
+      .then((providerResult) => nowcoastOpenProviderSucceeded(providerResult))
       .catch((error) => {
         console.error('[biggy] nowCOAST in-GUI map failed', error);
         return false;
@@ -7759,6 +7886,8 @@
 
   window.__biggyOpenArgusNowcoastInGui = openArgusNowcoastInGui;
   window.__biggyTryLiveNowcoastAutoOpen = tryLiveNowcoastAutoOpen;
+  window.__biggyNowcoastDialogVisible = nowcoastDialogVisible;
+  window.__biggyNowcoastMapDeliveryBlocksPttHydration = nowcoastMapDeliveryBlocksPttHydration;
 
   function renderGulfNowcoastPanel(dlg, radarVm) {
     const panel = dlg && dlg.querySelector('#biggyGulfRadarPanel');
@@ -10545,7 +10674,7 @@
       if (!m || m.role !== 'assistant' || m.ask_argus_pending || m.ask_jarvis_pending) continue;
       if (corrFilter && String(m._correlation_id || '') !== corrFilter) continue;
       const corr = String(correlationId || m._correlation_id || window.__askArgusActiveCorrelation || '');
-      if (corr && corr === dismissedTravelCorrelation) return false;
+      if (corr && corr === dismissedTravelCorrelation) return true;
       if (corr) window.__askArgusActiveCorrelation = corr;
       const mvm = m.map_view_model;
       const rvm = m.recommendation_view_model;
@@ -10587,7 +10716,7 @@
         if (m.argus_response || m.ask_argus_hard_bind || m.ask_jarvis_hard_bind) {
           invalidateTravelVisuals();
         }
-        return false;
+        return true;
       }
 
       // A travel/action response owns the dock, never the corpus graph.  An
@@ -10603,6 +10732,13 @@
 
       let recInfo = { rendered: false, count: 0, category: null };
       let visualActionOk = false;
+      let nowcoastAutoOpenRequired = false;
+      let nowcoastAutoOpenOk = null;
+      const nowcoastOpenGuard = {
+        sessionId: currentHermesSessionId(),
+        epoch: typeof liveTurn !== 'undefined' && liveTurn ? liveTurn.serial() : undefined,
+        homeDismissed: isHomeDismissedTurn(list, currentHermesSessionId()),
+      };
       try {
         // A trip package owns every category on the right rail.  Cache all of
         // them even when the response also carries a preferred recommendation
@@ -10624,7 +10760,13 @@
           if (hasGulfStormBriefing) {
             renderArgusGulfStormBriefing(dlg, weatherBriefing, radarViewModel);
             if (shouldAutoOpenNowcoastDialog(radarViewModel, corr, liveCompletion)) {
-              tryLiveNowcoastAutoOpen(radarViewModel, corr, liveCompletion);
+              nowcoastAutoOpenRequired = true;
+              nowcoastAutoOpenOk = await tryLiveNowcoastAutoOpen(
+                radarViewModel,
+                corr,
+                liveCompletion,
+                nowcoastOpenGuard,
+              );
             }
           } else {
             const explicitZip = extractWeatherZip(weatherBriefing.location_echo);
@@ -10638,17 +10780,23 @@
           if (dlg && typeof dlg.__biggySetActiveCategory === 'function') {
             dlg.__biggySetActiveCategory('weather', { open: true });
           }
-          visualActionOk = true;
+          visualActionOk = nowcoastAutoOpenRequired ? !!nowcoastAutoOpenOk : true;
         } else if (radarViewModel && typeof radarViewModel === 'object') {
           const dlg = ensureTravelMapDialog();
           renderGulfRadarPanel(dlg, radarViewModel);
           if (shouldAutoOpenNowcoastDialog(radarViewModel, corr, liveCompletion)) {
-            tryLiveNowcoastAutoOpen(radarViewModel, corr, liveCompletion);
+            nowcoastAutoOpenRequired = true;
+            nowcoastAutoOpenOk = await tryLiveNowcoastAutoOpen(
+              radarViewModel,
+              corr,
+              liveCompletion,
+              nowcoastOpenGuard,
+            );
           }
           if (dlg && typeof dlg.__biggySetActiveCategory === 'function') {
             dlg.__biggySetActiveCategory('weather', { open: true });
           }
-          visualActionOk = true;
+          visualActionOk = nowcoastAutoOpenRequired ? !!nowcoastAutoOpenOk : true;
         }
         if (calendarDialog && !mvm && !rvm && !tpm && !lvm && !avm && !weatherBriefing) {
           if (typeof calendarDialog.__biggySetActiveCategory === 'function') {
@@ -10663,19 +10811,29 @@
 
       const sendAck = (mapOk) => {
         const dlg = document.getElementById('biggyTravelMapDialog');
+        const noaaVisible = nowcoastDialogVisible();
+        const noaaDelivery = !!nowcoastAutoOpenRequired;
+        const mapRendered = noaaDelivery
+          ? !!(nowcoastAutoOpenOk && noaaVisible)
+          : !!mapOk;
+        const terminalFailed = !!(corr && nowcoastAutoOpenTerminalFailed.has(corr));
         postRenderAck({
           correlation_id: corr,
-          map_rendered: !!mapOk,
+          map_rendered: mapRendered,
           recommendations_rendered: !!recInfo.rendered,
           recommendation_card_count: recInfo.count || 0,
           category: recInfo.category || (visualActionOk ? 'weather' : null),
           visual_actions_rendered: visualActionOk,
-          layout_slot: 'docked_landing_panel',
-          overlay_dialog: false,
+          delivery_surface: noaaDelivery ? 'noaa_nowcoast_dialog' : null,
+          nowcoast_dialog_visible: noaaVisible,
+          layout_slot: noaaDelivery ? 'noaa_nowcoast_dialog' : 'docked_landing_panel',
+          overlay_dialog: noaaDelivery,
           displaces_conversation: false,
           panel_visible: !!(dlg && !dlg.hidden),
           panel_collapsed: !!(dlg && dlg.classList.contains('is-collapsed')),
-          dialog_visible: false,
+          dialog_visible: noaaDelivery ? noaaVisible : false,
+          nowcoast_open_failed: noaaDelivery && !nowcoastAutoOpenOk && !nowcoastDeliverySatisfied(corr),
+          nowcoast_open_terminal: terminalFailed,
         });
       };
 
@@ -10692,6 +10850,7 @@
       } else {
         sendAck(false);
       }
+      if (nowcoastAutoOpenRequired && nowcoastMapDeliveryBlocksPttHydration(corr)) return false;
       return true;
     }
     return false;

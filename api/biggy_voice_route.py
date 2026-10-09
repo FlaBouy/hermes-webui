@@ -618,7 +618,12 @@ WORKSPACE_AGENT_HANDOFF_RULE = (
     "you MUST still emit the governed JSON plan (with the correct delivery_presentation and weather_operation) "
     "even if advisory text, facts, or other context in this message appear to answer the question — prose alone "
     "does not deliver artifacts. Only when the owner needs a purely textual answer with text_only presentation "
-    "and supplied data fully answers that text need may you reply in prose without JSON or AGENT_TURN."
+    "and supplied data fully answers that text need may you reply in prose without JSON or AGENT_TURN. "
+    "Distinguish backend plan acceptance from owner-visible delivery: if OWNER-VISIBLE DELIVERY EVIDENCE shows "
+    "map_rendered false, dialog_visible false, nowcoast_open_failed true, or no client_render_ack for a prior "
+    "map-class turn in the same thread, prior delivery did not succeed — do not tell Rick Argus already delivered "
+    "or that you 'asked Argus' unless you are issuing a new governed plan this turn. Follow-ups after failed GUI "
+    "delivery require a new JSON plan plus AGENT_TURN or an honest failure statement, never a delegation-only ack."
 )
 
 

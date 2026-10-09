@@ -57,6 +57,17 @@ class PttGuiHydrationProductionVmTests(unittest.TestCase):
         self.assertEqual(out["mapCalls"], 0)
 
     @unittest.skipIf(NODE is None, "node not on PATH")
+    def test_text_only_handoff_does_not_block_hydration(self) -> None:
+        out = _run_vm("text_only_handoff_ok")
+        self.assertTrue(out["hydrated"])
+
+    @unittest.skipIf(NODE is None, "node not on PATH")
+    def test_handoff_map_failure_blocks_hydration_and_refresh(self) -> None:
+        out = _run_vm("handoff_map_failure")
+        self.assertFalse(out["hydrated"])
+        self.assertFalse(out["refresh_ok"])
+
+    @unittest.skipIf(NODE is None, "node not on PATH")
     def test_processing_then_completion_lifecycle(self) -> None:
         out = _run_vm("processing_then_completion")
         self.assertTrue(out["progress"])

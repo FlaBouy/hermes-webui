@@ -295,13 +295,15 @@ def try_queue_governed_argus_server_tts(
     ):
         return False, {"queued": False, "reason": "duplicate_correlation"}
     spoken = str(routed.get("spoken_text") or routed.get("spoken_reply") or "").strip()
-    from api.argus_route import argus_voice_id, queue_argus_smedley_tts
+    from api.argus_route import argus_voice_id, queue_argus_smedley_tts, timing_path_for
 
     ack_gate_id = str(request_id or corr or "").strip() or None
+    timing_path = timing_path_for(corr) if corr else None
     tts_final = queue_argus_smedley_tts(
         spoken,
         voice_id=argus_voice_id(),
         correlation_id=corr or None,
+        timing_path=timing_path,
         wait_ack_correlation_id=ack_gate_id,
         still_current=fast_route_tts_still_current(
             session,

@@ -26301,7 +26301,15 @@ def _return_smedley_fast_route(handler, s, msg, routed, ptt_owned_tts=False):
 
 def _argus_session_context(session, prompt, role):
     from api.argus_continuity import context_for_session
-    return context_for_session(session, prompt=prompt, role=role)
+    from api.native_owner_delivery_context import owner_visible_delivery_context_block
+
+    base = context_for_session(session, prompt=prompt, role=role)
+    block = owner_visible_delivery_context_block(session)
+    if not block:
+        return base
+    if base:
+        return f"{base}\n\n{block}"
+    return block
 
 
 def _argus_saved_status(session, prompt, role):

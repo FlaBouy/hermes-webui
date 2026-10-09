@@ -64,8 +64,14 @@ const sandbox = {
   syncActiveSession: async () => {},
   proxyJson: async () => ({}),
   requestAnimationFrame: (fn) => fn(),
+  handoffReturns: true,
+  blockPttMapRetry: false,
   window: {
-    __biggyHandoffTravelVisualsFromMessages: async () => { sandbox.mapCalls += 1; return true; },
+    __biggyHandoffTravelVisualsFromMessages: async () => {
+      sandbox.mapCalls += 1;
+      return sandbox.handoffReturns;
+    },
+    __biggyNowcoastMapDeliveryBlocksPttHydration: () => sandbox.blockPttMapRetry,
     __biggyHandleDocumentResult: () => {},
   },
   fetch: async (url) => {
@@ -128,6 +134,39 @@ async function runCase(name) {
     sandbox.fetchStatus = 404;
     const ok = await sandbox.hydratePttSessionMessages('1413dff0aabc', 'test', { includeVisuals: true });
     return { hydrated: ok, mapCalls: sandbox.mapCalls };
+  }
+  if (name === 'text_only_handoff_ok') {
+    sandbox.currentSid = '1413dff0aabc';
+    sandbox.handoffReturns = true;
+    sandbox.blockPttMapRetry = false;
+    sandbox.liveTurnPhase = '';
+    sandbox.fetchPayload = {
+      session: {
+        messages: [
+          { role: 'user', content: 'hello', timestamp: 2000 },
+          { role: 'assistant', content: 'plain text', timestamp: 2001 },
+        ],
+      },
+    };
+    const ok = await sandbox.hydratePttSessionMessages('1413dff0aabc', 'test', {
+      includeVisuals: true,
+      floorTs: 1990,
+    });
+    return { hydrated: ok, mapCalls: sandbox.mapCalls };
+  }
+  if (name === 'handoff_map_failure') {
+    sandbox.currentSid = '1413dff0aabc';
+    sandbox.handoffReturns = true;
+    sandbox.blockPttMapRetry = true;
+    const status = {
+      completion_gui_id: 'biggy',
+      completion_session_id: '1413dff0aabc',
+      completion_instance: 'biggy',
+      completion_timestamp: 2001,
+    };
+    const hydrated = await sandbox.hydratePttSessionMessages('1413dff0aabc', 'test', { includeVisuals: true });
+    const refreshOk = await sandbox.refreshCompletedPttTurn(status, 'ptt-completion');
+    return { hydrated, refresh_ok: refreshOk, mapCalls: sandbox.mapCalls };
   }
   if (name === 'processing_then_completion') {
     sandbox.currentSid = '1413dff0aabc';
