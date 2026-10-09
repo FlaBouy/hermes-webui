@@ -81,12 +81,34 @@ def _routing_error(request_id: str, state: str, message: str) -> dict:
 
 
 def _result(row: dict) -> dict:
-    return {"reply": row["reply"], "model": row.get("model", "gpt"),
-            "story": row.get("story", False), "backend": "gpt", "delivery_state": "completed",
-            "timing": {"request_id": row["request_id"], "lane": "gpt",
-                       "native_thread_id": row.get("native_thread_id", QUALIFIED_RECEIVER), "native_turn_id": row["native_turn_id"],
-                       "response_id": row["response_id"], "first_model_token_ms": row.get("first_text_ms"),
-                       "final_text_ms": row.get("final_text_ms")}}
+    out = {
+        "reply": row["reply"],
+        "model": row.get("model", "gpt"),
+        "story": row.get("story", False),
+        "backend": "gpt",
+        "delivery_state": "completed",
+        "timing": {
+            "request_id": row["request_id"],
+            "lane": "gpt",
+            "native_thread_id": row.get("native_thread_id", QUALIFIED_RECEIVER),
+            "native_turn_id": row["native_turn_id"],
+            "response_id": row["response_id"],
+            "first_model_token_ms": row.get("first_text_ms"),
+            "final_text_ms": row.get("final_text_ms"),
+        },
+    }
+    ack = row.get("governed_quick_ack")
+    if isinstance(ack, dict) and ack:
+        out["governed_quick_ack_receipt"] = dict(ack)
+        from api.governed_quick_ack import governed_ack_http_fields
+
+        out.update(
+            governed_ack_http_fields(
+                row["request_id"],
+                ack_receipt=ack,
+            )
+        )
+    return out
 
 
 def _final(turn: dict, *, allow_governed_tool_items: bool = False) -> dict | None:
@@ -346,6 +368,230 @@ def _rpc_error_is_no_rollout(exc: BaseException) -> bool:
     return "no rollout found" in str(err.get("message") or "").lower()
 
 
+def _rpc_error_is_active_writer(exc: BaseException, thread_id: str) -> bool:
+    """Match Codex JSON-RPC -32600 active-writer refusal for a specific bound thread."""
+    bound = str(thread_id or "").strip()
+    if not bound:
+        return False
+    try:
+        err = json.loads(str(exc))
+    except (json.JSONDecodeError, TypeError):
+        return False
+    if not isinstance(err, dict) or err.get("code") != -32600:
+        return False
+    message = str(err.get("message") or "")
+    pattern = rf"thread\s+{re.escape(bound)}\s+already has an active writer"
+    return bool(re.search(pattern, message, re.IGNORECASE))
+
+
+def _native_thread_busy_routing_error(request_id: str, *, thread_id: str | None = None) -> dict:
+    detail = (
+        "GPT primary is blocked: this conversation thread already has an active writer elsewhere. "
+        "Nothing was submitted to GPT for this turn."
+    )
+    timing: dict[str, Any] = {
+        "request_id": request_id,
+        "lane": "gpt",
+        "delivery_state": "gpt_native_thread_busy",
+        "native_journal_submission": False,
+    }
+    if thread_id:
+        timing["native_thread_id"] = thread_id
+    return {
+        "reply": detail,
+        "model": "",
+        "story": False,
+        "backend": "gpt",
+        "delivery_state": "gpt_native_thread_busy",
+        "spoken_text": "",
+        "suppress_speech": True,
+        "timing": timing,
+    }
+
+
+def _scope_has_uncertain_requests(store: dict, scope_hash: str, *, exclude_request_id: str | None = None) -> bool:
+    for rid, row in store.get("requests", {}).items():
+        if exclude_request_id and rid == exclude_request_id:
+            continue
+        if not isinstance(row, dict) or row.get("scope_hash") != scope_hash:
+            continue
+        state = str(row.get("state") or "")
+        if state not in {"completed", "interrupted", "failed"}:
+            return True
+        if state == "completed" and not row.get("history_acknowledged"):
+            return True
+    return False
+
+
+def _journal_last_turn_for_thread(store: dict, scope_hash: str, thread_id: str) -> str | None:
+    last_turn: str | None = None
+    for row in store.get("requests", {}).values():
+        if not isinstance(row, dict) or row.get("scope_hash") != scope_hash:
+            continue
+        if row.get("state") != "completed" or not row.get("history_acknowledged"):
+            continue
+        if str(row.get("native_thread_id") or "") != thread_id:
+            continue
+        turn_id = str(row.get("native_turn_id") or "").strip()
+        if turn_id:
+            last_turn = turn_id
+    return last_turn
+
+
+def _read_native_latest_turn(rpc: Any, parent_thread: str) -> tuple[str | None, str | None]:
+    """Read-only newest turn from native disk (no resume). Returns (turn_id, status).
+
+    ``thread/read`` with ``includeTurns`` returns turns chronological (oldest first);
+    never use ``turns[0]`` there. Authoritative newest is ``thread/turns/list`` with
+    ``sortDirection: desc`` (newest first).
+    """
+    try:
+        page = rpc.call(
+            "thread/turns/list",
+            {
+                "threadId": parent_thread,
+                "itemsView": "full",
+                "limit": 32,
+                "sortDirection": "desc",
+            },
+            15,
+        )
+        raw = page.get("data") if isinstance(page.get("data"), list) else []
+        turns = [t for t in raw if isinstance(t, dict)]
+        if turns:
+            newest = turns[0]
+            return (
+                str(newest.get("id") or "").strip() or None,
+                str(newest.get("status") or "").strip() or None,
+            )
+    except Exception:
+        logger.debug("thread/turns/list before fork unavailable", exc_info=True)
+    try:
+        rpc.call(
+            "thread/read",
+            {"threadId": parent_thread, "includeTurns": False},
+            10,
+        )
+    except Exception:
+        logger.debug("thread/read metadata probe before fork unavailable", exc_info=True)
+    return None, None
+
+
+def _resolve_fork_last_turn_id(rpc: Any, store: dict, scope_hash: str, parent_thread: str) -> str | None:
+    journal_pin = _journal_last_turn_for_thread(store, scope_hash, parent_thread)
+    if not journal_pin:
+        return None
+    latest_id, latest_status = _read_native_latest_turn(rpc, parent_thread)
+    if not latest_id or latest_status != "completed":
+        logger.warning(
+            "fork refused: native latest turn unavailable or not completed thread=%s latest=%s status=%s",
+            parent_thread,
+            latest_id,
+            latest_status,
+        )
+        return None
+    if latest_id != journal_pin:
+        logger.warning(
+            "fork refused: native latest %s does not match acknowledged journal pin %s",
+            latest_id,
+            journal_pin,
+        )
+        return None
+    return journal_pin
+
+
+def _attempt_active_writer_fork_recovery(
+    rpc: Any,
+    store: dict,
+    path: Path,
+    scope_hash: str,
+    binding: dict,
+    *,
+    expect_governed_plan: bool,
+    request_id: str,
+) -> dict | None:
+    """Context-preserving thread/fork when another app-server holds the parent writer."""
+    parent_thread = str(binding.get("receiver") or "").strip()
+    if not parent_thread:
+        return None
+    if str(binding.get("state") or "") in {"fork_creating", "fork_creation_uncertain"}:
+        return None
+    if _scope_has_uncertain_requests(store, scope_hash):
+        return None
+    last_turn_id = _resolve_fork_last_turn_id(rpc, store, scope_hash, parent_thread)
+    if not last_turn_id:
+        return None
+    prior_binding = dict(binding)
+    store["scopes"][scope_hash] = {
+        **binding,
+        "state": "fork_creating",
+        "fork_parent_receiver": parent_thread,
+        "fork_last_turn_id": last_turn_id,
+        "fork_recovery_request_id": request_id,
+    }
+    _save(path, store)
+    start_contract = _build_native_thread_start_params(expect_governed_plan)
+    fork_params: dict[str, Any] = {
+        "threadId": parent_thread,
+        "excludeTurns": True,
+        "developerInstructions": start_contract.get("developerInstructions"),
+        "lastTurnId": last_turn_id,
+    }
+    try:
+        forked = rpc.call("thread/fork", fork_params, 30)
+    except Exception:
+        logger.warning(
+            "Biggy GPT thread/fork recovery failed request_id=%s parent=%s",
+            request_id,
+            parent_thread,
+            exc_info=True,
+        )
+        store["scopes"][scope_hash] = {
+            **prior_binding,
+            "state": "fork_creation_uncertain",
+            "fork_parent_receiver": parent_thread,
+            "fork_last_turn_id": last_turn_id,
+        }
+        _save(path, store)
+        return None
+    thread = forked.get("thread") if isinstance(forked.get("thread"), dict) else {}
+    new_id = str(thread.get("id") or "").strip()
+    forked_from = str(thread.get("forkedFromId") or thread.get("forked_from") or "").strip()
+    if not new_id or new_id == parent_thread:
+        store["scopes"][scope_hash] = {
+            **prior_binding,
+            "state": "fork_creation_uncertain",
+            "fork_parent_receiver": parent_thread,
+        }
+        _save(path, store)
+        return None
+    if forked_from and forked_from != parent_thread:
+        store["scopes"][scope_hash] = {
+            **prior_binding,
+            "state": "fork_creation_uncertain",
+            "fork_parent_receiver": parent_thread,
+        }
+        _save(path, store)
+        return None
+    recovered = {
+        "state": "ready",
+        "receiver": new_id,
+        "model": forked.get("model") or thread.get("model") or binding.get("model", "gpt"),
+        "forked_from": parent_thread,
+        "fork_last_turn_id": last_turn_id,
+        "fork_recovery_request_id": request_id,
+    }
+    store["scopes"][scope_hash] = recovered
+    _save(path, store)
+    logger.info(
+        "Biggy GPT forked native thread request_id=%s parent=%s child=%s",
+        request_id,
+        parent_thread,
+        new_id,
+    )
+    return recovered
+
+
 def _persist_creating_reservation(
     store: dict,
     path: Path,
@@ -374,6 +620,10 @@ def _attach_native_thread_for_turn(
     binding = store["scopes"].get(scope_hash)
     if binding and str(binding.get("state") or "") == "creating":
         return None, _blocked(request_id, "receiver_creation_uncertain")
+    if binding and str(binding.get("state") or "") == "fork_creating":
+        return None, _blocked(request_id, "fork_creation_uncertain")
+    if binding and str(binding.get("state") or "") == "fork_creation_uncertain":
+        return None, _blocked(request_id, "fork_creation_uncertain")
     if binding and binding.get("state") != "ready":
         return None, _blocked(request_id, "receiver_creation_uncertain")
     if binding and not binding.get("receiver"):
@@ -383,6 +633,7 @@ def _attach_native_thread_for_turn(
     if binding_is_new:
         binding = {}
     orphan_restart = False
+    fork_recovery_attempted = False
     start_params: dict[str, Any] | None = None
     for attempt in range(2):
         if not binding.get("receiver"):
@@ -453,6 +704,30 @@ def _attach_native_thread_for_turn(
                 binding_is_new = True
                 orphan_restart = True
                 continue
+            bound_thread = str(binding.get("receiver") or "")
+            if _rpc_error_is_active_writer(exc, bound_thread) and not fork_recovery_attempted:
+                fork_recovery_attempted = True
+                forked = _attempt_active_writer_fork_recovery(
+                    rpc,
+                    store,
+                    path,
+                    scope_hash,
+                    binding,
+                    expect_governed_plan=expect_governed_plan,
+                    request_id=request_id,
+                )
+                if forked:
+                    binding = forked
+                    binding_is_new = False
+                    continue
+            if _rpc_error_is_active_writer(exc, bound_thread):
+                thread_id = bound_thread
+                logger.warning(
+                    "Biggy GPT native thread busy (active writer) request_id=%s thread=%s",
+                    request_id,
+                    thread_id,
+                )
+                return None, _native_thread_busy_routing_error(request_id, thread_id=thread_id or None)
             logger.warning("Biggy GPT thread resume failed request_id=%s", request_id, exc_info=True)
             return None, _routing_error(
                 request_id,
@@ -469,7 +744,8 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
                       state_dir: Path | None = None, rpc_factory=None,
                       on_delta=None, story=False, deadline_seconds=55, conversation_scope="",
                       expect_governed_plan: bool = False,
-                      require_native_governed_plan: bool = False) -> dict | None:
+                      require_native_governed_plan: bool = False,
+                      ack_delivery_lane: str | None = None) -> dict | None:
     """Return a routing dict, provider_unavailable handoff, or None only when GPT primary is disabled.
 
     Caller passes existing bounded persona/context/history. One backend-owned
@@ -585,7 +861,8 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
         receiver, binding = attached
         row = {"request_id": request_id, "input_hash": digest, "state": "submitting", "story": story,
                "model": binding.get("model", "gpt"), "scope_hash": scope_hash, "native_thread_id": receiver,
-               "governed_plan_lane": bool(expect_governed_plan or require_native_governed_plan)}
+               "governed_plan_lane": bool(expect_governed_plan or require_native_governed_plan),
+               "ack_delivery_lane": str(ack_delivery_lane or "").strip() or None}
         store["requests"][request_id] = row
         _save(path, store)  # Durable reservation BEFORE the only submission.
         started = time.monotonic()
@@ -626,6 +903,24 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
             rpc.on_request = None
         row.update(state="accepted", native_turn_id=response["turn"]["id"])
         _save(path, store)
+        if expect_governed_plan or require_native_governed_plan:
+            try:
+                from api.governed_quick_ack import queue_governed_native_accept_ack
+
+                lane = str(row.get("ack_delivery_lane") or "").strip()
+                if not lane:
+                    from api.governed_quick_ack import LANE_BROWSER
+
+                    lane = LANE_BROWSER
+                queue_governed_native_accept_ack(
+                    request_id,
+                    conversation_scope=conversation_scope,
+                    store=store,
+                    path=path,
+                    delivery_lane=lane,
+                )
+            except Exception:
+                logger.debug("governed quick ack after native accept failed", exc_info=True)
         final = None
         stop_at = started + deadline_seconds
         while time.monotonic() < stop_at:

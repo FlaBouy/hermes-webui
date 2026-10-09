@@ -88,6 +88,9 @@ def workspace_fast_voice_route_action(ws_light: dict[str, Any]) -> str:
 
 
 _WORKSPACE_TERMINAL_REVIEW_DELIVERY = frozenset({"native_governed_plan_missing"})
+_WORKSPACE_PRE_SUBMIT_TERMINAL = frozenset(
+    {"gpt_native_thread_busy", "gpt_thread_resume_failed", "gpt_busy", "receiver_creation_uncertain"}
+)
 
 
 def workspace_routing_error_body(ws_light: dict[str, Any], *, session_id: str, request_id: str) -> dict[str, Any]:
@@ -98,7 +101,7 @@ def workspace_routing_error_body(ws_light: dict[str, Any], *, session_id: str, r
     message = str(ws_light.get("reply") or "").strip()
     if not message:
         message = f"GPT routing error ({status})" + (f": {reason}" if reason else "")
-    return {
+    body = {
         "error": message,
         "status": status,
         "backend": ws_light.get("backend") or "gpt",
@@ -106,6 +109,10 @@ def workspace_routing_error_body(ws_light: dict[str, Any], *, session_id: str, r
         "request_id": request_id,
         "gpt_fallback_reason": reason,
     }
+    if delivery in _WORKSPACE_PRE_SUBMIT_TERMINAL:
+        body["native_journal_submission"] = False
+        body["question_retained"] = True
+    return body
 
 
 def workspace_item_context_note(snapshot: dict[str, Any]) -> str:

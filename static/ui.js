@@ -8882,7 +8882,10 @@ function autoReadLastAssistant(){
   const msgs=(typeof S!=='undefined'&&Array.isArray(S.messages))?S.messages:[];
   let jarvisMsg=null;
   for(let i=msgs.length-1;i>=0;i--){
-    if(msgs[i]&&msgs[i].role==='assistant'&&(msgs[i].ask_jarvis_hard_bind||msgs[i].jarvis_response)){ jarvisMsg=msgs[i]; break; }
+    const row=msgs[i];
+    const argusGoverned=row&&row.role==='assistant'&&row.argus_response
+      &&String(row.voice_personality||row.dialog_speaker||'').toLowerCase()==='argus';
+    if(row&&row.role==='assistant'&&(row.ask_jarvis_hard_bind||row.jarvis_response||argusGoverned)){ jarvisMsg=row; break; }
     if(msgs[i]&&msgs[i].role==='assistant') break;
   }
   if(jarvisMsg){

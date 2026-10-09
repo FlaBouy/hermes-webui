@@ -122,7 +122,10 @@ def _invoke_composer_gpt_primary_turn(
     voice_personality: str,
     request_fast_voice_reply: Callable[..., dict[str, Any]],
     record_pending_gpt_handoff: Callable[..., None],
+    body: dict | None = None,
 ) -> dict[str, Any]:
+    from api.governed_quick_ack import resolve_governed_ack_delivery_lane_from_chat_body
+
     light = request_fast_voice_reply(
         message,
         history=getattr(session, "messages", None),
@@ -131,6 +134,7 @@ def _invoke_composer_gpt_primary_turn(
         conversation_request_id=request_id,
         conversation_scope=conversation_scope_for(session),
         structured_native_governed_plan=True,
+        ack_delivery_lane=resolve_governed_ack_delivery_lane_from_chat_body(body),
     )
     if light.get("agent_handoff"):
         timing = light.get("timing") if isinstance(light.get("timing"), dict) else {}
@@ -169,6 +173,7 @@ def run_sync_composer_gpt_primary_gate(
         voice_personality=voice_personality,
         request_fast_voice_reply=request_fast_voice_reply,
         record_pending_gpt_handoff=record_pending_gpt_handoff,
+        body=body,
     )
 
 
@@ -248,6 +253,7 @@ def run_composer_gpt_primary_gate(
         voice_personality=voice_personality,
         request_fast_voice_reply=request_fast_voice_reply,
         record_pending_gpt_handoff=record_pending_gpt_handoff,
+        body=body,
     )
 
 
@@ -305,4 +311,15 @@ def complete_sync_governed_handoff(
             out[_k] = direct[_k]
     if not direct.get("ok", True):
         out["error"] = direct.get("error") or "governed_read_failed"
+    from api.governed_quick_ack import governed_ack_http_fields
+
+    out.update(
+        governed_ack_http_fields(
+            request_id,
+            conversation_scope=conversation_scope_for(session),
+            ack_receipt=out.get("governed_quick_ack_receipt")
+            if isinstance(out.get("governed_quick_ack_receipt"), dict)
+            else None,
+        )
+    )
     return out

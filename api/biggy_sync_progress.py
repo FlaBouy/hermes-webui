@@ -41,7 +41,40 @@ def _is_error(result) -> bool:
 
 def start(sid: str) -> None:
     with _LOCK:
-        _RUNS[sid] = {"started": time.time(), "ended": 0.0, "tools": [], "text": ""}
+        _RUNS[sid] = {"started": time.time(), "ended": 0.0, "tools": [], "text": "", "governed_quick_ack": None}
+
+
+def set_governed_quick_ack(sid: str, payload: dict) -> None:
+    with _LOCK:
+        run = _RUNS.get(sid)
+        if not run:
+            _RUNS[sid] = {
+                "started": time.time(),
+                "ended": 0.0,
+                "tools": [],
+                "text": "",
+                "governed_quick_ack": None,
+            }
+            run = _RUNS[sid]
+        run["governed_quick_ack"] = dict(payload) if isinstance(payload, dict) else None
+
+
+def finish_governed_browser_ack_progress(sid: str, request_id: str) -> None:
+    """End browser quick-ack sync progress for one outgoing request_id only."""
+    session_key = str(sid or "").strip()
+    rid = str(request_id or "").strip()
+    if not session_key or not rid:
+        return
+    with _LOCK:
+        run = _RUNS.get(session_key)
+        if not run or run["ended"]:
+            return
+        ack = run.get("governed_quick_ack")
+        if not isinstance(ack, dict):
+            return
+        if str(ack.get("request_id") or "").strip() != rid:
+            return
+        run["ended"] = time.time()
 
 
 def finish(sid: str) -> None:
@@ -90,11 +123,13 @@ def snapshot(sid: str) -> dict:
         run = _RUNS.get(sid)
         if not run:
             return {"active": False}
+        ack = run.get("governed_quick_ack")
         return {
             "active": not run["ended"],
             "elapsed_s": round((run["ended"] or now) - run["started"]),
             "tools": [dict(t) for t in run["tools"]],
             "text": run["text"],
+            "governed_quick_ack": dict(ack) if isinstance(ack, dict) else None,
         }
 
 

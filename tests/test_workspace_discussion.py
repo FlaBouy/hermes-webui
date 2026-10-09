@@ -200,6 +200,36 @@ class WorkspaceDiscussionModuleTests(unittest.TestCase):
         busy_idx = chunk.index("Biggy is busy", idx)
         self.assertLess(busy_idx, bind_idx)
 
+    def test_messages_chat_start_uses_long_timeout_and_no_retries(self) -> None:
+        messages = Path(__file__).resolve().parents[1] / "static" / "messages.js"
+        text = messages.read_text(encoding="utf-8")
+        self.assertIn("const BIGGY_CHAT_START_TIMEOUT_MS=180000", text)
+        self.assertIn("retries:0", text.replace(" ", ""))
+        self.assertIn("...BIGGY_CHAT_START_API_OPTS", text)
+        self.assertIn("_chatStartTimedOut", text)
+        timeout_idx = text.index("if(_chatStartTimedOut(e))")
+        restore_idx = text.index("_restoreComposerDraftAfterFailedSend", timeout_idx)
+        self.assertGreater(restore_idx, timeout_idx)
+
+    def test_fast_voice_completion_skips_autoread_when_server_queued(self) -> None:
+        js = Path(__file__).resolve().parents[1] / "static" / "biggy_fast_voice_completion.js"
+        text = js.read_text(encoding="utf-8")
+        self.assertIn("startData.tts_server_queued || startData.tts_final_queued", text)
+
+    def test_ui_auto_read_includes_governed_argus_response(self) -> None:
+        ui = Path(__file__).resolve().parents[1] / "static" / "ui.js"
+        text = ui.read_text(encoding="utf-8")
+        self.assertIn("argusGoverned", text)
+        self.assertIn("row.argus_response", text)
+
+    def test_messages_pre_submit_refusal_requires_correlation(self) -> None:
+        messages = Path(__file__).resolve().parents[1] / "static" / "messages.js"
+        text = messages.read_text(encoding="utf-8")
+        self.assertIn("refusal.session_id && ctx.sessionId", text)
+        self.assertIn("refusal.request_id && ctx.requestId", text)
+        self.assertIn("_isPreSubmitGptRoutingRefusal(refusal,{sessionId:activeSid,requestId:chatRequestId})", text)
+        self.assertIn("_isPreSubmitGptRoutingRefusal(refusal,{sessionId:sid,requestId})", text)
+
 
 if __name__ == "__main__":
     unittest.main()

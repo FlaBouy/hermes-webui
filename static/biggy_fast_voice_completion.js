@@ -72,9 +72,16 @@
     const corr = String(correlation || '');
     if (!out._correlation_id && corr) out._correlation_id = corr;
     if (startData.direct_governed_read || startData.backend === 'governed_pa') out.direct_governed_read = true;
-    if (startData.backend === 'governed_pa' || startData.direct_governed_read || startData.voice_personality === 'argus') {
-      out.assistant_identity = out.assistant_identity || 'argus';
+    const speaker = String(startData.voice_personality || startData.dialog_speaker || '').toLowerCase();
+    const stormMap = startData.delivery_presentation === 'gulf_storm_tracking_map';
+    if (speaker === 'argus' || stormMap) {
+      out.assistant_identity = 'argus';
       out.argus_response = true;
+      out.voice_personality = 'argus';
+    } else if (startData.direct_governed_read || startData.backend === 'governed_pa') {
+      out.assistant_identity = out.assistant_identity || speaker || 'biggy';
+      out.voice_personality = out.assistant_identity;
+      delete out.argus_response;
     }
     return out;
   };
@@ -132,7 +139,10 @@
 
   api.composeFastVoiceStatus = function composeFastVoiceStatus(startData) {
     const data = startData || {};
-    if (data.direct_governed_read || data.backend === 'governed_pa') return 'Biggy · GPT → A.R.G.U.S.';
+    if (data.voice_personality === 'argus' || data.delivery_presentation === 'gulf_storm_tracking_map') {
+      return 'Biggy · GPT → A.R.G.U.S.';
+    }
+    if (data.direct_governed_read || data.backend === 'governed_pa') return 'Biggy · governed read';
     if (data.backend === 'gpt') return 'Biggy · GPT';
     if (data.voice_timing && data.voice_timing.fallback_reason) {
       return 'Biggy · Local fallback: ' + data.voice_timing.fallback_reason;
@@ -211,7 +221,11 @@
       if (typeof h.setComposerStatus === 'function') {
         h.setComposerStatus(api.composeFastVoiceStatus(startData));
       }
-      if (!startData.duplicate_receipt && typeof h.autoReadLastAssistant === 'function') {
+      if (
+        !startData.duplicate_receipt
+        && !(startData.tts_server_queued || startData.tts_final_queued)
+        && typeof h.autoReadLastAssistant === 'function'
+      ) {
         h.autoReadLastAssistant();
       }
     }

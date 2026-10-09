@@ -463,7 +463,24 @@ def try_argus_pa_core(
         )
     except Exception:
         logger.exception("Jarvis II PA short-term conversation record failed")
-    reply = f"**A.R.G.U.S.:** {spoken}"
+    from api.governed_presentation import governed_delivery_personality_from_planning, session_native_planning
+
+    planning = session_native_planning(sess_obj) if sess_obj is not None else None
+    delivery_personality = governed_delivery_personality_from_planning(planning, legacy_pa_core=True)
+    calendar_evidence = result.get("calendar_evidence") if isinstance(result.get("calendar_evidence"), dict) else {}
+    if calendar_evidence.get("agenda_text"):
+        spoken = str(calendar_evidence["agenda_text"]).strip() or spoken
+        delivery_personality = "biggy"
+    elif delivery_personality == "biggy" and calendar_evidence.get("spoken"):
+        spoken = str(calendar_evidence["spoken"]).strip() or spoken
+    if delivery_personality == "argus":
+        reply = f"**A.R.G.U.S.:** {spoken}"
+        tts_voice_id = _JARVIS_ELEVENLABS_VOICE_ID
+        tts_voice_profile = "argus_alistar"
+    else:
+        reply = spoken
+        tts_voice_id = None
+        tts_voice_profile = None
     if completed and citations and isinstance(citations[0], dict):
         url = str(citations[0].get("url") or "").strip()
         if url:
@@ -473,7 +490,8 @@ def try_argus_pa_core(
         "spoken_reply": spoken, "citations": citations, "rag_evidence": (result.get("answer") or {}).get("evidence"),
         "tools_selected": result.get("requestedTools") or [], "correlation_id": str(result.get("correlationId") or corr),
         "receipt": result.get("operationId"), "tts_engine": _JARVIS_TTS_ENGINE,
-        "tts_voice_id": _JARVIS_ELEVENLABS_VOICE_ID, "tts_voice_profile": "argus_alistar",
+        "tts_voice_id": tts_voice_id, "tts_voice_profile": tts_voice_profile,
+        "voice_personality": delivery_personality, "dialog_speaker": delivery_personality,
         "response_channel": "biggy_direct_speak", "transport": "jarvis_ii_pa_core",
         "map_view_model": result.get("map_view_model")
         if isinstance(result.get("map_view_model"), dict)
@@ -662,6 +680,7 @@ def _queue_smedley_speak(
     once_set: set[str] | None = None,
     wait_complete: bool = False,
     wait_final_before_speak: bool = False,
+    wait_ack_correlation_id: str | None = None,
     still_current=None,
 ) -> dict[str, Any]:
     """Queue one Smedley /speak. Optional once_set enforces single fire per correlation.
@@ -712,6 +731,7 @@ def _queue_smedley_speak(
         playback_complete_at = None
         playback_started_at = None
         final_gate = None
+        ack_gate = None
         try:
             if wait_final_before_speak and corr:
                 final_gate = wait_final_playback_complete(corr, timeout_s=180.0)
@@ -720,6 +740,8 @@ def _queue_smedley_speak(
                         "ask_jarvis post-ack waited for final TTS timeout corr=%s",
                         corr,
                     )
+            if wait_ack_correlation_id and role == "final":
+                ack_gate = wait_ack_playback_complete(str(wait_ack_correlation_id), timeout_s=120.0)
             if delay:
                 time.sleep(delay)
             if still_current is not None and not still_current():
@@ -755,7 +777,7 @@ def _queue_smedley_speak(
             speak_err = f"{type(exc).__name__}: {exc}"
             logger.exception("ask_jarvis Smedley TTS role=%s failed", role)
             t_http_end = time.time()
-            if wait_complete:
+            if wait_complete and role != "ack":
                 playback_complete_at = t_http_end
         prefix = "ack" if role == "ack" else ("post_ack" if role == "post_ack_visual" else "final")
         patch: dict[str, Any] = {
@@ -799,12 +821,17 @@ def _queue_smedley_speak(
                 patch["segments_ms"]["final_complete_to_post_ack_speak_ms"] = _ms(
                     float(final_gate["final_complete_at"]), t_http_start
                 )
+        if ack_gate is not None:
+            patch["ack_release_gate"] = ack_gate
         if role == "ack" and corr:
-            done_at = mark_ack_playback_complete(corr, at=playback_complete_at or time.time())
-            patch["timestamps_utc"]["ack_playback_complete"] = _utc(done_at)
-            patch["segments_ms"]["ack_playback_wall_ms"] = (
-                _ms(t_http_start, done_at) if t_http_start else None
-            )
+            if speak_err is None:
+                done_at = mark_ack_playback_complete(corr, at=playback_complete_at or time.time())
+                patch["timestamps_utc"]["ack_playback_complete"] = _utc(done_at)
+                patch["segments_ms"]["ack_playback_wall_ms"] = (
+                    _ms(t_http_start, done_at) if t_http_start else None
+                )
+            else:
+                patch["tts_ack"]["playback_complete"] = False
         if role == "final" and corr:
             done_at = mark_final_playback_complete(
                 corr, at=playback_complete_at or time.time()
@@ -875,6 +902,7 @@ def queue_argus_smedley_tts(
     correlation_id: str | None = None,
     timing_path: Path | None = None,
     delay_s: float = 0.0,
+    wait_ack_correlation_id: str | None = None,
     still_current=None,
 ) -> dict[str, Any]:
     """Queue Ask Argus final spoken_text as Alistar — once per correlation.
@@ -893,6 +921,7 @@ def queue_argus_smedley_tts(
         delay_s=delay_s,
         once_set=_FINAL_ONCE,
         wait_complete=True,
+        wait_ack_correlation_id=wait_ack_correlation_id,
         still_current=still_current,
     )
 

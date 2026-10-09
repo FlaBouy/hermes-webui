@@ -89,6 +89,74 @@ def native_governed_storm_pa_response(
         native_plan_provenance=planning.get("provenance"),
     )
 
+def governed_delivery_personality_from_planning(
+    plan: dict[str, Any] | None,
+    *,
+    legacy_pa_core: bool = False,
+) -> str:
+    """Speaker for governed read execution (not GPT planning identity)."""
+    if not isinstance(plan, dict):
+        return "argus" if legacy_pa_core else "biggy"
+    tools = [str(t) for t in (plan.get("allowed_read_tools") or [])]
+    intent = plan.get("structured_intent") if isinstance(plan.get("structured_intent"), dict) else {}
+    cal_only = "calendar_read" in tools and not plan_is_gulf_storm_tracking(plan)
+    if cal_only and (
+        str(intent.get("kind") or "") == "calendar_daily_agenda" or tools == ["calendar_read"]
+    ):
+        return "biggy"
+    if plan_is_gulf_storm_tracking(plan):
+        return "argus"
+    if str(plan.get("delivery_presentation") or "").strip() == PRESENTATION_GULF_MAP:
+        return "argus"
+    return "biggy"
+
+
+def governed_delivery_personality_from_routed(routed: dict[str, Any]) -> str:
+    """Resolve performer voice from a governed PA / direct-read payload."""
+    explicit = str(
+        routed.get("voice_personality")
+        or routed.get("dialog_speaker")
+        or routed.get("response_actor")
+        or routed.get("assistant_identity")
+        or ""
+    ).strip().lower()
+    if explicit in {"argus", "biggy", "smedley"}:
+        return explicit
+    if str(routed.get("transport") or "") == "gulf_storm_direct_nhc":
+        return "argus"
+    briefing = routed.get("weather_briefing")
+    if isinstance(briefing, dict) and str(briefing.get("briefing_kind") or "") == "gulf_storm_report":
+        return "argus"
+    if str(routed.get("delivery_presentation") or "").strip() == PRESENTATION_GULF_MAP:
+        return "argus"
+    return "biggy"
+
+
+def resolve_performing_personality(routed: dict[str, Any], *, fallback: str = "biggy") -> str:
+    """Authoritative performing actor for persist/TTS (explicit routed fields beat caller default)."""
+    if not isinstance(routed, dict):
+        return fallback
+    for key in ("voice_personality", "dialog_speaker", "response_actor", "assistant_identity"):
+        val = str(routed.get(key) or "").strip().lower()
+        if val in {"argus", "biggy", "smedley"}:
+            return val
+    derived = governed_delivery_personality_from_routed(routed)
+    if derived != "biggy":
+        return derived
+    if any(
+        routed.get(k)
+        for k in (
+            "delivery_presentation",
+            "weather_briefing",
+            "radar_view_model",
+            "transport",
+            "tts_voice_profile",
+        )
+    ):
+        return derived
+    return fallback
+
+
 def attach_presentation_fields(result: dict[str, Any], routed: dict[str, Any]) -> None:
     """Copy governed PA visual contracts onto a fast-voice persist payload."""
     for key in (
@@ -103,11 +171,147 @@ def attach_presentation_fields(result: dict[str, Any], routed: dict[str, Any]) -
         "weather_parameters",
         "calendar_evidence",
         "execution_backend",
+        "voice_personality",
+        "dialog_speaker",
+        "response_actor",
+        "assistant_identity",
+        "tts_engine",
+        "tts_voice_id",
+        "tts_voice_profile",
+        "argus_response",
+        "jarvis_response",
+        "spoken_text",
+        "spoken_reply",
     ):
         if key in routed and routed[key] is not None:
             result[key] = routed[key]
     if routed.get("correlation_id"):
         result["_correlation_id"] = routed["correlation_id"]
+    performer = resolve_performing_personality(routed, fallback=str(result.get("voice_personality") or "biggy"))
+    result["voice_personality"] = performer
+    result["dialog_speaker"] = performer
+    if not result.get("assistant_identity"):
+        result["assistant_identity"] = performer
+
+
+def governed_argus_fast_route_needs_server_tts(routed: dict[str, Any], *, personality: str) -> bool:
+    """Governed ARGUS completions that may queue Smedley Alistar when pedal/server owns TTS."""
+    if str(personality or "").strip().lower() != "argus":
+        return False
+    spoken = str(routed.get("spoken_text") or routed.get("spoken_reply") or "").strip()
+    if not spoken:
+        return False
+    if str(routed.get("transport") or "") == "gulf_storm_direct_nhc":
+        return True
+    presentation = str(routed.get("delivery_presentation") or "").strip()
+    return bool(routed.get("argus_response") and presentation == PRESENTATION_GULF_MAP)
+
+
+def session_has_argus_server_tts_for_correlation(
+    messages: list[Any],
+    correlation_id: str,
+    *,
+    reply: str | None = None,
+) -> bool:
+    """True when an earlier assistant row already queued server ARGUS audio for this correlation."""
+    corr = str(correlation_id or "").strip()
+    if not corr:
+        return False
+    wanted = str(reply or "").strip()
+    for row in reversed(messages):
+        if not isinstance(row, dict) or row.get("role") != "assistant":
+            continue
+        row_corr = str(row.get("_correlation_id") or row.get("correlation_id") or "").strip()
+        if row_corr != corr:
+            continue
+        if wanted and str(row.get("content") or "").strip() != wanted:
+            continue
+        if row.get("_tts_final_server_queued") or row.get("argus_server_owned"):
+            return True
+    return False
+
+
+def fast_route_tts_still_current(
+    session: Any,
+    *,
+    home_generation: int | None,
+    correlation_id: str,
+    request_id: str | None,
+    assistant_content: str,
+) -> Any:
+    """Callable for queue_argus_smedley_tts: bound turn + correlation + home generation."""
+
+    def _still() -> bool:
+        if home_generation is not None and int(getattr(session, "_home_generation", 0) or 0) != int(
+            home_generation
+        ):
+            return False
+        messages = getattr(session, "messages", None) or []
+        if not messages or not isinstance(messages[-1], dict):
+            return False
+        last = messages[-1]
+        if last.get("role") != "assistant":
+            return False
+        if str(last.get("content") or "").strip() != str(assistant_content or "").strip():
+            return False
+        corr = str(correlation_id or "").strip()
+        if corr:
+            last_corr = str(last.get("_correlation_id") or last.get("correlation_id") or "").strip()
+            if last_corr != corr:
+                return False
+        if request_id:
+            timing = last.get("voice_timing") if isinstance(last.get("voice_timing"), dict) else {}
+            if str(timing.get("request_id") or "") != str(request_id):
+                return False
+        return True
+
+    return _still
+
+
+def try_queue_governed_argus_server_tts(
+    routed: dict[str, Any],
+    *,
+    personality: str,
+    home_generation: int | None,
+    session: Any,
+    server_tts_eligible: bool,
+    correlation_id: str = "",
+    request_id: str | None = None,
+    assistant_content: str = "",
+    prior_messages: list[Any] | None = None,
+) -> tuple[bool, dict[str, Any]]:
+    """Queue one server-owned Alistar final (pedal/server-speak lanes only)."""
+    if not server_tts_eligible:
+        return False, {}
+    if not governed_argus_fast_route_needs_server_tts(routed, personality=personality):
+        return False, {}
+    corr = str(
+        correlation_id or routed.get("correlation_id") or routed.get("_correlation_id") or ""
+    ).strip()
+    if corr and session_has_argus_server_tts_for_correlation(
+        prior_messages if prior_messages is not None else getattr(session, "messages", []) or [],
+        corr,
+        reply=assistant_content or str(routed.get("reply") or ""),
+    ):
+        return False, {"queued": False, "reason": "duplicate_correlation"}
+    spoken = str(routed.get("spoken_text") or routed.get("spoken_reply") or "").strip()
+    from api.argus_route import argus_voice_id, queue_argus_smedley_tts
+
+    ack_gate_id = str(request_id or corr or "").strip() or None
+    tts_final = queue_argus_smedley_tts(
+        spoken,
+        voice_id=argus_voice_id(),
+        correlation_id=corr or None,
+        wait_ack_correlation_id=ack_gate_id,
+        still_current=fast_route_tts_still_current(
+            session,
+            home_generation=home_generation,
+            correlation_id=corr,
+            request_id=request_id,
+            assistant_content=assistant_content or str(routed.get("reply") or ""),
+        ),
+    )
+    return bool(tts_final.get("queued")), tts_final if isinstance(tts_final, dict) else {}
 
 
 def package_direct_governed_read_for_start_run(session, direct: dict[str, Any]) -> dict[str, Any]:
@@ -123,6 +327,8 @@ def package_direct_governed_read_for_start_run(session, direct: dict[str, Any]) 
         "transport": direct.get("transport"),
     }
     attach_presentation_fields(payload, direct)
+    payload["voice_personality"] = governed_delivery_personality_from_routed(direct)
+    payload["dialog_speaker"] = payload["voice_personality"]
     for key in (
         "error",
         "owner_request_verbatim",

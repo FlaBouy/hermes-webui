@@ -24878,6 +24878,8 @@ def _handle_chat_start(handler, body, diag=None):
                 has_attachments=bool(attachments),
             )
             ):
+                from api.governed_quick_ack import resolve_governed_ack_delivery_lane_from_chat_body
+
                 light = _argus_saved_status(s, msg, conversation_personality) or request_fast_voice_reply(
                     msg,
                     history=getattr(s, "messages", None),
@@ -24886,6 +24888,7 @@ def _handle_chat_start(handler, body, diag=None):
                     conversation_request_id=body.get("request_id"),
                     conversation_scope=f"{getattr(s, 'profile', 'default')}:{getattr(s, 'session_id', '')}",
                     structured_native_governed_plan=True,
+                    ack_delivery_lane=resolve_governed_ack_delivery_lane_from_chat_body(body),
                 )
                 if light.get("agent_handoff"):
                     from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
@@ -25995,13 +25998,27 @@ def _handle_chat_start(handler, body, diag=None):
                     light[_k] = response[_k]
             if not response.get("ok", True):
                 light["error"] = response.get("error") or "governed_read_failed"
+            from api.governed_quick_ack import governed_ack_http_fields
+
+            light.update(
+                governed_ack_http_fields(
+                    body.get("request_id"),
+                    conversation_scope=f"{getattr(s, 'profile', 'default')}:{getattr(s, 'session_id', '')}",
+                    ack_receipt=light.get("governed_quick_ack_receipt")
+                    if isinstance(light.get("governed_quick_ack_receipt"), dict)
+                    else None,
+                )
+            )
+            from api.governed_presentation import governed_delivery_personality_from_routed
+
+            delivery_personality = governed_delivery_personality_from_routed(light)
             return _return_biggy_fast_voice_route(
                 handler,
                 s,
                 msg,
                 light,
                 server_speak=False,
-                personality=_fast_voice_default_personality(s),
+                personality=delivery_personality,
                 pedal_owned=False,
             )
         status = int(response.pop("_status", 200) or 200)
@@ -26465,13 +26482,27 @@ def _return_biggy_fast_voice_route(
     pedal_owned=True,
 ):
     """Persist one V6 light-lane voice turn and assign one explicit TTS owner."""
+    from api.governed_presentation import resolve_performing_personality
+
+    personality = resolve_performing_personality(routed or {}, fallback=personality)
     send = respond or j
+
+    def _finish_browser_governed_sync_progress() -> None:
+        from api import biggy_sync_progress
+
+        rid = str((routed or {}).get("timing", {}).get("request_id") or "").strip()
+        sid = str(getattr(s, "session_id", "") or "").strip()
+        if sid and rid:
+            biggy_sync_progress.finish_governed_browser_ack_progress(sid, rid)
+
     if home_generation is not None and getattr(s, "_home_generation", 0) != home_generation:
+        _finish_browser_governed_sync_progress()
         return send(handler, {"session_id": s.session_id, "status": "cancelled",
                               "reply": "", "spoken_text": "", "tts_server_handled": True})
     delivery_state = (routed or {}).get("delivery_state", "completed")
     if delivery_state != "completed":
         # No assistant/history success or TTS is recorded for an uncertain turn.
+        _finish_browser_governed_sync_progress()
         return send(handler, {"session_id": s.session_id,
             "status": delivery_state, "error": routed.get("reply", ""), "reply": routed.get("reply", ""),
             "answer": routed.get("reply", ""), "spoken_text": "",
@@ -26479,6 +26510,7 @@ def _return_biggy_fast_voice_route(
             "delivery_state": delivery_state, "voice_timing": routed.get("timing", {})}, status=409)
     reply = str((routed or {}).get("reply") or "").strip()
     if not reply:
+        _finish_browser_governed_sync_progress()
         return send(handler, {"error": "V6 light voice route returned an empty response"}, status=502)
     request_id = (routed.get("timing") or {}).get("request_id")
     def acknowledge_gpt_history():
@@ -26491,13 +26523,47 @@ def _return_biggy_fast_voice_route(
                       and (row.get("voice_timing") or {}).get("request_id") == request_id), None)
         if prior is not None:
             if prior.get("content") != reply:
+                _finish_browser_governed_sync_progress()
                 return send(handler, {"error": "GPT receipt conflicts with saved history", "status": "delivery_uncertain"}, status=409)
             acknowledge_gpt_history()
             # A recovered/duplicate receipt never persists or speaks a second copy.
+            _finish_browser_governed_sync_progress()
             return send(handler, {"session_id": s.session_id, "answer": reply, "reply": reply,
                 "biggy_fast_voice_route": True, "backend": "gpt", "delivery_state": "completed",
                 "status": "done", "tts_server_handled": True, "tts_owner": "", "spoken_text": "",
                 "duplicate_receipt": True, "session": s.compact() | {"messages": s.messages}})
+    corr_id = str((routed or {}).get("correlation_id") or (routed or {}).get("_correlation_id") or "")
+    if str((routed or {}).get("backend") or "") == "governed_pa" and corr_id:
+        prior_gov = next(
+            (
+                row
+                for row in getattr(s, "messages", [])
+                if isinstance(row, dict)
+                and row.get("role") == "assistant"
+                and str(row.get("_correlation_id") or row.get("correlation_id") or "") == corr_id
+                and (row.get("_tts_final_server_queued") or row.get("argus_server_owned"))
+            ),
+            None,
+        )
+        if prior_gov is not None and str(prior_gov.get("content") or "").strip() == reply:
+            _finish_browser_governed_sync_progress()
+            return send(
+                handler,
+                {
+                    "session_id": s.session_id,
+                    "answer": reply,
+                    "reply": reply,
+                    "biggy_fast_voice_route": True,
+                    "backend": "governed_pa",
+                    "delivery_state": "completed",
+                    "status": "done",
+                    "tts_server_handled": True,
+                    "tts_owner": prior_gov.get("tts_owner") or "",
+                    "spoken_text": routed.get("spoken_text", reply),
+                    "duplicate_receipt": True,
+                    "session": s.compact() | {"messages": s.messages},
+                },
+            )
     now_ts = int(time.time())
     if not isinstance(getattr(s, "messages", None), list):
         s.messages = []
@@ -26522,7 +26588,12 @@ def _return_biggy_fast_voice_route(
     else:
         s.messages.append({"role": "user", "content": msg, "timestamp": now_ts})
 
-    tts_owner = "server_austin" if server_speak else ("biggy_pedal_austin" if pedal_owned else "")
+    if server_speak:
+        tts_owner = "server_austin"
+    elif pedal_owned:
+        tts_owner = "biggy_pedal_austin"
+    else:
+        tts_owner = ""
     assistant_row = {
         "role": "assistant",
         "content": reply,
@@ -26540,10 +26611,25 @@ def _return_biggy_fast_voice_route(
     from api.governed_presentation import attach_presentation_fields
 
     attach_presentation_fields(assistant_row, routed or {})
+    if corr_id:
+        assistant_row["_correlation_id"] = corr_id
     if "pa_context" in routed:
         assistant_row["pa_context"] = routed["pa_context"]
         assistant_row["spoken_text"] = routed.get("spoken_text", "")
         assistant_row["pa_local_voice"] = routed.get("pa_local_voice", False)
+    elif str((routed or {}).get("spoken_text") or "").strip():
+        assistant_row["spoken_text"] = str(routed.get("spoken_text") or "").strip()
+    from api.governed_quick_ack import governed_ack_metadata_for_request
+
+    _ack_scope = f"{getattr(s, 'profile', 'default')}:{getattr(s, 'session_id', '')}"
+    _ack_receipt = (routed or {}).get("governed_quick_ack_receipt")
+    assistant_row.update(
+        governed_ack_metadata_for_request(
+            str(request_id or corr_id or ""),
+            conversation_scope=_ack_scope,
+            ack_receipt=_ack_receipt if isinstance(_ack_receipt, dict) else None,
+        )
+    )
     if server_speak:
         assistant_row["ptt_owned_tts"] = True
     s.messages.append(assistant_row)
@@ -26558,6 +26644,7 @@ def _return_biggy_fast_voice_route(
         acknowledge_gpt_history()
     except Exception:
         logger.exception("failed to persist Biggy V6 light voice turn for %s", getattr(s, "session_id", None))
+        _finish_browser_governed_sync_progress()
         return send(handler, {"error": "failed to persist V6 light voice turn"}, status=500)
     try:
         with LOCK:
@@ -26565,8 +26652,115 @@ def _return_biggy_fast_voice_route(
             SESSIONS.move_to_end(s.session_id)
     except Exception:
         pass
-    if server_speak:
+    argus_server_queued = False
+    tts_final: dict = {}
+    tts_final_queue_failed = False
+    argus_speech_failed = False
+    server_tts_eligible = bool(pedal_owned or server_speak)
+    from api.governed_presentation import (
+        governed_argus_fast_route_needs_server_tts,
+        try_queue_governed_argus_server_tts,
+    )
+
+    argus_wants_server = governed_argus_fast_route_needs_server_tts(routed or {}, personality=personality)
+    if server_tts_eligible and argus_wants_server and isinstance(s.messages, list) and s.messages:
+        prior_messages = list(s.messages[:-1])
+        try:
+            argus_server_queued, tts_final = try_queue_governed_argus_server_tts(
+                routed or {},
+                personality=personality,
+                home_generation=home_generation,
+                session=s,
+                server_tts_eligible=True,
+                correlation_id=corr_id,
+                request_id=str(request_id or "") or None,
+                assistant_content=reply,
+                prior_messages=prior_messages,
+            )
+        except Exception:
+            logger.exception(
+                "governed ARGUS server TTS queue failed session=%s corr=%s",
+                getattr(s, "session_id", None),
+                corr_id,
+            )
+            tts_final_queue_failed = True
+            tts_final = {"queued": False, "reason": "exception"}
+        last_row = s.messages[-1]
+        if isinstance(last_row, dict) and last_row.get("role") == "assistant":
+            if argus_server_queued:
+                last_row["ask_jarvis_hard_bind"] = True
+                last_row["ptt_owned_tts"] = True
+                last_row["argus_response"] = True
+                last_row["argus_server_owned"] = True
+                last_row.pop("jarvis_response", None)
+                last_row["_tts_final_server_queued"] = True
+                last_row["_tts_final"] = tts_final
+                last_row["tts_owner"] = "server_argus_alistar"
+            elif tts_final_queue_failed or not argus_server_queued:
+                last_row["tts_final_queue_failed"] = True
+                if pedal_owned and argus_wants_server:
+                    last_row["ask_jarvis_hard_bind"] = True
+                    last_row["argus_speech_failed"] = True
+                    argus_speech_failed = True
+            try:
+                s.save()
+            except Exception:
+                logger.exception("failed to stamp ARGUS TTS flags for %s", getattr(s, "session_id", None))
+        if server_speak and argus_wants_server and not argus_server_queued:
+            argus_speech_failed = True
+            if isinstance(s.messages[-1], dict):
+                s.messages[-1]["argus_speech_failed"] = True
+                if pedal_owned:
+                    s.messages[-1]["ask_jarvis_hard_bind"] = True
+                try:
+                    s.save()
+                except Exception:
+                    pass
+    elif server_speak and argus_wants_server and not argus_server_queued:
+        argus_speech_failed = True
+    elif pedal_owned and argus_wants_server and not argus_server_queued and isinstance(s.messages, list) and s.messages:
+        argus_speech_failed = True
+        last_row = s.messages[-1]
+        if isinstance(last_row, dict) and last_row.get("role") == "assistant":
+            last_row["ask_jarvis_hard_bind"] = True
+            last_row["argus_speech_failed"] = True
+            last_row["tts_final_queue_failed"] = True
+            try:
+                s.save()
+            except Exception:
+                pass
+
+    if argus_server_queued and isinstance(s.messages[-1], dict):
+        tts_owner = "server_argus_alistar"
+    if server_speak and personality == "argus":
+        pass
+    elif server_speak and not argus_wants_server:
         _server_speak_smedley(reply)
+    http_extra = {
+        k: routed[k]
+        for k in (
+            "radar_view_model",
+            "map_view_model",
+            "weather_briefing",
+            "delivery_presentation",
+            "governed_handoff_request_id",
+            "_correlation_id",
+            "calendar_evidence",
+            "native_plan_provenance",
+            "execution_backend",
+            "response_actor",
+            "tts_engine",
+            "tts_voice_id",
+            "tts_voice_profile",
+            "argus_response",
+            "correlation_id",
+            "jarvis_response",
+        )
+        if isinstance(routed, dict) and k in routed and routed[k] is not None
+    }
+    if argus_server_queued:
+        http_extra.pop("jarvis_response", None)
+    _finish_browser_governed_sync_progress()
     return send(
         handler,
         {
@@ -26582,25 +26776,29 @@ def _return_biggy_fast_voice_route(
             "story_response": bool((routed or {}).get("story")),
             "provider_calls": routed.get("provider_calls", 1),
             "voice_timing": (routed or {}).get("timing") or {},
-            "ptt_owned_tts": bool(server_speak),
+            "ptt_owned_tts": bool(server_speak or argus_server_queued),
             "tts_owner": tts_owner,
             "voice_personality": personality,
-            "status": "done",
+            "dialog_speaker": personality,
+            "assistant_identity": personality,
+            "ask_jarvis_hard_bind": bool(argus_server_queued),
+            "tts_server_queued": bool(argus_server_queued),
+            "tts_final_queued": bool(argus_server_queued),
+            "tts_final_queue_failed": bool(tts_final_queue_failed),
+            "argus_speech_failed": bool(argus_speech_failed),
             **{
                 k: routed[k]
                 for k in (
-                    "radar_view_model",
-                    "map_view_model",
-                    "weather_briefing",
-                    "delivery_presentation",
-                    "governed_handoff_request_id",
-                    "_correlation_id",
-                    "calendar_evidence",
-                    "native_plan_provenance",
-                    "execution_backend",
+                    "ack_spoken_text",
+                    "_ack_spoken_text",
+                    "biggy_quick_ack_request_id",
+                    "tts_ack_queued",
+                    "governed_quick_ack_attempted",
                 )
                 if isinstance(routed, dict) and k in routed and routed[k] is not None
             },
+            "status": "done",
+            **http_extra,
             "session": s.compact() | {"messages": s.messages},
         },
     )
@@ -27757,6 +27955,7 @@ def _handle_chat_sync(handler, body):
             request_fast_voice_reply=request_fast_voice_reply,
             record_pending_gpt_handoff=record_pending_gpt_handoff,
         )
+        _sync_pedal_owned = _chat_body_ptt_owned_tts(body)
         if sync_turn.get("status") == "completed":
             return _return_biggy_fast_voice_route(
                 handler,
@@ -27766,6 +27965,7 @@ def _handle_chat_sync(handler, body):
                 server_speak=_chat_body_biggy_local_voice(body),
                 personality=voice_personality,
                 home_generation=generation,
+                pedal_owned=_sync_pedal_owned,
             )
         if sync_turn.get("status") in {"governed_completed", "provider_unavailable_fallback"}:
             return _return_biggy_fast_voice_route(
@@ -27776,6 +27976,7 @@ def _handle_chat_sync(handler, body):
                 server_speak=_chat_body_biggy_local_voice(body),
                 personality=voice_personality,
                 home_generation=generation,
+                pedal_owned=_sync_pedal_owned,
             )
         if sync_turn.get("status") == "governed_failed":
             governed = sync_turn.get("routed") or {}

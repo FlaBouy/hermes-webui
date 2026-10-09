@@ -97,6 +97,43 @@ console.log(JSON.stringify({{live, staleSession, stalePayloadSid, nullScoped, du
         self.assertTrue(out["homeFresh"]["opened"])
 
     @unittest.skipIf(NODE is None, "node not on PATH")
+    def test_merge_start_data_speaker_identity(self) -> None:
+        helper = json.dumps(str(HELPER_JS))
+        script = f"""
+const fs = require('fs');
+const vm = require('vm');
+const src = fs.readFileSync({helper}, 'utf8');
+const sandbox = {{}};
+vm.createContext(sandbox);
+vm.runInContext(src, sandbox);
+const api = sandbox.BiggyFastVoiceCompletion;
+const base = {{ role: 'assistant', content: 'x' }};
+const storm = api.mergeStartDataOntoAssistant(base, {{
+  backend: 'governed_pa',
+  voice_personality: 'argus',
+  delivery_presentation: 'gulf_storm_tracking_map',
+}}, 'c1');
+const cal = api.mergeStartDataOntoAssistant(base, {{
+  backend: 'governed_pa',
+  direct_governed_read: true,
+  voice_personality: 'biggy',
+  delivery_presentation: 'text_only',
+}}, 'c2');
+const statusStorm = api.composeFastVoiceStatus({{ voice_personality: 'argus' }});
+const statusCal = api.composeFastVoiceStatus({{ backend: 'governed_pa', voice_personality: 'biggy' }});
+console.log(JSON.stringify({{
+  stormArgus: storm.assistant_identity === 'argus' && storm.argus_response === true,
+  calBiggy: cal.assistant_identity === 'biggy' && !cal.argus_response,
+  statusStorm, statusCal,
+}}));
+"""
+        out = _run_node(script)
+        self.assertTrue(out["stormArgus"])
+        self.assertTrue(out["calBiggy"])
+        self.assertEqual(out["statusStorm"], "Biggy · GPT → A.R.G.U.S.")
+        self.assertEqual(out["statusCal"], "Biggy · governed read")
+
+    @unittest.skipIf(NODE is None, "node not on PATH")
     def test_should_not_apply_returned_session_when_user_left(self) -> None:
         helper = json.dumps(str(HELPER_JS))
         script = f"""

@@ -6091,20 +6091,105 @@
   let biggyWorkingRefresh = 0;
   let biggySyncProgress = { sid: '', data: null, at: 0 };
   let biggySyncProgressInFlight = false;
+  let biggySyncProgressBound = { sid: '', requestId: '' };
+  const GOVERNED_QUICK_ACK_STORE_KEY = 'hermes-governed-quick-ack-v1';
+
+  function governedQuickAckDispositionStore() {
+    try {
+      return JSON.parse(sessionStorage.getItem(GOVERNED_QUICK_ACK_STORE_KEY) || '{}');
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function governedQuickAckDisposition(sid, requestId) {
+    const bucket = governedQuickAckDispositionStore()[String(sid || '')];
+    if (!bucket || typeof bucket !== 'object') return null;
+    return bucket[String(requestId || '')] || null;
+  }
+
+  function markGovernedQuickAckDisposition(sid, requestId, patch) {
+    const sessionKey = String(sid || '').trim();
+    const rid = String(requestId || '').trim();
+    if (!sessionKey || !rid) return;
+    const all = governedQuickAckDispositionStore();
+    const bucket = { ...(all[sessionKey] || {}) };
+    bucket[rid] = { ...(bucket[rid] || {}), ...patch, at: Date.now() };
+    all[sessionKey] = bucket;
+    try {
+      sessionStorage.setItem(GOVERNED_QUICK_ACK_STORE_KEY, JSON.stringify(all));
+    } catch (_) {}
+  }
+
+  function routeOutputMuted() {
+    const routeBtn = document.getElementById('biggyAudioRoute');
+    return !!(routeBtn && routeBtn.dataset && routeBtn.dataset.outputMuted === 'true');
+  }
+
+  function governedQuickAckMatchesBoundTurn(sid, requestId) {
+    const boundSid = String(biggySyncProgressBound.sid || '').trim();
+    const boundRid = String(biggySyncProgressBound.requestId || '').trim();
+    if (!boundSid || !boundRid) return false;
+    return boundSid === String(sid || '').trim() && boundRid === String(requestId || '').trim();
+  }
+
+  function maybePlayGovernedQuickAckFromSync(data, sid, requestId) {
+    const ack = data && data.governed_quick_ack;
+    if (!ack || !ack.client_playback || !ack.queued) return;
+    const rid = String(ack.request_id || requestId || '').trim();
+    if (!rid || !governedQuickAckMatchesBoundTurn(sid, rid)) return;
+    if (governedQuickAckDisposition(sid, rid)) return;
+    const text = String(ack.spoken_text || '').trim();
+    if (!text) return;
+    if (routeOutputMuted()) {
+      markGovernedQuickAckDisposition(sid, rid, { muted_skip: true, client_intent: true });
+      requestAnimationFrame(renderArgusConversationLane);
+      return;
+    }
+    markGovernedQuickAckDisposition(sid, rid, { dispatched: true, client_intent: true });
+    const voiceId = String(ack.voice_id || '').trim();
+    speakOnSmedley(text, voiceId ? { voice_id: voiceId } : {});
+  }
+
+  function bindGovernedQuickAckPoll(sid, requestId) {
+    biggySyncProgressBound = {
+      sid: String(sid || '').trim(),
+      requestId: String(requestId || '').trim(),
+    };
+  }
+
+  function clearGovernedQuickAckPoll(sid, requestId) {
+    const sessionKey = String(sid || '').trim();
+    const rid = String(requestId || '').trim();
+    if (!sessionKey || !rid) return;
+    if (
+      biggySyncProgressBound.sid === sessionKey
+      && biggySyncProgressBound.requestId === rid
+    ) {
+      biggySyncProgressBound = { sid: '', requestId: '' };
+    }
+  }
+  window.__biggyBindGovernedQuickAckPoll = bindGovernedQuickAckPoll;
+  window.__biggyClearGovernedQuickAckPoll = clearGovernedQuickAckPoll;
 
   // Pedal turns run on the synchronous chat path, which has no event stream.
-  function pollBiggySyncProgress(sid) {
+  function pollBiggySyncProgress(sid, requestId) {
+    if (requestId) bindGovernedQuickAckPoll(sid, requestId);
     if (biggySyncProgressInFlight || Date.now() - biggySyncProgress.at < 900) return;
     biggySyncProgressInFlight = true;
     fetch(`/api/biggy/sync-progress?session_id=${encodeURIComponent(sid)}`, { cache: 'no-store' })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
         biggySyncProgress = { sid, data, at: Date.now() };
-        if (data && data.active) requestAnimationFrame(renderArgusConversationLane);
+        if (data && data.active) {
+          maybePlayGovernedQuickAckFromSync(data, sid, requestId);
+          requestAnimationFrame(renderArgusConversationLane);
+        }
       })
       .catch(() => {})
       .finally(() => { biggySyncProgressInFlight = false; });
   }
+  window.__biggyPollSyncProgress = pollBiggySyncProgress;
 
   function biggyStreamRun(sid) {
     if (typeof S === 'undefined' || !S || !S.busy || !S.activeStreamId) return null;
@@ -6124,9 +6209,15 @@
   function biggySyncRun(sid) {
     const { data, at } = biggySyncProgress;
     if (biggySyncProgress.sid !== sid || !data || !data.active || Date.now() - at > 4000) return null;
+    const ack = data.governed_quick_ack;
+    let ackText = ack && ack.spoken_text ? String(ack.spoken_text).trim() : '';
+    const ackRid = ack && ack.request_id ? String(ack.request_id).trim() : '';
+    if (ackText && ackRid && !governedQuickAckMatchesBoundTurn(sid, ackRid)) ackText = '';
+    const progressText = String(data.text || '').trim();
     return {
       tools: Array.isArray(data.tools) ? data.tools : [],
-      said: String(data.text || '').trim(),
+      said: ackText || progressText,
+      ackText,
       secs: Math.max(0, Number(data.elapsed_s) || 0),
     };
   }
@@ -6137,12 +6228,16 @@
     if (!run) return null;
     const { said, secs } = run;
     const tools = run.tools.filter((tc) => tc && tc.name).slice(-6);
-    const lines = tools.map((tc) => {
+    const lines = [];
+    const syncAck = String(run.ackText || '').trim();
+    if (syncAck) lines.push(syncAck);
+    lines.push(...tools.map((tc) => {
       const preview = String(tc.preview || tc.snippet || '').replace(/\s+/g, ' ').trim().slice(0, 90);
       if (!tc.done) return `▸ ${tc.name}${preview ? ` — ${preview}` : ''}…`;
       return tc.is_error ? `✗ ${tc.name} failed` : `✓ ${tc.name}`;
-    });
-    if (said) lines.push('', said.slice(-1400));
+    }));
+    if (said && !syncAck) lines.push('', said.slice(-1400));
+    else if (said && syncAck && said !== syncAck) lines.push('', said.slice(-1400));
     return {
       identity: { key: 'biggy', label: 'BIGGY' },
       pending: true,

@@ -1,0 +1,9 @@
+{
+  "thread_id": "01a11dad-de51-7ed1-a74b-53259d647c76",
+  "request_ids": [
+    "1348a743-067b-4dc3-a5a0-5351157d7d47",
+    "5c938a16-f294-4b0f-bf4e-667d380fbff6",
+    "1ec803df-d925-4c24-8a2a-2a9f2b167fc0"
+  ],
+  "rpc_runtime_error": "{\"code\": -32600, \"message\": \"thread 01a11dad-de51-7ed1-a74b-53259d647c76 already has an active writer\"}"
+}

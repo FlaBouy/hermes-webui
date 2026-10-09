@@ -393,6 +393,53 @@ def test_pa_core_adapter_preserves_n8n_route_authority(monkeypatch):
     assert result["route_contract"] == payload["route_contract"]
 
 
+def test_try_argus_pa_core_calendar_native_agenda_uses_biggy_speaker(monkeypatch):
+    import api.argus_route as route
+
+    agenda = "Today you have one verified calendar block."
+    payload = {
+        "status": "COMPLETED",
+        "correlationId": "corr-cal-native",
+        "operationId": "op-cal",
+        "spokenText": "legacy spoken",
+        "requestedTools": ["calendar_read"],
+        "calendar_evidence": {
+            "outcome": "conflicts",
+            "event_count": 1,
+            "agenda_text": agenda,
+            "spoken": agenda,
+        },
+    }
+
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps(payload).encode("utf-8")
+
+    monkeypatch.setattr(route, "_pa_core_token", lambda: "test-token")
+    monkeypatch.setattr(route.urllib.request, "urlopen", lambda *_a, **_k: _Response())
+    monkeypatch.setattr("api.jarvis_pa_strategy_memory.record_outcome", lambda **_k: None)
+    monkeypatch.setattr("api.jarvis_pa_conversation_memory.record_turn", lambda *_a, **_k: None)
+
+    result = route.try_argus_pa_core(
+        "What is on my schedule today?",
+        correlation_id="corr-cal-native",
+        session_id="session-cal-native",
+    )
+
+    assert result["ok"] is True
+    assert result["spoken_text"] == agenda
+    assert result["reply"] == agenda
+    assert "**A.R.G.U.S.**" not in result["reply"]
+    assert result.get("voice_personality") == "biggy"
+    assert result.get("tts_voice_id") is None
+
+
 def test_argus_map_request_fails_closed_when_both_transports_omit_map_model():
     from api.routes import _run_argus_with_transport_fallback
 

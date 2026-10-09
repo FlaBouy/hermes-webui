@@ -686,6 +686,7 @@ def request_fast_voice_reply(
     structured_native_governed_plan: bool = False,
     force_local_ordinary_fallback: bool = False,
     verified_provider_unavailable: bool = False,
+    ack_delivery_lane: str | None = None,
 ) -> dict[str, Any]:
     """Call the warm V6 light model once and return its single final answer."""
     started = time.monotonic()
@@ -773,6 +774,7 @@ def request_fast_voice_reply(
                 conversation_scope=conversation_scope,
                 expect_governed_plan=structured_native,
                 require_native_governed_plan=structured_native,
+                ack_delivery_lane=ack_delivery_lane,
             )
             if primary is not None:
                 state = primary.get("delivery_state")

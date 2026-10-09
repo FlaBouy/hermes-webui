@@ -55,6 +55,19 @@ class WorkspaceFastVoiceRouteActionTests(unittest.TestCase):
         )
         self.assertEqual(body["status"], "gpt_rpc_binary_missing")
 
+    def test_active_writer_routing_error_surfaces_pre_submit_contract(self) -> None:
+        ws = {
+            "backend": "gpt",
+            "delivery_state": "gpt_native_thread_busy",
+            "reply": "GPT primary is blocked: this conversation thread already has an active writer elsewhere. Nothing was submitted to GPT for this turn.",
+            "timing": {"delivery_state": "gpt_native_thread_busy", "native_journal_submission": False},
+        }
+        body = workspace_routing_error_body(ws, session_id="13bebbcf7cfe", request_id="1348a743-067b-4dc3-a5a0-5351157d7d47")
+        self.assertEqual(body["status"], "gpt_native_thread_busy")
+        self.assertIs(body.get("native_journal_submission"), False)
+        self.assertTrue(body.get("question_retained"))
+        self.assertEqual(workspace_fast_voice_route_action(ws), "routing_error")
+
 
 class WorkspaceDiscussionReceiptTests(unittest.TestCase):
     def _write_store(self, tmp: str, request_id: str, row: dict) -> Path:

@@ -1744,6 +1744,8 @@ async function send(){
   let _bvHomeBaselineAtSend=0;
   let modelStateForPostStart;
   let explicitPickForPostStart;
+  let chatRequestId;
+  let chatStartSyncPoll=null;
   try{
     const _modelState=_chatPayloadModelState();
     modelStateForPostStart=_modelState;
@@ -1777,9 +1779,11 @@ async function send(){
     explicitPickForPostStart=_explicitPick;
     _bvHomeBaselineAtSend=(typeof window.__biggyHomeDismissBaseline==='function'?window.__biggyHomeDismissBaseline(activeSid):{at:0,session:''}).at||0;
     coreMonitorId=window.__biggyRoundTrip?.start(activeSid, 'typed');
-    const startData=await api('/api/chat/start',{method:'POST',body:JSON.stringify({
+    chatRequestId=globalThis.crypto?.randomUUID?.();
+    chatStartSyncPoll=_armChatStartGovernedSyncPoll(activeSid, chatRequestId);
+    const startData=await api('/api/chat/start',{method:'POST',...BIGGY_CHAT_START_API_OPTS,body:JSON.stringify({
       session_id:activeSid,message:msgText,
-      request_id:globalThis.crypto?.randomUUID?.(),
+      request_id:chatRequestId,
       // S.session.model remains authoritative; the helper only resolves a
       // matching provider fallback for the same outgoing model.
       model:_modelState.model,workspace:S.session.workspace,
@@ -1792,7 +1796,9 @@ async function send(){
     _pendingMoaConfig=null;
     postStartData = startData;
     window.__biggyRoundTrip?.response(activeSid, startData, coreMonitorId);
+    _releaseChatStartGovernedSyncPoll(chatStartSyncPoll, activeSid, chatRequestId);
   }catch(e){
+    _releaseChatStartGovernedSyncPoll(chatStartSyncPoll, activeSid, chatRequestId);
     window.__biggyRoundTrip?.finish(activeSid, {error: true}, coreMonitorId);
     const errMsg=String((e&&e.message)||'');
     // If /api/chat/start returns 404, the session was deleted server-side
@@ -1800,6 +1806,30 @@ async function send(){
     // the stale /session/<id> URL and clear localStorage so a reload does not
     // re-inject the dead id via _sessionIdFromLocation(), then reset to the
     // empty state instead of pushing a confusing error bubble into the chat.
+    if(e&&e.status===409){
+      const refusal=_parseHermesApiErrorBody(e);
+      if(_isPreSubmitGptRoutingRefusal(refusal,{sessionId:activeSid,requestId:chatRequestId})){
+        delete INFLIGHT[activeSid];
+        if(typeof clearInflightState==='function') clearInflightState(activeSid);
+        stopApprovalPolling();
+        stopClarifyPolling();
+        if(!_approvalSessionId || _approvalSessionId===activeSid) hideApprovalCard(true);
+        if(!_clarifySessionId || _clarifySessionId===activeSid) hideClarifyCard(true, 'terminal');
+        removeThinking();
+        if(Array.isArray(S.messages)&&S.messages.length){
+          const _lastUser=S.messages[S.messages.length-1];
+          if(_lastUser&&_lastUser.role==='user'&&_lastUser._pending) S.messages.pop();
+        }
+        if(typeof clearLiveToolCards==='function') clearLiveToolCards();
+        const preMsg=String(refusal.error||e.message||'GPT primary blocked before submit.');
+        S.messages.push({role:'assistant',content:`**Error:** ${preMsg}`,_pre_submit_send_failed:true,_gpt_native_busy:refusal.status==='gpt_native_thread_busy'});
+        _queueDrainSid=activeSid;renderMessages({skipTravelHandoff:true});setBusy(false);setComposerStatus(preMsg);
+        _restoreComposerDraftAfterFailedSend(_failedSendDraftText, _failedSendFilesSnapshot, activeSid, _composerDraftClearPromise);
+        if(typeof clearOptimisticSessionStreaming==='function') clearOptimisticSessionStreaming(activeSid);
+        if(typeof renderSessionList==='function') void renderSessionList();
+        return;
+      }
+    }
     if(e&&e.status===404){
       try{ localStorage.removeItem('hermes-webui-session'); }catch(_){ }
       try{
@@ -1819,6 +1849,23 @@ async function send(){
       if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true});
       if($('emptyState')) $('emptyState').style.display='';
       if($('msgInner')) $('msgInner').innerHTML='';
+      if(typeof renderSessionList==='function') void renderSessionList();
+      return;
+    }
+    if(_chatStartTimedOut(e)){
+      delete INFLIGHT[activeSid];
+      if(typeof clearInflightState==='function') clearInflightState(activeSid);
+      stopApprovalPolling();
+      stopClarifyPolling();
+      if(!_approvalSessionId || _approvalSessionId===activeSid) hideApprovalCard(true);
+      if(!_clarifySessionId || _clarifySessionId===activeSid) hideClarifyCard(true, 'terminal');
+      removeThinking();
+      if(typeof clearLiveToolCards==='function') clearLiveToolCards();
+      const uncertainMsg='The server did not answer in time. Your turn may still be running — check Biggy history before sending again.';
+      S.messages.push({role:'assistant',content:`**Error:** ${uncertainMsg}`,_chat_start_timeout:true});
+      _queueDrainSid=activeSid;renderMessages({skipTravelHandoff:true});setBusy(false);setComposerStatus(uncertainMsg);
+      if(typeof clearOptimisticSessionStreaming==='function') clearOptimisticSessionStreaming(activeSid);
+      try{await loadSession(activeSid);}catch(_){}
       if(typeof renderSessionList==='function') void renderSessionList();
       return;
     }
@@ -9201,6 +9248,40 @@ function _workspaceDiscussionAssistantMessage(messages, record) {
   return null;
 }
 const _NATIVE_GPT_PLAN_PROVENANCE=new Set(['native_gpt_dynamic_tool','native_gpt_json_final']);
+const BIGGY_CHAT_START_TIMEOUT_MS=180000;
+const BIGGY_CHAT_START_API_OPTS={timeoutMs:BIGGY_CHAT_START_TIMEOUT_MS,timeoutToast:false,retries:0};
+function _armChatStartGovernedSyncPoll(activeSid, chatRequestId) {
+  if (typeof window.__biggyBindGovernedQuickAckPoll === 'function') {
+    try { window.__biggyBindGovernedQuickAckPoll(activeSid, chatRequestId); } catch (_) {}
+  }
+  if (typeof window.__biggyPollSyncProgress !== 'function') return null;
+  const handle = setInterval(() => window.__biggyPollSyncProgress(activeSid, chatRequestId), 1000);
+  try { window.__biggyPollSyncProgress(activeSid, chatRequestId); } catch (_) {}
+  return handle;
+}
+function _releaseChatStartGovernedSyncPoll(chatStartSyncPoll, activeSid, chatRequestId) {
+  if (chatStartSyncPoll) clearInterval(chatStartSyncPoll);
+  if (typeof window.__biggyClearGovernedQuickAckPoll === 'function') {
+    try { window.__biggyClearGovernedQuickAckPoll(activeSid, chatRequestId); } catch (_) {}
+  }
+}
+function _parseHermesApiErrorBody(err) {
+  try { return JSON.parse(err?.body || '{}'); } catch (_) { return {}; }
+}
+function _isPreSubmitGptRoutingRefusal(refusal, ctx) {
+  if (!refusal || typeof refusal !== 'object') return false;
+  if (ctx && typeof ctx === 'object') {
+    if (refusal.session_id && ctx.sessionId && refusal.session_id !== ctx.sessionId) return false;
+    if (refusal.request_id && ctx.requestId && refusal.request_id !== ctx.requestId) return false;
+  }
+  const status = String(refusal.status || '');
+  if (status === 'gpt_native_thread_busy') return true;
+  if (status === 'gpt_thread_resume_failed' && refusal.native_journal_submission === false) return true;
+  return false;
+}
+function _chatStartTimedOut(err) {
+  return !!(err && (err.timeout === true || err.name === 'TimeoutError' || err.uncertain === true || /timed out/i.test(String(err.message || ''))));
+}
 function _workspaceDiscussionDeliveryFrom(source){
   const row=source&&typeof source==='object'?source:{};
   const prov=String(row.native_plan_provenance||'').trim();
@@ -9290,7 +9371,7 @@ window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId) {
   wsStore.setPending(localStorage,sid,pending);
   if(typeof setBusy==='function') setBusy(true); else S.busy=true;
   try {
-    const startReply=await api('/api/chat/start',{method:'POST',body:JSON.stringify({session_id:sid,message:question,request_id:requestId,workspace_discussion:frozen})});
+    const startReply=await api('/api/chat/start',{method:'POST',...BIGGY_CHAT_START_API_OPTS,body:JSON.stringify({session_id:sid,message:question,request_id:requestId,workspace_discussion:frozen})});
     const delivered=await _awaitWorkspaceDiscussionReply(pending,startReply);
     if(S.session?.session_id===sid && startReply.session){
       S.session={...S.session,...startReply.session}; S.messages=startReply.session.messages||S.messages;
@@ -9306,7 +9387,14 @@ window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId) {
     wsStore.clearPending(localStorage,sid);
     return {reply:delivered.reply,backend:delivered.backend,timing:delivered.timing,current_scope:S.session?.session_id===sid,session_id:sid,request_id:requestId};
   } catch(err) {
-    let refusal;try{refusal=JSON.parse(err?.body||'{}');}catch(_){}
+    const refusal=_parseHermesApiErrorBody(err);
+    if(_chatStartTimedOut(err)){
+      throw new Error('The server did not answer in time. Your Workspace question is retained — check Biggy history before sending again.');
+    }
+    if(err?.status===409 && _isPreSubmitGptRoutingRefusal(refusal,{sessionId:sid,requestId})) {
+      wsStore.clearPending(localStorage,sid);
+      throw new Error(String(refusal.error||err?.message||'GPT primary blocked before submit.'));
+    }
     if(err?.status===409 && refusal?.status==='discussion_requires_review'
         && refusal.session_id===sid && refusal.request_id===requestId
         && window.biggyWorkspaceRetainRejectedDiscussion(pending)) {

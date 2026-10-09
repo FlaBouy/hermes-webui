@@ -5,7 +5,11 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from api.argus_storm_report import build_gulf_storm_delivery
+from api.argus_storm_report import build_gulf_storm_delivery, build_gulf_storm_pa_response
+from api.governed_presentation import (
+    governed_delivery_personality_from_planning,
+    governed_delivery_personality_from_routed,
+)
 from api.biggy_gpt_governed_bridge import ENVELOPE_ATTR
 from api.governed_direct_read import try_direct_governed_read
 from api.governed_presentation import (
@@ -120,6 +124,30 @@ class GovernedPresentationStormTests(unittest.TestCase):
             try_direct_governed_read(S(), "user said trackin map", session_id="sess-x")
         pa.assert_called_once_with("plan objective for PA", session_id="sess-x")
 
+
+    def test_gulf_storm_pa_response_sets_argus_voice(self) -> None:
+        with patch("api.argus_storm_report.fetch_nhc_current_storms", return_value=([], True)):
+            out = build_gulf_storm_pa_response(
+                "Gulf storm read",
+                correlation_id="c-1",
+                delivery_presentation="gulf_storm_tracking_map",
+            )
+        self.assertEqual(out.get("voice_personality"), "argus")
+        self.assertEqual(out.get("dialog_speaker"), "argus")
+        self.assertTrue(out.get("argus_response"))
+        self.assertEqual(out.get("tts_voice_id"), "rvugSNzdY0NcpG2PKe4B")
+        self.assertIn("A.R.G.U.S.", out.get("reply") or "")
+
+    def test_delivery_personality_calendar_plan_is_biggy(self) -> None:
+        plan = {
+            "read_objective": "Owner schedule today",
+            "allowed_read_tools": ["calendar_read"],
+            "calendar_window": {"timezone": "America/Chicago"},
+            "delivery_presentation": "text_only",
+        }
+        self.assertEqual(governed_delivery_personality_from_planning(plan), "biggy")
+        routed = {"transport": "jarvis_ii_pa_core", "calendar_evidence": {"outcome": "clear"}}
+        self.assertEqual(governed_delivery_personality_from_routed(routed), "biggy")
 
     def test_partial_nhc_failure_keeps_map_action(self) -> None:
         objective = "Neutral Gulf tropical cyclone read for owner session"

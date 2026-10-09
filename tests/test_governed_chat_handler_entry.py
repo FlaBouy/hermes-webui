@@ -7,7 +7,12 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from api.governed_presentation import package_direct_governed_read_for_start_run
+from api.governed_presentation import (
+    attach_presentation_fields,
+    governed_delivery_personality_from_planning,
+    package_direct_governed_read_for_start_run,
+    resolve_performing_personality,
+)
 from api.native_gpt_entry import execute_sync_composer_gpt_primary_turn
 
 OWNER_MAP_ASK = (
@@ -42,6 +47,48 @@ class GovernedChatHandlerEntryTests(unittest.TestCase):
         self.assertTrue(payload["radar_view_model"]["auto_open_in_gui_dialog"])
         self.assertEqual(payload["delivery_presentation"], "gulf_storm_tracking_map")
         self.assertEqual(payload["governed_handoff_request_id"], "req-1")
+        self.assertEqual(payload["voice_personality"], "argus")
+        self.assertEqual(payload["dialog_speaker"], "argus")
+
+    def test_start_run_calendar_governed_read_stays_biggy_speaker(self) -> None:
+        session = SimpleNamespace(session_id="13bebbcf7cfe")
+        direct = {
+            "handled": True,
+            "ok": True,
+            "reply": "You have one event today.",
+            "spoken_text": "You have one event today.",
+            "correlation_id": "corr-cal-1",
+            "transport": "jarvis_ii_pa_core",
+            "delivery_presentation": "text_only",
+            "calendar_evidence": {"outcome": "conflicts", "event_count": 1},
+        }
+        payload = package_direct_governed_read_for_start_run(session, direct)
+        self.assertEqual(payload["voice_personality"], "biggy")
+        self.assertEqual(payload["dialog_speaker"], "biggy")
+
+    def test_attach_presentation_fields_carries_performer_and_tts_metadata(self) -> None:
+        target: dict = {}
+        routed = {
+            "voice_personality": "argus",
+            "tts_engine": "elevenlabs",
+            "tts_voice_id": "voice-1",
+            "tts_voice_profile": "argus_alistar",
+            "delivery_presentation": "gulf_storm_tracking_map",
+            "radar_view_model": RADAR_VM,
+        }
+        attach_presentation_fields(target, routed)
+        self.assertEqual(target["assistant_identity"], "argus")
+        self.assertEqual(target["tts_voice_profile"], "argus_alistar")
+        self.assertEqual(resolve_performing_personality(routed, fallback="biggy"), "argus")
+
+    def test_calendar_native_plan_personality_is_biggy_legacy_pa_core_is_argus(self) -> None:
+        cal_plan = {
+            "allowed_read_tools": ["calendar_read"],
+            "structured_intent": {"kind": "calendar_daily_agenda"},
+            "delivery_presentation": "text_only",
+        }
+        self.assertEqual(governed_delivery_personality_from_planning(cal_plan), "biggy")
+        self.assertEqual(governed_delivery_personality_from_planning(None, legacy_pa_core=True), "argus")
 
     def test_sync_argus_map_calls_gpt_before_direct_read(self) -> None:
         session = SimpleNamespace(session_id="13bebbcf7cfe", profile="biggy", messages=[])

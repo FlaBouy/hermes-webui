@@ -745,6 +745,8 @@ def build_gulf_storm_pa_response(
         duration_ms=int(((time.monotonic() - request_started) * 1000) if request_started else 0),
         transport="gulf_storm_direct_nhc",
     )
+    from api.argus_route import argus_voice_id
+
     return {
         "handled": True,
         "ok": ok,
@@ -761,6 +763,15 @@ def build_gulf_storm_pa_response(
         "delivery_presentation": str(delivery_presentation or "").strip() or None,
         "owner_request_verbatim": str(owner_request_verbatim or "").strip()[:4000] or None,
         "native_plan_provenance": native_plan_provenance,
+        "voice_personality": "argus",
+        "dialog_speaker": "argus",
+        "response_actor": "argus",
+        "assistant_identity": "argus",
+        "argus_response": True,
+        "jarvis_response": True,
+        "tts_engine": "elevenlabs",
+        "tts_voice_id": argus_voice_id(),
+        "tts_voice_profile": "argus_alistar",
     }
 
 
