@@ -9,6 +9,13 @@ Use this file when starting a change so the relevant public contract is visible
 before code is edited. This index focuses on documentation routing and
 contributor guidance; it does not change runtime behavior or CI gates.
 
+## Biggy / Workspace product lanes
+
+- [`docs/workspace-ask-biggy-gpt-lane-20261008.md`](workspace-ask-biggy-gpt-lane-20261008.md):
+  Workspace Ask Biggy GPT-primary lane, native governed-read plan, resumed-thread
+  instruction contract, calendar window, n8n PA Core routing reference, and storm
+  glass closeout facts for October 8, 2026 (documentation only; not a deploy gate).
+
 ## Start here
 
 - [`AGENTS.md`](../AGENTS.md): repository entry point for AI assistants,
