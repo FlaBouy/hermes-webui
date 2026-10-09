@@ -9222,6 +9222,18 @@ function startBackgroundPolling(parentSid, taskId, prompt){
   _poll();
 }
 
+
+// Workspace iframe read-only parent session accessor (lexical S; not on window).
+/* @hermes-static-tag workspace-discuss-bridge-20261009d */
+window.biggyWorkspaceParentSessionId = function biggyWorkspaceParentSessionId() {
+  try {
+    const sid = S && S.session && S.session.session_id;
+    return sid ? String(sid) : '';
+  } catch (_) {
+    return '';
+  }
+};
+
 // ── Panel navigation (Chat / Tasks / Skills / Memory) ──
 
 
@@ -9294,6 +9306,11 @@ function _workspaceDiscussionDeliveryFrom(source){
   }
   return {backend,execution_backend:String(row.execution_backend||backend||'').trim(),native_plan_provenance:prov||undefined,timing};
 }
+function _workspaceDiscussionPollDelayMs(elapsedMs, streamLive) {
+  const elapsed = Number(elapsedMs) || 0;
+  if (streamLive) return elapsed < 12000 ? 400 : 800;
+  return elapsed < 8000 ? 600 : 1200;
+}
 async function _awaitWorkspaceDiscussionReply(record, startReply) {
   const sid = record.session_id;
   if (startReply?.biggy_fast_voice_route && startReply?.reply) {
@@ -9310,6 +9327,7 @@ async function _awaitWorkspaceDiscussionReply(record, startReply) {
     try { attachLiveStream(sid, streamId, []); } catch (_) {}
   }
   const deadline = Date.now() + 300000;
+  const waitStarted = Date.now();
   while (Date.now() < deadline) {
     const data = await api('/api/session?session_id=' + encodeURIComponent(sid));
     const session = data.session || data;
@@ -9320,7 +9338,8 @@ async function _awaitWorkspaceDiscussionReply(record, startReply) {
     }
     const stillLive = streamId && (S.activeStreamId === streamId || session.active_stream_id === streamId);
     if (!stillLive && !streamId) break;
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const delayMs = _workspaceDiscussionPollDelayMs(Date.now() - waitStarted, !!stillLive);
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
   throw new Error('No exact completed reply in Biggy history yet. The pending question is retained and has not been resent.');
 }
@@ -9372,8 +9391,12 @@ window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId) {
   // Reserve before the only POST. Reload never resends this record.
   wsStore.setPending(localStorage,sid,pending);
   if(typeof setBusy==='function') setBusy(true); else S.busy=true;
+  let chatStartSyncPoll=null;
   try {
+    chatStartSyncPoll=_armChatStartGovernedSyncPoll(sid,requestId);
     const startReply=await api('/api/chat/start',{method:'POST',...BIGGY_CHAT_START_API_OPTS,body:JSON.stringify({session_id:sid,message:question,request_id:requestId,workspace_discussion:frozen})});
+    _releaseChatStartGovernedSyncPoll(chatStartSyncPoll,sid,requestId);
+    chatStartSyncPoll=null;
     const delivered=await _awaitWorkspaceDiscussionReply(pending,startReply);
     if(S.session?.session_id===sid && startReply.session){
       S.session={...S.session,...startReply.session}; S.messages=startReply.session.messages||S.messages;
@@ -9387,7 +9410,7 @@ window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId) {
     }
     wsStore.setLast(localStorage,sid,pending);
     wsStore.clearPending(localStorage,sid);
-    return {reply:delivered.reply,backend:delivered.backend,timing:delivered.timing,current_scope:S.session?.session_id===sid,session_id:sid,request_id:requestId};
+    return {reply:delivered.reply,backend:delivered.backend,timing:delivered.timing,current_scope:S.session?.session_id===sid,session_id:sid,request_id:requestId,workspace_snapshot:frozen,question};
   } catch(err) {
     const refusal=_parseHermesApiErrorBody(err);
     if(_chatStartTimedOut(err)){
@@ -9404,6 +9427,7 @@ window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId) {
     }
     throw new Error((err?.message||'Delivery uncertain')+' Check Biggy history before sending again; no automatic resend.');
   } finally {
+    _releaseChatStartGovernedSyncPoll(chatStartSyncPoll,sid,requestId);
     if(S.session?.session_id===sid && !S.activeStreamId){
       if(typeof setBusy==='function') setBusy(false); else S.busy=false;
     }
@@ -9413,9 +9437,9 @@ window.biggyWorkspaceRefreshDiscussion = async function() {
   const sid=S.session?.session_id;
   const wsStore=_wsDiscussionStore();
   wsStore.migrateLegacyDiscussionStorage(localStorage);
-  if(!sid) return {reply:'No retained Biggy Workspace discussion in this browser.',backend:''};
+  if(!sid) return {status:'no_record',reply:'No retained Biggy Workspace discussion in this browser.',backend:''};
   const record=wsStore.getRefreshRecord(localStorage,sid);
-  if(!record) return {reply:'No retained Biggy Workspace discussion for this Biggy conversation.',backend:''};
+  if(!record) return {status:'no_record',reply:'No retained Biggy Workspace discussion for this Biggy conversation.',backend:''};
   const data=await api('/api/session?session_id='+encodeURIComponent(record.session_id));
   const session=data.session||data;
   const match=_workspaceDiscussionAssistantMessage(session.messages||[],record);
@@ -9431,7 +9455,7 @@ window.biggyWorkspaceRefreshDiscussion = async function() {
     throw new Error('No exact completed reply in Biggy history yet. The pending question is retained and has not been resent.');
   }
   const delivery=_workspaceDiscussionDeliveryFrom(match);
-  const result={reply:match.content,...delivery,session_id:record.session_id,request_id:record.request_id};
+  const result={reply:match.content,...delivery,session_id:record.session_id,request_id:record.request_id,workspace_snapshot:record.snapshot,question:record.question};
   wsStore.setLast(localStorage,record.session_id,record);wsStore.clearPending(localStorage,record.session_id);
   return result;
 };

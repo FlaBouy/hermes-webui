@@ -106,6 +106,37 @@ class WorkspaceDiscussionModuleTests(unittest.TestCase):
         self.assertIn("execution_backend:'governed_pa'", js)
         self.assertIn("backend:'gpt'", js)
 
+    def test_messages_js_workspace_discussion_poll_and_sync_progress(self) -> None:
+        js = (Path(__file__).resolve().parents[1] / "static" / "messages.js").read_text(encoding="utf-8")
+        self.assertIn("_workspaceDiscussionPollDelayMs", js)
+        self.assertIn("_armChatStartGovernedSyncPoll(sid,requestId)", js)
+        self.assertIn("_releaseChatStartGovernedSyncPoll(chatStartSyncPoll,sid,requestId)", js)
+
+    def test_messages_js_workspace_sync_poll_before_post(self) -> None:
+        js = (Path(__file__).resolve().parents[1] / "static" / "messages.js").read_text(encoding="utf-8")
+        arm = js.index("chatStartSyncPoll=_armChatStartGovernedSyncPoll(sid,requestId);")
+        post = js.index("await api('/api/chat/start'", arm)
+        release = js.index("_releaseChatStartGovernedSyncPoll(chatStartSyncPoll,sid,requestId);", post)
+        await_reply = js.index("_awaitWorkspaceDiscussionReply", release)
+        self.assertLess(arm, post)
+        self.assertLess(post, release)
+        self.assertLess(release, await_reply)
+
+    def test_messages_js_parent_session_bridge_accessor(self) -> None:
+        js = (Path(__file__).resolve().parents[1] / "static" / "messages.js").read_text(encoding="utf-8")
+        self.assertIn("window.biggyWorkspaceParentSessionId", js)
+        self.assertIn("S && S.session && S.session.session_id", js)
+        self.assertIn("workspace-discuss-bridge-20261009d", js)
+
+    def test_messages_js_refresh_returns_workspace_snapshot(self) -> None:
+        js = (Path(__file__).resolve().parents[1] / "static" / "messages.js").read_text(encoding="utf-8")
+        self.assertIn("workspace_snapshot:record.snapshot", js)
+        self.assertIn("workspace_snapshot:frozen", js)
+
+    def test_messages_js_refresh_no_record_status(self) -> None:
+        js = (Path(__file__).resolve().parents[1] / "static" / "messages.js").read_text(encoding="utf-8")
+        self.assertIn("status:'no_record'", js)
+
     def test_storage_retain_rejected_clears_pending_without_resend(self) -> None:
         storage = (
             Path(__file__).resolve().parents[1] / "static" / "workspace_discussion_storage.js"
