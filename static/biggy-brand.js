@@ -5970,10 +5970,59 @@
     return { session: homeDismissedSession, at: homeDismissedAt };
   };
 
+  function ownerTurnStamp(message) {
+    if (!message) return 0;
+    return Number(message.timestamp || message._ts || 0);
+  }
+
+  function governedOutgoingQuickReceiptActive(sid) {
+    const sessionKey = String(sid || '').trim();
+    const bound = biggySyncProgressBound;
+    if (!sessionKey || bound.sid !== sessionKey || !bound.requestId) return false;
+    const sync = biggySyncProgress;
+    if (sync.sid === sessionKey && sync.data && sync.data.active) {
+      const ack = sync.data.governed_quick_ack;
+      const ackRid = String(ack && ack.request_id || '').trim();
+      if (ackRid === bound.requestId && String(ack.spoken_text || '').trim()) return true;
+    }
+    try {
+      if (typeof S !== 'undefined' && S && S.busy && S.session && S.session.session_id === sessionKey) {
+        return true;
+      }
+    } catch (_) { /* S may be unavailable during tests */ }
+    return false;
+  }
+
+  function clearHomeDismissForOutgoingTurn(sid) {
+    const sessionKey = String(sid || '').trim();
+    if (!sessionKey) return;
+    homeDismissedSession = sessionKey;
+    homeDismissedAt = 0;
+  }
+
+  function revealConversationLaneForOutgoingTurn(sid, requestId) {
+    clearHomeDismissForOutgoingTurn(sid);
+    window.__biggyBootHydrationPhase = false;
+    const lane = ensureArgusConversationLane();
+    if (lane) {
+      delete lane.dataset.homeHidden;
+      delete lane.dataset.historyView;
+      delete lane.dataset.signature;
+      lane.hidden = false;
+    }
+    if (requestId) bindGovernedQuickAckPoll(sid, requestId);
+    renderArgusConversationLane();
+  }
+  window.__biggyRevealConversationLaneForOutgoingTurn = revealConversationLaneForOutgoingTurn;
+
   function isHomeDismissedTurn(messages, sid) {
     if (!homeDismissedAt || sid !== homeDismissedSession) return false;
-    const owner = [...messages].reverse().find(message => message?.role === 'user');
-    return !owner || Number(owner.timestamp || 0) <= homeDismissedAt;
+    if (governedOutgoingQuickReceiptActive(sid)) return false;
+    const owner = [...messages].reverse().find((message) => message?.role === 'user');
+    if (!owner) return true;
+    const stamp = ownerTurnStamp(owner);
+    if (owner._pending && stamp > homeDismissedAt) return false;
+    return stamp <= homeDismissedAt;
   }
 
   // Recover turns from persisted owner messages even when a phase poll was missed.
@@ -6182,6 +6231,9 @@
       .then((data) => {
         biggySyncProgress = { sid, data, at: Date.now() };
         if (data && data.active) {
+          if (data.governed_quick_ack && governedQuickAckMatchesBoundTurn(sid, requestId || data.governed_quick_ack.request_id)) {
+            revealConversationLaneForOutgoingTurn(sid, requestId || data.governed_quick_ack.request_id);
+          }
           maybePlayGovernedQuickAckFromSync(data, sid, requestId);
           requestAnimationFrame(renderArgusConversationLane);
         }
@@ -6272,8 +6324,12 @@
     const source = historyView ? stored : liveTurn.visible(stored);
     if (isHomeDismissedTurn(source, activeSid)) {
       lane.hidden = true;
+      lane.dataset.homeHidden = '1';
       syncNativeTranscriptPresentation(lane);
       return;
+    }
+    if (governedOutgoingQuickReceiptActive(activeSid)) {
+      delete lane.dataset.homeHidden;
     }
     if (window.__biggyRoundTrip) window.__biggyRoundTrip.view(activeSid, lane.dataset.historyView === '1' ? [] : source);
     showDocumentProgress([...source].reverse().find((message) => message && message.role === 'assistant'));
@@ -6404,9 +6460,13 @@
     const lane = ensureArgusConversationLane(mainChat);
     const revealForNewTurn = () => {
       if (!lane) return;
+      const sid = currentHermesSessionId();
+      clearHomeDismissForOutgoingTurn(sid);
       window.__biggyBootHydrationPhase = false;
       delete lane.dataset.homeHidden;
       delete lane.dataset.historyView;
+      delete lane.dataset.signature;
+      lane.hidden = false;
       liveTurn.begin(existingLiveTranscript());
       completionMessages = [];
     };

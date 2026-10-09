@@ -9251,7 +9251,9 @@ const _NATIVE_GPT_PLAN_PROVENANCE=new Set(['native_gpt_dynamic_tool','native_gpt
 const BIGGY_CHAT_START_TIMEOUT_MS=180000;
 const BIGGY_CHAT_START_API_OPTS={timeoutMs:BIGGY_CHAT_START_TIMEOUT_MS,timeoutToast:false,retries:0};
 function _armChatStartGovernedSyncPoll(activeSid, chatRequestId) {
-  if (typeof window.__biggyBindGovernedQuickAckPoll === 'function') {
+  if (typeof window.__biggyRevealConversationLaneForOutgoingTurn === 'function') {
+    try { window.__biggyRevealConversationLaneForOutgoingTurn(activeSid, chatRequestId); } catch (_) {}
+  } else if (typeof window.__biggyBindGovernedQuickAckPoll === 'function') {
     try { window.__biggyBindGovernedQuickAckPoll(activeSid, chatRequestId); } catch (_) {}
   }
   if (typeof window.__biggyPollSyncProgress !== 'function') return null;
