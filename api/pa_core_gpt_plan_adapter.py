@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 from typing import Any
 
 # Canonical tool ids consumed by Governed PA Response / tool IF nodes.
@@ -12,8 +14,6 @@ N8N_CANONICAL_TOOLS = frozenset(
 NATIVE_TO_N8N_TOOL: dict[str, str] = {
     "calendar_read": "calendar_read",
     "mail_read": "gmail_read",
-    "memory_search": "research",
-    "records_read": "rag_core",
     "weather_read": "weather",
     "rag_read": "rag_core",
     "web_research_read": "research",
@@ -23,6 +23,12 @@ NATIVE_TO_N8N_TOOL: dict[str, str] = {
 def native_plan_to_agent_plan(native_plan: dict[str, Any]) -> dict[str, Any]:
     """Produce the JSON plan shape expected by Governed PA Response (required_tools)."""
     tools_in = native_plan.get("allowed_read_tools") or []
+    if not isinstance(tools_in, list) or not tools_in:
+        raise ValueError("native_plan_tools_invalid")
+    if any(raw in {"records_read", "memory_search"} for raw in tools_in if isinstance(raw, str)):
+        raise ValueError("native_plan_requires_core_source_decision")
+    if any(not isinstance(raw, str) or raw not in NATIVE_TO_N8N_TOOL for raw in tools_in):
+        raise ValueError("native_plan_unknown_tool")
     required: list[str] = []
     for raw in tools_in:
         canon = NATIVE_TO_N8N_TOOL.get(str(raw).strip())
@@ -71,11 +77,15 @@ def enrich_webhook_body_with_native_plan(body: dict[str, Any]) -> dict[str, Any]
         "weather_operation": planning.get("weather_operation"),
         "weather_parameters": planning.get("weather_parameters"),
         "calendar_window": planning.get("calendar_window"),
+        "record_read": planning.get("record_read"),
+        "document_read": planning.get("document_read"),
     }
-    agent_plan = native_plan_to_agent_plan(native)
-    out = dict(body)
-    out["agent_plan"] = agent_plan
-    out["requested_tools"] = agent_plan["required_tools"]
-    out["planner_path"] = "native_gpt_plan"
-    out["delivery_presentation"] = agent_plan.get("delivery_presentation")
+    # Native intent enters Core unchanged. Core owns source resolution and disposition.
+    # A caller-preselected execution plan would restore the bypass this boundary removes.
+    if "agent_plan" in body or "requested_tools" in body:
+        raise ValueError("caller_source_selection_not_authoritative")
+    from api.biggy_gpt_governed_plan import validate_governed_read_plan
+    validate_governed_read_plan({k: v for k, v in native.items() if k != "provenance" and v is not None})
+    out = copy.deepcopy(body)
+    out["planner_path"] = "native_gpt_core_decision"
     return out

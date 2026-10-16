@@ -19,12 +19,32 @@
     return `biggy-workspace-discussion-pending:${String(sessionId || '')}`;
   }
 
-  function lastKey(sessionId) {
-    return `biggy-workspace-discussion-last:${String(sessionId || '')}`;
+  function moduleScope(context) {
+    if (!context) return '';
+    const fields = ['module', 'scope_id', 'source', 'provenance'];
+    if (!context || typeof context !== 'object' || Array.isArray(context)
+        || Object.keys(context).length !== fields.length
+        || fields.some(key => typeof context[key] !== 'string' || !context[key] || context[key].length > 100)
+        || !['library', 'argus', 'workspace', 'planner', 'project_review', 'tool_armory'].includes(context.module)) {
+      throw new Error('Invalid module discussion context. Nothing was sent.');
+    }
+    if(context.module==='tool_armory' && (context.scope_id!=='tool_armory' || context.source!=='tool_armory' || context.provenance!=='owner_gui'))
+      throw new Error('Invalid module discussion context. Nothing was sent.');
+    return encodeURIComponent(JSON.stringify(Object.fromEntries(fields.map(key => [key, context[key]]))));
   }
 
-  function rejectedKey(sessionId) {
-    return `biggy-workspace-discussion-rejected:${String(sessionId || '')}`;
+  function sameModuleScope(record, context) {
+    return moduleScope(record?.snapshot?.module_context) === moduleScope(context);
+  }
+
+  function lastKey(sessionId, context) {
+    const scope = moduleScope(context);
+    return `biggy-workspace-discussion-last:${String(sessionId || '')}${scope ? ':' + scope : ''}`;
+  }
+
+  function rejectedKey(sessionId, context) {
+    const scope = moduleScope(context);
+    return `biggy-workspace-discussion-rejected:${String(sessionId || '')}${scope ? ':' + scope : ''}`;
   }
 
   function migrationQuarantineKey(slot, sessionId, requestId) {
@@ -98,39 +118,74 @@
 
   function getPending(ls, sessionId) {
     migrateLegacyDiscussionStorage(ls);
-    return parseRecord(ls.getItem(pendingKey(sessionId)));
+    const raw = ls.getItem(pendingKey(sessionId));
+    const record = parseRecord(raw);
+    if (raw && (!record || record.session_id !== String(sessionId || '')
+        || typeof record.request_id !== 'string' || !record.request_id.trim()
+        || typeof record.question !== 'string' || !record.snapshot || typeof record.snapshot !== 'object'
+        || Array.isArray(record.snapshot))) {
+      throw new Error('A retained request cannot be read. Nothing was replaced or resent.');
+    }
+    return record;
   }
 
   function setPending(ls, sessionId, record) {
     migrateLegacyDiscussionStorage(ls);
+    const existing = getPending(ls, sessionId);
+    if (existing && (recordIdentity(existing) !== recordIdentity(record)
+        || JSON.stringify(existing) !== JSON.stringify(record))) {
+      throw new Error('A prior request is retained. Nothing was replaced or resent.');
+    }
     const ok = safeSetItem(ls, pendingKey(sessionId), JSON.stringify(record));
     if (!ok) {
       throw new Error('Workspace discussion pending could not be saved in this browser.');
     }
   }
 
-  function clearPending(ls, sessionId) {
+  function clearPending(ls, sessionId, requestId) {
+    if (requestId !== undefined) {
+      const current = getPending(ls, sessionId);
+      if (!current || current.session_id !== sessionId || current.request_id !== requestId) return false;
+    }
     ls.removeItem(pendingKey(sessionId));
+    return true;
   }
 
-  function getLast(ls, sessionId) {
+  function getLast(ls, sessionId, context) {
     migrateLegacyDiscussionStorage(ls);
-    return parseRecord(ls.getItem(lastKey(sessionId)));
+    const record = parseRecord(ls.getItem(lastKey(sessionId, context)));
+    if (record && (record.session_id !== String(sessionId || '') || !sameModuleScope(record, context))) {
+      throw new Error('Retained discussion identity does not match this module and conversation.');
+    }
+    return record;
   }
 
   function setLast(ls, sessionId, record) {
     migrateLegacyDiscussionStorage(ls);
-    const ok = safeSetItem(ls, lastKey(sessionId), JSON.stringify(record));
+    const ok = safeSetItem(ls, lastKey(sessionId, record?.snapshot?.module_context), JSON.stringify(record));
     if (!ok) {
       throw new Error('Workspace discussion last record could not be saved in this browser.');
     }
   }
 
-  function getRefreshRecord(ls, sessionId) {
+  function getRefreshRecord(ls, sessionId, context) {
     migrateLegacyDiscussionStorage(ls);
     const sid = String(sessionId || '');
     if (!sid) return null;
-    return getPending(ls, sid) || getLast(ls, sid);
+    const pending = getPending(ls, sid);
+    // Omitted context reconciles the exact pending request, never a guessed module.
+    if (pending && (context === undefined || sameModuleScope(pending, context))) return pending;
+    const last = getLast(ls, sid, context);
+    if (last || context?.module !== 'tool_armory') return last;
+    const rejected = parseRecord(ls.getItem(rejectedKey(sid, context)));
+    if (!rejected) return null;
+    if (rejected.session_id !== sid || !sameModuleScope(rejected, context)
+        || typeof rejected.request_id !== 'string'
+        || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(rejected.request_id)
+        || typeof rejected.question !== 'string' || !rejected.question.trim()
+        || !rejected.snapshot || typeof rejected.snapshot !== 'object' || Array.isArray(rejected.snapshot))
+      throw new Error('Retained Armory request identity cannot be read. Nothing was resent.');
+    return rejected;
   }
 
   function retainRejected(ls, record) {
@@ -143,11 +198,11 @@
     }
     const ok = safeSetItem(
       ls,
-      rejectedKey(sid),
+      rejectedKey(sid, record?.snapshot?.module_context),
       JSON.stringify({ ...record, status: 'discussion_requires_review' }),
     );
     if (!ok) return false;
-    clearPending(ls, sid);
+    clearPending(ls, sid, record.request_id);
     return true;
   }
 
@@ -159,6 +214,8 @@
     LEGACY_PENDING,
     LEGACY_LAST,
     QUARANTINE_PREFIX,
+    moduleScope,
+    sameModuleScope,
     pendingKey,
     lastKey,
     rejectedKey,

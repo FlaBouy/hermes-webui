@@ -172,7 +172,7 @@ def propose_task(body: dict[str, Any]) -> dict[str, Any]:
             "Do not bypass Owner ACK."
         ) from exc
 
-    if not isinstance(out, dict) or not out.get("ok") or not out.get("pending_owner_ack"):
+    if not isinstance(out, dict) or out.get("ok") is not True or out.get("pending_owner_ack") is not True:
         raise ProposeHandoffError(
             "Propose gateway did not stage Owner ACK. Task was not staged."
         )

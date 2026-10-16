@@ -2613,7 +2613,13 @@ function checkWebUIVersionSkew(settings){
     const client=_currentWebUIBundleVersion();
     const server=_normalizeWebUIVersion(settings.webui_version);
     if(!client||!server) return;
-    if(client===server) return;
+    if(client===server){
+      const banner=document.getElementById('staleClientBanner');
+      if(banner) banner.style.display='none';
+      const versions=document.getElementById('staleClientVersions');
+      if(versions) versions.textContent='';
+      return;
+    }
     _showStaleWebUIClientBanner(client,server);
   }catch(_){}
 }
@@ -2621,19 +2627,13 @@ window.checkWebUIVersionSkew=checkWebUIVersionSkew;
 
 function _startWebUIVersionSkewMonitor(){
   let _pollTimer=null;
-  function _isBannerVisible(){
-    const banner=document.getElementById('staleClientBanner');
-    return !!(banner&&banner.style.display==='flex');
-  }
   function _check(){
-    if(_isBannerVisible()) return;
     Promise.resolve().then(function(){ return api('/api/settings'); }).then(function(s){ checkWebUIVersionSkew(s); }).catch(function(){});
   }
   function _startPoll(){
     if(_pollTimer||document.hidden) return;
     _pollTimer=setInterval(function(){
       if(document.hidden){ clearInterval(_pollTimer); _pollTimer=null; return; }
-      if(_isBannerVisible()){ clearInterval(_pollTimer); _pollTimer=null; return; }
       _check();
     },60000);
   }

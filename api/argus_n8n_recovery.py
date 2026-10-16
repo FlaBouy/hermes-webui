@@ -8,12 +8,12 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 
 DEFAULT_HOST = "http://127.0.0.1:5680"
 DEFAULT_WORKFLOW_ID = "cD6uUqpzXQl3n3iU"
-DEFAULT_KEY_FILE = "/Users/rick/jarvis-n8n/.n8n-api-key"
+DEFAULT_KEY_FILE = "/Users/rick/biggy-pa-core/.n8n-api-key"
 
 
 def _api_key() -> str:
@@ -27,34 +27,52 @@ def _api_key() -> str:
         return ""
 
 
-def _dicts(value: Any) -> Iterator[dict[str, Any]]:
-    if isinstance(value, dict):
-        yield value
-        for child in value.values():
-            yield from _dicts(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from _dicts(child)
+TERMINAL_NODE = "Return PA Response"
 
 
-def _matching_result(execution: dict[str, Any], correlation_id: str) -> dict[str, Any] | None:
-    candidates: list[dict[str, Any]] = []
-    for item in _dicts((execution.get("data") or {}).get("resultData") or {}):
-        corr = str(item.get("correlationId") or item.get("correlation_id") or "")
-        if corr != correlation_id:
+def _matching_result(execution: dict[str, Any], correlation_id: str, *,
+                     expected_identity: dict[str, str] | None = None) -> dict[str, Any] | None:
+    """Only the configured webhook terminal's exact output can complete a read."""
+    if execution.get('finished') is not True or execution.get('status') != 'success':
+        return None
+    data = execution.get('data')
+    result_data = data.get('resultData') if isinstance(data, dict) else None
+    run_data = result_data.get('runData') if isinstance(result_data, dict) else None
+    runs = run_data.get(TERMINAL_NODE) if isinstance(run_data, dict) else None
+    if not isinstance(runs, list):
+        return None
+    candidates = []
+    for run in runs:
+        if not isinstance(run, dict) or run.get('error'):
             continue
-        if item.get("status") and (
-            item.get("spokenText") is not None
-            or item.get("answer") is not None
-            or item.get("map_view_model") is not None
-        ):
-            candidates.append(item)
-    return dict(candidates[-1]) if candidates else None
+        run_output = run.get('data')
+        outputs = run_output.get('main') if isinstance(run_output, dict) else None
+        if not isinstance(outputs, list):
+            continue
+        for branch in outputs:
+            if not isinstance(branch, list):
+                continue
+            for output in branch:
+                item = output.get('json') if isinstance(output, dict) else None
+                if not isinstance(item, dict):
+                    continue
+                if str(item.get('correlationId') or item.get('correlation_id') or '') != correlation_id:
+                    continue
+                if str(item.get('status') or '').upper() in {'', 'PENDING', 'RUNNING', 'ACCEPTED'} or not any(item.get(k) is not None for k in ('spokenText', 'answer', 'map_view_model')):
+                    continue
+                if any(str(item.get(k) or '') != str(v) for k, v in (expected_identity or {}).items()):
+                    continue
+                candidates.append(item)
+    # Repeated identical terminal observations are harmless; competing results aren't.
+    unique = {json.dumps(item, sort_keys=True): item for item in candidates}
+    return dict(next(iter(unique.values()))) if len(unique) == 1 else None
 
 
 def recover_pa_result(
     correlation_id: str,
     *,
+    expected_execution_id: str | None = None,
+    expected_identity: dict[str, str] | None = None,
     attempts: int = 5,
     delay_s: float = 0.35,
     request_timeout_s: float = 8.0,
@@ -78,13 +96,24 @@ def recover_pa_result(
             )
             with urllib.request.urlopen(request, timeout=request_timeout_s) as response:
                 payload = json.loads(response.read().decode("utf-8"))
-            for execution in payload.get("data") if isinstance(payload, dict) else []:
-                if not isinstance(execution, dict) or not execution.get("finished"):
+            matches = []
+            executions = payload.get('data', []) if isinstance(payload, dict) else []
+            if not isinstance(executions, list):
+                executions = []
+            for execution in executions:
+                if not isinstance(execution, dict) or not execution.get('id') or str(execution.get('workflowId') or '') != workflow_id:
                     continue
-                found = _matching_result(execution, corr)
+                if expected_execution_id is not None and str(execution['id']) != str(expected_execution_id):
+                    continue
+                found = _matching_result(execution, corr, expected_identity=expected_identity)
                 if found:
                     found["recovered_from_execution_id"] = str(execution.get("id") or "")
-                    return found
+                    found['recovered_from_terminal_node'] = TERMINAL_NODE
+                    matches.append(found)
+            if len(matches) == 1:
+                return matches[0]
+            if len(matches) > 1:
+                return None  # No order-based guess between executions sharing correlation.
         except (OSError, ValueError, json.JSONDecodeError):
             pass
         if attempt + 1 < max(1, attempts):

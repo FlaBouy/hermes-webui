@@ -1,4 +1,4 @@
-import {mountVisual, mountPhone} from './visual-ui.js?v=diagram-lifecycle-20261004-v2';
+import {mountVisual, mountPhone} from './visual-ui.js?v=e2d0c6e59a64699e';
 import {mountEvidence} from './evidence-ui.js?v=20260909';
 import {mountSituation} from './situation-ui.js?v=20260909';
 import {actionDrafts,workGaps,suggestWork,meetingBrief} from './work-tools.js?v=meeting-prep-20260909';
@@ -9,6 +9,7 @@ const pageParams=new URLSearchParams(location.search);
 const reviewId=pageParams.get('review_id')||'';
 const workspaceMode=pageParams.get('workspace')==='1';
 let reviewName='';
+let linkedTaskReviewed=false;
 if(workspaceMode){
  document.body.classList.add('workspace-board');
  document.title='Local Visual Planner';
@@ -16,13 +17,45 @@ if(workspaceMode){
 }
 const views=['Inbox','Today','Upcoming','Waiting','Snoozed','Completed','All'];
 async function request(body){
+ if(body&&pageParams.has('review_task')){
+  let scope;try{scope=window.parent.biggyWorkspaceTaskReviewContext?.();}catch{}
+  const sid=pageParams.get('review_session');
+  if(pageParams.getAll('review_session').length!==1||!/^[-A-Za-z0-9_]{1,100}$/.test(sid||'')
+     ||scope?.profile!=='biggy'||scope.session_id!==sid)
+   throw Error('The source review conversation changed or is busy. Your edits are retained; no changes were submitted.');
+ }
  if(body?.action==='create'&&reviewId&&!Object.hasOwn(body.task||{},'review_project_id')){body.task={...body.task,review_project_id:reviewId,project:reviewName||body.task.project||'Project Review',source:body.task.source||'Project Review '+reviewId};}
  const response=await fetch('/api/biggy/pa/planner',body?{method:'POST',headers:{'Content-Type':'application/json','X-Hermes-CSRF-Token':window.parent.__HERMES_CONFIG__?.csrfToken||''},body:JSON.stringify(body)}:{});
  const result=await response.json();if(!response.ok)throw Error(result.error||'Planner unavailable');return result;
 }
-async function load(){try{rows=(await request()).tasks;if(reviewId)rows=rows.filter(t=>t.review_project_id===reviewId);tasksLoadedAt=new Date();render();}catch(e){$('status').textContent=e.message;}}
+async function load(){try{rows=(await request()).tasks;if(reviewId)rows=rows.filter(t=>t.review_project_id===reviewId);tasksLoadedAt=new Date();render();reviewLinkedTask();}catch(e){$('status').textContent=e.message;}}
 async function act(body){if(busy)return;busy=true;try{await request(body);await load();window.dispatchEvent(new Event('planner-changed'));$('status').textContent='Saved.';return true;}catch(e){$('status').textContent=e.message;await load();throw e;}finally{busy=false;}}
 function edit(row=null,onSaved=null){editing=row?.id?row:null;draftSaved=onSaved;const form=$('edit-form');form.reset();const values={review_project_id:reviewId,project:reviewName,...(row||{timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,estimate:30,status:'open',priority:'normal',recurrence:'none'})};for(const el of form.elements)if(el.name)el.value=values[el.name]??'';$('edit-error').textContent='';$('editor').showModal();form.elements.title.focus();}
+function reviewLinkedTask(){
+ if(linkedTaskReviewed||!pageParams.has('review_task'))return;
+ linkedTaskReviewed=true;
+ const id=pageParams.get('review_task'),raw=pageParams.get('review_version'),sid=pageParams.get('review_session');
+ if([...pageParams.keys()].length!==3||pageParams.getAll('review_task').length!==1||pageParams.getAll('review_version').length!==1
+    ||pageParams.getAll('review_session').length!==1||!/^[-A-Za-z0-9_]{1,100}$/.test(sid||'')
+    ||!/^[-A-Za-z0-9_]{1,128}$/.test(id||'')||!/^[1-9][0-9]*$/.test(raw||'')
+    ||!Number.isSafeInteger(Number(raw))){$('status').textContent='Source task review identity/version is invalid. No record was opened or changed.';return;}
+ if(!linkedReviewScopeCurrent()){$('status').textContent='The originating Biggy conversation is changing or unavailable. Nothing was opened or changed.';return;}
+ const matches=rows.filter(item=>item.id===id);
+ const row=matches.length===1?matches[0]:null;
+ if(!row){$('status').textContent='This source task is no longer available in this planner. No replacement task was opened or created.';return;}
+ if(row.version!==Number(raw)){$('status').textContent='This source task changed since the displayed snapshot. Return to Task Sources and refresh before reviewing. Nothing was changed.';return;}
+ view='All';render();edit(row);
+ $('status').textContent=`Reviewing ${row.id} · version ${row.version} · status ${row.status}. Nothing changes until you explicitly save. This is task editing, not approval or execution.`;
+}
+function linkedReviewScopeCurrent(){
+ if(!pageParams.has('review_task'))return true;
+ const sid=pageParams.get('review_session');
+ if(pageParams.getAll('review_session').length!==1||!/^[-A-Za-z0-9_]{1,100}$/.test(sid||''))return false;
+ try{
+  const scope=window.parent.biggyWorkspaceTaskReviewContext?.();
+  return scope?.profile==='biggy'&&scope.session_id===sid;
+ }catch{return false;}
+}
 function button(label,fn){const b=node('button',label);b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){$('status').textContent=e.message;}finally{b.disabled=false;}};return b;}
 function render(){
  const now=new Date();prepChoices();$('views').replaceChildren();for(const name of views){const b=button(`${name} · ${visibleTasks(rows,name,'',now).length}`,()=>{view=name;render();});b.setAttribute('aria-pressed',String(view===name));$('views').append(b);}
@@ -131,7 +164,7 @@ mountSituation({reviewId,editTask:edit});
 mountEvidence({reviewId,editTask:edit});
 
 const incomingDraft=new URLSearchParams(location.search);
-if(incomingDraft.get('draft_title'))edit({title:incomingDraft.get('draft_title').slice(0,240),source:(incomingDraft.get('draft_source')||'Conversation proposal').slice(0,1000),review_project_id:reviewId,due:'',status:'open',priority:'normal',recurrence:'none',estimate:15,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,notes:'Proposed in conversation. Confirm wording and deadline before saving.'});
+if(!pageParams.has('review_task')&&incomingDraft.get('draft_title'))edit({title:incomingDraft.get('draft_title').slice(0,240),source:(incomingDraft.get('draft_source')||'Conversation proposal').slice(0,1000),review_project_id:reviewId,due:'',status:'open',priority:'normal',recurrence:'none',estimate:15,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,notes:'Proposed in conversation. Confirm wording and deadline before saving.'});
 
 const disposeVisual=mountVisual({edit, reviewId, getTasks:()=>rows, workspace:workspaceMode});
 window.addEventListener('pagehide',()=>{if(typeof disposeVisual==='function')disposeVisual();},{once:true});
@@ -141,4 +174,13 @@ if(pageParams.get('phone')==='1'){const panel=document.getElementById('phone-dev
 if(workspaceMode){
  const visual=document.getElementById('visual-panel');
  if(visual){visual.open=true;visual.scrollIntoView({block:'start'});}
+}
+
+// The outer popup owns navigation; form Escape remains local to the editor.
+if (new URLSearchParams(location.search).get('whiteboard') === '1') {
+ document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  event.preventDefault();
+  window.parent.postMessage({type:'argus-close-whiteboard'}, location.origin);
+ });
 }

@@ -3189,6 +3189,8 @@ def try_engineering_rag_answer(
         if selected and _active_document_source(selected):
             handoff = try_jarvis_n8n_engineering_handoff(msg, matches, public_origin=origin)
             if handoff and handoff.get("handled"):
+                if handoff.get("ok") is not True:
+                    return handoff
                 handoff["reply"] = _strip_chain_of_thought(handoff.get("reply") or "")
                 handoff["active_document"] = selected
                 return handoff
@@ -3458,7 +3460,8 @@ def try_jarvis_n8n_engineering_handoff(
     """Send Smedley Library retrieve evidence through Jarvis PA governed briefing.
 
     Preserves Smedley RAG as the evidence source. Returns None when handoff is
-    disabled, unauthenticated, or Jarvis fails — callers keep local excerpt fallback.
+    disabled or unconfigured before dispatch. A dispatched failure is terminal;
+    callers must not fall back or attribute an unverified answer to a document.
     """
     if not jarvis_n8n_handoff_enabled():
         return None
@@ -3541,29 +3544,48 @@ def try_jarvis_n8n_engineering_handoff(
         },
         method="POST",
     )
+    def failed(result_status: str, code: str) -> dict[str, Any]:
+        speak = ("The legacy PA briefing is unavailable because its governed request binding is missing."
+                 if result_status == "unavailable" else
+                 "The legacy PA briefing did not return a verified answer. This request has not been resent.")
+        return {
+            "handled": True, "ok": False, "status": result_status,
+            "read_status": "unknown" if result_status in {"unknown", "partial", "pending", "pending_owner_approval"} else "failed",
+            "reply": speak, "spoken_reply": speak, "source": None,
+            "active_document": None, "citations": [], "jarvis_n8n_handoff": True,
+            "correlation_id": corr, "error": code, "replay_allowed": False,
+        }
+
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
             body = response.read()
             status = getattr(response, "status", 200)
-    except urllib.error.HTTPError as exc:
-        body = exc.read() if hasattr(exc, "read") else b""
-        status = int(getattr(exc, "code", 0) or 0)
-        logger.warning(
-            "jarvis n8n handoff HTTP %s: %s",
-            status,
-            body[:200].decode("utf-8", "replace"),
-        )
-        return None
     except Exception as exc:  # noqa: BLE001
-        logger.warning("jarvis n8n handoff failed: %s", type(exc).__name__)
-        return None
+        logger.warning("jarvis n8n handoff outcome unknown: %s", type(exc).__name__)
+        return failed("unknown", "legacy_briefing_outcome_unknown")
     try:
         parsed = json.loads(body.decode("utf-8"))
     except Exception:
-        return None
-    speak = _extract_jarvis_briefing_speak(parsed)
-    if status != 200 or not speak:
-        return None
+        return failed("unknown", "legacy_briefing_outcome_unknown")
+    if (status != 200 or not isinstance(parsed, dict)
+            or parsed.get("schema") != "jarvis.briefing_e2e_result.v1"
+            or parsed.get("correlation_id") != corr):
+        return failed("unknown", "legacy_briefing_response_binding_invalid")
+    negative = {"unavailable", "denied", "partial", "pending", "pending_owner_approval",
+                "unknown", "empty_answer", "error", "failed", "needs_clarification"}
+    result_status = parsed.get("status")
+    if parsed.get("ok") is False and isinstance(result_status, str) and result_status in negative:
+        code = parsed.get("error")
+        if not isinstance(code, str) or not code.strip() or len(code) > 120:
+            code = "legacy_governance_unavailable" if result_status == "unavailable" else "legacy_briefing_not_completed"
+        return failed(result_status, code)
+    speak = parsed.get("speak")
+    if (parsed.get("ok") is not True or result_status != "delivered_direct"
+            or parsed.get("terminal_status") not in ("ok", "allow", "delivered_direct")
+            or parsed.get("pending_owner_ack") is not False or parsed.get("error")
+            or not isinstance(speak, str) or not speak.strip()):
+        return failed("unknown", "legacy_briefing_response_not_verified")
+    speak = speak.strip()
     active_document = active_document_from_matches(matches, query=query, public_origin=origin)
     source = _active_document_source(active_document)
     # Keep sidecar provenance visible even when Jarvis speak omits the markdown link.
@@ -3571,6 +3593,8 @@ def try_jarvis_n8n_engineering_handoff(
         speak = f"{speak.rstrip()}\n\nSource: {markdown_link_for_source(source, public_origin=origin)}"
     return {
         "handled": True,
+        "ok": True,
+        "status": "delivered_direct",
         "reply": speak,
         "spoken_reply": sanitize_for_spoken_output(speak),
         "source": source,

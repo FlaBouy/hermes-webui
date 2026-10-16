@@ -53,6 +53,22 @@ def try_direct_governed_read(session, objective: str, *, session_id: str) -> dic
                     result[_pk] = planning.get("provenance")
                 elif planning.get(_pk) is not None:
                     result[_pk] = planning.get(_pk)
+    if handoff_rid and isinstance(result, dict):
+        # Both ordinary Workspace and sync/PTT paths pass here. Record actual results,
+        # never label a transport timeout or unknown execution as terminal failure.
+        from api.workspace_read_lifecycle import record_outcome
+        from api.native_gpt_entry import conversation_scope_for
+        status = ('pending' if result.get('pending') is True else
+                  ('completed' if result.get('ok') is True else
+                   ('failed' if result.get('response_status') in {'INVALID_REQUEST', 'NO_VERIFIED_EVIDENCE', 'NO_TRAVEL_EVIDENCE'} else None)))
+        if status:
+            try:
+                record_outcome(handoff_rid, conversation_scope_for(session), status,
+                               evidence={'source': 'actual_governed_direct_read_return',
+                                         'response_status': result.get('response_status'),
+                                         'correlation_id': result.get('correlation_id')})
+            except (OSError, ValueError, TypeError):
+                pass
     if handoff_rid:
         from api.biggy_gpt_governed_bridge import clear_pa_plan_envelope
 

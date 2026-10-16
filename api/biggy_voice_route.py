@@ -608,14 +608,18 @@ _AGENT_HANDOFF = re.compile(r"(?<![A-Za-z0-9])AGENT_TURN\b")
 
 WORKSPACE_AGENT_HANDOFF_RULE = (
     "ACTION RULE: This lane cannot execute reads. When Rick needs governed reads (calendar, mail, memory, "
-    "records, weather, research), your final reply MUST be: "
+    "records, weather, research), record one complete governed plan. If biggy_governed_read_plan returned success, "
+    "that validated plan is already recorded and your final reply MUST be exactly AGENT_TURN, with no JSON, reasoning "
+    "or commentary. Do not repeat or rewrite the accepted plan. Only when no plan tool call has succeeded, "
+    "your final reply MUST be: "
     "(1) one JSON object on its own line with keys read_objective, structured_intent "
     "(kind, needs_evidence, write_requested), and allowed_read_tools using only allowlisted tool ids "
     "(calendar_read, mail_read, memory_search, records_read, weather_read, rag_read, web_research_read), weather_operation (none, gulf_storm_tracking, regional_forecast, current_conditions) and weather_parameters (location_label, postal_code, region, storm_selector) when needed when weather_read is listed, and delivery_presentation (text_only, gulf_storm_tracking_map, weather_summary_card); optional owner_request_verbatim; "
     "(2) a second line containing exactly AGENT_TURN. No markdown fences, no prose before/after. "
     "Never claim reads were performed in this lane. "
     "When Rick requested a map, tracking view, GUI artifact, or any delivery_presentation other than text_only, "
-    "you MUST still emit the governed JSON plan (with the correct delivery_presentation and weather_operation) "
+    "you MUST still record the governed plan (with the correct delivery_presentation and weather_operation), "
+    "using the accepted plan tool or the complete JSON fallback when no plan tool call has succeeded, "
     "even if advisory text, facts, or other context in this message appear to answer the question — prose alone "
     "does not deliver artifacts. Only when the owner needs a purely textual answer with text_only presentation "
     "and supplied data fully answers that text need may you reply in prose without JSON or AGENT_TURN. "
@@ -624,7 +628,8 @@ WORKSPACE_AGENT_HANDOFF_RULE = (
     "the map or final. When a matching client_render_ack exists and shows map_rendered false, dialog_visible false, "
     "or nowcoast_open_failed true, prior delivery failed — do not tell Rick Argus already delivered or that you "
     "'asked Argus' unless you are issuing a new governed plan this turn. Follow-ups after failed GUI delivery "
-    "require a new JSON plan plus AGENT_TURN or an honest failure statement, never a delegation-only ack."
+    "require a new governed plan plus AGENT_TURN (accepted plan tool, or complete JSON fallback if none succeeded) "
+    "or an honest failure statement, never a delegation-only ack."
 )
 
 
@@ -693,6 +698,8 @@ def request_fast_voice_reply(
     force_local_ordinary_fallback: bool = False,
     verified_provider_unavailable: bool = False,
     ack_delivery_lane: str | None = None,
+    core_governance: dict[str, Any] | None = None,
+    original_directory_recovery_claim=None,
 ) -> dict[str, Any]:
     """Call the warm V6 light model once and return its single final answer."""
     started = time.monotonic()
@@ -772,19 +779,65 @@ def request_fast_voice_reply(
             if not story and not discussion_only:
                 rule = WORKSPACE_AGENT_HANDOFF_RULE if structured_native else AGENT_HANDOFF_RULE
                 messages[0]["content"] += "\n\n" + rule
-            primary = request_gpt_reply(
-                messages,
-                request_id=conversation_request_id,
-                on_delta=on_delta,
-                story=story,
-                conversation_scope=conversation_scope,
-                expect_governed_plan=structured_native,
-                require_native_governed_plan=structured_native,
-                ack_delivery_lane=ack_delivery_lane,
-            )
+            if core_governance is None:
+                primary = request_gpt_reply(
+                    messages,
+                    request_id=conversation_request_id,
+                    on_delta=on_delta,
+                    story=story,
+                    conversation_scope=conversation_scope,
+                    expect_governed_plan=structured_native,
+                    require_native_governed_plan=structured_native,
+                    ack_delivery_lane=ack_delivery_lane,
+                )
+            else:
+                # Backend injection only. Default behavior stays compatible until
+                # Root releases this with paired Core and native-journal validation.
+                from api.native_gpt_entry import run_core_admitted_native_call
+                from api.core_record_orchestration import CorePhaseUncertain
+                try:
+                    if not isinstance(core_governance, dict) or any(
+                        not callable(core_governance.get(key)) for key in ("admission", "disposition", "native_output")
+                    ):
+                        raise ValueError("core_governance_callbacks_missing")
+                    if bool(core_governance.get("explicit_heavy")):
+                        raise ValueError("core_governance_requires_explicit_heavy_path")
+                    if original_directory_recovery_claim is not None:
+                        from api.original_directory_recovery import validate_dispatch_context
+                        validate_dispatch_context(original_directory_recovery_claim,rid,conversation_scope,raw,
+                            core_governance.get('module_context',{}).get('snapshot'))
+                    def native_call(bounded_messages, admission_callback):
+                        # Deliberately suppress direct UI deltas before disposition.
+                        # The native journal reserves uncertainty before Core admission
+                        # and persists the exact returned receipt before native RPC.
+                        return request_gpt_reply(
+                            bounded_messages, request_id=rid, on_delta=None, story=story,
+                            conversation_scope=conversation_scope, expect_governed_plan=structured_native,
+                            require_native_governed_plan=structured_native, ack_delivery_lane=ack_delivery_lane,
+                            core_admission=admission_callback,
+                            **({'original_directory_recovery_claim':original_directory_recovery_claim} if original_directory_recovery_claim is not None else {}),
+                        )
+                    primary = run_core_admitted_native_call(
+                        messages, request_id=rid, conversation_scope=conversation_scope,
+                        module_context=core_governance.get("module_context"), native_call=native_call,
+                        admission=core_governance["admission"], disposition=core_governance["disposition"],
+                        native_output=core_governance["native_output"],
+                        journal_owned_admission=True,
+                        source_capabilities=core_governance.get("source_capabilities"),
+                        finish_read=core_governance.get("finish_read"),
+                    )
+                except CorePhaseUncertain:
+                    from api.biggy_gpt import _blocked
+                    return _blocked(rid, "delivery_uncertain")
+                except Exception:  # No local fallback, replay or answer on governance uncertainty.
+                    return _routing_error(rid, "core_governance_unconfirmed",
+                                          "Core admission or disposition could not be verified for this turn.")
             if primary is not None:
                 state = primary.get("delivery_state")
                 if state == "provider_unavailable":
+                    if core_governance is not None:
+                        return _routing_error(rid, "gpt_primary_unavailable",
+                                              "Native reasoning is unavailable; no Core tool disposition exists.")
                     primary["agent_handoff"] = True
                     return primary
                 if state not in (None, "completed"):

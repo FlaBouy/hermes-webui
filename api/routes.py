@@ -12837,6 +12837,15 @@ def _handle_biggy_workspace_embed(handler, parsed, method: str):
 
 def handle_get(handler, parsed) -> bool:
     """Handle all GET routes. Returns True if handled, False for 404."""
+    if parsed.path.startswith('/api/biggy/armory/'):
+        from api.biggy_armory_http import handle as armory_http
+        return armory_http(handler,parsed,'GET',None,j)
+    if parsed.path == '/api/biggy/realtime/status':
+        from api.auth import is_auth_enabled
+        return j(handler, {'enabled': os.getenv('BIGGY_REALTIME_ENABLED') == '1' and is_auth_enabled()})
+    if parsed.path.startswith("/api/chief-gui/"):
+        from api.chief_gui.http_gateway import handle_http as handle_chief_gui
+        return handle_chief_gui(handler, parsed, handler.command)
     if parsed.path.startswith("/api/chief/"):
         return j(handler, {"error": "chief_connection_retired", "auto_resend": False}, status=410)
     if parsed.path.startswith('/biggy-music/'):
@@ -12845,21 +12854,53 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path.startswith('/biggy-media/'):
         from api.biggy_media import handle_http
         return handle_http(handler, parsed, 'GET')
+    if parsed.path.startswith('/api/biggy/rea/software/'):
+        from api.biggy_rea_software_http import handle_http
+        return handle_http(handler,parsed,'GET',None,get_session=get_session,
+            visible=_session_visible_to_active_profile,respond=j)
+    if parsed.path.startswith('/api/biggy/rea/website/'):
+        from api.biggy_rea_web_http import handle_http
+        return handle_http(handler,parsed,'GET',None,get_session=get_session,
+            visible=_session_visible_to_active_profile,respond=j)
+    if parsed.path in {'/api/biggy/rea/targets','/api/biggy/rea/status','/api/biggy/rea/result'}:
+        from api.real_tools_http import handle_http
+        return handle_http(handler,parsed,'GET',None,get_session=get_session,
+            visible=_session_visible_to_active_profile,respond=j)
     if parsed.path == "/api/biggy/workspace-discussion/receipt":
         query = parse_qs(parsed.query)
+        directory_trace = None
+        if query.get('directory_recovery_review') == ['1']:
+            from api.original_directory_review_diagnostics import start_review_trace,respond
+            directory_trace = start_review_trace()
         sid = query.get("session_id", [""])[0]
         request_id = query.get("request_id", [""])[0]
         if not sid or not request_id or len(request_id) > 200:
+            if directory_trace is not None:return respond(directory_trace,bad,handler,"Session and request identity required",400,outcome='refused')
             return bad(handler, "Session and request identity required", 400)
         try:
+            if directory_trace is not None:directory_trace.stage('session_lookup_begin')
             s = get_session(sid, metadata_only=True)
+            if directory_trace is not None:directory_trace.stage('session_lookup_complete')
         except Exception:
+            if directory_trace is not None:return respond(directory_trace,bad,handler,"Session not found",404,outcome='refused')
             return bad(handler, "Session not found", 404)
         if (getattr(s, "profile", None) != "biggy"
                 or not _session_visible_to_active_profile(s.profile, handler)):
+            if directory_trace is not None:return respond(directory_trace,bad,handler,"Session not found",404,outcome='refused')
             return bad(handler, "Session not found", 404)
+        if query.get('directory_recovery_review') == ['1']:
+            from api.original_directory_recovery import http_review,RecoveryRefused
+            try:return respond(directory_trace,j,handler,http_review(handler,s,request_id,trace=directory_trace))
+            except (RecoveryRefused,OSError,ValueError,KeyError,TypeError):return respond(directory_trace,bad,handler,'Original directory recovery review is unavailable.',409,outcome='refused')
+            except BaseException:
+                directory_trace.finish('failed')
+                raise
         from api.biggy_gpt import workspace_discussion_receipt
-        result = workspace_discussion_receipt(request_id, f"biggy:{s.session_id}")
+        from api.original_directory_prerequisite import current_missing_review
+        from api.profiles import get_active_hermes_home, get_hermes_home_for_profile
+        result = workspace_discussion_receipt(request_id, f"biggy:{s.session_id}",
+            original_runtime_preflight=lambda:current_missing_review(
+                active_home=get_active_hermes_home,profile_home=get_hermes_home_for_profile))
         return j(handler, result | {"session_id": s.session_id})
 
     if parsed.path == "/api/biggy/core-reflex":
@@ -13461,6 +13502,10 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path == "/api/biggy/pa/phone-device":
         from api.pa_phone_device import handle
         return handle(handler, parsed, post=False)
+
+    if parsed.path in ("/api/biggy/pa/daily-brief/view", "/api/biggy/pa/daily-brief/preview"):
+        from api.pa_brief_http import handle as brief_handle
+        return brief_handle(handler, parsed, post=False)
 
     if parsed.path == "/api/biggy/pa/planner":
         from api.office_planner import handle_get as office_get
@@ -15403,6 +15448,41 @@ def handle_post(handler, parsed) -> bool:
                 diag.finish()
 
 
+    if parsed.path.startswith('/api/biggy/armory/'):
+        from api.biggy_armory_http import handle as armory_http
+        try:
+            armory_body = _read_json_request_body(handler, max_bytes=64 * 1024)
+        except (ValueError, TypeError):
+            return bad(handler, 'Invalid Armory request.', 400)
+        return armory_http(handler,parsed,'POST',armory_body,j)
+
+    if parsed.path.startswith('/api/biggy/realtime/'):
+        from api.auth import is_auth_enabled
+        from api.biggy_realtime import OWNER, Refused, handle_post as realtime_post
+        if os.getenv('BIGGY_REALTIME_ENABLED') != '1' or not is_auth_enabled():
+            return j(handler, {'error': 'Biggy Voice is not enabled under configured GUI authentication.'}, status=403)
+        try:
+            voice_body = _read_json_request_body(handler, max_bytes=64 * 1024)
+            sid = voice_body.get('session_id')
+            session = get_session(sid)
+            if (session.profile != 'biggy' or not _session_visible_to_active_profile(session.profile, handler)
+                    or getattr(session, 'read_only', False) or _session_is_subagent_view_only(sid)):
+                return bad(handler, 'Writable Biggy conversation required.', 403)
+            if parsed.path.endswith('/handoff'):
+                from api.biggy_realtime import handoff
+                return handoff(handler, session, voice_body, state_dir=STATE_DIR,
+                    callback=lambda request: _handle_chat_start(handler, request), respond=j)
+            if parsed.path.endswith('/speech') or parsed.path.endswith('/result-speech') or parsed.path.endswith('/physical-token'):
+                return realtime_post(handler, parsed, voice_body, session=session, respond=j)
+            with OWNER.lock:
+                with _get_session_agent_lock(sid):
+                    return realtime_post(handler, parsed, voice_body, session=session, respond=j)
+        except (KeyError, TypeError, ValueError):
+            return bad(handler, 'Invalid Biggy Voice conversation request.', 400)
+
+    if parsed.path.startswith("/api/chief-gui/"):
+        from api.chief_gui.http_gateway import handle_http as handle_chief_gui
+        return handle_chief_gui(handler, parsed, handler.command)
     if parsed.path.startswith("/api/chief/"):
         handler.close_connection = True
         return j(handler, {"error": "chief_connection_retired", "auto_resend": False}, status=410)
@@ -15426,12 +15506,57 @@ def handle_post(handler, parsed) -> bool:
                 diag.finish()
 
     if parsed.path == "/api/biggy/pa/visual-plans":
-        from api.pa_visual import handle
-        return handle(handler, parsed, post=True)
+        from api.pa_visual import handle, draft, VisualDraftError
+        def visual_draft(body):
+            sid = body.get("session_id")
+            if not isinstance(sid, str) or not is_safe_session_id(sid):
+                raise VisualDraftError("Select the current Biggy conversation before drafting.", status=400)
+            try:
+                session = get_session(sid)
+            except KeyError:
+                raise VisualDraftError("Conversation not found.", status=404)
+            if getattr(session, "profile", None) != "biggy" or not _session_visible_to_active_profile(session.profile, handler):
+                raise VisualDraftError("Conversation not found.", status=404)
+            def writable_owner(current):
+                return (not getattr(current, "read_only", False)
+                        and not _session_is_subagent_view_only(sid))
+            if not writable_owner(session):
+                raise VisualDraftError("This conversation is read-only or owned by its runner.", status=403)
+            lock = _get_session_agent_lock(sid)
+            if not lock.acquire(timeout=2):
+                raise VisualDraftError("This conversation is busy. Your draft is retained.", status=409)
+            try:
+                session = get_session(sid)
+                if not writable_owner(session):
+                    raise VisualDraftError("This conversation is read-only or owned by its runner.", status=403)
+                if getattr(session, "is_streaming", False) or getattr(session, "active_stream_id", None):
+                    raise VisualDraftError("Finish the active conversation reply before drafting.", status=409)
+                generation = getattr(session, "_home_generation", 0)
+                def still_current():
+                    current = get_session(sid)
+                    return (current is session and writable_owner(current) and current.profile == "biggy"
+                            and _session_visible_to_active_profile(current.profile, handler)
+                            and getattr(current, "_home_generation", 0) == generation)
+                from api.core_native_governance import build_core_governance
+                from api.argus_route import _pa_core_token
+                from urllib.request import urlopen
+                journal = STATE_DIR / "biggy-gpt"
+                governance = build_core_governance(session, request_id=body.get("request_id"),
+                    conversation_scope="biggy:"+sid, opener=urlopen, token_provider=_pa_core_token,
+                    state_dir=journal, source_bindings=[], durable_phases=True)
+                return draft(body, session=session, governance=governance, state_dir=journal,
+                             still_current=still_current)
+            finally:
+                lock.release()
+        return handle(handler, parsed, post=True, draft_runner=visual_draft)
 
     if parsed.path == "/api/biggy/pa/phone-device":
         from api.pa_phone_device import handle
         return handle(handler, parsed, post=True)
+
+    if parsed.path == "/api/biggy/pa/daily-brief/collect":
+        from api.pa_brief_http import handle as brief_handle
+        return brief_handle(handler, parsed, post=True)
 
     if parsed.path == "/api/biggy/pa/planner":
         from api.office_planner import handle_post as office_post
@@ -15683,6 +15808,18 @@ def handle_post(handler, parsed) -> bool:
             diag.finish()
         return True
 
+    if parsed.path.startswith('/api/biggy/rea/software/'):
+        from api.biggy_rea_software_http import handle_http
+        return handle_http(handler,parsed,'POST',body,get_session=get_session,
+            visible=_session_visible_to_active_profile,respond=j)
+    if parsed.path.startswith('/api/biggy/rea/website/'):
+        from api.biggy_rea_web_http import handle_http
+        return handle_http(handler,parsed,'POST',body,get_session=get_session,
+            visible=_session_visible_to_active_profile,respond=j)
+    if parsed.path in {'/api/biggy/rea/start','/api/biggy/rea/stop'}:
+        from api.real_tools_http import handle_http
+        return handle_http(handler,parsed,'POST',body,get_session=get_session,
+            visible=_session_visible_to_active_profile,respond=j)
     if parsed.path == "/api/escape/authorize":
         return _handle_escape_authorize(handler, parsed, body)
 
@@ -17034,12 +17171,20 @@ def handle_post(handler, parsed) -> bool:
         return _handle_jarvis_ii_pa_football(handler, body)
 
     if parsed.path == "/api/chat/start":
+        if os.getenv('BIGGY_REALTIME_ENABLED') == '1':
+            from api.biggy_realtime import native_turn
+            return native_turn(handler, body, lambda: _handle_chat_start(handler, body, diag=diag), j,
+                profile_for=lambda sid: get_session(sid, metadata_only=True).profile)
         return _handle_chat_start(handler, body, diag=diag)
 
     if parsed.path == "/api/chat/voice-timing":
         return _handle_voice_playback_timing(handler, body)
 
     if parsed.path == "/api/chat":
+        if os.getenv('BIGGY_REALTIME_ENABLED') == '1':
+            from api.biggy_realtime import native_turn
+            return native_turn(handler, body, lambda: _handle_chat_sync(handler, body), j,
+                profile_for=lambda sid: get_session(sid, metadata_only=True).profile)
         return _handle_chat_sync(handler, body)
 
     if parsed.path == "/api/chat/steer":
@@ -18049,7 +18194,7 @@ def handle_post(handler, parsed) -> bool:
                             return (tool_form_reply(requested_calculator, history, message)
                                     if plan.get("reason") == "interactive_electrical_tool"
                                     else voltage_drop_reply(history, message))
-                        return _argus_saved_status(session, message, "smedley") or request_fast_voice_reply(
+                        return _argus_saved_status(session, message, "smedley") or _request_core_voice(session,
                             message, system_context=project_context + "\n\n" + _argus_session_context(session, message, "smedley"), history_rows=history_cap,
                             history=build_review_agent_context_messages(history, max_messages=history_cap),
                             personality="smedley",
@@ -24674,6 +24819,13 @@ def _handle_chat_start(handler, body, diag=None):
                 msg = owner_message
         diag.stage("normalize_attachments") if diag else None
         attachments = _normalize_chat_attachments(body.get("attachments") or [])[:20]
+        directory_recovery_claim=None
+        if 'original_directory_recovery' not in body:
+            from api.original_directory_recovery import http_detached,RecoveryRefused
+            try:http_detached(handler,s,body)
+            except (RecoveryRefused,OSError,ValueError,KeyError,TypeError):return bad(handler,'Consumed directory request cannot be dispatched again.',409)
+        if 'original_directory_recovery' in body and 'workspace_discussion' not in body:
+            return bad(handler,'Recovery requires the unchanged original directory context.',400)
         if "workspace_discussion" in body:
             if attachments:
                 return bad(handler, "Workspace discussion does not accept attachments", 400)
@@ -24686,6 +24838,10 @@ def _handle_chat_start(handler, body, diag=None):
                 return bad(handler, "Open a Biggy conversation before asking from Workspace", 409)
             if getattr(s, "active_stream_id", None) or getattr(s, "pending_user_message", None):
                 return bad(handler, "Biggy is busy. Keep this question until the current turn finishes", 409)
+            if 'original_directory_recovery' in body:
+                from api.original_directory_recovery import http_consume,RecoveryRefused
+                try:directory_recovery_claim=http_consume(handler,s,body)
+                except (RecoveryRefused,OSError,ValueError,KeyError,TypeError):return bad(handler,'Original directory recovery authorization refused; nothing was replayed.',409)
             bind_err = bind_workspace_discussion_turn(s, body)
             if bind_err is not None:
                 return j(handler, {"error": bind_err["error"]}, status=int(bind_err["_status"]))
@@ -24720,6 +24876,13 @@ def _handle_chat_start(handler, body, diag=None):
                 _biggy_argus_escalation = argus_escalation_objective(msg, msg)
         except Exception:
             logger.exception("Biggy web-lookup gate failed closed")
+        if attachments and _profiles_match(getattr(s, "profile", None), "biggy"):
+            from api.native_gpt_entry import native_attachment_routing_error
+            from api.workspace_discussion import workspace_routing_error_body
+
+            return j(handler, workspace_routing_error_body(
+                native_attachment_routing_error(body.get("request_id")),
+                session_id=s.session_id, request_id=body.get("request_id")), status=409)
         workspace_governed_continue = False
         composer_governed_continue = False
         if "workspace_discussion" in body:
@@ -24746,7 +24909,7 @@ def _handle_chat_start(handler, body, diag=None):
             try:
                 from api.biggy_voice_route import request_fast_voice_reply
 
-                ws_light = request_fast_voice_reply(
+                ws_light = _request_core_voice(s,
                     msg,
                     history=getattr(s, "messages", None),
                     personality="biggy",
@@ -24755,6 +24918,7 @@ def _handle_chat_start(handler, body, diag=None):
                     conversation_scope=f"{getattr(s, 'profile', 'default')}:{s.session_id}",
                     discussion_only=False,
                     workspace_governed_handoff=True,
+                    original_directory_recovery_claim=directory_recovery_claim,
                 )
             except Exception:
                 logger.exception("Workspace GPT-primary lane failed closed")
@@ -24799,6 +24963,7 @@ def _handle_chat_start(handler, body, diag=None):
                         "request_id": body.get("request_id"),
                         "workspace_item_id": snapshot.get("task_id"),
                         "workspace_item_revision": snapshot.get("revision"),
+                        "workspace_snapshot_hash": turn.get("snapshot_hash"),
                         "workspace_discussion": True,
                     }
                 )
@@ -24813,7 +24978,7 @@ def _handle_chat_start(handler, body, diag=None):
                     personality="biggy",
                     pedal_owned=_pedal_owned,
                 )
-        if not workspace_governed_continue and "workspace_discussion" not in body and not attachments:
+        if not workspace_governed_continue and "workspace_discussion" not in body:
             from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
             from api.biggy_voice_route import request_fast_voice_reply, resolve_fast_voice_personality
             from api.native_gpt_entry import run_composer_gpt_primary_gate
@@ -24829,7 +24994,7 @@ def _handle_chat_start(handler, body, diag=None):
                 request_id=body.get("request_id"),
                 system_context=_argus_session_context(s, msg, _entry_personality),
                 voice_personality=_entry_personality,
-                request_fast_voice_reply=request_fast_voice_reply,
+                request_fast_voice_reply=_core_voice_callback(s),
                 record_pending_gpt_handoff=record_pending_gpt_handoff,
             )
             if _entry.get("status") == "handled_completed":
@@ -24846,6 +25011,26 @@ def _handle_chat_start(handler, body, diag=None):
             if _entry.get("status") == "governed_continue":
                 composer_governed_continue = True
             elif _entry.get("status") == "routing_error":
+                # A finished governed read can be a verified non-answer. Preserve
+                # its exact receipt through the existing persistence/presentation
+                # handler instead of flattening it to a pre-submit routing error.
+                terminal_light = _entry.get("light") or {}
+                terminal_receipt = terminal_light.get("core_disposition_receipt")
+                terminal_rid = (terminal_light.get("timing") or {}).get("request_id")
+                if (isinstance(terminal_receipt, dict)
+                        and terminal_rid == body.get("request_id")
+                        and terminal_receipt.get("request_id") == terminal_rid
+                        and bool(terminal_rid)
+                        and terminal_receipt.get("session_id") == s.session_id
+                        and terminal_receipt.get("conversation_scope_hash") == hashlib.sha256(
+                            (str(getattr(s, "profile", "default")) + ":" + s.session_id).encode()).hexdigest()
+                        and terminal_receipt.get("final_answer") is False
+                        and terminal_receipt.get("status") in {"PARTIAL_EVIDENCE", "NO_VERIFIED_EVIDENCE"}):
+                    _pedal_owned, _server_speak = _sync_voice_route_flags(body)
+                    return _return_biggy_fast_voice_route(
+                        handler, s, msg, terminal_light, server_speak=_server_speak,
+                        personality=_entry_personality, pedal_owned=_pedal_owned,
+                    )
                 from api.workspace_discussion import workspace_routing_error_body
 
                 return j(
@@ -24857,6 +25042,13 @@ def _handle_chat_start(handler, body, diag=None):
                     ),
                     status=409,
                 )
+
+            else:
+                from api.native_gpt_entry import composer_requires_biggy_gpt_gate
+                if composer_requires_biggy_gpt_gate(s,msg,has_attachments=bool(attachments),body=body):
+                    return j(handler,{'session_id':s.session_id,'request_id':body.get('request_id'),
+                        'status':'gpt_routing_error','backend':'gpt',
+                        'error':'Core entry did not return a disposition; nothing else was executed.'},status=409)
 
         try:
             from api.biggy_voice_route import (
@@ -24882,7 +25074,7 @@ def _handle_chat_start(handler, body, diag=None):
             ):
                 from api.governed_quick_ack import resolve_governed_ack_delivery_lane_from_chat_body
 
-                light = _argus_saved_status(s, msg, conversation_personality) or request_fast_voice_reply(
+                light = _argus_saved_status(s, msg, conversation_personality) or _request_core_voice(s,
                     msg,
                     history=getattr(s, "messages", None),
                     personality=conversation_personality,
@@ -24943,7 +25135,8 @@ def _handle_chat_start(handler, body, diag=None):
         # below: Biggy acknowledges immediately and the verified result replaces
         # that pending turn in the background. Keep this direct legacy shortcut
         # available only when the operator has not enabled that handoff.
-        if not attachments and not _ask_jarvis_document_fast_path and not _jarvis_pa_core_enabled:
+        if (_legacy_document_query_allowed(s) and not attachments
+                and not _ask_jarvis_document_fast_path and not _jarvis_pa_core_enabled):
             try:
                 from api.argus_route import is_argus_command as _is_aj_document
                 from api.smedley_document_route import is_document_request, try_document_route
@@ -25222,7 +25415,7 @@ def _handle_chat_start(handler, body, diag=None):
                             try:
                                 from pathlib import Path as _Path
 
-                                if document_vnext:
+                                if document_vnext and _legacy_document_query_allowed(get_session(session_id)):
                                     from api.smedley_document_route import try_document_route
 
                                     routed = try_document_route(
@@ -25578,7 +25771,7 @@ def _handle_chat_start(handler, body, diag=None):
         # A selected Word/PDF document becomes session-scoped review context.
         # Handle a paragraph/section follow-up before ordinary chat so typed
         # WebUI and pedal PTT have the same evidence-bound behavior.
-        if not attachments:
+        if not attachments and _legacy_document_query_allowed(s):
             try:
                 from api.smedley_fast_route import try_smedley_fast_route
 
@@ -25588,7 +25781,7 @@ def _handle_chat_start(handler, body, diag=None):
                 fast = None
             if isinstance(fast, dict) and fast.get("handled"):
                 return _return_smedley_fast_route(handler, s, msg, fast)
-        if not attachments:
+        if not attachments and _legacy_document_query_allowed(s):
             try:
                 from api.smedley_document_route import try_active_document_review
 
@@ -25635,7 +25828,7 @@ def _handle_chat_start(handler, body, diag=None):
                     "extraction": review.get("extraction"),
                     "error": review.get("error"),
                 })
-        if not attachments:
+        if not attachments and _legacy_document_query_allowed(s):
             try:
                 from api.smedley_document_route import try_grounded_document_excerpt
                 from api.argus_route import is_argus_command as _is_aj3
@@ -25661,7 +25854,7 @@ def _handle_chat_start(handler, body, diag=None):
         # Ordinary engineering questions must be evidence-bound too.  The
         # extension only pre-retrieves document-link requests, so do this on
         # the server to keep typed and PTT traffic consistent without DOM work.
-        if not attachments:
+        if not attachments and _legacy_document_query_allowed(s):
             try:
                 from api.smedley_document_route import try_engineering_rag_answer
                 from api.argus_route import is_argus_command as _is_aj
@@ -25734,7 +25927,7 @@ def _handle_chat_start(handler, body, diag=None):
                 )
         # Smedley document-link repair: NL pull/find/link requests go through RAG
         # retrieve and emit absolute sidecar URLs — never ordinary chat / LAN URLs.
-        if not attachments:
+        if not attachments and _legacy_document_query_allowed(s):
             try:
                 from api.smedley_document_route import try_document_route
                 from api.argus_route import is_argus_command as _is_aj2
@@ -25978,7 +26171,9 @@ def _handle_chat_start(handler, body, diag=None):
                 "reply": response.get("reply") or "",
                 "spoken_text": response.get("spoken_text") or response.get("reply") or "",
                 "backend": "governed_pa",
-                "delivery_state": "completed" if response.get("ok", True) else "governed_read_failed",
+                "delivery_state": "governed_read_pending" if response.get("pending") is True else ("completed" if response.get("ok", True) else "governed_read_failed"),
+                "pending": response.get("pending") is True,
+                "response_status": response.get("response_status"),
                 "timing": {"request_id": body.get("request_id"), "lane": "governed_pa_direct"},
                 "direct_governed_read": True,
             }
@@ -25999,7 +26194,7 @@ def _handle_chat_start(handler, body, diag=None):
             ):
                 if _k in response and response[_k] is not None:
                     light[_k] = response[_k]
-            if not response.get("ok", True):
+            if not response.get("ok", True) and response.get("pending") is not True:
                 light["error"] = response.get("error") or "governed_read_failed"
             from api.governed_quick_ack import governed_ack_http_fields
             from api.governed_presentation import governed_delivery_personality_from_routed
@@ -26300,6 +26495,10 @@ def _return_smedley_fast_route(handler, s, msg, routed, ptt_owned_tts=False):
 
 
 def _argus_session_context(session, prompt, role):
+    from api.native_gpt_entry import session_profile_name
+    if session_profile_name(session) == "biggy":
+        from api.native_owner_delivery_context import owner_visible_delivery_context_block
+        return owner_visible_delivery_context_block(session)
     from api.argus_continuity import context_for_session
     from api.native_owner_delivery_context import owner_visible_delivery_context_block
 
@@ -26313,6 +26512,9 @@ def _argus_session_context(session, prompt, role):
 
 
 def _argus_saved_status(session, prompt, role):
+    from api.native_gpt_entry import session_profile_name
+    if session_profile_name(session) == "biggy":
+        return None
     from api.argus_continuity import saved_status_reply
     reply = saved_status_reply(session, prompt, role)
     return {'reply': reply, 'model': '', 'continuity_source': 'saved_checkpoint'} if reply else None
@@ -26322,6 +26524,9 @@ _PA_CONVERSATION_ACTIVE = set()
 
 
 def _try_pa_conversation(handler, session, body, text):
+    from api.native_gpt_entry import composer_requires_biggy_gpt_gate
+    if composer_requires_biggy_gpt_gate(session, text, body=body):
+        return None
     generation = getattr(session, "_home_generation", 0)
     from api.pa_conversation import route, intent, last_context
     if not _profiles_match(getattr(session, "profile", None), "biggy") or body.get("attachments"):
@@ -26381,7 +26586,15 @@ def _try_pa_conversation(handler, session, body, text):
             _PA_CONVERSATION_ACTIVE.discard(session.session_id)
 
 
+def _legacy_document_query_allowed(session):
+    """Biggy prompt reads belong to Core; fixed local view/write controls stay separate."""
+    from api.native_gpt_entry import composer_is_biggy_profile
+    return session is not None and not composer_is_biggy_profile(session)
+
+
 def _try_named_document(handler, session, body, prompt):
+    if not _legacy_document_query_allowed(session):
+        return None
     from api.specialist_document import document_specialist, retrieve_turn
     from api.smedley_document_route import is_document_request, try_document_route, try_active_document_review
     specialist = document_specialist(prompt)
@@ -26435,6 +26648,24 @@ def _try_named_document(handler, session, body, prompt):
     return True
 
 
+def _core_voice_callback(session):
+    from functools import partial
+    return partial(_request_core_voice, session)
+
+
+def _request_core_voice(session, message, **kwargs):
+    """Bind the existing native lane to server-owned Core/source callbacks."""
+    from api.biggy_voice_route import request_fast_voice_reply
+    from api.native_gpt_entry import conversation_scope_for, session_profile_name
+    if session_profile_name(session) == "biggy":
+        from api.core_native_governance import existing_transport_core_governance
+        rid=kwargs.get("conversation_request_id") or str(uuid.uuid4())
+        kwargs.update(conversation_request_id=rid, conversation_scope=conversation_scope_for(session),
+                      core_governance=existing_transport_core_governance(
+                          session, request_id=rid, conversation_scope=conversation_scope_for(session)))
+    return request_fast_voice_reply(message, **kwargs)
+
+
 def _stream_biggy_story(handler, session, prompt, personality):
     """Opt-in pedal transport: one generation, incremental text, one saved final."""
     from api.biggy_voice_route import request_fast_voice_reply
@@ -26465,7 +26696,7 @@ def _stream_biggy_story(handler, session, prompt, personality):
 
     try:
         emit({"type": "start", "session_id": session.session_id})
-        result = request_fast_voice_reply(prompt, history=getattr(session, "messages", None),
+        result = _request_core_voice(session, prompt, history=getattr(session, "messages", None),
             personality=personality, system_context=_argus_session_context(session, prompt, personality), on_delta=delta)
         _return_biggy_fast_voice_route(handler, session, prompt, result,
             personality=personality, respond=finish, home_generation=generation)
@@ -26534,13 +26765,70 @@ def _return_biggy_fast_voice_route(
         return send(handler, {"session_id": s.session_id, "status": "cancelled",
                               "reply": "", "spoken_text": "", "tts_server_handled": True})
     delivery_state = (routed or {}).get("delivery_state", "completed")
+    if delivery_state == "governed_read_pending":
+        _finish_browser_governed_sync_progress()
+        return send(handler, {"session_id": s.session_id,
+            "request_id": (routed.get("timing") or {}).get("request_id") or routed.get("governed_handoff_request_id"),
+            "status": "governed_handoff_pending", "pending": True,
+            "progress": "The governed read returned pending; no verified answer is recorded. Refresh checks existing history only; nothing is resent.",
+            "reply": "", "spoken_text": "", "tts_server_handled": True,
+            "backend": "governed_pa", "delivery_state": delivery_state,
+            "response_status": routed.get("response_status"), "question_retained": True}, status=202)
     if delivery_state != "completed":
         # No assistant/history success or TTS is recorded for an uncertain turn.
         _finish_browser_governed_sync_progress()
+        source_gaps = routed.get('source_gaps') if isinstance(routed.get('source_gaps'),list) else []
+        error = routed.get('error') or routed.get('reply') or delivery_state
+        if 'prior_revision_unqualified' in source_gaps:
+            error = 'The selected document has no verified prior revision or content hash. Search for it again before reviewing that selection.'
+        request_id = (routed.get('timing') or {}).get('request_id') or routed.get('request_id')
+        receipt = routed.get('core_disposition_receipt')
+        accepted_read = bool(request_id and isinstance(receipt,dict)
+                             and receipt.get('request_id') == request_id
+                             and receipt.get('session_id') == s.session_id
+                             and receipt.get('conversation_scope_hash') == hashlib.sha256((str(getattr(s,'profile','default'))+':'+s.session_id).encode()).hexdigest()
+                             and receipt.get('final_answer') is False
+                             and receipt.get('status') in {'PARTIAL_EVIDENCE','NO_VERIFIED_EVIDENCE'})
+        if accepted_read:
+            error = 'The request was accepted, but the read did not produce a verified answer.'
+            if source_gaps:
+                reasons = {
+                    'pdf_text_coverage_unverified':'PDF page coverage could not be verified',
+                    'text_char_limit':'the extracted text reached its limit',
+                    'named_document_not_found':'the exact named document was not found',
+                    'named_document_ambiguous':'the title matches more than one file; provide its exact Library path',
+                    'named_document_catalog_incomplete':'the bounded Library lookup could not finish; provide the exact Library path',
+                    'prior_revision_unqualified':'the selected document has no verified prior revision or content hash',
+                    'source_selection_changed':'the selected document changed during the read',
+                    'content_revision_conflict':'the file no longer matches the selected content hash',
+                }
+                error += ' ' + '; '.join(dict.fromkeys(reasons.get(g,'source evidence is incomplete') for g in source_gaps)) + '.'
+            error += ' Nothing was resent.'
+            if not isinstance(getattr(s,'messages',None),list): s.messages=[]
+            prior_notice = next((row for row in s.messages if row.get('_governed_read_notice')
+                                 and row.get('request_id') == request_id),None)
+            if prior_notice is None:
+                now_ts = int(time.time())
+                if not any(row.get('role')=='user' and row.get('request_id')==request_id for row in s.messages):
+                    if (s.messages and s.messages[-1].get('role')=='user' and s.messages[-1].get('content')==msg
+                            and s.messages[-1].get('_pending') is True and not s.messages[-1].get('request_id')):
+                        s.messages[-1].update(request_id=request_id,accepted_request=True)
+                    else:
+                        s.messages.append({'role':'user','content':msg,'timestamp':now_ts,
+                                           'request_id':request_id,'accepted_request':True})
+                s.messages.append({'role':'assistant','content':error,'timestamp':now_ts+1,
+                                   'request_id':request_id,'_governed_read_notice':True,
+                                   'final_answer':False,'source_gaps':copy.deepcopy(source_gaps)})
+                s.save()
         return send(handler, {"session_id": s.session_id,
-            "status": delivery_state, "error": routed.get("reply", ""), "reply": routed.get("reply", ""),
+            "request_id": request_id,
+            "accepted_request": accepted_read, "native_journal_submission": accepted_read,
+            "final_answer": False, "session": s.compact() | {"messages":s.messages} if accepted_read else None,
+            "status": delivery_state, "error": error, "reply": routed.get("reply", ""),
             "answer": routed.get("reply", ""), "spoken_text": "",
-            "tts_server_handled": True, "tts_owner": "", "backend": "gpt",
+            "tts_server_handled": True, "tts_owner": "", "backend": routed.get('backend','gpt'),
+            "source_gaps": copy.deepcopy(source_gaps),
+            "core_terminal_reason": routed.get('core_terminal_reason'),
             "delivery_state": delivery_state, "voice_timing": routed.get("timing", {})}, status=409)
     reply = str((routed or {}).get("reply") or "").strip()
     if not reply:
@@ -26568,6 +26856,16 @@ def _return_biggy_fast_voice_route(
                 "biggy_fast_voice_route": True, "backend": "gpt", "delivery_state": "completed",
                 "status": "done", "tts_server_handled": True, "tts_owner": "", "spoken_text": "",
                 "duplicate_receipt": True, "session": s.compact() | {"messages": s.messages}})
+    if routed.get("core_disposition_receipt") and request_id:
+        prior_core=next((row for row in getattr(s,"messages",[]) if isinstance(row,dict)
+            and row.get("role")=="assistant" and (row.get("voice_timing") or {}).get("request_id")==request_id),None)
+        if prior_core is not None:
+            if prior_core.get("content") != reply:
+                return send(handler,{"error":"Core receipt conflicts with saved history","status":"delivery_uncertain"},status=409)
+            return send(handler,{"session_id":s.session_id,"answer":reply,"reply":reply,
+                "backend":routed.get("backend"),"delivery_state":"completed","status":"done",
+                "tts_server_handled":True,"tts_owner":"","spoken_text":"","duplicate_receipt":True,
+                "session":s.compact() | {"messages":s.messages}})
     corr_id = str((routed or {}).get("correlation_id") or (routed or {}).get("_correlation_id") or "")
     if str((routed or {}).get("backend") or "") == "governed_pa" and corr_id:
         prior_gov = next(
@@ -26644,6 +26942,13 @@ def _return_biggy_fast_voice_route(
         "voice_personality": personality,
         "voice_timing": (routed or {}).get("timing") or {},
     }
+    if isinstance(routed.get("core_disposition_receipt"),dict):
+        receipt=routed["core_disposition_receipt"]
+        assistant_row["core_result_receipt"]={key:receipt.get(key) for key in (
+            "request_id","session_id","operation_id","core_execution_id","status",
+            "source_packet_hash","source_result_execution_id","interpretation_admission_execution_id")}
+        if isinstance(routed.get("citations"),list):
+            assistant_row["citations"]=copy.deepcopy(routed["citations"])
     from api.governed_presentation import attach_presentation_fields
 
     attach_presentation_fields(assistant_row, routed or {})
@@ -26668,6 +26973,27 @@ def _return_biggy_fast_voice_route(
     )
     if server_speak:
         assistant_row["ptt_owned_tts"] = True
+    # Only the validated existing Core document result may refresh selection metadata.
+    document_selection = routed.get('active_document')
+    if (routed.get('timing',{}).get('lane') == 'governed_pa_core_document_final'
+            and isinstance(document_selection,dict) and routed.get('final_answer') is True):
+        from api.core_document_source import capture_document_selection
+        document_caps=[cap for cap in routed.get('core_admission_receipt',{}).get('source_capabilities',[])
+                       if cap.get('namespace') == 'library_document']
+        if (len(document_caps) == 1
+                and capture_document_selection(s) == document_caps[0]['selected_document']):
+            s.active_document = copy.deepcopy(document_selection)
+    from api.biggy_realtime import is_handoff
+    api_voice_handoff = is_handoff(s.session_id, request_id)
+    if api_voice_handoff:
+        assistant_row['tts_owner'] = 'api_realtime_austin'
+        assistant_row['ptt_owned_tts'] = True
+        server_speak = False
+    if api_voice_handoff:
+        from api.biggy_realtime import project_handoff_context
+        if not s.messages or s.messages[-1].get('role') != 'user':
+            return send(handler, {'error': 'Native voice user identity is unavailable.', 'auto_resend': False}, status=409)
+        project_handoff_context(s, request_id, s.messages[-1], assistant_row)
     s.messages.append(assistant_row)
     s.pending_user_message = None
     s.active_stream_id = None
@@ -26692,7 +27018,7 @@ def _return_biggy_fast_voice_route(
     tts_final: dict = {}
     tts_final_queue_failed = False
     argus_speech_failed = False
-    server_tts_eligible = bool(pedal_owned or server_speak)
+    server_tts_eligible = bool(pedal_owned or server_speak) and not api_voice_handoff
     from api.governed_presentation import (
         governed_argus_fast_route_needs_server_tts,
         try_queue_governed_argus_server_tts,
@@ -27116,29 +27442,38 @@ def _run_argus_with_transport_fallback(
 
     requires_map = _requires_map_model(objective)
 
-    def _gulf_storm_direct_if_governed():
-        from api.native_gpt_entry import is_explicit_deterministic_weather_ui
-        from api.argus_storm_report import build_gulf_storm_pa_response
-        from api.governed_presentation import native_governed_storm_pa_response
+    # Fixed viewer launch is data-only. Natural prompts continue through Core;
+    # neither a native storm plan nor weather keywords authorize advisory reads.
+    from api.native_gpt_entry import objective_is_validated_ui_weather_action
 
-        if is_explicit_deterministic_weather_ui(objective):
-            return build_gulf_storm_pa_response(
-                objective,
-                correlation_id=correlation_id,
-                session_id=session_id,
-                request_started=time.monotonic(),
-            )
-        native_storm = native_governed_storm_pa_response(
-            session_id,
-            objective,
-            correlation_id=correlation_id,
-            request_started=time.monotonic(),
-        )
-        return native_storm
+    if objective_is_validated_ui_weather_action(objective):
+        from api.argus_storm_report import build_radar_view_model, build_myradar_radar_view_model
 
-    storm_direct = _gulf_storm_direct_if_governed()
-    if storm_direct is not None:
-        return storm_direct
+        action = str(objective).strip()
+        radar = (build_myradar_radar_view_model(auto_open_in_gui_dialog=True)
+                 if action.startswith("myradar://") else
+                 build_radar_view_model(auto_open_in_gui_dialog=True, map_provider="nowcoast"))
+        return {"handled": True, "ok": True, "reply": "Opening the weather map.",
+                "spoken_text": "", "spoken_reply": "", "suppress_speech": True,
+                "radar_view_model": radar, "weather_briefing": None,
+                "citations": [], "correlation_id": correlation_id,
+                "session_id": session_id, "transport": "deterministic_weather_ui",
+                "advisory_verified": False}
+
+    from api.governed_direct_read import session_has_native_ordinary_plan
+    from api.models import get_session
+
+    try:
+        native_ordinary = session_has_native_ordinary_plan(get_session(session_id))
+    except KeyError:
+        return {"handled": True, "ok": False, "error": "governed_session_unavailable",
+                "reply": "Governed read session is unavailable.",
+                "correlation_id": correlation_id, "session_id": session_id}
+    if native_ordinary:
+        if not pa_core_enabled:
+            return {"handled": True, "ok": False, "error": "pa_core_disabled",
+                    "reply": "Governed read routing is unavailable (PA Core disabled).",
+                    "correlation_id": correlation_id, "session_id": session_id}
 
     if not pa_core_enabled:
         return _enforce_map_contract(try_briefing(
@@ -27164,6 +27499,17 @@ def _run_argus_with_transport_fallback(
         )
     else:
         error = str((primary or {}).get("error") or "") if isinstance(primary, dict) else "empty_result"
+    if native_ordinary:
+        # Keep the same required-map and verified Core contract checks above,
+        # but never invoke a legacy planner/source to repair a native result.
+        if isinstance(primary, dict) and primary.get("ok") and requires_map:
+            rejected = dict(primary)
+            rejected.update(ok=False, error=error, read_status="failed",
+                            reply="Core did not return a verified map for this request.",
+                            spoken_text="", spoken_reply="", suppress_speech=True,
+                            map_view_model=None)
+            return rejected
+        return primary
     if error not in {
         "JSONDecodeError", "URLError", "HTTPError", "TimeoutError", "OSError",
         "empty_result", "pa_core_auth_unavailable", "MISSING_REQUIRED_MAP_VIEW_MODEL",
@@ -27782,6 +28128,102 @@ def _handle_chat_sync(handler, body):
                 handler,
                 f"display_message exceeds {SYNC_DISPLAY_MESSAGE_MAX_CHARS} characters",
             )
+    from api.native_gpt_entry import composer_requires_biggy_gpt_gate
+    physical_pedal = _physical_biggy_pedal_sync(body, s)
+    if composer_requires_biggy_gpt_gate(s, display_msg, body=body):
+        if not _session_visible_to_active_profile(getattr(s, "profile", None), handler):
+            return bad(handler, "Session not found", 404)
+        if getattr(s, "is_streaming", False) or getattr(s, "active_stream_id", None):
+            return bad(handler, "Finish the active response before starting another request", 409)
+        try:
+            from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
+            from api.biggy_voice_route import request_fast_voice_reply, resolve_fast_voice_personality
+            from api.native_gpt_entry import execute_sync_composer_gpt_primary_turn
+
+            if physical_pedal:
+                voice_personality = _fast_voice_default_personality(s)
+            else:
+                voice_personality = resolve_fast_voice_personality(
+                    display_msg,
+                    default=_fast_voice_default_personality(s),
+                )
+            generation = getattr(s, "_home_generation", 0)
+            sync_turn = execute_sync_composer_gpt_primary_turn(
+                s,
+                display_msg,
+                body,
+                request_id=body.get("request_id"),
+                system_context=_argus_session_context(s, display_msg, voice_personality),
+                voice_personality=voice_personality,
+                request_fast_voice_reply=_core_voice_callback(s),
+                record_pending_gpt_handoff=record_pending_gpt_handoff,
+            )
+            _sync_pedal_owned = _chat_body_ptt_owned_tts(body)
+            if sync_turn.get("status") == "completed":
+                return _return_biggy_fast_voice_route(
+                    handler,
+                    s,
+                    display_msg,
+                    sync_turn["routed"],
+                    server_speak=_chat_body_biggy_local_voice(body),
+                    personality=voice_personality,
+                    home_generation=generation,
+                    pedal_owned=_sync_pedal_owned,
+                )
+            if sync_turn.get("status") in {"governed_completed", "governed_pending", "provider_unavailable_fallback"}:
+                return _return_biggy_fast_voice_route(
+                    handler,
+                    s,
+                    display_msg,
+                    sync_turn["routed"],
+                    server_speak=_chat_body_biggy_local_voice(body),
+                    personality=voice_personality,
+                    home_generation=generation,
+                    pedal_owned=_sync_pedal_owned,
+                )
+            if sync_turn.get("status") == "governed_failed":
+                governed = sync_turn.get("routed") or {}
+                return j(
+                    handler,
+                    {
+                        "session_id": s.session_id,
+                        "error": governed.get("error") or "governed_handoff_failed",
+                        "status": governed.get("status") or "governed_handoff_blocked",
+                        "backend": "gpt",
+                    },
+                    status=409,
+                )
+            if sync_turn.get("status") == "routing_error":
+                from api.workspace_discussion import workspace_routing_error_body
+
+                return j(
+                    handler,
+                    workspace_routing_error_body(
+                        sync_turn.get("routed") or {},
+                        session_id=s.session_id,
+                        request_id=body.get("request_id"),
+                    ),
+                    status=409,
+                )
+        except Exception:
+            logger.exception("sync GPT-primary composer entry failed closed")
+            return j(
+                handler,
+                {
+                    "session_id": s.session_id,
+                    "error": "GPT-primary composer entry failed before completion",
+                    "status": "gpt_routing_error",
+                    "backend": "gpt",
+                    "request_id": body.get("request_id"),
+                },
+                status=409,
+            )
+
+        # A required Core gate must not fall through to another reader or model.
+        return j(handler, {"session_id": s.session_id, "request_id": body.get("request_id"),
+                           "status": "gpt_routing_error", "backend": "gpt",
+                           "error": "Core entry did not return a disposition; nothing else was executed."}, status=409)
+
     named_document = _try_named_document(handler, s, body, display_msg)
     if named_document is not None:
         return named_document
@@ -27790,7 +28232,7 @@ def _handle_chat_sync(handler, body):
         return pa_result
     ptt_owned = _chat_body_ptt_owned_tts(body)
     physical_pedal = _physical_biggy_pedal_sync(body, s)
-    if not physical_pedal:
+    if not physical_pedal and _legacy_document_query_allowed(s):
         # A pedal/synchronous Ask-Jarvis request for an engineering document is a
         # governed document retrieval, not a PA-briefing request.  This endpoint
         # previously skipped the document-first branch used by /api/chat/start and
@@ -27981,89 +28423,6 @@ def _handle_chat_sync(handler, body):
                     return _handle_argus_sync_hard_bind(
                         handler, s, argus_escalation_objective(display_msg, display_msg),
                         owner_text=display_msg, ack_text=LOOKUP_ACK)
-    try:
-        from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
-        from api.biggy_voice_route import request_fast_voice_reply, resolve_fast_voice_personality
-        from api.native_gpt_entry import execute_sync_composer_gpt_primary_turn
-
-        if physical_pedal:
-            voice_personality = _fast_voice_default_personality(s)
-        else:
-            voice_personality = resolve_fast_voice_personality(
-                display_msg,
-                default=_fast_voice_default_personality(s),
-            )
-        generation = getattr(s, "_home_generation", 0)
-        sync_turn = execute_sync_composer_gpt_primary_turn(
-            s,
-            display_msg,
-            body,
-            request_id=body.get("request_id"),
-            system_context=_argus_session_context(s, display_msg, voice_personality),
-            voice_personality=voice_personality,
-            request_fast_voice_reply=request_fast_voice_reply,
-            record_pending_gpt_handoff=record_pending_gpt_handoff,
-        )
-        _sync_pedal_owned = _chat_body_ptt_owned_tts(body)
-        if sync_turn.get("status") == "completed":
-            return _return_biggy_fast_voice_route(
-                handler,
-                s,
-                display_msg,
-                sync_turn["routed"],
-                server_speak=_chat_body_biggy_local_voice(body),
-                personality=voice_personality,
-                home_generation=generation,
-                pedal_owned=_sync_pedal_owned,
-            )
-        if sync_turn.get("status") in {"governed_completed", "provider_unavailable_fallback"}:
-            return _return_biggy_fast_voice_route(
-                handler,
-                s,
-                display_msg,
-                sync_turn["routed"],
-                server_speak=_chat_body_biggy_local_voice(body),
-                personality=voice_personality,
-                home_generation=generation,
-                pedal_owned=_sync_pedal_owned,
-            )
-        if sync_turn.get("status") == "governed_failed":
-            governed = sync_turn.get("routed") or {}
-            return j(
-                handler,
-                {
-                    "session_id": s.session_id,
-                    "error": governed.get("error") or "governed_handoff_failed",
-                    "status": governed.get("status") or "governed_handoff_blocked",
-                    "backend": "gpt",
-                },
-                status=409,
-            )
-        if sync_turn.get("status") == "routing_error":
-            from api.workspace_discussion import workspace_routing_error_body
-
-            return j(
-                handler,
-                workspace_routing_error_body(
-                    sync_turn.get("routed") or {},
-                    session_id=s.session_id,
-                    request_id=body.get("request_id"),
-                ),
-                status=409,
-            )
-    except Exception:
-        logger.exception("sync GPT-primary composer entry failed closed")
-        return j(
-            handler,
-            {
-                "session_id": s.session_id,
-                "error": "GPT-primary composer entry failed before completion",
-                "status": "gpt_routing_error",
-                "backend": "gpt",
-                "request_id": body.get("request_id"),
-            },
-            status=409,
-        )
 
     if physical_pedal:
         return j(
@@ -28102,7 +28461,7 @@ def _handle_chat_sync(handler, body):
             if body.get("stream_story") is True and is_story_request(display_msg) and not _chat_body_biggy_local_voice(body):
                 return _stream_biggy_story(handler, s, display_msg, voice_personality)
             generation = getattr(s, "_home_generation", 0)
-            light = _argus_saved_status(s, display_msg, voice_personality) or request_fast_voice_reply(
+            light = _argus_saved_status(s, display_msg, voice_personality) or _request_core_voice(s,
                 display_msg,
                 history=getattr(s, "messages", None),
                 personality=voice_personality,
@@ -28129,7 +28488,7 @@ def _handle_chat_sync(handler, body):
                     display_msg,
                     request_id=body.get("request_id"),
                 )
-                if governed.get("ok"):
+                if governed.get("ok") or governed.get("pending") is True:
                     return _return_biggy_fast_voice_route(
                         handler,
                         s,
@@ -28166,130 +28525,131 @@ def _handle_chat_sync(handler, body):
         # A local light-model outage must not eat the owner's turn. The normal
         # coordinator lane remains a slower but functional fallback.
         logger.exception("Biggy V6 light voice route failed; falling back to coordinator chat")
-    try:
-        from api.smedley_fast_route import try_smedley_fast_route
-
-        fast = try_smedley_fast_route(display_msg)
-    except Exception:
-        logger.exception("smedley fast route failed closed to ordinary chat")
-        fast = None
-    if isinstance(fast, dict) and fast.get("handled"):
-        return _return_smedley_fast_route(
-            handler, s, display_msg, fast, ptt_owned_tts=_chat_body_ptt_owned_tts(body)
-        )
-    # PTT uses this synchronous endpoint.  Once a document was selected on the
-    # same session, answer paragraph/section review asks from that document's
-    # extracted preview instead of asking the model to guess from a sidecar URL.
-    try:
-        from api.smedley_document_route import try_active_document_review
-
-        review = try_active_document_review(
-            display_msg,
-            getattr(s, "active_document", None),
-            public_origin=_request_base_url(handler),
-        )
-    except Exception:
-        logger.exception("active document review failed closed to ordinary chat")
-        review = None
-    if isinstance(review, dict) and review.get("handled"):
-        reply = str(review.get("reply") or "").strip()
-        spoken = str(review.get("spoken_reply") or "").strip() or None
-        active_document = review.get("active_document")
-        if isinstance(active_document, dict) and active_document.get("source"):
-            s.active_document = active_document
-        now_ts = int(time.time())
-        if not isinstance(getattr(s, "messages", None), list):
-            s.messages = []
-        s.messages.extend([
-            {"role": "user", "content": display_msg, "timestamp": now_ts},
-            {
-                "role": "assistant",
-                "content": reply,
-                "timestamp": now_ts + 1,
-                "active_document_review": True,
-                "spoken_reply": spoken,
-            },
-        ])
-        _stamp_ptt_owned_tts(s.messages, _chat_body_ptt_owned_tts(body))
+    if _legacy_document_query_allowed(s):
         try:
-            s.save()
-        except Exception:
-            logger.exception("failed to persist active document review for %s", s.session_id)
-            return bad(handler, "failed to persist active document review", 500)
-        return j(handler, {
-            "session_id": s.session_id,
-            "answer": reply,
-            "spoken_reply": spoken,
-            "active_document_review": True,
-            "ptt_owned_tts": _chat_body_ptt_owned_tts(body),
-            "source": review.get("source"),
-            "active_document": getattr(s, "active_document", None),
-            "extraction": review.get("extraction"),
-            "error": review.get("error"),
-        })
-    try:
-        from api.smedley_document_route import try_engineering_rag_answer
+            from api.smedley_fast_route import try_smedley_fast_route
 
-        engineering = try_engineering_rag_answer(
-            display_msg,
-            public_origin=_request_base_url(handler),
-            active_document=getattr(s, "active_document", None),
-        )
-    except Exception:
-        logger.exception("engineering RAG answer failed closed to ordinary chat")
-        engineering = None
-    if isinstance(engineering, dict) and engineering.get("handled"):
-        reply = str(engineering.get("reply") or "").strip()
-        spoken = str(engineering.get("spoken_reply") or "").strip() or None
-        active_document = engineering.get("active_document")
-        if isinstance(active_document, dict) and (
-            active_document.get("source")
-            or active_document.get("part_number")
-            or active_document.get("pending_action")
-        ):
-            s.active_document = active_document
-        elif (
-            isinstance(getattr(s, "active_document", None), dict)
-            and engineering.get("pending_action")
-        ):
-            s.active_document = dict(s.active_document)
-            s.active_document["pending_action"] = engineering.get("pending_action")
-        now_ts = int(time.time())
-        if not isinstance(getattr(s, "messages", None), list):
-            s.messages = []
-        s.messages.extend([
-            {"role": "user", "content": display_msg, "timestamp": now_ts},
-            {
-                "role": "assistant",
-                "content": reply,
-                "timestamp": now_ts + 1,
-                "engineering_rag_answer": True,
-                "spoken_reply": spoken,
-            },
-        ])
-        _stamp_ptt_owned_tts(s.messages, _chat_body_ptt_owned_tts(body))
-        try:
-            s.save()
+            fast = try_smedley_fast_route(display_msg)
         except Exception:
-            logger.exception("failed to persist engineering RAG answer for %s", s.session_id)
-            return bad(handler, "failed to persist engineering RAG answer", 500)
-        return j(
-            handler,
-            {
+            logger.exception("smedley fast route failed closed to ordinary chat")
+            fast = None
+        if isinstance(fast, dict) and fast.get("handled"):
+            return _return_smedley_fast_route(
+                handler, s, display_msg, fast, ptt_owned_tts=_chat_body_ptt_owned_tts(body)
+            )
+        # PTT uses this synchronous endpoint.  Once a document was selected on the
+        # same session, answer paragraph/section review asks from that document's
+        # extracted preview instead of asking the model to guess from a sidecar URL.
+        try:
+            from api.smedley_document_route import try_active_document_review
+
+            review = try_active_document_review(
+                display_msg,
+                getattr(s, "active_document", None),
+                public_origin=_request_base_url(handler),
+            )
+        except Exception:
+            logger.exception("active document review failed closed to ordinary chat")
+            review = None
+        if isinstance(review, dict) and review.get("handled"):
+            reply = str(review.get("reply") or "").strip()
+            spoken = str(review.get("spoken_reply") or "").strip() or None
+            active_document = review.get("active_document")
+            if isinstance(active_document, dict) and active_document.get("source"):
+                s.active_document = active_document
+            now_ts = int(time.time())
+            if not isinstance(getattr(s, "messages", None), list):
+                s.messages = []
+            s.messages.extend([
+                {"role": "user", "content": display_msg, "timestamp": now_ts},
+                {
+                    "role": "assistant",
+                    "content": reply,
+                    "timestamp": now_ts + 1,
+                    "active_document_review": True,
+                    "spoken_reply": spoken,
+                },
+            ])
+            _stamp_ptt_owned_tts(s.messages, _chat_body_ptt_owned_tts(body))
+            try:
+                s.save()
+            except Exception:
+                logger.exception("failed to persist active document review for %s", s.session_id)
+                return bad(handler, "failed to persist active document review", 500)
+            return j(handler, {
                 "session_id": s.session_id,
                 "answer": reply,
                 "spoken_reply": spoken,
-                "engineering_rag_answer": True,
+                "active_document_review": True,
                 "ptt_owned_tts": _chat_body_ptt_owned_tts(body),
-                "source": engineering.get("source"),
+                "source": review.get("source"),
                 "active_document": getattr(s, "active_document", None),
-                "part_number": engineering.get("part_number"),
-                "verification": engineering.get("verification"),
-                "pending_action": engineering.get("pending_action"),
-                "document_kind": engineering.get("document_kind"),
-                "error": engineering.get("error"),
-            },
-        )
+                "extraction": review.get("extraction"),
+                "error": review.get("error"),
+            })
+        try:
+            from api.smedley_document_route import try_engineering_rag_answer
+
+            engineering = try_engineering_rag_answer(
+                display_msg,
+                public_origin=_request_base_url(handler),
+                active_document=getattr(s, "active_document", None),
+            )
+        except Exception:
+            logger.exception("engineering RAG answer failed closed to ordinary chat")
+            engineering = None
+        if isinstance(engineering, dict) and engineering.get("handled"):
+            reply = str(engineering.get("reply") or "").strip()
+            spoken = str(engineering.get("spoken_reply") or "").strip() or None
+            active_document = engineering.get("active_document")
+            if isinstance(active_document, dict) and (
+                active_document.get("source")
+                or active_document.get("part_number")
+                or active_document.get("pending_action")
+            ):
+                s.active_document = active_document
+            elif (
+                isinstance(getattr(s, "active_document", None), dict)
+                and engineering.get("pending_action")
+            ):
+                s.active_document = dict(s.active_document)
+                s.active_document["pending_action"] = engineering.get("pending_action")
+            now_ts = int(time.time())
+            if not isinstance(getattr(s, "messages", None), list):
+                s.messages = []
+            s.messages.extend([
+                {"role": "user", "content": display_msg, "timestamp": now_ts},
+                {
+                    "role": "assistant",
+                    "content": reply,
+                    "timestamp": now_ts + 1,
+                    "engineering_rag_answer": True,
+                    "spoken_reply": spoken,
+                },
+            ])
+            _stamp_ptt_owned_tts(s.messages, _chat_body_ptt_owned_tts(body))
+            try:
+                s.save()
+            except Exception:
+                logger.exception("failed to persist engineering RAG answer for %s", s.session_id)
+                return bad(handler, "failed to persist engineering RAG answer", 500)
+            return j(
+                handler,
+                {
+                    "session_id": s.session_id,
+                    "answer": reply,
+                    "spoken_reply": spoken,
+                    "engineering_rag_answer": True,
+                    "ptt_owned_tts": _chat_body_ptt_owned_tts(body),
+                    "source": engineering.get("source"),
+                    "active_document": getattr(s, "active_document", None),
+                    "part_number": engineering.get("part_number"),
+                    "verification": engineering.get("verification"),
+                    "pending_action": engineering.get("pending_action"),
+                    "document_kind": engineering.get("document_kind"),
+                    "error": engineering.get("error"),
+                },
+            )
     try:
         workspace = str(resolve_trusted_workspace(body.get("workspace") or s.workspace))
     except ValueError as e:

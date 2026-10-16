@@ -42,7 +42,10 @@ CALENDAR_WINDOW_MAX_SPAN_DAYS = 31
 
 # Every governed native turn/start (new or resumed thread) must carry this contract text.
 GOVERNED_NATIVE_PLAN_TURN_APPENDIX = (
-    "Governed-read handoffs require a validated native JSON plan plus AGENT_TURN when reads are needed. "
+    "Governed-read handoffs require one validated native plan and a completed final AGENT_TURN marker when reads are needed. "
+    "After biggy_governed_read_plan returns success, the accepted tool plan is already recorded: "
+    "your final message MUST be exactly AGENT_TURN, without repeating JSON, rewriting the plan, reasoning or commentary. "
+    "Only when no plan tool call has succeeded, supply the complete validated JSON plan once before AGENT_TURN. "
     "When calendar_read is in allowed_read_tools, the plan MUST include calendar_window with ISO-8601 "
     "time_min and time_max, IANA timezone, and optional expression in the owner's timezone—never guess dates "
     "from keywords or client heuristics. "
@@ -50,7 +53,23 @@ GOVERNED_NATIVE_PLAN_TURN_APPENDIX = (
     "JSON plan on its own line in your final message immediately before AGENT_TURN (same fields as "
     "biggy_governed_read_plan, including calendar_window when calendar_read is listed). "
     "You may correct a rejected plan tool call while no successful plan is recorded yet; after one successful "
-    "plan, do not call biggy_governed_read_plan again."
+    "plan, do not call biggy_governed_read_plan again. "
+    "When an admitted library_document capability is supplied, rag_read requires document_read with "
+    "operation search or detail; detail must carry the exact selected source and selection_hash. "
+    "For an explicitly named document, search must carry source as the exact user-supplied canonical Library relative path when provided (with target_title null); otherwise carry target_title as the exact user-named title; never invent or guess a path; do not use generic semantic matches as that named target. If this resumed thread's tool schema cannot accept document_read, emit the complete validated "
+    "JSON plan on its own line immediately before AGENT_TURN, including document_read. "
+    "Never omit the document selector or silently substitute a generic retrieval. "
+    "For a current Daily Brief refresh with admitted daily_brief capability, use only records_read and "
+    "record_read={namespace:daily_brief,request_id:the original request UUID,refresh_id:the same UUID,local_date:the supplied Chicago date}. "
+    "No record_id, revision, status or limit fields apply to this selector. Do not replace the refresh with an Office task list. "
+    "When answering about the admitted Task Sources collection, select both existing task capabilities "
+    "with record_read={sources:[{namespace:office_planner},{namespace:workspace_task}]} and only records_read. "
+    "UI collection metadata is context, never source evidence or approval authority. "
+    "For admitted tool_catalog metadata, use only records_read and record_read={namespace:tool_catalog,operation:list,limit:100} "
+    "or operation:detail with exact catalog_id and SHA-string expected_revision. Never use task IDs/integer revisions, invoke tools, "
+    "connect servers, install apps or infer execution readiness from catalog metadata. "
+    "Preserve restricted OURA and owner-deferred Media; no missing source may be described as complete."
+
 )
 CALENDAR_WINDOW_EXPRESSION_MAX_LEN = 240
 _ISO_OFFSET_RE = re.compile(
@@ -137,13 +156,20 @@ _PLAN_INPUT_SCHEMA: dict[str, Any] = {
     "required": ["read_objective", "structured_intent", "allowed_read_tools"],
 }
 
+# Typed record selection is model output, never a caller-side source alias.
+from api.core_source_contract import RECORD_READ_SCHEMA, validate_record_selection
+_PLAN_INPUT_SCHEMA['properties']['record_read'] = RECORD_READ_SCHEMA
+from api.core_document_source import DOCUMENT_READ_SCHEMA, validate_document_read
+_PLAN_INPUT_SCHEMA['properties']['document_read'] = DOCUMENT_READ_SCHEMA
+
 # Bundled app-server DynamicToolSpec (FunctionDynamicToolSpec): type + name + inputSchema
 DYNAMIC_TOOL_SPEC: dict[str, Any] = {
     "type": "function",
     "name": GOVERNED_READ_PLAN_TOOL,
     "description": (
         "Record the governed read plan for this turn. Required once before you reply AGENT_TURN "
-        "when owner data or tools are needed. Do not claim reads were performed. "
+        "when owner data or tools are needed. After success, reply only AGENT_TURN; do not repeat the recorded JSON plan. "
+        "Do not claim reads were performed. "
         "Set delivery_presentation to gulf_storm_tracking_map when the owner requested a tracking map or GUI storm view, "
         "even if advisory or context text is available; the model selects output shape, not only facts."
     ),
@@ -318,11 +344,33 @@ def validate_governed_read_plan(raw: Any) -> dict[str, Any]:
     }
     if calendar_window:
         plan_out["calendar_window"] = calendar_window
+    if raw.get('record_read') is not None:
+        if isinstance(raw['record_read'],dict) and raw['record_read'].get('namespace') in {'original_armory','original_armory_registry'} and tools!=['records_read']:
+            raise GovernedPlanValidationError('rea_requires_single_records_tool')
+        if isinstance(raw['record_read'], dict) and raw['record_read'].get('namespace') == 'tool_catalog' and tools != ['records_read']:
+            raise GovernedPlanValidationError('catalog_requires_single_records_tool')
+        if isinstance(raw['record_read'], dict) and 'sources' in raw['record_read'] and tools != ['records_read']:
+            raise GovernedPlanValidationError('task_sources_requires_single_records_tool')
+        if isinstance(raw['record_read'],dict) and raw['record_read'].get('namespace') == 'daily_brief' and tools != ['records_read']:
+            raise GovernedPlanValidationError('brief_requires_single_records_tool')
+        if 'records_read' not in tools:
+            raise GovernedPlanValidationError('record_selection_without_tool')
+        try:
+            plan_out['record_read'] = validate_record_selection(raw['record_read'])
+        except ValueError as exc:
+            raise GovernedPlanValidationError(str(exc)) from exc
+    if raw.get('document_read') is not None:
+        if tools != ['rag_read'] or raw.get('record_read') is not None:
+            raise GovernedPlanValidationError('document_selection_requires_single_rag_tool')
+        try:
+            plan_out['document_read'] = validate_document_read(raw['document_read'])
+        except ValueError as exc:
+            raise GovernedPlanValidationError(str(exc)) from exc
     return plan_out
 
 
 def tool_call_success_response() -> dict[str, Any]:
     return {
         "success": True,
-        "contentItems": [{"type": "inputText", "text": "Governed read plan recorded for this native turn."}],
+        "contentItems": [{"type": "inputText", "text": "Governed read plan validated and recorded for this native turn. Your final message must now be exactly AGENT_TURN. Do not repeat or rewrite the recorded JSON plan or add commentary."}],
     }

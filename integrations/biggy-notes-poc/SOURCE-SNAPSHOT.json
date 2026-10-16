@@ -1,0 +1,14 @@
+{
+  "files": {
+    "README.md": "47b551f7c734409aef72afdb5c5562fdb0a3b012a1c8addeab7a80d5c55f8c52",
+    "build.sh": "67e0078ecb008f28a9ce69b466344ccf31a6e74096ae647043e662bb290fdd54",
+    ".gitignore": "40e72e484b05cd4f193d13953c3f39603962726da93da80079adcf95baf166c9",
+    "test.sh": "dc106dec2fbfd3a6574f6978bbe55c172e049faa58710d5f7d8551ee002e1051",
+    "ACCEPTANCE.md": "f4410d41f31940252c1837dedac60bd22c06e7e2f221a81267d7b18e36c37bb7",
+    "Resources/Info.plist": "44f19481d129007b8e93c1490c6e7cfb095e2c127e15807dd08996cc9d935b13",
+    "Tests/RepositoryTests.swift": "eb327a98e17946e0517b8955ff31dd9f6b89d4c5a83a961973486a0a6c4f79ea",
+    "Sources/NotesRepository.swift": "f58597e0bdcc0874cb187acf3ce70d678ae4a7e9b36c23b06192a7cebf273765",
+    "Sources/BiggyNotesApp.swift": "3a01399f2dd5d87f01a253a330935749c11c06d04cc087ab354db94d8606e987"
+  },
+  "excluded": "Build caches, app binaries, receipts, personal report/evidence and own note stores are not included."
+}

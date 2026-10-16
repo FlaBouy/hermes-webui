@@ -8,6 +8,7 @@ owns eligibility. Existing governed tools continue outside this lane.
 """
 from __future__ import annotations
 
+import copy
 import fcntl
 import hashlib
 import json
@@ -28,7 +29,57 @@ def enabled() -> bool:
     return os.environ.get("BIGGY_GPT_PRIMARY", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _validate_journal_ownership(store):
+    owners = {}
+    def claim(receiver, scope):
+        if not receiver:
+            return
+        if not scope or (receiver in owners and owners[receiver] != scope):
+            raise ValueError('Native thread is not exclusively owned by one scope')
+        owners[receiver] = scope
+    if not isinstance(store.get('scopes'), dict):
+        raise ValueError('Scope journal is malformed')
+    for scope, binding in store['scopes'].items():
+        if not isinstance(binding, dict):
+            raise ValueError('Scope binding is malformed')
+        claim(binding.get('receiver'), scope)
+    for row in store['requests'].values():
+        if not isinstance(row, dict):
+            raise ValueError('Request journal is malformed')
+        claim(row.get('native_thread_id'), row.get('scope_hash'))
+
+
+class _ScopedJournal(dict):
+    """Snapshot for CAS of only this caller's changed rows under the journal lock."""
+    def __init__(self, value):
+        super().__init__(value)
+        self.baseline = copy.deepcopy(value)
+
+
 def _save(path: Path, value: dict) -> None:
+    if isinstance(value, _ScopedJournal):
+        with path.with_suffix('.lock').open('a+') as journal_lock:
+            fcntl.flock(journal_lock, fcntl.LOCK_EX)
+            current = json.loads(path.read_text())
+            merged = copy.deepcopy(current)
+            for section in ('requests', 'scopes', 'admissions'):
+                before = value.baseline.get(section, {})
+                after = value.get(section, {})
+                for key in before.keys() | after.keys():
+                    if before.get(key) == after.get(key):
+                        continue
+                    if current.get(section, {}).get(key) != before.get(key):
+                        raise ValueError('Concurrent journal row changed; reconciliation required')
+                    if key not in after:
+                        raise ValueError('Journal rows cannot be removed')
+                    merged.setdefault(section, {})[key] = copy.deepcopy(after[key])
+            for key in (value.keys() | value.baseline.keys()) - {'requests', 'scopes', 'admissions'}:
+                if value.get(key) != value.baseline.get(key):
+                    raise ValueError('Scoped writer cannot change journal identity')
+            _validate_journal_ownership(merged)
+            _save(path, merged)
+            value.baseline = copy.deepcopy(dict(value))
+        return
     tmp = path.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as out:
@@ -97,6 +148,11 @@ def _result(row: dict) -> dict:
             "final_text_ms": row.get("final_text_ms"),
         },
     }
+    grant = row.get('core_admission')
+    if isinstance(grant, dict):
+        out['core_admission_receipt'] = copy.deepcopy(grant)
+        out['timing']['core_execution_id'] = grant.get('core_execution_id')
+        out['timing']['core_correlation_id'] = grant.get('correlation_id')
     ack = row.get("governed_quick_ack")
     if isinstance(ack, dict) and ack:
         out["governed_quick_ack_receipt"] = dict(ack)
@@ -124,6 +180,23 @@ def _final(turn: dict, *, allow_governed_tool_items: bool = False) -> dict | Non
     return None
 
 
+def _retain_native_final(row: dict, final: dict) -> bool:
+    """Apply the same plan contract for live completion and exact read-only recovery."""
+    from api.biggy_gpt_native_plan import final_requires_governed_plan
+
+    reply = str(final.get("text") or "")
+    if row.get("governed_plan_lane") and final_requires_governed_plan(reply):
+        if not isinstance(row.get("governed_plan"), dict):
+            parsed = extract_native_governed_plan_from_final(reply)
+            if parsed:
+                row["governed_plan"] = parsed
+        if row.get("native_governed_plan_required") and not isinstance(row.get("governed_plan"), dict):
+            row.update(state="failed", delivery_state="native_governed_plan_missing")
+            return False
+    row.update(state="completed", reply=reply, response_id=final["id"])
+    return True
+
+
 def _recover(rpc: Any, row: dict) -> bool:
     # Read only; never issue turn/start during recovery. An unknown native ID
     # remains uncertain rather than guessing which turn belongs to this request.
@@ -137,7 +210,7 @@ def _recover(rpc: Any, row: dict) -> bool:
             if turn.get("id") == row["native_turn_id"]:
                 final = _final(turn, allow_governed_tool_items=bool(row.get("governed_plan_lane")))
                 if final:
-                    row.update(state="completed", reply=final["text"], response_id=final["id"])
+                    _retain_native_final(row, final)
                     return True
                 if turn.get("status") in {"interrupted", "failed"}:
                     row["state"] = turn["status"]
@@ -346,10 +419,15 @@ def _build_native_thread_start_params(expect_governed_plan: bool) -> dict[str, A
     return start_params
 
 
+def _is_non_native_rea_owner_action(row,scope_hash):
+    from api.rea_journal_schema import is_rea_owner_action_row
+    return is_rea_owner_action_row(row,scope_hash)
+
+
 def _scope_has_any_request_row(store: dict, scope_hash: str) -> bool:
     """Any durable journal row for this scope means native history existed."""
     for row in store.get("requests", {}).values():
-        if isinstance(row, dict) and row.get("scope_hash") == scope_hash:
+        if isinstance(row, dict) and row.get("scope_hash") == scope_hash and not _is_non_native_rea_owner_action(row,scope_hash):
             return True
     return False
 
@@ -414,6 +492,8 @@ def _scope_has_uncertain_requests(store: dict, scope_hash: str, *, exclude_reque
         if exclude_request_id and rid == exclude_request_id:
             continue
         if not isinstance(row, dict) or row.get("scope_hash") != scope_hash:
+            continue
+        if _is_non_native_rea_owner_action(row,scope_hash):
             continue
         state = str(row.get("state") or "")
         if state not in {"completed", "interrupted", "failed"}:
@@ -672,10 +752,12 @@ def _attach_native_thread_for_turn(
                 "threadId": binding["receiver"],
                 "excludeTurns": True,
             }
-            if expect_governed_plan:
-                resume_params["developerInstructions"] = _build_native_thread_start_params(
-                    True
-                )["developerInstructions"]
+            # Resume must replace the prior turn's lane instructions in both
+            # directions. A source-interpretation child follows a governed
+            # planning turn on this receiver and must not inherit AGENT_TURN.
+            resume_params["developerInstructions"] = _build_native_thread_start_params(
+                expect_governed_plan
+            )["developerInstructions"]
             resumed = rpc.call("thread/resume", resume_params, 15)
             if resumed["thread"]["id"] != binding["receiver"]:
                 return None, _blocked(request_id, "receiver_mismatch")
@@ -740,16 +822,64 @@ def _attach_native_thread_for_turn(
     return receiver, binding
 
 
+def _core_admission_before_rpc(store, path, request_id, scope_hash, input_hash, messages,
+                               conversation_scope, core_admission):
+    """Injected existing-Core boundary only. No transport, replay or dispatcher here."""
+    prior = store['admissions'].get(request_id)
+    if prior:
+        if prior.get('input_hash') != input_hash or prior.get('scope_hash') != scope_hash:
+            return None, _blocked(request_id, 'core_admission_identity_conflict')
+        if prior.get('state') == 'accepted':
+            grant = prior.get('grant')
+            if (not isinstance(grant, dict) or grant.get('status') != 'accepted'
+                    or grant.get('native_rpc_allowed') is not True
+                    or any(grant.get(k) != v for k, v in {'request_id': request_id, 'scope_hash': scope_hash, 'input_hash': input_hash}.items())
+                    or not grant.get('core_execution_id') or not grant.get('correlation_id')):
+                return None, _blocked(request_id, 'core_admission_receipt_invalid')
+            return dict(grant), None
+        return None, _blocked(request_id, 'core_admission_' + str(prior.get('state') or 'uncertain'))
+    if request_id in store['requests']:
+        return None, _blocked(request_id, 'core_admission_legacy_unverified')
+    if core_admission is None:
+        return None, _routing_error(request_id, 'core_admission_required', 'Core admission is not available for this request.')
+    reservation = {'request_id': request_id, 'scope_hash': scope_hash,
+                   'input_hash': input_hash, 'state': 'submitting'}
+    store['admissions'][request_id] = reservation
+    _save(path, store)  # Unknown Core delivery cannot be submitted a second time.
+    try:
+        grant = core_admission({'request_id': request_id, 'conversation_scope': conversation_scope,
+                                'scope_hash': scope_hash, 'input_hash': input_hash,
+                                'messages': copy.deepcopy(messages), 'phase': 'admit_native'})
+    except Exception:
+        reservation['state'] = 'uncertain'
+        _save(path, store)
+        return None, _blocked(request_id, 'core_admission_uncertain')
+    if (not isinstance(grant, dict) or grant.get('status') != 'accepted'
+            or grant.get('native_rpc_allowed') is not True
+            or any(grant.get(k) != v for k, v in {'request_id': request_id, 'scope_hash': scope_hash, 'input_hash': input_hash}.items())
+            or not isinstance(grant.get('core_execution_id'), str) or not grant['core_execution_id'].strip()
+            or not isinstance(grant.get('correlation_id'), str) or not grant['correlation_id'].strip()):
+        reservation['state'] = 'rejected'
+        _save(path, store)
+        return None, _blocked(request_id, 'core_admission_rejected')
+    # Preserve phase/module/operation binding for cached disposition; stripping it
+    # would force an unsafe second admission after a completed native RPC.
+    receipt = copy.deepcopy(grant)
+    reservation.update(state='accepted', grant=receipt)
+    _save(path, store)
+    return dict(receipt), None
+
+
 def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
-                      state_dir: Path | None = None, rpc_factory=None,
+                      state_dir: Path | None = None, rpc_factory=None, core_admission=None,
                       on_delta=None, story=False, deadline_seconds=55, conversation_scope="",
                       expect_governed_plan: bool = False,
                       require_native_governed_plan: bool = False,
-                      ack_delivery_lane: str | None = None) -> dict | None:
+                      ack_delivery_lane: str | None = None, original_directory_recovery_claim=None) -> dict | None:
     """Return a routing dict, provider_unavailable handoff, or None only when GPT primary is disabled.
 
-    Caller passes existing bounded persona/context/history. One backend-owned
-    cross-process lock serializes every GUI or future authorized local caller.
+    Caller passes existing bounded persona/context/history. Scope and request locks own native RPC work; the journal lock covers only
+    atomic compare-and-merge writes. Uncertain turns are never resubmitted.
     """
     if not enabled():
         return None
@@ -757,6 +887,7 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
     request_id = request_id or str(uuid.uuid4())
     if not isinstance(request_id, str) or len(request_id) > 200:
         return _blocked("invalid", "request_identity_conflict")
+    messages = copy.deepcopy(messages)
     if state_dir is None:
         from api.config import STATE_DIR
         state_dir = STATE_DIR / "biggy-gpt"
@@ -766,14 +897,24 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
     submitted = False
     outstanding = False
     row = None
+    locks = []
+    scope_hash = hashlib.sha256(str(conversation_scope).encode()).hexdigest()
     try:
         state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        ownership = state_dir / 'ownership'
+        ownership.mkdir(mode=0o700, exist_ok=True)
+        for key in ('scope-' + scope_hash, 'request-' + hashlib.sha256(request_id.encode()).hexdigest()):
+            locks.append(os.open(ownership / (key + '.lock'), os.O_RDWR | os.O_CREAT, 0o600))
         lock = os.open(state_dir / "conversation.lock", os.O_RDWR | os.O_CREAT, 0o600)
     except OSError:
+        for owner_lock in reversed(locks):
+            os.close(owner_lock)
         return _routing_error(request_id, "gpt_state_io_error", "GPT conversation state is unavailable.")
     try:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for owner_lock in locks:
+                fcntl.flock(owner_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_EX)
         except BlockingIOError:
             return _blocked(request_id, "gpt_busy")
         path = state_dir / "conversation.json"
@@ -788,18 +929,44 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
             first_scope = hashlib.sha256(str(store.get("scope", conversation_scope)).encode()).hexdigest()
             store["scopes"] = {first_scope: {"receiver": QUALIFIED_RECEIVER, "state": "ready"}}
             for existing in store["requests"].values():
+                if _is_non_native_rea_owner_action(existing,first_scope):
+                    continue
                 existing.setdefault("scope_hash", first_scope)
                 existing.setdefault("native_thread_id", QUALIFIED_RECEIVER)
+        try:
+            _validate_journal_ownership(store)
+        except ValueError:
+            return _blocked(request_id, "native_scope_ownership_conflict")
+        store.setdefault("admissions", {})
+        _save(path, store)  # Persist first-scope adoption before releasing journal ownership.
+        store = _ScopedJournal(store)
+        fcntl.flock(lock, fcntl.LOCK_UN)
         row = store["requests"].get(request_id)
         if row and (row["input_hash"] != digest or row.get("scope_hash") != scope_hash):
             return _blocked(request_id, "request_identity_conflict")
         if row and row["state"] == "completed":
             return _result(row)
-        if any(r.get("state") == "completed" and not r.get("history_acknowledged")
+        from api.original_directory_recovery import native_old_id,SECTION
+        recovery_old=native_old_id(store,request_id,scope_hash,original_directory_recovery_claim,messages)
+        recovery_audits=store.get(SECTION,{})
+        if not isinstance(recovery_audits,dict):return _blocked(request_id,'directory_recovery_audit_unreadable')
+        recovery_attempt=any(isinstance(a,dict) and a.get('new_request_id')==request_id and a.get('scope_hash')==scope_hash for a in recovery_audits.values())
+        if recovery_attempt and recovery_old is None:
+            return _blocked(request_id,'directory_recovery_scope_changed')
+        if recovery_old is not None:
+            original_directory_recovery_claim.spent=True
+        if any(r.get("scope_hash") == scope_hash and r.get("state") == "completed" and not r.get("history_acknowledged") and r.get("request_id") != recovery_old
                for r in store["requests"].values()):
             return _blocked(request_id, "history_reconciliation_required")
-        unresolved = [r for r in store["requests"].values() if r["state"] not in {"completed", "interrupted", "failed"}]
+        unresolved = [r for r in store["requests"].values() if r.get("scope_hash") == scope_hash and not _is_non_native_rea_owner_action(r,scope_hash) and r["state"] not in {"completed", "interrupted", "failed"}]
         outstanding = bool(unresolved)
+        for pending in unresolved:
+            if pending['request_id'] != request_id and store['admissions'].get(pending['request_id'], {}).get('state') != 'accepted':
+                return _blocked(pending['request_id'], 'core_admission_legacy_unverified')
+        grant, admission_error = _core_admission_before_rpc(
+            store, path, request_id, scope_hash, digest, messages, conversation_scope, core_admission)
+        if admission_error:
+            return admission_error
         if rpc_factory is None:
             from api.biggy_gpt_rpc import Rpc
             rpc_factory = Rpc
@@ -861,7 +1028,9 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
         receiver, binding = attached
         row = {"request_id": request_id, "input_hash": digest, "state": "submitting", "story": story,
                "model": binding.get("model", "gpt"), "scope_hash": scope_hash, "native_thread_id": receiver,
+               "core_admission": grant,
                "governed_plan_lane": bool(expect_governed_plan or require_native_governed_plan),
+               "native_governed_plan_required": bool(require_native_governed_plan),
                "ack_delivery_lane": str(ack_delivery_lane or "").strip() or None}
         store["requests"][request_id] = row
         _save(path, store)  # Durable reservation BEFORE the only submission.
@@ -944,7 +1113,8 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
             params = obj.get("params", {})
             if params.get("threadId") != receiver:
                 continue
-            if params.get("turnId") not in (None, row["native_turn_id"]):
+            event_turn = params.get("turnId") or params.get("turn", {}).get("id")
+            if event_turn != row["native_turn_id"]:
                 continue
             if obj.get("method") == "item/agentMessage/delta" and params.get("delta"):
                 if "first_text_ms" not in row:
@@ -968,22 +1138,13 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
                 if params["turn"].get("status") != "completed" or not final or not final.get("text"):
                     raise RuntimeError("No completed native final")
                 reply_text = str(final.get("text") or "")
-                if (require_native_governed_plan or expect_governed_plan) and is_governed_handoff_reply(reply_text, governed_plan=row.get("governed_plan") if isinstance(row.get("governed_plan"), dict) else None):
-                    if not isinstance(row.get("governed_plan"), dict):
-                        from api.biggy_gpt_native_plan import extract_native_governed_plan_from_final
-
-                        parsed = extract_native_governed_plan_from_final(reply_text)
-                        if parsed:
-                            row["governed_plan"] = parsed
-                    if require_native_governed_plan and not isinstance(row.get("governed_plan"), dict):
-                        row["state"] = "failed"
-                        row["delivery_state"] = "native_governed_plan_missing"
-                        _save(path, store)
-                        return _routing_error(
-                            request_id,
-                            "native_governed_plan_missing",
-                            "Native GPT must return validated JSON plan plus AGENT_TURN for this handoff.",
-                        )
+                if not _retain_native_final(row, final):
+                    _save(path, store)
+                    return _routing_error(
+                        request_id,
+                        "native_governed_plan_missing",
+                        "Native GPT must return validated JSON plan plus AGENT_TURN for this handoff.",
+                    )
                 row.update(
                     state="completed",
                     reply=reply_text,
@@ -994,7 +1155,6 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
                 _save(path, store)
                 return _result(row)
         if row and row.get("state") == "accepted":
-            row["state"] = "failed"
             row["delivery_state"] = "native_completion_timeout"
             _save(path, store)
         raise TimeoutError("Native completion deadline")
@@ -1008,8 +1168,10 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
             except Exception:  # noqa: BLE001 -- closing an owned client cannot trigger dispatch
                 logger.warning("Owned Biggy GPT client failed to close cleanly")
         os.close(lock)
+        for owner_lock in reversed(locks):
+            os.close(owner_lock)
 
-def workspace_discussion_receipt(request_id: str, conversation_scope: str, *, state_dir: Path | None = None) -> dict:
+def workspace_discussion_receipt(request_id: str, conversation_scope: str, *, state_dir: Path | None = None, original_runtime_preflight=None) -> dict:
     """Read only a scoped terminal receipt; never recover by submitting another turn."""
     if not request_id or len(request_id) > 200 or not conversation_scope:
         return {"status": "unresolved"}
@@ -1022,23 +1184,97 @@ def workspace_discussion_receipt(request_id: str, conversation_scope: str, *, st
     except (OSError, ValueError, TypeError):
         return {"status": "unresolved"}
     scope_hash = hashlib.sha256(conversation_scope.encode()).hexdigest()
-    if row.get("scope_hash") != scope_hash:
+    if not isinstance(row, dict) or row.get("request_id") != request_id or row.get("scope_hash") != scope_hash:
         return {"status": "unresolved"}
+    # Submission acceptance is the durable native turn/start receipt after Core
+    # admission, independently of a later final answer/history acknowledgement.
+    grant = row.get('core_admission')
+    admission = store.get('admissions', {}).get(request_id, {})
+    accepted = bool(isinstance(grant, dict) and isinstance(admission, dict)
+        and row.get('request_id') == request_id
+        and isinstance(row.get('input_hash'), str) and re.fullmatch(r'[0-9a-f]{64}', row['input_hash'])
+        and all(isinstance(row.get(key), str) and row[key].strip() for key in ('native_thread_id', 'native_turn_id'))
+        and grant.get('status') == 'accepted' and grant.get('native_rpc_allowed') is True
+        and all(grant.get(key) == value for key, value in
+                {'request_id': request_id, 'scope_hash': scope_hash, 'input_hash': row['input_hash']}.items())
+        and all(isinstance(grant.get(key), str) and grant[key].strip() for key in ('core_execution_id', 'correlation_id'))
+        and admission.get('state') == 'accepted' and admission.get('grant') == grant
+        and all(admission.get(key) == value for key, value in
+                {'request_id': request_id, 'scope_hash': scope_hash, 'input_hash': row['input_hash']}.items()))
+    if callable(original_runtime_preflight):
+        try:
+            from api.original_directory_prerequisite import prerequisite_receipt
+            from api.core_disposition_journal import get_scoped_source_request
+            diagnostic = prerequisite_receipt(row, accepted=accepted, request_id=request_id,
+                conversation_scope=conversation_scope,
+                verify=lambda request:get_scoped_source_request(request,conversation_scope=conversation_scope,state_dir=state_dir),
+                observe=original_runtime_preflight)
+        except (OSError, ValueError, TypeError, KeyError):
+            diagnostic = None
+        if diagnostic is not None:
+            return diagnostic
+    if isinstance(row.get('core_phases'), dict):
+        try:
+            from api.core_record_orchestration import retained_record_result
+            retained=retained_record_result(request_id,conversation_scope,state_dir=state_dir)
+        except (OSError, ValueError, TypeError, KeyError):
+            return {'status':'unresolved','request_id':request_id,'submission_accepted':accepted}
+        if retained is not None:
+            if not isinstance(retained, dict) or retained.get('request_id') != request_id:
+                return {'status':'unresolved','request_id':request_id,'submission_accepted':accepted}
+            if retained.get('ok') is True:
+                return {**retained,'status':'discussion_completed','submission_accepted':True,
+                        'final_answer_recorded':True,'replay_allowed':False}
+            if (retained.get('source_packet', {}).get('namespace') in {'tool_catalog','original_armory', 'original_armory_registry'}
+                    and retained.get('source_status') == 'PARTIAL_EVIDENCE'
+                    and retained.get('source_complete') is False):
+                # Verified catalog metadata can render without claiming a complete answer.
+                return {**retained,'status':'discussion_requires_review','submission_accepted':accepted,
+                        'question_retained':True,'read_failure_confirmed':True,
+                        'read_failure_message':'Partial catalog metadata is available; no complete answer was recorded.',
+                        'replay_allowed':False,'next_question_allowed':True,'final_answer_recorded':False}
+            return {'status':'discussion_requires_review','request_id':request_id,
+                    'submission_accepted':accepted,'question_retained':True,
+                    'delivery_state':'governed_read_failed','read_failure_confirmed':True,
+                    'read_failure_message':'The source snapshot is incomplete; no complete answer was recorded.',
+                    'replay_allowed':False,'next_question_allowed':True,'final_answer_recorded':False}
+    from api.workspace_read_lifecycle import scoped_outcome
+    outcome = scoped_outcome(request_id, conversation_scope, row, state_dir=state_dir)
+    if outcome and outcome['status'] == 'failed':
+        return {'status': 'discussion_requires_review', 'request_id': request_id, 'submission_accepted': accepted,
+                'question_retained': True, 'delivery_state': 'governed_read_failed',
+                'read_failure_confirmed': True, 'replay_allowed': False,
+                'read_failure_message': ('The current source does not support this read.' if outcome.get('evidence', {}).get('response_status') == 'UNSUPPORTED_REQUEST' else 'The source returned no verified evidence for this request. No answer was produced.'),
+                'next_question_allowed': True, 'final_answer_recorded': False}
+    # A validated structured read plan is planning evidence, never a final answer.
+    plan = row.get("governed_plan")
+    if isinstance(plan, dict):
+        try:
+            from api.biggy_gpt_governed_plan import validate_governed_read_plan
+            validate_governed_read_plan({k:v for k,v in plan.items() if k != "provenance"})
+        except (ValueError, TypeError):
+            return {"status":"unresolved", "request_id":request_id, "submission_accepted":accepted}
+    if (row.get("state") == "completed" and isinstance(plan, dict)
+            and is_governed_handoff_reply(str(row.get("reply") or ""), governed_plan=plan)
+            and row.get("receipt_disposition") in {"governed_handoff_started", "passive_handoff_to_existing_governed_route"}):
+        return {"status": "governed_handoff_pending", "request_id": request_id, "submission_accepted": accepted,
+                "question_retained": True, "native_handoff_consumed": row.get("handoff_consumed") is True,
+                "final_answer_recorded": False}
     # Legacy discussion-only lane consumed handoffs as terminal refusals.
     if (row.get("state") == "completed" and row.get("reply", "").strip() == "AGENT_TURN"
             and row.get("handoff_consumed") and row.get("history_acknowledged")):
-        return {"status": "discussion_requires_review", "request_id": request_id,
+        return {"status": "discussion_requires_review", "request_id": request_id, "submission_accepted": accepted,
                 "question_retained": True}
     if row.get("state") == "completed" and row.get("reply", "").strip() == "AGENT_TURN" and not row.get("handoff_consumed"):
-        return {"status": "governed_handoff_pending", "request_id": request_id,
+        return {"status": "governed_handoff_pending", "request_id": request_id, "submission_accepted": accepted,
                 "question_retained": True}
     delivery = str(row.get("delivery_state") or "").strip()
     if delivery == "native_governed_plan_missing" and row.get("state") == "failed":
         return {
             "status": "discussion_requires_review",
-            "request_id": request_id,
+            "request_id": request_id, "submission_accepted": accepted,
             "question_retained": True,
             "delivery_state": delivery,
         }
-    return {"status": "unresolved", "request_id": request_id}
+    return {"status": "unresolved", "request_id": request_id, "submission_accepted": accepted}
 

@@ -1136,7 +1136,18 @@ function _micToastKeyForRecognitionError(error){
     if(btn.style.display==='none') return false;
     if(btn.classList.contains('composer-control-hidden')) return false;
     if(btn.getAttribute('aria-hidden')==='true') return false;
-    if(window.getComputedStyle&&window.getComputedStyle(btn).display==='none') return false;
+    if(window.getComputedStyle&&window.getComputedStyle(btn).display==='none'){
+      // Biggy's visible Dictate proxy deliberately relays to this hidden
+      // original. Admit only its bound, visible control; retain user hide gates.
+      const proxy=document.getElementById('biggyPromptDictateProxy');
+      if(!document.body.classList.contains('biggy-brand')
+          && !document.getElementById('mainChat')?.classList.contains('biggy-brand-iwo')) return false;
+      if(!proxy||proxy.dataset.biggyNativeControl!=='btnMic'||proxy.disabled
+          ||proxy.getAttribute('aria-hidden')==='true'
+          ||window.getComputedStyle(proxy).display==='none'
+          ||window.getComputedStyle(proxy).visibility==='hidden'
+          ||!proxy.getClientRects().length) return false;
+    }
     return true;
   }
 
@@ -3769,8 +3780,8 @@ window._mirrorSpeechSettingsFromServer=_mirrorSpeechSettingsFromServer;
       // Otherwise the chip can display the static default (e.g. GPT-5.4 Mini)
       // even though S.session already points at the Codex/current model.
       if(S.session) await _startBootModelDropdown();
-      // If the restored session has no messages it is an ephemeral scratch pad —
-      // treat the page as a fresh start rather than resuming a blank conversation.
+      // An implicitly restored empty session is an ephemeral scratch pad.
+      // Preserve an explicit /session/<id> selection even when it is empty.
       // loadSession() already ran, so loadDir() has populated the workspace file tree.
       // Do NOT remove the session ID from localStorage — keeping it means every
       // subsequent refresh will also run loadSession() → loadDir() → files stay visible.
@@ -3786,7 +3797,7 @@ window._mirrorSpeechSettingsFromServer=_mirrorSpeechSettingsFromServer;
         ? _restoredDraft.files.filter(Boolean)
         : [];
       const _restoredHasDraft = !!(_restoredDraftText || _restoredDraftFiles.length);
-      if(S.session && (S.session.message_count||0) === 0 && !_restoredInFlight && !_restoredHasDraft){
+      if(!urlSession && S.session && (S.session.message_count||0) === 0 && !_restoredInFlight && !_restoredHasDraft){
         S.session=null; S.messages=[];
         S._bootReady=true;
         // Restore panel pref before syncing so the workspace panel stays visible

@@ -229,17 +229,30 @@ def _board_payload(parsed):
             data["comment_count"] = comment_counts.get(task.id, 0)
             return data
 
-        columns = [
-            {"name": name, "tasks": [row(task) for task in tasks if task.status == name]}
-            for name in BOARD_COLUMNS
-        ]
+        # Read projection is broader than the mutation/dispatch vocabulary.
+        # Never silently drop a stored status or make it writable by adding it
+        # to BOARD_COLUMNS (which is also used by _validate_status).
+        read_names = [*BOARD_COLUMNS, "scheduled", "review"]
+        unknown_names = sorted(
+            {str(task.status or "unknown") for task in tasks}
+            - set(read_names) - {"archived"}
+        )
+        names = [*read_names, *unknown_names]
         if include_archived:
+            names.append("archived")
+        columns = []
+        for name in names:
+            items = [row(task) for task in tasks if str(task.status or "unknown") == name]
             columns.append({
-                "name": "archived",
-                "tasks": [row(task) for task in tasks if task.status == "archived"],
+                "name": name,
+                "tasks": items,
+                "count": len(items),
+                "status_supported": name not in unknown_names,
             })
         return {
             "columns": columns,
+            "total_count": sum(column["count"] for column in columns),
+            "projection_complete": True,
             "tenants": sorted({task.tenant for task in tasks if getattr(task, "tenant", None)}),
             "assignees": sorted({task.assignee for task in tasks if getattr(task, "assignee", None)}),
             "latest_event_id": latest_event_id,

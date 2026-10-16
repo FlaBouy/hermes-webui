@@ -30,7 +30,7 @@
  }
 
  function close(restore=true){
-  document.body.classList.remove('argus-sentinel-active');
+  document.body.classList.remove('argus-sentinel-active','argus-property-editing');
   if(!panel)return;
   frame?.contentWindow?.postMessage({type:'argus-sentinel:dispose'},location.origin);
   panel.remove();panel=null;frame=null;
@@ -132,10 +132,12 @@
  install();installWorkspace();
  window.addEventListener('resize',position);
  window.addEventListener('message',event=>{
-  if(event.origin===location.origin&&event.source===frame?.contentWindow&&event.data?.type==='argus-sentinel:close')close();
+  if(event.origin!==location.origin||event.source!==frame?.contentWindow)return;
+  if(event.data?.type==='argus-sentinel:property-edit')document.body.classList.toggle('argus-property-editing',event.data.active===true);
+  if(event.data?.type==='argus-sentinel:close')close();
  });
  document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&panel){event.preventDefault();close();}
+  if(event.key==='Escape'&&panel){event.preventDefault();if(document.body.classList.contains('argus-property-editing'))frame?.contentWindow?.postMessage({type:'argus-sentinel:request-close'},location.origin);else close();}
  });
  document.addEventListener('click',event=>{
   if(panel&&event.target.closest('.biggy-top-rail-group button')&&!event.target.closest('#biggyCockpitSentinel,#biggyPtt,#biggyAudioRoute'))close(false);

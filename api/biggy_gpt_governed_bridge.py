@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import copy
 import re
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,8 @@ def _gpt_planning_from_native_receipt(row: dict[str, Any], plan: dict[str, Any],
         "weather_parameters",
         "owner_request_verbatim",
         "calendar_window",
+        "record_read",
+        "document_read",
     ):
         if plan.get(key) is not None:
             body[key] = plan[key]
@@ -105,6 +108,8 @@ def record_pending_gpt_handoff(
     if not request_id or not conversation_scope:
         return
     reason = "provider_unavailable" if delivery_state == "provider_unavailable" else "agent_turn"
+    from api.workspace_discussion import workspace_context_for_core
+    module_context = workspace_context_for_core(session, request_id, conversation_scope)
     setattr(
         session,
         PENDING_ATTR,
@@ -116,6 +121,7 @@ def record_pending_gpt_handoff(
             "reason": reason,
             "gpt_fallback_reason": gpt_fallback_reason,
             "inference_tier": inference_tier,
+            "module_context": module_context,
         },
     )
 
@@ -152,6 +158,18 @@ def finalize_handoff_for_governed_run(
     if tier == "ordinary" and heavy_inference_tier_requested(user_message):
         tier = "heavy"
     try:
+        context = pending.get("module_context")
+        from api.workspace_discussion import WORKSPACE_TURN_ATTR
+        if getattr(session, WORKSPACE_TURN_ATTR, None) is not None and context is None:
+            raise ValueError("workspace_core_context_missing")
+        if context is not None:
+            from api.workspace_discussion import validate_workspace_core_context, workspace_context_for_core
+            context = validate_workspace_core_context(context, session, rid, scope)
+            current = workspace_context_for_core(session, rid, scope)
+            if current != context:
+                raise ValueError("workspace_core_context_stale")
+        if str(pending.get("user_message") or "") != str(user_message):
+            raise ValueError("governed_handoff_objective_mismatch")
         if reason == "agent_turn":
             begin_governed_handoff(rid, conversation_scope=scope, state_dir=state_dir)
             row = get_scoped_gpt_request_row(rid, conversation_scope=scope, state_dir=state_dir)
@@ -167,6 +185,9 @@ def finalize_handoff_for_governed_run(
             plan = validate_governed_read_plan({k: v for k, v in plan_raw.items() if k != "provenance"})
             if provenance:
                 plan["provenance"] = provenance
+            if row.get("request_id") != rid or row.get("scope_hash") != hashlib.sha256(scope.encode()).hexdigest():
+                raise ValueError("native_receipt_identity_mismatch")
+            envelope = envelope_from_native_receipt(row, plan, inference_tier=tier)
             consumed = consume_governed_handoff(rid, conversation_scope=scope, state_dir=state_dir)
             if not consumed:
                 return {
@@ -175,13 +196,16 @@ def finalize_handoff_for_governed_run(
                     "error": "This native governed handoff was already consumed for a prior run.",
                     "request_id": rid,
                 }
-            envelope = envelope_from_native_receipt(row, plan, inference_tier=tier)
         else:
             envelope = provider_unavailable_envelope(
                 handoff_request_id=rid,
                 gpt_fallback_reason=pending.get("gpt_fallback_reason"),
                 conversation_scope=scope,
             )
+        if context is not None:
+            envelope["module_context"] = copy.deepcopy(context)
+            if isinstance(envelope.get("gpt_planning"), dict):
+                envelope["gpt_planning"]["module_context"] = copy.deepcopy(context)
         setattr(session, ENVELOPE_ATTR, envelope)
         try:
             delattr(session, PENDING_ATTR)
@@ -209,11 +233,26 @@ def enrich_pa_core_payload(
     bound_rid = str(env.get("bound_request_id") or env.get("gpt_planning", {}).get("handoff_request_id") or "")
     if handoff_request_id and bound_rid and handoff_request_id != bound_rid:
         raise ValueError("governed_envelope_request_mismatch")
-    out = dict(payload)
+    context = env.get("module_context")
+    if context is not None:
+        from api.workspace_discussion import validate_workspace_core_context
+        if not handoff_request_id or not bound_rid:
+            raise ValueError("governed_context_request_missing")
+        profile = str(getattr(session, "profile", None) or "default").strip().lower()
+        scope = f"{profile}:{getattr(session, 'session_id', '')}"
+        context = validate_workspace_core_context(context, session, bound_rid, scope)
+        if (payload.get("session_id") != context["session_id"]
+                or not isinstance(payload.get("authority"), str)
+                or not payload["authority"].startswith("owner_")
+                or env.get("bound_scope_hash") != context["conversation_scope_hash"]):
+            raise ValueError("governed_context_authority_mismatch")
+        if env.get("gpt_planning", {}).get("module_context") not in (None, context):
+            raise ValueError("governed_context_plan_mismatch")
+    out = copy.deepcopy(payload)
     for key, value in env.items():
         if key.startswith("bound_"):
             continue
-        out[key] = value
+        out[key] = copy.deepcopy(value)
     return out
 
 
@@ -227,3 +266,81 @@ def clear_pa_plan_envelope(session, *, handoff_request_id: str) -> None:
             delattr(session, ENVELOPE_ATTR)
         except AttributeError:
             setattr(session, ENVELOPE_ATTR, None)
+
+
+def native_output_for_core_disposition(
+    session,
+    *,
+    request_id: str,
+    conversation_scope: str,
+    expected_input_hash: str,
+    native_result: dict[str, Any],
+    module_context: dict[str, Any] | None = None,
+    state_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Stage source-bound frontier output for Core disposition; performs no tools or transport.
+
+    Root/updater must adopt the output fields with paired Core validation before wiring.
+    expected_input_hash is the input binding captured at admission, never model-supplied.
+    This helper does not claim that admission occurred or that Core accepted this output.
+    """
+    from api.workspace_discussion import WORKSPACE_TURN_ATTR, validate_workspace_core_context
+
+    if bool(getattr(session, "_gpt_heavy_inference_selected", False)):
+        raise ValueError("native_core_output_requires_explicit_heavy_path")
+    profile = str(getattr(session, "profile", None) or "default").strip().lower()
+    sid = str(getattr(session, "session_id", "") or "")
+    if not request_id or not sid or conversation_scope != f"{profile}:{sid}":
+        raise ValueError("native_core_output_identity_mismatch")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(expected_input_hash or "")):
+        raise ValueError("native_core_input_binding_missing")
+    row = get_scoped_gpt_request_row(request_id, conversation_scope=conversation_scope, state_dir=state_dir)
+    scope_hash = hashlib.sha256(conversation_scope.encode()).hexdigest()
+    if (row.get("request_id") != request_id or row.get("scope_hash") != scope_hash
+            or row.get("input_hash") != expected_input_hash or row.get("state") != "completed"):
+        raise ValueError("native_core_receipt_binding_mismatch")
+    for field in ("native_thread_id", "native_turn_id", "response_id"):
+        if not isinstance(row.get(field), str) or not row[field].strip():
+            raise ValueError("native_core_receipt_incomplete")
+    if not isinstance(native_result, dict):
+        raise ValueError("native_core_result_invalid")
+    timing = native_result.get("timing")
+    if (not isinstance(timing, dict) or timing.get("request_id") != request_id
+            or timing.get("native_thread_id") != row["native_thread_id"]
+            or timing.get("native_turn_id") != row["native_turn_id"]
+            or timing.get("response_id") != row["response_id"]
+            or native_result.get("backend") != "gpt"
+            or native_result.get("delivery_state") != "completed"
+            or native_result.get("reply") != row.get("reply")):
+        raise ValueError("native_core_result_receipt_mismatch")
+    if getattr(session, WORKSPACE_TURN_ATTR, None) is not None and module_context is None:
+        raise ValueError("native_core_module_binding_missing")
+    context = (validate_workspace_core_context(module_context, session, request_id, conversation_scope)
+               if module_context is not None else None)
+    native_plan = row.get("governed_plan")
+    if native_plan is not None and not isinstance(native_plan, dict):
+        raise ValueError("native_core_plan_invalid")
+    if isinstance(native_plan, dict):
+        plan = validate_governed_read_plan({k: v for k, v in native_plan.items() if k != "provenance"})
+        if native_plan.get("provenance"):
+            plan["provenance"] = native_plan["provenance"]
+        # Same existing native plan fields; Core chooses the data source/executor.
+        output = {"decision_kind": "governed_read", "gpt_planning":
+                  _gpt_planning_from_native_receipt(row, plan, inference_tier="ordinary")}
+    else:
+        reply = row.get("reply")
+        if (native_result.get("agent_handoff") or not isinstance(reply, str)
+                or not reply.strip() or reply.strip() == "AGENT_TURN"):
+            raise ValueError("native_core_conversation_output_invalid")
+        output = {"decision_kind": "conversation", "conversation_reply": reply}
+    output["native_output_receipt"] = {
+        "request_id": request_id, "session_id": sid, "conversation_scope_hash": scope_hash,
+        "input_hash": expected_input_hash, "native_receiver": row["native_thread_id"],
+        "native_turn_id": row["native_turn_id"], "native_response_id": row["response_id"],
+        "inference_tier": "ordinary", "reasoning_authority": "native_frontier_gpt",
+    }
+    if context is not None:
+        output["module_context"] = context
+        if "gpt_planning" in output:
+            output["gpt_planning"]["module_context"] = copy.deepcopy(context)
+    return copy.deepcopy(output)

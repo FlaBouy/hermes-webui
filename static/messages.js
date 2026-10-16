@@ -1745,6 +1745,7 @@ async function send(){
   let modelStateForPostStart;
   let explicitPickForPostStart;
   let chatRequestId;
+  let acceptedReadProfileAtSend=null;
   let chatStartSyncPoll=null;
   try{
     const _modelState=_chatPayloadModelState();
@@ -1780,6 +1781,7 @@ async function send(){
     _bvHomeBaselineAtSend=(typeof window.__biggyHomeDismissBaseline==='function'?window.__biggyHomeDismissBaseline(activeSid):{at:0,session:''}).at||0;
     coreMonitorId=window.__biggyRoundTrip?.start(activeSid, 'typed');
     chatRequestId=globalThis.crypto?.randomUUID?.();
+    acceptedReadProfileAtSend=String(S.activeProfile||S.session.profile||'default');
     chatStartSyncPoll=_armChatStartGovernedSyncPoll(activeSid, chatRequestId);
     const startData=await api('/api/chat/start',{method:'POST',...BIGGY_CHAT_START_API_OPTS,body:JSON.stringify({
       session_id:activeSid,message:msgText,
@@ -1808,6 +1810,21 @@ async function send(){
     // empty state instead of pushing a confusing error bubble into the chat.
     if(e&&e.status===409){
       const refusal=_parseHermesApiErrorBody(e);
+      if(_isAcceptedGovernedReadFailure(refusal,{sessionId:activeSid,requestId:chatRequestId,profile:acceptedReadProfileAtSend})){
+        delete INFLIGHT[activeSid];
+        if(typeof clearInflightState==='function') clearInflightState(activeSid);
+        if(!S.session || S.session.session_id!==activeSid
+          || String(S.activeProfile||S.session.profile||'default')!==acceptedReadProfileAtSend) return;
+        stopApprovalPolling();stopClarifyPolling();removeThinking();
+        if(typeof clearLiveToolCards==='function') clearLiveToolCards();
+        const notice=String(refusal.error||'The request was accepted, but the read did not produce a verified answer. Nothing was resent.');
+        if(refusal.session && Array.isArray(refusal.session.messages)) S.messages=refusal.session.messages;
+        else S.messages.push({role:'assistant',content:notice,_governed_read_notice:true,final_answer:false,request_id:chatRequestId});
+        _queueDrainSid=activeSid;renderMessages({skipTravelHandoff:true});setBusy(false);setComposerStatus(notice);
+        if(typeof clearOptimisticSessionStreaming==='function') clearOptimisticSessionStreaming(activeSid);
+        if(typeof renderSessionList==='function') void renderSessionList();
+        return;
+      }
       if(_isPreSubmitGptRoutingRefusal(refusal,{sessionId:activeSid,requestId:chatRequestId})){
         delete INFLIGHT[activeSid];
         if(typeof clearInflightState==='function') clearInflightState(activeSid);
@@ -9237,32 +9254,40 @@ window.biggyWorkspaceParentSessionId = function biggyWorkspaceParentSessionId() 
 // ── Panel navigation (Chat / Tasks / Skills / Memory) ──
 
 
+async function _workspaceSnapshotHash(snapshot) {
+  // Match the existing backend digest: sorted JSON keys, UTF-8, Python default separators.
+  function canonical(value) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ': ' + canonical(value[key])).join(', ') + '}';
+    }
+    if (Array.isArray(value)) return '[' + value.map(canonical).join(', ') + ']';
+    return JSON.stringify(value);
+  }
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical(snapshot)));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
 function _workspaceDiscussionAssistantMessage(messages, record) {
   const snapshot = record?.snapshot || {};
   const requestId = String(record?.request_id || '');
-  const taskId = String(snapshot.task_id || '');
-  const revision = snapshot.revision;
-  const exact = (messages || []).filter((row) => row?.role === 'assistant'
+  const snapshotHash = String(record?.snapshot_hash || '');
+  if (!requestId || !/^[0-9a-f]{64}$/.test(snapshotHash)) return null;
+  const exact = (messages || []).filter(row => row?.role === 'assistant'
+    && !row.ask_jarvis_pending && !row._error && !row._hidden && !row._thinking && !row.tool_only
+    && typeof row.content === 'string' && row.content.trim()
+    && row.voice_timing?.workspace_discussion === true
     && row.voice_timing?.request_id === requestId
-    && row.voice_timing?.workspace_item_id === taskId
-    && row.voice_timing?.workspace_item_revision === revision);
-  if (exact.length === 1) return exact[0];
-  for (let i = 0; i < (messages || []).length; i += 1) {
-    const row = messages[i];
-    if (row?.role !== 'user' || row.workspace_discussion_request_id !== requestId) continue;
-    for (let j = i + 1; j < messages.length; j += 1) {
-      const follow = messages[j];
-      if (follow?.role === 'user') break;
-      if (follow?.role !== 'assistant' || follow.ask_jarvis_pending || follow._error) continue;
-      if (String(follow.content || '').trim()) return follow;
-    }
-  }
-  return null;
+    && row.voice_timing?.workspace_item_id === snapshot.task_id
+    && row.voice_timing?.workspace_item_revision === snapshot.revision
+    && row.voice_timing?.workspace_snapshot_hash === snapshotHash);
+  return exact.length === 1 ? exact[0] : null;
 }
+
 const _NATIVE_GPT_PLAN_PROVENANCE=new Set(['native_gpt_dynamic_tool','native_gpt_json_final']);
 const BIGGY_CHAT_START_TIMEOUT_MS=180000;
 const BIGGY_CHAT_START_API_OPTS={timeoutMs:BIGGY_CHAT_START_TIMEOUT_MS,timeoutToast:false,retries:0};
-function _armChatStartGovernedSyncPoll(activeSid, chatRequestId) {
+function _armChatStartGovernedSyncPoll(activeSid, chatRequestId, options = {}) {
+  // Workspace owns its existing Live Dialog; ordinary chat owns the header lane.
+  if (options.workspaceDiscussion === true) return null;
   if (typeof window.__biggyRevealConversationLaneForOutgoingTurn === 'function') {
     try { window.__biggyRevealConversationLaneForOutgoingTurn(activeSid, chatRequestId); } catch (_) {}
   } else if (typeof window.__biggyBindGovernedQuickAckPoll === 'function') {
@@ -9282,6 +9307,14 @@ function _releaseChatStartGovernedSyncPoll(chatStartSyncPoll, activeSid, chatReq
 function _parseHermesApiErrorBody(err) {
   try { return JSON.parse(err?.body || '{}'); } catch (_) { return {}; }
 }
+function _isAcceptedGovernedReadFailure(refusal,ctx){
+  return !!(refusal && ctx && refusal.accepted_request===true
+    && refusal.native_journal_submission===true && refusal.final_answer===false
+    && refusal.session_id===ctx.sessionId && refusal.request_id===ctx.requestId
+    && refusal.status==='governed_read_failed' && Array.isArray(refusal.source_gaps)
+    && refusal.session && refusal.session.session_id===ctx.sessionId
+    && refusal.session.profile===ctx.profile && Array.isArray(refusal.session.messages));
+}
 function _isPreSubmitGptRoutingRefusal(refusal, ctx) {
   if (!refusal || typeof refusal !== 'object') return false;
   if (ctx && typeof ctx === 'object') {
@@ -9289,6 +9322,7 @@ function _isPreSubmitGptRoutingRefusal(refusal, ctx) {
     if (refusal.request_id && ctx.requestId && refusal.request_id !== ctx.requestId) return false;
   }
   const status = String(refusal.status || '');
+  if (refusal.native_journal_submission === false) return true;
   if (status === 'gpt_native_thread_busy') return true;
   if (status === 'gpt_thread_resume_failed' && refusal.native_journal_submission === false) return true;
   return false;
@@ -9311,15 +9345,53 @@ function _workspaceDiscussionPollDelayMs(elapsedMs, streamLive) {
   if (streamLive) return elapsed < 12000 ? 400 : 800;
   return elapsed < 8000 ? 600 : 1200;
 }
-async function _awaitWorkspaceDiscussionReply(record, startReply) {
+function _workspaceDiscussionPendingResult(record, receipt) {
+  if (receipt?.status !== 'governed_handoff_pending' || receipt.session_id !== record.session_id || receipt.request_id !== record.request_id) return null;
+  return {status:'governed_handoff_pending',pending:true,reply:'',
+    progress:'This read is unresolved. Refresh checks its exact request ID; nothing is resent. A timeout does not prove failure.',
+    backend:receipt.backend||'governed_pa',session_id:record.session_id,request_id:record.request_id,
+    workspace_snapshot:record.snapshot,question:record.question};
+}
+function _workspaceDiscussionTerminalResult(record, receipt) {
+  if(receipt?.status!=='discussion_requires_review' || receipt.read_failure_confirmed!==true
+      || receipt.session_id!==record.session_id || receipt.request_id!==record.request_id) return null;
+  return {status:'discussion_requires_review',read_terminal:true,read_failure_confirmed:true,pending:false,reply:'',
+    message:receipt.read_failure_message||'The read ended without a verified answer.',
+    submission_accepted:receipt.submission_accepted===true,session_id:record.session_id,request_id:record.request_id,
+    workspace_snapshot:record.snapshot,question:record.question};
+}
+function _isOriginalArmorySnapshot(snapshot) { return window.BiggyOriginalArmoryCore?.isSnapshot(snapshot)===true||window.BiggyOriginalRegistryCore?.isSnapshot(snapshot)===true; }
+async function _awaitWorkspaceDiscussionReply(record, startReply, options = {}) {
+  record.snapshot_hash = await _workspaceSnapshotHash(record.snapshot);
+  if ((startReply?.session_id && startReply.session_id!==record.session_id)
+      || (startReply?.request_id && startReply.request_id!==record.request_id)
+      || (startReply?.session && (startReply.session.session_id!==record.session_id || startReply.session.profile!=='biggy')))
+    throw new Error('Workspace response identity does not match the retained request. Nothing was resent.');
+  let exactReceipt;
+  try {exactReceipt=await api('/api/biggy/workspace-discussion/receipt?session_id='+encodeURIComponent(record.session_id)+'&request_id='+encodeURIComponent(record.request_id));} catch (_) { /* No receipt: retain unknown state. */ }
+  const accepted = receipt => receipt?.session_id===record.session_id
+    && receipt?.request_id===record.request_id && receipt?.submission_accepted===true;
+  if (accepted(exactReceipt) && typeof options.onAccepted==='function') options.onAccepted(exactReceipt);
+  const isCatalog=record?.snapshot?.module_context?.module==='tool_armory'||_isOriginalArmorySnapshot(record?.snapshot);
+  if(isCatalog) {
+    const recovered=await _workspaceRetainedCoreFinal(record,exactReceipt);
+    if(recovered) return _workspaceDisposeCompletedCoreCursor(record,recovered);
+    if(exactReceipt?.status==='discussion_completed' || exactReceipt?.status==='discussion_requires_review' || startReply?.reply)
+      throw new Error('No matching verified Tool Armory receipt. Nothing was resent.');
+  }
+  const terminal=_workspaceDiscussionTerminalResult(record,exactReceipt);
+  if(terminal) return terminal;
+  const pending=_workspaceDiscussionPendingResult(record,startReply);
+  if(pending && !accepted(exactReceipt)) return {...pending,submission_accepted:false};
+  if(!pending && startReply?.pending===true) throw new Error('Pending read receipt does not match this request and conversation. Nothing was resent.');
   const sid = record.session_id;
   if (startReply?.biggy_fast_voice_route && startReply?.reply) {
     const delivery=_workspaceDiscussionDeliveryFrom(startReply);
-    return {reply:startReply.reply,...delivery};
+    return {reply:startReply.reply,submission_accepted:exactReceipt?.session_id===record.session_id && exactReceipt?.request_id===record.request_id && exactReceipt?.submission_accepted===true,...delivery};
   }
   if (startReply?.reply && !startReply?.stream_id && !startReply?.error) {
     const delivery=_workspaceDiscussionDeliveryFrom(startReply);
-    return {reply:startReply.reply,...delivery};
+    return {reply:startReply.reply,submission_accepted:exactReceipt?.session_id===record.session_id && exactReceipt?.request_id===record.request_id && exactReceipt?.submission_accepted===true,...delivery};
   }
   if (startReply?.error) throw new Error(startReply.error);
   const streamId = startReply?.stream_id;
@@ -9329,18 +9401,39 @@ async function _awaitWorkspaceDiscussionReply(record, startReply) {
   const deadline = Date.now() + 300000;
   const waitStarted = Date.now();
   while (Date.now() < deadline) {
+    if (pending || isCatalog) {
+      if (S.session?.session_id !== sid) throw new Error('Conversation changed. The pending request is retained; nothing was resent.');
+      // Poll only the existing exact read receipt; never POST or start another turn.
+      try { exactReceipt=await api('/api/biggy/workspace-discussion/receipt?session_id='+encodeURIComponent(sid)+'&request_id='+encodeURIComponent(record.request_id)); } catch (_) { /* Unknown remains retained. */ }
+      if (S.session?.session_id !== sid) throw new Error('Conversation changed. The pending request is retained; nothing was resent.');
+      if(isCatalog) {
+        const catalog=await _workspaceRetainedCoreFinal(record,exactReceipt);
+        if(catalog) return _workspaceDisposeCompletedCoreCursor(record,catalog);
+        if(exactReceipt?.status==='discussion_completed' || exactReceipt?.status==='discussion_requires_review')
+          throw new Error('No matching verified Tool Armory receipt. Nothing was resent.');
+      }
+      const ended=_workspaceDiscussionTerminalResult(record,exactReceipt);
+      if (ended) return ended;
+      const recovered=await _workspaceRetainedCoreFinal(record,exactReceipt);
+      if (S.session?.session_id !== sid) throw new Error('Conversation changed. The pending request is retained; nothing was resent.');
+      if (recovered) return _workspaceDisposeCompletedCoreCursor(record,recovered);
+    }
     const data = await api('/api/session?session_id=' + encodeURIComponent(sid));
     const session = data.session || data;
+    if (session.session_id !== sid || session.profile !== 'biggy') {
+      throw new Error('Workspace reply conversation identity does not match the retained request. Nothing was resent.');
+    }
     const match = _workspaceDiscussionAssistantMessage(session.messages || [], record);
-    if (match) {
+    if (!isCatalog && match) {
       const delivery=_workspaceDiscussionDeliveryFrom(match);
-      return {reply:match.content,...delivery};
+      return {reply:match.content,submission_accepted:true,...delivery};
     }
     const stillLive = streamId && (S.activeStreamId === streamId || session.active_stream_id === streamId);
-    if (!stillLive && !streamId) break;
+    if (!pending && !stillLive && !streamId) break;
     const delayMs = _workspaceDiscussionPollDelayMs(Date.now() - waitStarted, !!stillLive);
     await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
+  if (pending) return {...pending,submission_accepted:true};
   throw new Error('No exact completed reply in Biggy history yet. The pending question is retained and has not been resent.');
 }
 
@@ -9353,12 +9446,22 @@ function _wsDiscussionStore() {
 window.biggyWorkspaceRetainRejectedDiscussion = function(record) {
   return _wsDiscussionStore().retainRejected(localStorage, record);
 };
-window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId) {
+window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId, options = {}) {
   if (!S.session?.session_id && typeof window.__biggyRecoverSavedSession === 'function') await window.__biggyRecoverSavedSession();
-  if (!S.session?.session_id || S.busy || S.activeStreamId) throw new Error('Choose an existing idle Biggy conversation from the sidebar, then return to Workspace. Your question is retained.');
+  if (!S.session?.session_id || S.session.profile!=='biggy' || (S.activeProfile||S.session.profile)!=='biggy' || S.busy || S.activeStreamId) throw new Error('Choose an existing idle Biggy conversation from the sidebar, then return to Workspace. Your question is retained.');
   const sid=S.session.session_id;
+  const isCurrentDiscussion=()=>S.session?.session_id===sid && S.session.profile==='biggy' && (S.activeProfile||S.session.profile)==='biggy'
+    && (typeof _loadingSessionId==='undefined' || !_loadingSessionId || _loadingSessionId===sid);
   const wsStore=_wsDiscussionStore();
+  wsStore.moduleScope(snapshot?.module_context);
   wsStore.migrateLegacyDiscussionStorage(localStorage);
+  for(let i=0;i<localStorage.length;i++) {
+    const key=localStorage.key(i);
+    if(!key?.startsWith('biggy-workspace-unanswered:'+sid+':')) continue;
+    let retained;try{retained=JSON.parse(localStorage.getItem(key));}catch(_){continue;}
+    if(retained?.question===question && JSON.stringify(retained.snapshot)===JSON.stringify(snapshot))
+      throw new Error('This exact question was kept unanswered. It has not been resent. Ask a different question or review its existing request in history.');
+  }
   const priorPending=wsStore.getPending(localStorage,sid);
   if(priorPending) {
     try {
@@ -9366,7 +9469,7 @@ window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId) {
       const recovered=await window.biggyWorkspaceRefreshDiscussion();
       // A retry of the same completed question shows its receipt, never a duplicate POST.
       if(prior.question===question && JSON.stringify(prior.snapshot)===JSON.stringify(snapshot)) {
-        return {...recovered,current_scope:S.session?.session_id===prior.session_id};
+        return {...recovered,current_scope:isCurrentDiscussion()};
       }
     } catch(err) {
       if(wsStore.hasPendingForSession(localStorage,sid)) throw new Error('A prior Workspace question needs reconciliation in Biggy history. It has not been resent.');
@@ -9374,10 +9477,13 @@ window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId) {
     }
     if(wsStore.hasPendingForSession(localStorage,sid)) throw new Error('A prior Workspace question needs reconciliation in Biggy history. It has not been resent.');
   }
+  const priorFailed=wsStore.parseRecord(localStorage.getItem(wsStore.rejectedKey(sid,snapshot?.module_context)));
+  if(priorFailed?.question===question && JSON.stringify(priorFailed.snapshot)===JSON.stringify(snapshot))
+    throw new Error('That exact read failed. Its question is retained and has not been resent. Ask a different question.');
   // Validate before reserving or sending: a saved browser ID is not server truth.
   try {
     const data=await api('/api/session?session_id='+encodeURIComponent(sid)+'&messages=0&resolve_model=0');
-    if (!data?.session || data.session.session_id!==sid) throw new Error('Biggy conversation could not be verified. Your question is retained.');
+    if (!data?.session || data.session.session_id!==sid || data.session.profile!=='biggy') throw new Error('Biggy conversation could not be verified. Your question is retained.');
   } catch(err) {
     if (err?.status===404) {
       if (typeof window.__biggyForgetUnavailableSession==='function') window.__biggyForgetUnavailableSession(sid);
@@ -9385,77 +9491,822 @@ window.biggyWorkspaceDiscuss = async function(question, snapshot, requestId) {
     }
     throw err;
   }
-  if(S.session?.session_id!==sid || S.busy || S.activeStreamId) throw new Error('Biggy conversation changed while checking. Your question is retained; nothing was sent.');
+  if(!isCurrentDiscussion() || S.busy || S.activeStreamId) throw new Error('Biggy conversation changed while checking. Your question is retained; nothing was sent.');
   const frozen=JSON.parse(JSON.stringify(snapshot));
-  const pending={session_id:sid,request_id:requestId,question,snapshot:frozen};
+  const snapshotHash=await _workspaceSnapshotHash(frozen);
+  if(!isCurrentDiscussion() || S.busy || S.activeStreamId) throw new Error('Biggy conversation changed while preparing. Nothing was sent.');
+  const pending={session_id:sid,request_id:requestId,question,snapshot:frozen,snapshot_hash:snapshotHash};
   // Reserve before the only POST. Reload never resends this record.
   wsStore.setPending(localStorage,sid,pending);
   if(typeof setBusy==='function') setBusy(true); else S.busy=true;
   let chatStartSyncPoll=null;
   try {
-    chatStartSyncPoll=_armChatStartGovernedSyncPoll(sid,requestId);
+    chatStartSyncPoll=_armChatStartGovernedSyncPoll(sid,requestId,{workspaceDiscussion:true});
     const startReply=await api('/api/chat/start',{method:'POST',...BIGGY_CHAT_START_API_OPTS,body:JSON.stringify({session_id:sid,message:question,request_id:requestId,workspace_discussion:frozen})});
     _releaseChatStartGovernedSyncPoll(chatStartSyncPoll,sid,requestId);
     chatStartSyncPoll=null;
-    const delivered=await _awaitWorkspaceDiscussionReply(pending,startReply);
-    if(S.session?.session_id===sid && startReply.session){
+    const delivered=await _awaitWorkspaceDiscussionReply(pending,startReply,{...options,onAccepted:receipt=>{
+      if(isCurrentDiscussion() && typeof options.onAccepted==='function') options.onAccepted(receipt);
+    }});
+    if(delivered?.read_terminal===true) {window.biggyWorkspaceRetainRejectedDiscussion(pending);return {...delivered,current_scope:isCurrentDiscussion()};}
+    if(delivered?.pending===true) return {...delivered,current_scope:isCurrentDiscussion()};
+    if(delivered?.read_only_recovery===true) return {...delivered,current_scope:isCurrentDiscussion()};
+    if(isCurrentDiscussion() && startReply.session){
       S.session={...S.session,...startReply.session}; S.messages=startReply.session.messages||S.messages;
       if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true});
-    } else if(S.session?.session_id===sid) {
+    } else if(isCurrentDiscussion()) {
       try {
         const refreshed=await api('/api/session?session_id='+encodeURIComponent(sid));
         const session=refreshed.session||refreshed;
-        if(session?.messages) { S.messages=session.messages; if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true}); }
+        if(isCurrentDiscussion() && session?.session_id===sid && session.profile==='biggy' && Array.isArray(session.messages)) {
+          S.messages=session.messages; if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true});
+        }
       } catch (_) {}
     }
     wsStore.setLast(localStorage,sid,pending);
-    wsStore.clearPending(localStorage,sid);
-    return {reply:delivered.reply,backend:delivered.backend,timing:delivered.timing,current_scope:S.session?.session_id===sid,session_id:sid,request_id:requestId,workspace_snapshot:frozen,question};
+    wsStore.clearPending(localStorage,sid,requestId);
+    return {...delivered,reply:delivered.reply,submission_accepted:delivered.submission_accepted===true,backend:delivered.backend,timing:delivered.timing,current_scope:isCurrentDiscussion(),session_id:sid,request_id:requestId,workspace_snapshot:frozen,question};
   } catch(err) {
     const refusal=_parseHermesApiErrorBody(err);
+    if(err?.status===409 && (frozen?.module_context?.module==='tool_armory'||_isOriginalArmorySnapshot(frozen))) {
+      const samePending=()=>{
+        const current=wsStore.getPending(localStorage,sid);
+        return current && current.session_id===sid && current.request_id===requestId
+          && current.question===pending.question && current.snapshot_hash===pending.snapshot_hash
+          && JSON.stringify(current.snapshot)===JSON.stringify(pending.snapshot);
+      };
+      if(!isCurrentDiscussion() || !samePending())
+        throw new Error('Conversation or retained request changed. Nothing was released or resent.');
+      let recovered=await _workspaceRetainedCoreFinal(pending,refusal);
+      if(!recovered) {
+        let exactReceipt;
+        try { exactReceipt=await api('/api/biggy/workspace-discussion/receipt?session_id='+encodeURIComponent(sid)+'&request_id='+encodeURIComponent(requestId),{retries:0}); }
+        catch (_) { /* Keep the original pending cursor if exact evidence is unavailable. */ }
+        if(!isCurrentDiscussion() || !samePending())
+          throw new Error('Conversation or retained request changed. Nothing was released or resent.');
+        recovered=await _workspaceRetainedCoreFinal(pending,exactReceipt);
+      }
+      if(!isCurrentDiscussion() || !samePending())
+        throw new Error('Conversation or retained request changed. Nothing was released or resent.');
+      if(!recovered) throw new Error('No matching verified Tool Armory receipt. The request remains retained; nothing was resent.');
+      if(typeof options.onAccepted==='function') options.onAccepted(recovered);
+      return {..._workspaceDisposeCompletedCoreCursor(pending,recovered),current_scope:isCurrentDiscussion()};
+    }
+    if (err?.status===409 && _isAcceptedGovernedReadFailure(refusal,{sessionId:sid,requestId,profile:'biggy'})) {
+      const terminal={status:'discussion_requires_review',read_terminal:true,read_failure_confirmed:true,pending:false,reply:'',
+        message:String(refusal.error||'The accepted read produced no verified answer.'),submission_accepted:true,
+        session_id:sid,request_id:requestId,workspace_snapshot:frozen,question};
+      if (isCurrentDiscussion() && typeof options.onAccepted==='function') options.onAccepted(terminal);
+      window.biggyWorkspaceRetainRejectedDiscussion(pending);
+      return {...terminal,current_scope:isCurrentDiscussion()};
+    }
     if(_chatStartTimedOut(err)){
-      throw new Error('The server did not answer in time. Your Workspace question is retained — check Biggy history before sending again.');
+      try {
+        const recovered=await window.biggyWorkspaceRefreshDiscussion();
+        if(recovered?.reply && recovered.pending!==true) return {...recovered,current_scope:isCurrentDiscussion()};
+      } catch(recoveryError) {
+        if(recoveryError?.workspace_terminal) return {...recoveryError.workspace_terminal,current_scope:isCurrentDiscussion()};
+        if(!wsStore.hasPendingForSession(localStorage,sid)) throw recoveryError;
+      }
+      throw new Error('This request is still unresolved. Refresh checks its exact ID without resending. Your new input is retained.');
     }
     if(err?.status===409 && _isPreSubmitGptRoutingRefusal(refusal,{sessionId:sid,requestId})) {
-      wsStore.clearPending(localStorage,sid);
+      wsStore.clearPending(localStorage,sid,requestId);
       throw new Error(String(refusal.error||err?.message||'GPT primary blocked before submit.'));
     }
-    if(err?.status===409 && refusal?.status==='discussion_requires_review'
-        && refusal.session_id===sid && refusal.request_id===requestId
-        && window.biggyWorkspaceRetainRejectedDiscussion(pending)) {
-      throw new Error('Workspace returned a review refusal, not a conversation reply. Your question is retained; nothing has been resent. You can ask another question.');
+    if(err?.status===409) {
+      // HTTP failure is not a scoped outcome. Ask the exact server receipt before release.
+      try {
+        const recovered=await window.biggyWorkspaceRefreshDiscussion();
+        if(recovered?.reply && recovered.pending!==true) return {...recovered,current_scope:isCurrentDiscussion()};
+      } catch(recoveryError) {
+        if(recoveryError?.workspace_terminal) return {...recoveryError.workspace_terminal,current_scope:isCurrentDiscussion()};
+        if(!wsStore.hasPendingForSession(localStorage,sid)) throw recoveryError;
+      }
     }
     throw new Error((err?.message||'Delivery uncertain')+' Check Biggy history before sending again; no automatic resend.');
   } finally {
     _releaseChatStartGovernedSyncPoll(chatStartSyncPoll,sid,requestId);
-    if(S.session?.session_id===sid && !S.activeStreamId){
+    if(isCurrentDiscussion() && !S.activeStreamId){
       if(typeof setBusy==='function') setBusy(false); else S.busy=false;
     }
   }
 };
-window.biggyWorkspaceRefreshDiscussion = async function() {
+// Authenticated retained Core final is a delivery source, not evidence of a written assistant row.
+function _originalArmoryPrerequisiteMessage(record, receipt) {
+  if(window.BiggyOriginalArmoryCore?.isSnapshot(record?.snapshot)!==true
+    || receipt?.schema!=='biggy.original-armory-prerequisite.v1'
+    || receipt.status!=='original_armory_prerequisite_unavailable'
+    || receipt.request_id!==record.request_id || receipt.session_id!==record.session_id
+    || receipt.submission_accepted!==true || receipt.prerequisite_code!=='ORIGINAL_ARMORY_RUNTIME_REVIEW_MISSING'
+    || receipt.observation_scope!=='current_prerequisite_only' || receipt.source_outcome!=='uncertain'
+    || receipt.original_exception_retained!==false || receipt.replay_allowed!==false
+    || receipt.final_answer_recorded!==false) return null;
+  return 'Original Armory runtime review is currently missing. The earlier source outcome remains uncertain; nothing was resent.';
+}
+
+async function _workspaceRetainedCoreFinal(record, receipt) {
+  const prerequisite=_originalArmoryPrerequisiteMessage(record,receipt);
+  if(prerequisite) throw Object.assign(new Error(prerequisite),{original_armory_prerequisite:true});
+  if(window.BiggyOriginalRegistryCore?.isSnapshot(record?.snapshot)) return await window.BiggyOriginalRegistryCore.validateRetainedFinal(record,receipt);
+  if(_isOriginalArmorySnapshot(record?.snapshot)) return await window.BiggyOriginalArmoryCore.validateRetainedFinal(record,receipt);
+  if(record?.snapshot?.module_context?.module==='tool_armory') {
+    const validate=window.BiggyToolArmoryBridge?.validateRetainedCatalogFinal;
+    return typeof validate==='function'?await validate(record,receipt):null;
+  }
+  const snapshot=record?.snapshot;
+  const limits={task_id:100,title:240,notes:4000,provenance:200};
+  const snapshotKeys=['notes','provenance','revision','task_id','title'];
+  const hasTaskSources=snapshot?.task_sources_context!==undefined;
+  if(snapshot?.module_context!==undefined) snapshotKeys.push('module_context');
+  if(hasTaskSources) snapshotKeys.push('task_sources_context');
+  if(!snapshot || Object.keys(snapshot).sort().join(',')!==snapshotKeys.sort().join(',')
+      || Object.entries(limits).some(([key,max])=>typeof snapshot[key]!=='string' || snapshot[key].length>max)
+      || !snapshot.task_id.trim() || !Number.isSafeInteger(snapshot.revision) || snapshot.revision<0) return null;
+  if(snapshot.module_context!==undefined) {
+    const origin=snapshot.module_context;
+    const pairs={argus:{module:'argus',scope_id:'ask_argus',source:'ask_argus',provenance:'owner_gui'},
+      library:{module:'library',scope_id:'library',source:'library_query',provenance:'owner_gui'},
+      workspace:{module:'workspace',scope_id:'task_sources',source:'task_sources',provenance:'owner_gui'}};
+    if(!origin || typeof origin!=='object' || Array.isArray(origin)
+        || Object.keys(origin).sort().join(',')!=='module,provenance,scope_id,source'
+        || !pairs[origin.module] || Object.entries(pairs[origin.module]).some(([key,value])=>origin[key]!==value)
+        || (origin.module==='workspace')!==hasTaskSources
+        || (!hasTaskSources && (snapshot.task_id!=='workspace_general' || snapshot.revision!==0))) return null;
+  }
+  if(hasTaskSources) {
+    // Client observations bind the snapshot; source coverage and grants remain server authority.
+    const context=snapshot.task_sources_context;
+    const keys=(value,fields)=>value && typeof value==='object' && !Array.isArray(value)
+      && Object.keys(value).length===fields.length
+      && fields.every(key=>Object.prototype.hasOwnProperty.call(value,key));
+    const count=value=>Number.isSafeInteger(value) && value>=0;
+    const positive=value=>Number.isSafeInteger(value) && value>0;
+    const nullableCount=value=>value===null || count(value);
+    const date=value=>typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const days=value=>Array.isArray(value) && value.length<=42 && new Set(value).size===value.length
+      && Array.from(value).every(date);
+    const identity=value=>typeof value==='string' && /^[A-Za-z0-9_-]{1,100}$/.test(value);
+    if(!snapshot.module_context || !keys(context,['schema','surface','view','selected','collections'])
+        || context.schema!=='task-sources-context-v1' || context.surface!=='task_sources'
+        || !keys(context.view,['focus_date','view','visible_days']) || !date(context.view.focus_date)
+        || !['day','week','month'].includes(context.view.view) || !days(context.view.visible_days)
+        || !Array.isArray(context.collections) || context.collections.length!==2) return null;
+    const selected=context.selected;
+    if(selected!==null && (!keys(selected,['namespace','record_id','revision'])
+        || !['workspace_task','office_planner'].includes(selected.namespace)
+        || !identity(selected.record_id) || !positive(selected.revision))) return null;
+    if(selected?.namespace==='workspace_task') {
+      if(snapshot.task_id!==selected.record_id || snapshot.revision!==selected.revision) return null;
+    } else if(snapshot.task_id!=='workspace_general' || snapshot.revision!==0) return null;
+    for(const [index,collection] of context.collections.entries()) {
+      const workspace=index===0, namespace=workspace?'workspace_task':'office_planner';
+      if(!keys(collection,['namespace','revision_field','state','client_checked_at_ms','source_time','filter','records',
+          'summary_counts','total_known','included_count','truncated','partial','invalid_identity_count'])
+          || collection.namespace!==namespace || collection.revision_field!==(workspace?'revision':'version')
+          || !['ready','idle','loading','error'].includes(collection.state)
+          || !(collection.client_checked_at_ms===null || positive(collection.client_checked_at_ms))
+          || !(collection.source_time===null || typeof collection.source_time==='string' && Array.from(collection.source_time).length<=100)
+          || !Array.isArray(collection.records) || collection.records.length>(workspace?200:8)
+          || !count(collection.included_count) || collection.included_count!==collection.records.length
+          || !nullableCount(collection.total_known) || collection.total_known!==null && collection.total_known<collection.included_count
+          || !count(collection.invalid_identity_count) || typeof collection.truncated!=='boolean' || typeof collection.partial!=='boolean'
+          || (collection.state!=='ready' || collection.truncated || collection.invalid_identity_count>0) && !collection.partial
+          || !keys(collection.summary_counts,workspace?['open','scheduled','unscheduled']:['active','due','overdue','waiting'])
+          || Object.values(collection.summary_counts).some(value=>!nullableCount(value))) return null;
+      const seen=new Set();
+      for(const row of collection.records) {
+        if(!keys(row,['record_id','revision']) || !identity(row.record_id) || !positive(row.revision) || seen.has(row.record_id)) return null;
+        seen.add(row.record_id);
+      }
+      const filter=collection.filter;
+      if(workspace) {
+        if(!keys(filter,['kind','focus_date','view','visible_days']) || filter.kind!=='workspace_planner_view'
+            || filter.focus_date!==context.view.focus_date || filter.view!==context.view.view) return null;
+      } else if(!keys(filter,['kind','statuses','visible_days','include_overdue','render_limit'])
+          || filter.kind!=='office_task_sources_view' || !Array.isArray(filter.statuses) || filter.statuses.length!==2
+          || filter.statuses[0]!=='open' || filter.statuses[1]!=='waiting' || filter.include_overdue!==true || filter.render_limit!==8) return null;
+      if(!days(filter.visible_days) || JSON.stringify(filter.visible_days)!==JSON.stringify(context.view.visible_days)) return null;
+    }
+    if(new TextEncoder().encode(JSON.stringify(context)).length>32768) return null;
+  }
+  if(receipt?.status!=='discussion_completed' || receipt.request_id!==record.request_id || receipt.session_id!==record.session_id
+      || receipt.submission_accepted!==true || receipt.final_answer_recorded!==true || receipt.replay_allowed!==false
+      || receipt.backend!=='governed_pa' || receipt.delivery_state!=='completed' || receipt.ok!==true
+      || receipt.pending!==false || receipt.terminal!==true || receipt.final_answer!==true || receipt.source_complete!==true
+      || !Array.isArray(receipt.source_gaps) || receipt.source_gaps.length || receipt.error) return null;
+  if(typeof receipt.reply!=='string' || !receipt.reply.trim() || receipt.reply.trim()==='AGENT_TURN'
+      || receipt.spoken_text!==receipt.reply) return null;
+  const scopeDigest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('biggy:'+record.session_id));
+  const scopeHash=Array.from(new Uint8Array(scopeDigest),b=>b.toString(16).padStart(2,'0')).join('');
+  const origin=snapshot.module_context||{module:'workspace',source:'workspace'};
+  const expected={schema:'biggy.module_context.v1',module:origin.module,source:origin.source,request_id:record.request_id,
+    session_id:record.session_id,conversation_scope_hash:scopeHash,
+    record_kind:snapshot.task_id==='workspace_general'?'workspace_general':'captured_task',record_id:snapshot.task_id,
+    record_revision:snapshot.revision,snapshot_hash:await _workspaceSnapshotHash(snapshot),snapshot,
+    context_authority:'admitted_workspace_snapshot_data_only'};
+  if(!receipt.module_context || await _workspaceSnapshotHash(receipt.module_context)!==await _workspaceSnapshotHash(expected)
+      || receipt.module_context_hash!==await _workspaceSnapshotHash(expected)) return null;
+  const final=receipt.core_disposition_receipt, evidence=receipt.evidence;
+  if(!final || final.phase!=='final_disposition' || final.status!=='COMPLETED' || final.permitted!==true
+      || final.final_answer!==true || final.decision_kind!=='source_answer' || final.request_id!==record.request_id
+      || final.session_id!==record.session_id || final.conversation_scope_hash!==scopeHash
+      || final.module_context_hash!==receipt.module_context_hash || final.inference_tier!=='ordinary'
+      || typeof final.core_execution_id!=='string' || !final.core_execution_id.trim()
+      || typeof receipt.operation_id!=='string' || !receipt.operation_id.trim() || final.operation_id!==receipt.operation_id
+      || typeof receipt.correlation_id!=='string' || !receipt.correlation_id.trim() || final.correlation_id!==receipt.correlation_id
+      || final.conversation_reply!==receipt.reply) return null;
+  if(evidence?.namespace==='library_document') {
+    // Retained Library evidence is a strict document DTO, not a task record.
+    // It must agree with the exact saved Core source/child/final chain.
+    const exactKeys=(value,keys)=>value && typeof value==='object' && !Array.isArray(value)
+      && Object.keys(value).sort().join(',')===keys.slice().sort().join(',');
+    const hash=value=>typeof value==='string' && /^[0-9a-f]{64}$/.test(value);
+    const same=(a,b)=>a===b || (Array.isArray(a) && Array.isArray(b) && a.length===b.length && a.every((v,i)=>same(v,b[i])))
+      || (a && b && typeof a==='object' && typeof b==='object' && !Array.isArray(a) && !Array.isArray(b)
+        && Object.keys(a).length===Object.keys(b).length && Object.keys(a).every(k=>Object.hasOwn(b,k) && same(a[k],b[k])));
+    const stamp=value=>typeof value==='string' && value.length<=80
+      && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+    const source=value=>typeof value==='string' && value.length>0 && value.length<=2048
+      && value===value.trim() && !/[\\%?#\x00-\x1f]/.test(value) && !value.startsWith('/')
+      && !value.includes('://') && value.split('/').every(part=>part && part!=='.' && part!=='..')
+      && /\.(?:pdf|docx?)$/i.test(value);
+    const revision=value=>value===null || (typeof value==='string' && value.length>0
+      && value.length<=200 && !/[\x00-\x1f]/.test(value));
+    const canonical=value=>value && typeof value==='object'
+      ? (Array.isArray(value)?'['+value.map(canonical).join(', ')+']'
+        :'{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+': '+canonical(value[k])).join(', ')+'}')
+      :JSON.stringify(value);
+    const textHash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest(
+      'SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
+    const admission=receipt.core_admission_receipt, disposition=receipt.core_source_disposition_receipt;
+    const result=receipt.core_source_result_receipt, child=receipt.interpretation_admission_receipt;
+    const request=disposition?.source_request, selector=request?.document_read;
+    const capList=admission?.source_capabilities;
+    const cap=Array.isArray(capList)?capList.filter(item=>item?.namespace==='library_document'):[];
+    const chain=[admission,disposition,result];
+    if(!chain.every(item=>item && item.request_id===record.request_id && item.session_id===record.session_id
+        && item.conversation_scope_hash===scopeHash && item.module_context_hash===receipt.module_context_hash
+        && item.inference_tier==='ordinary' && item.correlation_id===receipt.correlation_id
+        && item.permitted===true && typeof item.core_execution_id==='string' && item.core_execution_id.trim())
+        || !hash(admission.input_hash) || [disposition,result,final].some(item=>item.input_hash!==admission.input_hash
+          || !same(item.module_context,receipt.module_context)) || !same(admission.module_context,receipt.module_context)
+        || admission.phase!=='admission' || admission.status!=='accepted' || admission.native_rpc_allowed!==true
+        || admission.scope_hash!==scopeHash || admission.operation_id!==receipt.operation_id
+        || admission.operation_id!=='core-admission-'+admission.core_execution_id
+        || disposition.phase!=='disposition' || disposition.status!=='SOURCE_REQUESTED'
+        || disposition.final_answer!==false || disposition.decision_kind!=='governed_read'
+        || result.phase!=='source_result' || result.status!=='EVIDENCE_READY' || result.final_answer!==false
+        || [disposition,result,final].some(item=>item.operation_id!==admission.operation_id
+          || item.admission_execution_id!==admission.core_execution_id
+          || item.producer_kind!=='delegated_native_gpt' || item.named_agent_node_executed!==false)
+        || result.source_disposition_execution_id!==disposition.core_execution_id
+        || final.source_disposition_execution_id!==disposition.core_execution_id
+        || final.source_result_execution_id!==result.core_execution_id
+        || new Set(chain.map(item=>item.core_execution_id).concat(final.core_execution_id)).size!==4
+        || cap.length!==1 || !exactKeys(cap[0],['namespace','profile','session_id','qualified','description','operations','revision_field','provenance_fields','owner_approval_coverage','selected_document'])
+        || cap[0].description!=='Existing root-confined library documents via existing Core retrieval and local same-byte extraction'
+        || !same(cap[0].operations,['search','detail']) || cap[0].revision_field!=='content_sha256'
+        || !same(cap[0].provenance_fields,['source','document_revision','source_observed_at'])
+        || cap[0].owner_approval_coverage!=='not_an_approval_queue' || cap[0].profile!=='biggy' || cap[0].session_id!==record.session_id
+        || cap[0].qualified!==true || admission.source_capabilities_hash!==await _workspaceSnapshotHash(capList)
+        || disposition.source_capabilities_hash!==admission.source_capabilities_hash
+        || result.source_capabilities_hash!==admission.source_capabilities_hash
+        || final.source_capabilities_hash!==admission.source_capabilities_hash
+        || !same(disposition.source_capabilities,capList) || !same(result.source_capabilities,capList)
+        || !same(final.source_capabilities,capList)) return null;
+    if(!exactKeys(request,['request_id','session_id','profile','namespace','operation_id','document_read','query'])
+        || request.request_id!==record.request_id || request.session_id!==record.session_id
+        || request.profile!=='biggy' || request.namespace!=='library_document' || request.operation_id!==receipt.operation_id
+        || typeof request.query!=='string' || !request.query.trim() || request.query!==request.query.trim() || request.query.length>4000
+        || !exactKeys(selector,['operation','source','selection_hash','limit','target_title'])
+        || !['search','detail'].includes(selector.operation) || !Number.isSafeInteger(selector.limit) || selector.limit<1 || selector.limit>5
+        || !(selector.source===null || source(selector.source))
+        || !(selector.target_title===null || (typeof selector.target_title==='string' && selector.target_title.length>0
+          && selector.target_title.length<=256 && selector.target_title===selector.target_title.trim()
+          && !['.','..'].includes(selector.target_title) && !/[\/\\%?#:\x00-\x1f\x7f]/.test(selector.target_title)))
+        || !same(disposition.full_native_plan?.document_read,selector)
+        || disposition.full_native_plan?.read_objective!==request.query) return null;
+    const selected=cap[0].selected_document;
+    if(selector.operation==='detail') {
+      if(!exactKeys(selected,['schema','namespace','profile','session_id','source','document_revision','content_sha256','provenance','selection_hash'])
+          || selected.schema!=='core.document-selection.v1' || selected.namespace!=='library_document'
+          || selected.profile!=='biggy' || selected.session_id!==record.session_id || !source(selected.source)
+          || selected.source!==selector.source || selected.selection_hash!==selector.selection_hash || !hash(selected.selection_hash)
+          || selector.target_title!==null || !revision(selected.document_revision)
+          || !(selected.content_sha256===null || hash(selected.content_sha256))
+          || selected.content_sha256===null && selected.document_revision===null
+          || !exactKeys(selected.provenance,['selection_store','title','url'])
+          || selected.provenance.selection_store!=='session.active_document') return null;
+      const {selection_hash,...withoutHash}=selected;
+      if(selection_hash!==await _workspaceSnapshotHash(withoutHash)) return null;
+    } else if(selector.selection_hash!==null || selector.source!==null && selector.target_title!==null) return null;
+    if(!exactKeys(evidence,['schema','namespace','profile','session_id','request_id','operation_id','source_observed_at','complete','rows','gaps','owner_approval_coverage','source_revision','selection_hash'])
+        || evidence.schema!=='core.document-read.v1' || evidence.profile!=='biggy'
+        || evidence.request_id!==record.request_id || evidence.session_id!==record.session_id || evidence.operation_id!==receipt.operation_id
+        || evidence.complete!==true || !Array.isArray(evidence.gaps) || evidence.gaps.length
+        || evidence.owner_approval_coverage!=='not_an_approval_queue' || evidence.selection_hash!==selector.selection_hash
+        || !stamp(evidence.source_observed_at) || !Array.isArray(evidence.rows) || !evidence.rows.length
+        || evidence.rows.length>selector.limit || !Array.isArray(receipt.citations) || !receipt.citations.length
+        || new TextEncoder().encode(canonical(evidence)).length>2*1024*1024
+        || evidence.source_revision!==await _workspaceSnapshotHash(evidence.rows)) return null;
+    const packetHash=await _workspaceSnapshotHash(evidence);
+    if(!hash(packetHash) || receipt.source_packet_hash!==packetHash || result.source_packet_hash!==packetHash
+        || final.source_packet_hash!==packetHash || !same(receipt.source_packet,evidence)
+        || [result,final].some(item=>item.namespace!=='library_document' || item.profile!=='biggy'
+          || item.source_complete!==true || !Array.isArray(item.source_gaps) || item.source_gaps.length
+          || item.source_revision!==evidence.source_revision || item.source_observed_at!==evidence.source_observed_at
+          || item.source_row_count!==evidence.rows.length)
+        || result.namespace!=='library_document' || result.profile!=='biggy'
+        || result.source_complete!==true || !Array.isArray(result.source_gaps) || result.source_gaps.length
+        || result.source_revision!==evidence.source_revision || result.source_observed_at!==evidence.source_observed_at
+        || result.source_row_count!==evidence.rows.length || final.source_row_count!==evidence.rows.length) return null;
+    // Existing backend source_interpretation_request_id: UUIDv5 URL namespace
+    // over the exact scope/parent/operation/packet identity, not an arbitrary UUID.
+    const namespace=Uint8Array.from('6ba7b8119dad11d180b400c04fd430c8'.match(/../g),hex=>parseInt(hex,16));
+    const name=new TextEncoder().encode('biggy-core-source:'+scopeHash+':'+record.request_id+':'+receipt.operation_id+':'+packetHash);
+    const identityBytes=new Uint8Array(namespace.length+name.length);
+    identityBytes.set(namespace); identityBytes.set(name,namespace.length);
+    const uuidBytes=new Uint8Array(await crypto.subtle.digest('SHA-1',identityBytes)).slice(0,16);
+    uuidBytes[6]=(uuidBytes[6]&15)|80; uuidBytes[8]=(uuidBytes[8]&63)|128;
+    const uuidHex=Array.from(uuidBytes,b=>b.toString(16).padStart(2,'0')).join('');
+    const expectedChildId=uuidHex.slice(0,8)+'-'+uuidHex.slice(8,12)+'-'+uuidHex.slice(12,16)+'-'+uuidHex.slice(16,20)+'-'+uuidHex.slice(20);
+    const parentChainIds=new Set([admission,disposition,result,final].flatMap(item=>[item.core_execution_id,item.operation_id]));
+    if(!child || child.phase!=='admission' || child.status!=='accepted' || child.permitted!==true || child.native_rpc_allowed!==true
+        || typeof child.request_id!=='string' || !child.request_id.trim() || child.request_id===record.request_id
+        || child.request_id!==expectedChildId
+        || typeof child.core_execution_id!=='string' || !child.core_execution_id.trim() || parentChainIds.has(child.core_execution_id)
+        || typeof child.operation_id!=='string' || !child.operation_id.trim() || parentChainIds.has(child.operation_id)
+        || child.operation_id===child.core_execution_id
+        || child.session_id!==record.session_id || child.conversation_scope_hash!==scopeHash || child.scope_hash!==scopeHash
+        || child.module_context!==null || child.module_context_hash!==await _workspaceSnapshotHash(null)
+        || child.inference_tier!=='ordinary' || !hash(child.input_hash)
+        || child.operation_id!=='core-admission-'+child.core_execution_id
+        || final.interpretation_admission_execution_id!==child.core_execution_id
+        || final.interpretation_operation_id!==child.operation_id
+        || final.interpretation_receipt?.request_id!==child.request_id
+        || final.interpretation_receipt?.session_id!==record.session_id
+        || final.interpretation_receipt?.parent_request_id!==record.request_id
+        || final.interpretation_receipt?.conversation_scope_hash!==scopeHash
+        || final.interpretation_receipt?.source_packet_hash!==packetHash
+        || final.interpretation_receipt?.source_result_execution_id!==result.core_execution_id
+        || final.interpretation_receipt?.operation_id!==receipt.operation_id
+        || final.interpretation_receipt?.input_hash!==child.input_hash
+        || final.interpretation_receipt?.inference_tier!=='ordinary'
+        || final.interpretation_receipt?.reasoning_authority!=='native_frontier_gpt'
+        || !['native_receiver','native_turn_id','native_response_id'].every(k=>typeof final.interpretation_receipt?.[k]==='string' && final.interpretation_receipt[k].trim())
+        || !same(receipt.interpretation_receipt,final.interpretation_receipt)) return null;
+    const rowSeen=new Set();
+    for(const row of evidence.rows) {
+      const p=row?.provenance, x=p?.extraction;
+      const name=typeof row?.source==='string'?row.source.split('/').at(-1):'';
+      const stem=name.replace(/\.[^.]+$/,'');
+      const url='/api/extensions/smedley-engineering/sidecar/'+(/\.pdf$/i.test(name)?'doc/':'preview/')
+        + encodeURIComponent(row?.source||'').replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()).replace(/%2F/g,'/');
+      if(!exactKeys(row,['source','id','content_sha256','document_revision','provenance','evidence_text','evidence_text_revision_bound','source_observed_at'])
+          || !source(row.source) || row.id!==row.source || rowSeen.has(row.source) || !hash(row.content_sha256)
+          || !revision(row.document_revision) || row.evidence_text_revision_bound!==true
+          || typeof row.evidence_text!=='string' || !row.evidence_text.trim() || Array.from(row.evidence_text).length>120000
+          || !stamp(row.source_observed_at) || !exactKeys(p,['title','url','selection_store','file_size','file_modified_at','extraction'])
+          || !(p.title===null || typeof p.title==='string' && p.title.length<=512) || p.url!==url
+          || !['session.active_document','core.retrieve_documents','core.library_filename_metadata'].includes(p.selection_store)
+          || !Number.isSafeInteger(p.file_size) || p.file_size<1 || p.file_size>64*1024*1024 || !stamp(p.file_modified_at)
+          || !exactKeys(x,['method','input_content_sha256','evidence_text_sha256','complete']) || x.complete!==true
+          || !['existing_pdf_page_texts_same_bytes','existing_office_preview_same_bytes','existing_textutil_same_bytes','injected_same_bytes_extractor'].includes(x.method)
+          || x.input_content_sha256!==row.content_sha256 || x.evidence_text_sha256!==await textHash(row.evidence_text)) return null;
+      if(selector.operation==='detail' && (evidence.rows.length!==1 || row.source!==selected.source
+          || row.document_revision!==selected.document_revision || p.title!==selected.provenance.title
+          || p.selection_store!=='session.active_document' || p.url!==selected.provenance.url
+          || selected.content_sha256!==null && row.content_sha256!==selected.content_sha256)) return null;
+      if(selector.operation==='search' && selector.source!==null && (evidence.rows.length!==1 || row.source!==selector.source
+          || row.document_revision!==null || p.title!==name || p.selection_store!=='core.library_filename_metadata')) return null;
+      if(selector.target_title!==null && (evidence.rows.length!==1 || ![name,stem].includes(selector.target_title)
+          || p.title!==name || p.selection_store!=='core.library_filename_metadata')) return null;
+      rowSeen.add(row.source);
+    }
+    const citeSeen=new Set();
+    for(const cite of receipt.citations) {
+      if(!exactKeys(cite,['kind','source','id','content_sha256','document_revision','source_observed_at','title','url'])
+          || cite.kind!=='document' || citeSeen.has(cite.source)
+          || !evidence.rows.some(row=>cite.source===row.source && cite.id===row.id && cite.content_sha256===row.content_sha256
+            && cite.document_revision===row.document_revision && cite.source_observed_at===row.source_observed_at
+            && cite.title===row.provenance.title && cite.url===row.provenance.url)) return null;
+      citeSeen.add(cite.source);
+    }
+  } else if(evidence?.namespace==='task_sources') {
+    // Fixed collection of existing record readers; UI observations confer no source authority.
+    const object=value=>value && typeof value==='object' && !Array.isArray(value);
+    const keys=(value,fields)=>object(value) && Object.keys(value).length===fields.length
+      && fields.every(key=>Object.prototype.hasOwnProperty.call(value,key));
+    const hash=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+    const text=value=>typeof value==='string' && value.trim().length>0;
+    const positive=value=>Number.isSafeInteger(value) && value>0;
+    const canonical=value=>value && typeof value==='object'
+      ? (Array.isArray(value)?'['+value.map(canonical).join(', ')+']'
+        :'{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+': '+canonical(value[key])).join(', ')+'}')
+      :JSON.stringify(value);
+    const same=(left,right)=>canonical(left)===canonical(right);
+    const finite=value=>value===null || typeof value==='string' || typeof value==='boolean'
+      || typeof value==='number' && Number.isFinite(value)
+      || Array.isArray(value) && value.every(finite)
+      || object(value) && Object.values(value).every(finite);
+    const bytes=value=>new TextEncoder().encode(value);
+    const textHash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(value))),b=>b.toString(16).padStart(2,'0')).join('');
+    const clock=value=>{
+      if(typeof value!=='string' || value.length>80) return null;
+      const match=value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/);
+      if(!match) return null;
+      const year=Number(match[1]), month=Number(match[2]), day=Number(match[3]);
+      const leap=year%4===0 && (year%100!==0 || year%400===0);
+      const days=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31];
+      if(year<1 || month<1 || month>12 || day<1 || day>days[month-1]
+          || Number(match[4])>23 || Number(match[5])>59 || Number(match[6])>59
+          || match[8]!=='Z' && (Number(match[8].slice(1,3))>23 || Number(match[8].slice(4,6))>59)) return null;
+      const ms=Date.parse(value);
+      return Number.isFinite(ms)?{ms,micro:Number((match[7]||'').padEnd(6,'0').slice(3,6))}:null;
+    };
+    const later=(left,right)=>left.ms>right.ms || left.ms===right.ms && left.micro>right.micro;
+    const envelope=async value=>{
+      if(!keys(value,['source_packet','source_packet_canonical_json','source_rows_canonical_json','source_packet_hash'])
+          || !object(value.source_packet) || !finite(value.source_packet)
+          || typeof value.source_packet_canonical_json!=='string' || typeof value.source_rows_canonical_json!=='string'
+          || bytes(value.source_packet_canonical_json).length>2097152 || bytes(value.source_rows_canonical_json).length>2097152
+          || !hash(value.source_packet_hash) || !hash(value.source_packet.source_revision)
+          || await textHash(value.source_packet_canonical_json)!==value.source_packet_hash
+          || await textHash(value.source_rows_canonical_json)!==value.source_packet.source_revision) return null;
+      let packet,rows;
+      try {packet=JSON.parse(value.source_packet_canonical_json);rows=JSON.parse(value.source_rows_canonical_json);}catch(_){return null;}
+      // Hash original Python bytes; never stringify away 1.0 or Unicode before hashing.
+      if(!finite(packet) || !finite(rows) || !same(packet,value.source_packet) || !same(rows,packet.rows)) return null;
+      return packet;
+    };
+    const admission=receipt.core_admission_receipt, disposition=receipt.core_source_disposition_receipt;
+    const result=receipt.core_source_result_receipt, child=receipt.interpretation_admission_receipt;
+    const chain=[admission,disposition,result,final], caps=admission?.source_capabilities;
+    if(!chain.every(item=>object(item) && item.request_id===record.request_id && item.session_id===record.session_id
+        && item.conversation_scope_hash===scopeHash && item.module_context_hash===receipt.module_context_hash
+        && item.inference_tier==='ordinary' && item.correlation_id===receipt.correlation_id && item.permitted===true
+        && text(item.core_execution_id) && item.producer_kind==='delegated_native_gpt' && item.named_agent_node_executed===false)
+        || !hash(admission.input_hash) || chain.some(item=>item.input_hash!==admission.input_hash)
+        || [admission,disposition].some(item=>!same(item.module_context,receipt.module_context))
+        || [result,final].some(item=>item.module_context!==undefined && !same(item.module_context,receipt.module_context))
+        || admission.phase!=='admission' || admission.status!=='accepted' || admission.native_rpc_allowed!==true
+        || admission.scope_hash!==scopeHash || admission.operation_id!==receipt.operation_id
+        || admission.operation_id!=='core-admission-'+admission.core_execution_id
+        || disposition.phase!=='disposition' || disposition.status!=='SOURCE_REQUESTED'
+        || disposition.final_answer!==false || disposition.decision_kind!=='governed_read'
+        || result.phase!=='source_result' || result.status!=='EVIDENCE_READY' || result.final_answer!==false
+        || [disposition,result,final].some(item=>item.operation_id!==admission.operation_id
+          || item.admission_execution_id!==admission.core_execution_id || item.coreControlReturn!==true)
+        || new Set(chain.map(item=>item.core_execution_id)).size!==4
+        || chain.some(item=>item.core_execution_id===admission.operation_id)
+        || result.source_disposition_execution_id!==disposition.core_execution_id
+        || final.source_disposition_execution_id!==disposition.core_execution_id || final.source_result_execution_id!==result.core_execution_id
+        || !Array.isArray(caps) || caps.some(cap=>!object(cap) || !['office_planner','workspace_task','daily_brief','library_document'].includes(cap.namespace)
+          || cap.qualified!==true || cap.profile!=='biggy' || cap.session_id!==record.session_id)
+        || new Set(caps.map(cap=>cap.namespace)).size!==caps.length
+        || !hash(admission.source_capabilities_hash) || admission.source_capabilities_hash!==await _workspaceSnapshotHash(caps)
+        || [disposition,result,final].some(item=>item.source_capabilities_hash!==admission.source_capabilities_hash || !same(item.source_capabilities,caps))) return null;
+    const names=['office_planner','workspace_task'];
+    for(const namespace of names) {
+      const matches=caps.filter(cap=>cap.namespace===namespace), office=namespace==='office_planner';
+      if(matches.length!==1 || !keys(matches[0],['namespace','profile','session_id','qualified','description','operations','revision_field','provenance_fields','owner_approval_coverage'])
+          || !text(matches[0].description) || !same(matches[0].operations,['list','detail'])
+          || matches[0].revision_field!==(office?'version':'revision')
+          || !same(matches[0].provenance_fields,office?['source','created','updated']:['provenance','source_key','created_at','updated_at'])
+          || matches[0].owner_approval_coverage!=='not_an_approval_queue') return null;
+    }
+    const request=disposition.source_request, plan=disposition.full_native_plan, native=disposition.native_output;
+    if(!keys(request,['request_id','session_id','profile','namespace','operation_id','source_capabilities_hash','sources'])
+        || request.request_id!==record.request_id || request.session_id!==record.session_id || request.profile!=='biggy'
+        || request.namespace!=='task_sources' || request.operation_id!==receipt.operation_id
+        || request.source_capabilities_hash!==admission.source_capabilities_hash || !Array.isArray(request.sources) || request.sources.length!==2
+        || !object(plan) || !same(plan.allowed_read_tools,['records_read']) || plan.document_read!=null
+        || !keys(plan.record_read,['sources']) || !Array.isArray(plan.record_read.sources) || plan.record_read.sources.length!==2
+        || !keys(native,['decision_kind','gpt_planning','module_context','native_output_receipt']) || native.decision_kind!=='governed_read'
+        || !same(native.gpt_planning,plan) || !same(native.module_context,receipt.module_context)) return null;
+    const nativeKeys=['conversation_scope_hash','inference_tier','input_hash','native_receiver','native_response_id','native_turn_id','reasoning_authority','request_id','session_id'];
+    const planning=native.native_output_receipt;
+    if(!keys(planning,nativeKeys) || !object(receipt.native_planning_receipt)
+        || nativeKeys.some(key=>receipt.native_planning_receipt[key]!==planning[key])
+        || planning.request_id!==record.request_id || planning.session_id!==record.session_id
+        || planning.conversation_scope_hash!==scopeHash || planning.input_hash!==admission.input_hash
+        || planning.inference_tier!=='ordinary' || planning.reasoning_authority!=='native_frontier_gpt'
+        || !['native_receiver','native_turn_id','native_response_id'].every(key=>text(planning[key]))) return null;
+    const selectorKeys=['namespace','record_id','expected_revision','limit','status'];
+    for(let index=0;index<2;index++) {
+      const selected=request.sources[index], raw=plan.record_read.sources[index];
+      if(!keys(selected,selectorKeys) || selected.namespace!==names[index]
+          || !object(raw) || !Object.prototype.hasOwnProperty.call(raw,'namespace') || Object.keys(raw).some(key=>!selectorKeys.includes(key))
+          || !same(selected,{namespace:raw.namespace,record_id:raw.record_id??null,expected_revision:raw.expected_revision??null,limit:raw.limit??50,status:raw.status??null})
+          || (selected.record_id===null ? selected.expected_revision!==null
+            : typeof selected.record_id!=='string' || !/^[-A-Za-z0-9_]{1,128}$/.test(selected.record_id) || !positive(selected.expected_revision))
+          || !Number.isSafeInteger(selected.limit) || selected.limit<1 || selected.limit>100
+          || !(selected.status===null || text(selected.status) && selected.status.length<=40 && !/[\x00-\x1f]/.test(selected.status))) return null;
+      const captured=snapshot.task_sources_context?.selected;
+      if(captured && selected.namespace===captured.namespace && selected.record_id===captured.record_id && selected.expected_revision!==captured.revision) return null;
+      if(origin.source==='workspace' && selected.namespace==='workspace_task' && selected.record_id===snapshot.task_id && selected.expected_revision!==snapshot.revision) return null;
+    }
+    const packetHash=receipt.source_packet_hash;
+    const packet=await envelope({source_packet:result.source_packet,source_packet_canonical_json:result.source_packet_canonical_json,
+      source_rows_canonical_json:result.source_rows_canonical_json,source_packet_hash:result.source_packet_hash});
+    if(!packet || !hash(packetHash) || packetHash!==result.source_packet_hash
+        || !same(packet,evidence) || !same(packet,receipt.source_packet)
+        || !keys(packet,['schema','namespace','profile','session_id','request_id','operation_id','source_capabilities_hash','source_observed_at','complete','rows','gaps','owner_approval_coverage','source_revision'])
+        || packet.schema!=='core.task-sources-read.v1' || packet.namespace!=='task_sources' || packet.profile!=='biggy'
+        || packet.session_id!==record.session_id || packet.request_id!==record.request_id || packet.operation_id!==receipt.operation_id
+        || packet.source_capabilities_hash!==admission.source_capabilities_hash || packet.complete!==true
+        || !Array.isArray(packet.rows) || packet.rows.length!==2 || !same(packet.gaps,[])
+        || packet.owner_approval_coverage!=='not_an_approval_queue' || receipt.owner_approval_coverage!=='not_an_approval_queue'
+        || final.answer_scope!=='canonical_task_sources_only') return null;
+    const observed=clock(packet.source_observed_at);
+    if(!observed || [result,final].some(item=>item.namespace!==packet.namespace || item.profile!==packet.profile
+        || item.source_packet_hash!==packetHash || item.source_revision!==packet.source_revision
+        || item.source_observed_at!==packet.source_observed_at || item.source_complete!==true || !same(item.source_gaps,[])
+        || item.source_row_count!==2 || item.owner_approval_coverage!=='not_an_approval_queue')) return null;
+    const expectedCitations=new Map();
+    for(let index=0;index<2;index++) {
+      const entry=packet.rows[index], selected=request.sources[index];
+      const expectedRequest={request_id:record.request_id,session_id:record.session_id,profile:'biggy',namespace:selected.namespace,
+        operation_id:receipt.operation_id,record_id:selected.record_id,expected_revision:selected.expected_revision,limit:selected.limit,status:selected.status};
+      if(!keys(entry,['namespace','source_request','source_evidence','failure']) || entry.namespace!==selected.namespace
+          || !same(entry.source_request,expectedRequest) || entry.failure!==null) return null;
+      const member=await envelope(entry.source_evidence);
+      if(!member || !keys(member,['schema','namespace','profile','session_id','request_id','operation_id','source_observed_at','complete','rows','gaps','owner_approval_coverage','source_revision'])
+          || member.schema!=='core.canonical-record-read.v1' || member.namespace!==selected.namespace || member.profile!=='biggy'
+          || member.session_id!==record.session_id || member.request_id!==record.request_id || member.operation_id!==receipt.operation_id
+          || member.complete!==true || !same(member.gaps,[]) || member.owner_approval_coverage!=='not_an_approval_queue'
+          || !Array.isArray(member.rows) || member.rows.length>selected.limit || selected.record_id!==null && member.rows.length>1) return null;
+      const childObserved=clock(member.source_observed_at);
+      if(!childObserved || later(childObserved,observed)) return null;
+      const office=selected.namespace==='office_planner', revision=office?'version':'revision';
+      const rowFields=office?['id','title','status','priority','notes','source','waiting_on','project','review_project_id','due','timezone','created','updated','version','source_id','record_revision','owner_approval_state']
+        :['id','project_id','title','status','priority','notes','revision','created_at','updated_at','provenance','source_key','source_id','record_revision','owner_approval_state'];
+      const ids=new Set();
+      for(const row of member.rows) {
+        if(!keys(row,rowFields) || typeof row.id!=='string' || !/^[-A-Za-z0-9_]{1,128}$/.test(row.id) || ids.has(row.id)
+            || typeof row.title!=='string' || typeof row.status!=='string' || !positive(row.record_revision) || row[revision]!==row.record_revision
+            || row.source_id!==selected.namespace+':biggy:'+row.id || row.owner_approval_state!=='unqualified'
+            || bytes(JSON.stringify(row)).length>32768
+            || selected.record_id!==null && (row.id!==selected.record_id || row.record_revision!==selected.expected_revision)
+            || selected.status!==null && row.status!==selected.status) return null;
+        ids.add(row.id);
+        expectedCitations.set(row.source_id,{kind:'record',source_id:row.source_id,namespace:selected.namespace,profile:'biggy',
+          record_id:row.id,record_revision:row.record_revision,source_observed_at:member.source_observed_at});
+      }
+    }
+    const urlNamespace=Uint8Array.from('6ba7b8119dad11d180b400c04fd430c8'.match(/../g),v=>parseInt(v,16));
+    const name=bytes('biggy-core-source:'+scopeHash+':'+record.request_id+':'+receipt.operation_id+':'+packetHash);
+    const uuidInput=new Uint8Array(urlNamespace.length+name.length);uuidInput.set(urlNamespace);uuidInput.set(name,urlNamespace.length);
+    const uuidBytes=new Uint8Array(await crypto.subtle.digest('SHA-1',uuidInput)).slice(0,16);
+    uuidBytes[6]=(uuidBytes[6]&15)|80;uuidBytes[8]=(uuidBytes[8]&63)|128;
+    const hex=Array.from(uuidBytes,b=>b.toString(16).padStart(2,'0')).join('');
+    const childId=hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);
+    const parentIds=new Set(chain.flatMap(item=>[item.core_execution_id,item.operation_id]));
+    const interpretation=receipt.interpretation_receipt;
+    if(!object(child) || child.phase!=='admission' || child.status!=='accepted' || child.permitted!==true || child.native_rpc_allowed!==true
+        || child.request_id!==childId || child.request_id===record.request_id || !text(child.core_execution_id) || parentIds.has(child.core_execution_id)
+        || !text(child.operation_id) || parentIds.has(child.operation_id) || child.operation_id!=='core-admission-'+child.core_execution_id
+        || child.session_id!==record.session_id || child.conversation_scope_hash!==scopeHash || child.scope_hash!==scopeHash
+        || child.module_context!==null || child.module_context_hash!==await _workspaceSnapshotHash(null) || child.inference_tier!=='ordinary'
+        || child.producer_kind!=='delegated_native_gpt' || child.named_agent_node_executed!==false || !hash(child.input_hash)
+        || final.interpretation_admission_execution_id!==child.core_execution_id || final.interpretation_operation_id!==child.operation_id
+        || !keys(interpretation,['parent_request_id','operation_id','source_packet_hash','source_result_execution_id','request_id','session_id','conversation_scope_hash','input_hash','native_receiver','native_turn_id','native_response_id','inference_tier','reasoning_authority'])
+        || !same(interpretation,final.interpretation_receipt) || interpretation.request_id!==childId || interpretation.parent_request_id!==record.request_id
+        || interpretation.session_id!==record.session_id || interpretation.conversation_scope_hash!==scopeHash
+        || interpretation.operation_id!==receipt.operation_id || interpretation.source_packet_hash!==packetHash
+        || interpretation.source_result_execution_id!==result.core_execution_id || interpretation.input_hash!==child.input_hash
+        || interpretation.inference_tier!=='ordinary' || interpretation.reasoning_authority!=='native_frontier_gpt'
+        || !['native_receiver','native_turn_id','native_response_id'].every(key=>text(interpretation[key]))) return null;
+    if(!Array.isArray(receipt.citations) || receipt.citations.length!==expectedCitations.size) return null;
+    const cited=new Set();
+    for(const cite of receipt.citations) {
+      if(!keys(cite,['kind','source_id','namespace','profile','record_id','record_revision','source_observed_at'])
+          || cited.has(cite.source_id) || !same(cite,expectedCitations.get(cite.source_id))) return null;
+      cited.add(cite.source_id);
+    }
+  } else {
+  if(!evidence || evidence.schema!=='core.canonical-record-read.v1' || evidence.request_id!==record.request_id
+      || evidence.session_id!==record.session_id || evidence.operation_id!==receipt.operation_id || evidence.profile!=='biggy'
+      || !['office_planner','workspace_task'].includes(evidence.namespace) || evidence.complete!==true
+      || !Array.isArray(evidence.gaps) || evidence.gaps.length || !Array.isArray(evidence.rows)
+      || typeof evidence.source_observed_at!=='string' || !evidence.source_observed_at.trim()
+      || !Array.isArray(receipt.citations)) return null;
+  const seen=new Set();
+  for(const cite of receipt.citations) {
+    if(!cite || cite.kind!=='record' || cite.namespace!==evidence.namespace || cite.profile!==evidence.profile
+        || typeof cite.source_id!=='string' || !cite.source_id || seen.has(cite.source_id)
+        || typeof cite.record_id!=='string' || !cite.record_id || !Number.isSafeInteger(cite.record_revision) || cite.record_revision<0
+        || cite.source_observed_at!==evidence.source_observed_at
+        || !evidence.rows.some(row=>row.source_id===cite.source_id && row.id===cite.record_id && row.record_revision===cite.record_revision)) return null;
+    seen.add(cite.source_id);
+  }
+  if(evidence.rows.length && !receipt.citations.length) return null;
+  }
+  return {...JSON.parse(JSON.stringify(receipt)), workspace_snapshot:JSON.parse(JSON.stringify(snapshot)),question:record.question,
+    history_recorded:false,history_acknowledgement_performed:false,history_verification:'not_confirmed_by_matching_assistant_row',
+    read_only_recovery:true,recovered_from:'retained_core_final'};
+}
+
+function _workspaceDisposeCompletedCoreCursor(record, recovered) {
+  if(record?.snapshot?.module_context?.module==='tool_armory' && (S.session?.profile!=='biggy'
+      || (S.activeProfile||S.session?.profile)!=='biggy'
+      || (typeof _loadingSessionId!=='undefined' && _loadingSessionId && _loadingSessionId!==record.session_id)))
+    throw new Error('Conversation changed. Nothing was released.');
+  const store=_wsDiscussionStore(), sid=record.session_id;
+  if(S.session?.session_id!==sid) throw new Error('Conversation changed. Nothing was released.');
+  const sameRecord=current=>current && current.session_id===sid && current.request_id===record.request_id
+    && current.question===record.question && current.snapshot
+    && Object.keys(current.snapshot).sort().join(',')===Object.keys(record.snapshot).sort().join(',')
+    && Object.keys(record.snapshot).every(key=>JSON.stringify(current.snapshot[key])===JSON.stringify(record.snapshot[key]));
+  const pending=store.getPending(localStorage,sid);
+  if(pending?.request_id===record.request_id && !sameRecord(pending)) throw new Error('Retained request changed. Nothing was released.');
+  const completion={request_id:record.request_id,session_id:sid,status:(record.snapshot?.module_context?.module==='tool_armory'||_isOriginalArmorySnapshot(record.snapshot))?recovered.status:'discussion_completed',
+    operation_id:recovered.operation_id,correlation_id:recovered.correlation_id,
+    core_execution_id:recovered.core_disposition_receipt.core_execution_id,
+    module_context_hash:recovered.module_context_hash,history_acknowledgement_performed:false};
+  store.setLast(localStorage,sid,{...record,completed_core_receipt:completion});
+  const saved=store.getLast(localStorage,sid,record.snapshot.module_context);
+  if(!sameRecord(saved) || JSON.stringify(saved.completed_core_receipt)!==JSON.stringify(completion)) throw new Error('Could not retain completed request. Nothing was released.');
+  if(S.session?.session_id!==sid) throw new Error('Conversation changed. Nothing was released.');
+  const current=store.getPending(localStorage,sid);
+  if(current?.request_id===record.request_id && !sameRecord(current)) throw new Error('Retained request changed. Nothing was released.');
+  const released=sameRecord(current) && store.clearPending(localStorage,sid,record.request_id);
+  return {...recovered,browser_cursor_released:released===true}; // Browser disposition only; no history acknowledgement or seen claim.
+}
+
+window.biggyWorkspaceRefreshDiscussion = async function(moduleContext) {
   const sid=S.session?.session_id;
+  const isCurrentDiscussion=()=>S.session?.session_id===sid && S.session.profile==='biggy' && (S.activeProfile||S.session.profile)==='biggy'
+    && (typeof _loadingSessionId==='undefined' || !_loadingSessionId || _loadingSessionId===sid);
   const wsStore=_wsDiscussionStore();
   wsStore.migrateLegacyDiscussionStorage(localStorage);
   if(!sid) return {status:'no_record',reply:'No retained Biggy Workspace discussion in this browser.',backend:''};
-  const record=wsStore.getRefreshRecord(localStorage,sid);
+  if(!isCurrentDiscussion()) throw new Error('Biggy conversation changed. Nothing was released.');
+  const retained=wsStore.getRefreshRecord(localStorage,sid,moduleContext);
+  const record=retained && JSON.parse(JSON.stringify(retained));
   if(!record) return {status:'no_record',reply:'No retained Biggy Workspace discussion for this Biggy conversation.',backend:''};
+  record.snapshot_hash = await _workspaceSnapshotHash(record.snapshot);
   const data=await api('/api/session?session_id='+encodeURIComponent(record.session_id));
   const session=data.session||data;
+  if(!isCurrentDiscussion() || session.session_id!==record.session_id || session.profile!=='biggy') throw new Error('Conversation changed. Nothing was sent or retargeted.');
   const match=_workspaceDiscussionAssistantMessage(session.messages||[],record);
-  if(!match) {
+  const isCatalog=record.snapshot?.module_context?.module==='tool_armory'||_isOriginalArmorySnapshot(record.snapshot);
+  if(isCatalog || !match || String(match.content).trim()==='AGENT_TURN') {
     const receipt=await api('/api/biggy/workspace-discussion/receipt?session_id='+encodeURIComponent(record.session_id)+'&request_id='+encodeURIComponent(record.request_id));
-    if(receipt?.status==='governed_handoff_pending') {
-      throw new Error('Biggy GPT handed this question to governed read tools. Wait for the reply in Biggy history or use Refresh; nothing was resent.');
-    }
-    if(receipt?.status==='discussion_requires_review' && receipt.session_id===record.session_id
-        && receipt.request_id===record.request_id && window.biggyWorkspaceRetainRejectedDiscussion(record)) {
-      throw new Error('Your question “'+record.question+'” reached GPT, but Workspace rejected its internal handoff. The question is retained; it has not been resent. You can ask another question.');
+    const recovered=await _workspaceRetainedCoreFinal(record,receipt);
+    if(!isCurrentDiscussion()) throw new Error('Conversation changed. Nothing was sent or retargeted.');
+    if(recovered) return _workspaceDisposeCompletedCoreCursor(record,recovered);
+    const pendingResult=_workspaceDiscussionPendingResult(record,receipt);
+    if(pendingResult) return pendingResult;
+    if(isCatalog) throw new Error('No matching verified Tool Armory receipt. Nothing was resent.');
+    if(receipt?.status==='discussion_requires_review' && receipt.read_failure_confirmed===true && receipt.session_id===record.session_id
+        && receipt.request_id===record.request_id) {
+      const error=new Error((receipt.read_failure_message || 'The previous read failed or its handoff was refused.')+' Its question and outcome are retained; nothing was resent.');
+      const current=wsStore.getPending(localStorage,sid);
+      if(!current || current.session_id!==record.session_id || current.request_id!==record.request_id
+          || current.question!==record.question || JSON.stringify(current.snapshot)!==JSON.stringify(record.snapshot))
+        throw new Error('Retained request changed. Nothing was released.');
+      if(!window.biggyWorkspaceRetainRejectedDiscussion(record))
+        throw new Error('Could not preserve the failed request. Nothing was released.');
+      error.workspace_terminal=_workspaceDiscussionTerminalResult(record,receipt);throw error;
     }
     throw new Error('No exact completed reply in Biggy history yet. The pending question is retained and has not been resent.');
   }
   const delivery=_workspaceDiscussionDeliveryFrom(match);
   const result={reply:match.content,...delivery,session_id:record.session_id,request_id:record.request_id,workspace_snapshot:record.snapshot,question:record.question};
-  wsStore.setLast(localStorage,record.session_id,record);wsStore.clearPending(localStorage,record.session_id);
+  wsStore.setLast(localStorage,record.session_id,record);wsStore.clearPending(localStorage,record.session_id,record.request_id);
   return result;
+};
+
+// One read-only reconciliation on each Workspace open; input and history remain untouched.
+let _workspaceOpenReconcile = null;
+window.biggyWorkspaceReconcileOnOpen = function() {
+  const sid=S.session?.session_id;
+  if(!sid || !_wsDiscussionStore().hasPendingForSession(localStorage,sid)) return Promise.resolve();
+  if(_workspaceOpenReconcile) return _workspaceOpenReconcile;
+  _workspaceOpenReconcile=window.biggyWorkspaceRefreshDiscussion().catch(()=>{}).finally(()=>{_workspaceOpenReconcile=null;});
+  return _workspaceOpenReconcile;
+};
+
+// Explicit owner parking is separate from server-confirmed failure; never replay that question.
+window.biggyWorkspaceKeepUnansweredDiscussion = async function(expectation) {
+  const sid=S.session?.session_id, store=_wsDiscussionStore();
+  const isCurrentRecovery=()=>S.session?.session_id===sid && S.session.profile==='biggy' && (S.activeProfile||S.session.profile)==='biggy'
+    && (typeof _loadingSessionId==='undefined' || !_loadingSessionId || _loadingSessionId===sid);
+  let expected=null;
+  if(expectation!==undefined) {
+    if(!expectation || typeof expectation!=='object' || Array.isArray(expectation)
+        || Object.keys(expectation).sort().join(',')!=='request_id,session_id'
+        || typeof expectation.session_id!=='string' || !expectation.session_id.trim()
+        || typeof expectation.request_id!=='string'
+        || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(expectation.request_id))
+      throw new Error('Invalid retained request identity. Nothing was released.');
+    expected={session_id:expectation.session_id,request_id:expectation.request_id};
+    if(expected.session_id!==sid) throw new Error('Conversation changed. Nothing was released.');
+  }
+  const record=sid&&store.getPending(localStorage,sid);
+  if(expected && (!record || record.session_id!==expected.session_id || record.request_id!==expected.request_id))
+    throw new Error('Retained request changed. Nothing was released.');
+  if(!record) return {retained:false};
+  if(!isCurrentRecovery()) throw new Error('Biggy conversation changed. Nothing was released.');
+  // Prefer an exact late answer or confirmed failure before offering unknown-state recovery.
+  try { await window.biggyWorkspaceRefreshDiscussion(); } catch (_) {}
+  if(!isCurrentRecovery()) throw new Error('Biggy conversation changed. Nothing was released.');
+  const afterRefresh=store.getPending(localStorage,sid);
+  if(!afterRefresh) return {retained:false};
+  if(afterRefresh.session_id!==record.session_id || afterRefresh.request_id!==record.request_id)
+    throw new Error('Retained request changed. Nothing was released.');
+  const receipt=await api('/api/biggy/workspace-discussion/receipt?session_id='+encodeURIComponent(sid)+'&request_id='+encodeURIComponent(record.request_id));
+  if(!isCurrentRecovery() || receipt.session_id!==sid || receipt.request_id!==record.request_id
+      || !['unresolved','governed_handoff_pending'].includes(receipt.status)) throw new Error('Request identity changed; nothing was released.');
+  const current=store.getPending(localStorage,sid);
+  if(current?.session_id!==record.session_id || current?.request_id!==record.request_id) throw new Error('Request changed; nothing was released.');
+  const key='biggy-workspace-unanswered:'+sid+':'+record.request_id;
+  const saved=JSON.stringify({...record,status:'unresolved',owner_kept_unanswered:true,replayed:false});
+  localStorage.setItem(key,saved);
+  if(localStorage.getItem(key)!==saved) throw new Error('Could not preserve unanswered request; nothing was released.');
+  store.clearPending(localStorage,sid,record.request_id);
+  return {retained:true,request_id:record.request_id};
+};
+// Explicit read-only review of an existing unanswered request. Never dispatch or retarget it.
+window.biggyWorkspaceReviewUnansweredDiscussion = async function() {
+  const sid=S.session?.session_id, store=_wsDiscussionStore();
+  const isCurrentRecovery=()=>S.session?.session_id===sid && S.session.profile==='biggy' && (S.activeProfile||S.session.profile)==='biggy'
+    && (typeof _loadingSessionId==='undefined' || !_loadingSessionId || _loadingSessionId===sid);
+  const retained=sid&&(store.getPending(localStorage,sid)
+    || store.parseRecord(localStorage.getItem(store.rejectedKey(sid))));
+  const record=retained && JSON.parse(JSON.stringify(retained));
+  if(!record || record.session_id!==sid
+      || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(record.request_id||'')) {
+    return {conversationSessionId:sid,question:'',reply:'',loading:false,pending:false,
+      statusText:'No retained unanswered Biggy request is available in this browser.'};
+  }
+  if(!isCurrentRecovery()) throw new Error('Biggy conversation changed. Nothing was sent.');
+  const data=await api('/api/session?session_id='+encodeURIComponent(sid));
+  const session=data.session||data;
+  if(!isCurrentRecovery() || session.session_id!==sid || session.profile!=='biggy') throw new Error('Conversation changed. Nothing was sent.');
+  record.snapshot_hash = await _workspaceSnapshotHash(record.snapshot);
+  if(!isCurrentRecovery()) throw new Error('Biggy conversation changed. Nothing was sent.');
+  const exact=_workspaceDiscussionAssistantMessage(session.messages||[],record);
+  if(exact && String(exact.content).trim()!=='AGENT_TURN') return {conversationSessionId:sid,requestId:record.request_id,scopeKey:'retained:'+record.request_id,
+    workspace_snapshot:record.snapshot,question:record.question||'',reply:exact.content,loading:false,pending:false,failed:false,
+    statusText:'Exact retained answer found in this conversation. Nothing was resent.',laneText:'Biggy · retained answer'};
+  const receipt=await api('/api/biggy/workspace-discussion/receipt?session_id='+encodeURIComponent(sid)
+    +'&request_id='+encodeURIComponent(record.request_id));
+  if(!isCurrentRecovery() || receipt.session_id!==sid || receipt.request_id!==record.request_id) {
+    throw new Error('Conversation or request changed. Nothing was sent or retargeted.');
+  }
+  const recovered=await _workspaceRetainedCoreFinal(record,receipt);
+  if(!isCurrentRecovery()) throw new Error('Conversation changed. Nothing was sent or retargeted.');
+  if(recovered) return {..._workspaceDisposeCompletedCoreCursor(record,recovered),conversationSessionId:sid,requestId:record.request_id,scopeKey:'retained:'+record.request_id,
+    loading:false,pending:false,failed:false,statusText:'Saved answer recovered. Nothing was resent.',laneText:'Biggy · retained Core answer'};
+  const failed=receipt.status==='discussion_requires_review'&&receipt.read_failure_confirmed===true;
+  return {conversationSessionId:sid,requestId:record.request_id,scopeKey:'retained:'+record.request_id,
+    workspace_snapshot:record.snapshot,question:record.question||'',reply:'',loading:false,
+    pending:!failed,failed,
+    statusText:failed?(receipt.read_failure_message||'The read ended without a verified answer.')
+      +' This retained request was not resent.':'This retained read remains unresolved. Nothing was resent.',
+    laneText:failed?'Biggy · retained read ended without a verified answer':'Biggy · retained unresolved read'};
+};
+
+window.biggyWorkspaceBindRecovery = function(frame) {
+  try {
+    const doc=frame.contentDocument;
+    if(frame.ownerDocument!==document || frame.contentWindow.location.origin!==location.origin
+        || frame.contentWindow.location.pathname!=='/biggy-workspace/') return;
+    const comms=doc?.getElementById('tb-comms');
+    if(comms&&!doc.getElementById('review-unanswered-biggy')) {
+      const review=doc.createElement('button');review.type='button';review.id='review-unanswered-biggy';
+      review.className='secondary';review.textContent='Review unanswered Biggy discussion';
+      const reviewNote=doc.createElement('span');reviewNote.setAttribute('role','status');
+      const show=async()=>{
+        const dialogue=window.__biggyLiveDialogue;
+        if(typeof dialogue?.showWorkspaceDiscussion!=='function') throw new Error('Live Dialog is still loading. Try review again; nothing was sent.');
+        const view=await window.biggyWorkspaceReviewUnansweredDiscussion();
+        dialogue.showWorkspaceDiscussion(view,{reveal:true,refresh:show,
+          renderReply:frame.contentWindow.BiggyWorkspaceDiscussionPanel?.renderMarkdownBlocks,
+          formatTiming:frame.contentWindow.BiggyWorkspaceDiscussionPanel?.formatTimingMeta,
+          restoreFocus:()=>{if(review.isConnected)review.focus();}});
+        document.getElementById('biggyLiveDialog')?.querySelector('.live-dialog-scroll')?.focus();
+      };
+      review.addEventListener('click',async event=>{
+        event.preventDefault();event.stopPropagation();review.disabled=true;
+        try {await show();} catch(error) {reviewNote.textContent=error.message;}
+        finally {review.disabled=false;}
+      });
+      comms.append(review,reviewNote);
+    }
+    const refresh=doc?.getElementById('biggy-gpt-refresh');
+    if(!refresh || doc.getElementById('biggy-keep-unanswered')) return;
+    const button=doc.createElement('button');button.type='button';button.id='biggy-keep-unanswered';
+    button.className='secondary';button.textContent='Keep unanswered; ask a different question';
+    button.title='Preserves this unresolved request without calling it failed or resending it.';
+    const note=doc.createElement('span');note.setAttribute('role','status');
+    button.addEventListener('click',async()=>{button.disabled=true;try{
+      const result=await window.biggyWorkspaceKeepUnansweredDiscussion();
+      note.textContent=result.retained?'Kept unanswered. Your input is unchanged; ask a different question.':'Prior request reconciled. You can ask another question.';
+    }catch(err){note.textContent=err.message;}finally{button.disabled=false;}});
+    refresh.after(button,note);
+  } catch (_) { /* Only the existing same-origin Workspace surface is eligible. */ }
 };

@@ -124,16 +124,22 @@
   // Central surfaces (VISION menu never opens these):
   // - Open Workspace → same-origin /biggy-workspace/ proxy (Hermes GUI session
   //   + server-to-server owner session mint). Never put secrets in the URL.
-  // - View (Visual Planning) → same-origin local visual whiteboard.
+  // - Whiteboard → private Whimsical board launcher, retaining local diagrams.
   const BIGGY_WORKSPACE_URL = '/biggy-workspace/';
   const BIGGY_VISUAL_WHITEBOARD_URL =
-    `/static/office-planner/index.html?workspace=1&v=${encodeURIComponent(BUILD_ID)}`;
+    '/static/planner-whimsical.html?v=4ed409dd9c19eb58';
   const PLANNER_WORKSPACE_BODY_CLASS = 'argus-planner-workspace-active';
+  let biggyWhiteboardSession = null;
+  let biggyPlannerWhiteboardDock = null;
+  const BIGGY_LOCAL_DIAGRAM_URL = '/static/office-planner/index.html?workspace=1&whiteboard=1&v=4cb69f90497b51b1';
   let biggyPlannerWorkspacePanel = null;
   let biggyPlannerWorkspaceFrame = null;
   let biggyPlannerWorkspaceRestore = null;
   let biggyPlannerWorkspaceBound = false;
   let biggyPlannerWorkspaceKind = '';
+  let biggyPlannerBriefFrame = null;
+  let biggyPlannerBriefRestore = null;
+  let biggyPlannerBriefMarker = null;
   // The Tools rail is deliberately a launcher, not a second calculator
   // implementation.  These are the same Smedley assets and sidecar contract
   // used by the Smedley engineering surface.
@@ -271,7 +277,7 @@
       if (!bound) return null;
       notice = {
         transcript: String(transcript || '').trim(),
-        error: String(errorText || 'This voice turn was not accepted.').trim(),
+        error: String(errorText || 'This request did not complete.').trim(),
       };
       return notice;
     }
@@ -336,7 +342,7 @@
       }
       liveTurn.fail(
         status.turn_transcript,
-        status.turn_error || 'This voice turn was not accepted.',
+        status.turn_error || 'This request did not complete.',
       );
       const lane = document.getElementById('biggyArgusConversationLane');
       if (lane) delete lane.dataset.signature;
@@ -1214,13 +1220,14 @@
   }
 
   function makeChiefFleetControl() {
-    const chief = el('button', 'biggy-fleet-machine biggy-fleet-chief is-online');
+    const chief = el('button', 'biggy-fleet-machine biggy-fleet-chief');
     chief.type = 'button';
     chief.id = 'biggyFleetChief';
     chief.dataset.machine = 'CHIEF';
     chief.dataset.fleetChiefStatic = 'true';
     chief.setAttribute('aria-label', 'CHIEF');
     chief.setAttribute('data-testid', 'biggy-fleet-chief');
+    chief.title = 'Chief connection not recently verified';
     chief.innerHTML = '<span class="biggy-fleet-state" aria-hidden="true"></span><span>CHIEF</span>';
     return chief;
   }
@@ -1233,9 +1240,11 @@
       strip.appendChild(chief);
     }
     chief.classList.remove('is-offline', 'is-busy', 'is-error');
-    chief.classList.add('is-online', 'biggy-fleet-chief');
-    chief.removeAttribute('title');
-    chief.setAttribute('aria-label', 'CHIEF');
+    chief.classList.remove('is-online');
+    chief.classList.add('biggy-fleet-chief');
+    chief.title = 'Chief connection not recently verified';
+    chief.setAttribute('aria-label', chief.title);
+    window.biggyApplyChiefConnectionIndicator?.(chief);
     return chief;
   }
 
@@ -1277,17 +1286,226 @@
     panel.style.right = '62px';
   }
 
+  function qualifiedBiggyBriefSource(frame, button) {
+    if (!frame || frame !== biggyPlannerWorkspaceFrame || biggyPlannerWorkspaceKind !== 'workspace') return false;
+    try {
+      return frame.ownerDocument === document && frame.contentWindow.location.origin === location.origin
+        && frame.contentWindow.location.pathname === BIGGY_WORKSPACE_URL
+        && button === frame.contentDocument.getElementById('open-daily-brief')
+        && button.ownerDocument === frame.contentDocument;
+    } catch (_err) { return false; }
+  }
+
+  function closeBiggyPlannerBrief({ fromHistory = false, restoreFocus = true } = {}) {
+    if (!biggyPlannerBriefFrame) return;
+    const restore = biggyPlannerBriefRestore;
+    const marker = biggyPlannerBriefMarker;
+    biggyPlannerBriefFrame.remove();
+    biggyPlannerBriefFrame = null;
+    biggyPlannerBriefRestore = null;
+    biggyPlannerBriefMarker = null;
+    if (restore && biggyPlannerWorkspacePanel) {
+      restore.frame.style.display = restore.display;
+      restore.title.textContent = restore.titleText;
+      restore.close.textContent = restore.closeText;
+      restore.close.setAttribute('aria-label', restore.closeLabel);
+      biggyPlannerWorkspacePanel.setAttribute('aria-label', restore.panelLabel);
+      restore.button.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) { try { restore.button.focus({preventScroll: true}); } catch (_err) {} }
+    }
+    if (!fromHistory && history.state?.biggyPlannerBrief === marker) history.back();
+  }
+
+  function bindBiggyBriefCurrentRefreshScope(preview) {
+    if(typeof S==='undefined' || !S.session || S.session.profile!=='biggy' || S.activeProfile!=='biggy') return;
+    const sid=S.session.session_id;
+    if(typeof sid!=='string' || !sid) return;
+    try {
+      if(preview!==biggyPlannerBriefFrame || preview.ownerDocument!==document
+        || preview.contentWindow.location.origin!==location.origin
+        || preview.contentWindow.location.pathname!=='/api/biggy/pa/daily-brief/view') return;
+    }catch(_err){return;}
+    preview.contentWindow.__biggyBriefCurrentRefreshScope=()=>{
+      try {
+        if(preview!==biggyPlannerBriefFrame || preview.ownerDocument!==document
+          || preview.contentWindow.location.origin!==location.origin
+          || preview.contentWindow.location.pathname!=='/api/biggy/pa/daily-brief/view'
+          || !S.session || S.session.session_id!==sid || S.session.profile!=='biggy'
+          || S.activeProfile!=='biggy' || S.busy || S.activeStreamId) return null;
+        const composer=document.getElementById('msg');
+        if(!composer || composer.disabled || typeof composer.value!=='string' || composer.value.length) return null;
+        return {profile:'biggy',session_id:sid};
+      } catch(_err) { return null; }
+    };
+  }
+
+  window.biggyWorkspaceTaskReviewContext = function biggyWorkspaceTaskReviewContext() {
+    try {
+      const sid = S && S.session && S.session.session_id;
+      if (typeof sid !== 'string' || !sid || S.session.profile !== 'biggy' || S.activeProfile !== 'biggy'
+          || S.busy || S.activeStreamId
+          || (typeof _loadingSessionId !== 'undefined' && _loadingSessionId && _loadingSessionId !== sid)
+          || (S._loadingSessionId && S._loadingSessionId !== sid)) return null;
+      return {profile:'biggy', session_id:sid};
+    } catch (_) { return null; }
+  };
+
+  function bindBiggyBriefPlannerReview(preview) {
+    bindBiggyBriefCurrentRefreshScope(preview);
+    if(typeof S==='undefined' || !S.session || S.session.profile!=='biggy' || S.activeProfile!=='biggy') return;
+    const sid=S.session.session_id;
+    if(typeof sid!=='string' || !sid) return;
+    const qualified=()=>{
+      try{return preview===biggyPlannerBriefFrame && preview.ownerDocument===document
+        && preview.contentWindow.location.origin===location.origin
+        && preview.contentWindow.location.pathname==='/api/biggy/pa/daily-brief/view';}
+      catch(_err){return false;}
+    };
+    if(!qualified()) return;
+    preview.contentWindow.__biggyPrepareBriefPlannerReview=payload=>{
+      const unchanged={prepared:false,message:'The conversation or source changed. Nothing was sent; the saved Brief is unchanged.'};
+      if(!qualified() || !S.session || S.session.session_id!==sid || S.session.profile!=='biggy'
+        || S.activeProfile!=='biggy' || S.busy || S.activeStreamId) return unchanged;
+      const keys=['schema','profile','local_date','run_id','snapshot_revision','evidence_cutoff','planner_observed_at','native_identity_qualified'];
+      const clock=value=>value===null || typeof value==='string' && value.length<=80
+        && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+      if(!payload || typeof payload!=='object' || Array.isArray(payload)
+        || Object.keys(payload).length!==keys.length || keys.some(key=>!Object.hasOwn(payload,key))
+        || payload.schema!=='biggy.brief-planner-handoff.v1' || payload.profile!=='biggy'
+        || !/^\d{4}-\d{2}-\d{2}$/.test(payload.local_date)
+        || payload.run_id!=='daily-brief:'+payload.local_date
+        || !/^[a-f0-9]{64}$/.test(payload.snapshot_revision)
+        || !clock(payload.evidence_cutoff) || !clock(payload.planner_observed_at)
+        || typeof payload.native_identity_qualified!=='boolean') return unchanged;
+      const composer=document.getElementById('msg');
+      if(!composer || typeof composer.value!=='string' || composer.disabled) return unchanged;
+      if(composer.value.length) return {prepared:false,message:'Your existing Biggy draft is retained. Nothing was sent. Finish or clear that draft before preparing this review.'};
+      composer.value='Review the current Office Planner through the existing governed Core path. Return exact record IDs, native revisions and source observation time for open and waiting tasks. '
+        +'Saved Daily Brief '+payload.local_date+' (snapshot '+payload.snapshot_revision+', evidence cutoff '+(payload.evidence_cutoff||'unknown')
+        +', Planner observed '+(payload.planner_observed_at||'unknown')+') is historical context only. '
+        +(payload.native_identity_qualified?'Saved rows include native identity; verify current revisions separately. ':'Saved row native identity/revision is unavailable; do not infer it from titles or legacy IDs. ')
+        +'Do not infer owner approvals or rewrite the saved Brief.';
+      composer.dispatchEvent(new Event('input',{bubbles:true}));
+      closeBiggyPlannerBrief({restoreFocus:false});
+      composer.focus({preventScroll:true});
+      return {prepared:true,message:'Review prepared in Biggy. Nothing was sent; submit only when ready.'};
+    };
+    preview.contentWindow.__biggyReviewBriefSourceTask=payload=>{
+      const unavailable={opened:false,message:'The source review is unavailable for this conversation or saved record. Nothing was changed.'};
+      if(!qualified() || !S.session || S.session.session_id!==sid || S.session.profile!=='biggy'
+        || S.activeProfile!=='biggy' || S.busy || S.activeStreamId
+        || (typeof _loadingSessionId!=='undefined' && _loadingSessionId && _loadingSessionId!==sid)
+        || (S._loadingSessionId && S._loadingSessionId!==sid)) return unavailable;
+      const keys=['schema','profile','namespace','record_id','native_revision','canonical_source_id','local_date','run_id','snapshot_revision','evidence_cutoff','planner_observed_at'];
+      const clock=value=>value===null || typeof value==='string' && value.length<=80
+        && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+      if(!payload || typeof payload!=='object' || Array.isArray(payload)
+        || Object.keys(payload).length!==keys.length || keys.some(key=>!Object.hasOwn(payload,key))
+        || payload.schema!=='biggy.brief-source-task-review.v1' || payload.profile!=='biggy' || payload.namespace!=='office_planner'
+        || typeof payload.record_id!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(payload.record_id)
+        || !Number.isSafeInteger(payload.native_revision) || payload.native_revision<1
+        || payload.canonical_source_id!=='office_planner:biggy:'+payload.record_id
+        || !/^\d{4}-\d{2}-\d{2}$/.test(payload.local_date)
+        || payload.run_id!=='daily-brief:'+payload.local_date
+        || !/^[a-f0-9]{64}$/.test(payload.snapshot_revision)
+        || !clock(payload.evidence_cutoff) || !clock(payload.planner_observed_at)) return unavailable;
+      document.getElementById('biggyBriefSourceTaskReview')?.close();
+      const modal=document.createElement('dialog');modal.id='biggyBriefSourceTaskReview';
+      modal.setAttribute('aria-label','Review Office Planner source task');
+      modal.style.cssText='width:min(900px,94vw);height:88vh;background:#071118;color:#d9e9ed;padding:12px;border:1px solid #305360';
+      const note=document.createElement('p');
+      note.textContent='Office Planner record '+payload.record_id+' · saved version '+payload.native_revision+'. Current identity/version will be checked before editing. This does not approve or apply changes; the saved Brief is preserved.';
+      const close=document.createElement('button');close.type='button';close.textContent='Return to Brief';close.onclick=()=>modal.close();
+      const frame=document.createElement('iframe');frame.title='Office Planner exact source task review';
+      frame.src='/static/office-planner/index.html?'+new URLSearchParams({review_task:payload.record_id,review_version:String(payload.native_revision),review_session:sid});
+      frame.style.cssText='display:block;width:100%;height:calc(100% - 90px);border:0';
+      modal.append(note,close,frame);modal.addEventListener('close',()=>modal.remove(),{once:true});
+      document.body.appendChild(modal);modal.showModal();
+      return {opened:true,message:'Source task review opened. Nothing changes until you explicitly save in Office Planner; no approval or execution was granted.'};
+    };
+  }
+
+  function openBiggyPlannerBrief(frame, button) {
+    if (!qualifiedBiggyBriefSource(frame, button) || biggyPlannerBriefFrame) return false;
+    closeBiggyPlannerWhiteboard({restoreFocus: false});
+    const panel = biggyPlannerWorkspacePanel;
+    const title = panel.querySelector('.biggy-planner-workspace-bar b');
+    const close = panel.querySelector('#biggyPlannerCloseWorkspace');
+    if (!title || !close) return false;
+    biggyPlannerBriefRestore = {frame, button, title, close, display: frame.style.display,
+      titleText: title.textContent, closeText: close.textContent, closeLabel: close.getAttribute('aria-label'),
+      panelLabel: panel.getAttribute('aria-label')};
+    frame.style.display = 'none';
+    title.textContent = 'Daily Brief';
+    close.textContent = 'Close Brief';
+    close.setAttribute('aria-label', 'Close Brief');
+    panel.setAttribute('aria-label', 'Daily Brief');
+    const preview = document.createElement('iframe');
+    preview.id = 'biggyPlannerBriefFrame';
+    preview.title = 'Saved Daily Brief';
+    preview.src = '/api/biggy/pa/daily-brief/view';
+    preview.addEventListener('load', () => {
+      if (preview !== biggyPlannerBriefFrame) return;
+      try {
+        if (preview.contentWindow.location.origin !== location.origin
+            || preview.contentWindow.location.pathname !== '/api/biggy/pa/daily-brief/view') return;
+        bindBiggyBriefPlannerReview(preview);
+        preview.contentDocument.addEventListener('keydown', event => {
+          if (event.key === 'Escape' && !event.defaultPrevented) {
+            event.preventDefault(); closeBiggyPlannerBrief();
+          }
+        });
+      } catch (_err) { /* Parent Close remains available on an auth redirect. */ }
+    });
+    biggyPlannerBriefFrame = preview;
+    biggyPlannerBriefMarker = 'brief-' + Date.now();
+    history.pushState({...history.state, biggyPlannerBrief: biggyPlannerBriefMarker}, '', location.href);
+    panel.appendChild(preview);
+    button.setAttribute('aria-expanded', 'true');
+    positionBiggyPlannerWorkspace();
+    close.focus({preventScroll: true});
+    return true;
+  }
+
+  function bindBiggyParentBrief(frame) {
+    let button;
+    try { button = frame.contentDocument.getElementById('open-daily-brief'); } catch (_err) { return; }
+    if (!qualifiedBiggyBriefSource(frame, button) || button.dataset.biggyParentBriefBound) return;
+    button.dataset.biggyParentBriefBound = 'true';
+    button.addEventListener('click', event => {
+      if (!qualifiedBiggyBriefSource(frame, button)) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      openBiggyPlannerBrief(frame, button);
+    }, true);
+  }
+
   function closeBiggyPlannerWorkspace({ restorePlanner = true, restoreFocus = true } = {}) {
+    if (biggyPlannerBriefFrame) {
+      closeBiggyPlannerBrief({fromHistory: true, restoreFocus});
+      if (restorePlanner && restoreFocus) return;
+    }
+    closeBiggyPlannerWhiteboard({restoreFocus: false});
     const panel = biggyPlannerWorkspacePanel;
     const restore = biggyPlannerWorkspaceRestore;
     const closingKind = biggyPlannerWorkspaceKind;
+    panel?.__biggyArmory?.dispose();
+    panel?.__biggyREA?.dispose();
     document.body.classList.remove(PLANNER_WORKSPACE_BODY_CLASS);
-    if (panel && panel.parentNode) panel.remove();
+    if (panel && panel.parentNode) {
+      if (closingKind === 'whiteboard' && biggyWhiteboardSession?.panel === panel) {
+        panel.style.display = 'none';
+        panel.id = 'biggyRetainedWhiteboard';
+        panel.setAttribute('aria-hidden', 'true');
+        panel.inert = true;
+      } else panel.remove();
+    }
     biggyPlannerWorkspacePanel = null;
     biggyPlannerWorkspaceFrame = null;
     biggyPlannerWorkspaceRestore = null;
     biggyPlannerWorkspaceKind = '';
 
+    const whiteboardBtn = document.getElementById('biggyPlannerOpenWhiteboard');
+    if (whiteboardBtn) whiteboardBtn.setAttribute('aria-expanded', 'false');
     const openBtn = document.getElementById('biggyPlannerOpenWorkspace');
     if (openBtn) openBtn.setAttribute('aria-expanded', 'false');
 
@@ -1304,8 +1522,12 @@
       }
     }
     if (restoreFocus) {
-      const focusTarget = (closingKind === 'whiteboard'
-        ? null
+      const focusTarget = (['rea', 'rea-software'].includes(closingKind)
+        ? panel?.__reaTrigger
+        : closingKind === 'armory'
+        ? panel?.__armoryTrigger
+        : closingKind === 'whiteboard'
+        ? document.getElementById('biggyPlannerOpenWhiteboard')
         : document.getElementById('biggyPlannerOpenWorkspace'))
         || document.getElementById('biggyTravelMapClose');
       try { focusTarget?.focus(); } catch (_err) { /* ignore */ }
@@ -1313,7 +1535,7 @@
   }
 
   function openBiggyCentralSurface(kind) {
-    const mode = kind === 'whiteboard' ? 'whiteboard' : 'workspace';
+    const mode = ['whiteboard', 'armory', 'rea', 'rea-software'].includes(kind) ? kind : 'workspace';
     if (biggyPlannerWorkspacePanel && biggyPlannerWorkspaceKind === mode) {
       closeBiggyPlannerWorkspace({ restorePlanner: true, restoreFocus: true });
       return;
@@ -1332,47 +1554,24 @@
       dlg.__biggySetCollapsed(true);
     }
 
-    const panel = document.createElement('section');
+    if (mode === 'whiteboard' && biggyWhiteboardSession) {
+      const session = biggyWhiteboardSession;
+      session.panel.id = 'biggyPlannerWorkspace';
+      session.panel.style.display = '';
+      session.panel.removeAttribute('aria-hidden');
+      session.panel.inert = false;
+      biggyPlannerWorkspacePanel = session.panel;
+      biggyPlannerWorkspaceFrame = session.local && session.view === 'local' ? session.local : session.landing;
+      biggyPlannerWorkspaceKind = mode;
+      document.body.classList.add(PLANNER_WORKSPACE_BODY_CLASS);
+      document.getElementById('biggyPlannerOpenWhiteboard')?.setAttribute('aria-expanded', 'true');
+      positionBiggyPlannerWorkspace();
+      session.exit.focus();
+      return;
+    }
+
+    const {panel, frame, exit} = createBiggyCentralSurfacePanel(mode);
     panel.id = 'biggyPlannerWorkspace';
-    panel.className = 'biggy-planner-workspace';
-    panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-modal', 'true');
-    panel.setAttribute('data-surface-kind', mode);
-    panel.setAttribute(
-      'aria-label',
-      mode === 'whiteboard' ? 'Visual Planner whiteboard' : 'Biggy Workspace',
-    );
-    panel.setAttribute('data-testid', mode === 'whiteboard'
-      ? 'biggy-visual-whiteboard'
-      : 'biggy-planner-workspace');
-
-    const bar = document.createElement('div');
-    bar.className = 'biggy-planner-workspace-bar';
-    const title = document.createElement('b');
-    title.textContent = mode === 'whiteboard' ? 'Visual Planner' : 'Biggy Workspace';
-    const exit = document.createElement('button');
-    exit.type = 'button';
-    exit.id = 'biggyPlannerCloseWorkspace';
-    exit.className = 'biggy-planner-close-workspace';
-    exit.setAttribute('data-testid', 'biggy-planner-close-workspace');
-    exit.setAttribute('aria-label', mode === 'whiteboard' ? 'Close Visual Planner' : 'Close Workspace');
-    exit.textContent = mode === 'whiteboard' ? 'Close Visual Planner' : 'Close Workspace';
-    exit.addEventListener('click', (event) => {
-      event.preventDefault();
-      closeBiggyPlannerWorkspace();
-    });
-    bar.append(title, exit);
-
-    const frame = document.createElement('iframe');
-    frame.title = mode === 'whiteboard' ? 'Visual Planner whiteboard' : 'Biggy Workspace';
-    frame.setAttribute('data-testid', mode === 'whiteboard'
-      ? 'biggy-visual-whiteboard-frame'
-      : 'biggy-planner-workspace-frame');
-    // Workspace: same-origin authenticated proxy. Whiteboard: office-planner.
-    // Never put credentials or tokens in the URL.
-    frame.src = mode === 'whiteboard' ? BIGGY_VISUAL_WHITEBOARD_URL : BIGGY_WORKSPACE_URL;
-    panel.append(bar, frame);
-    document.body.append(panel);
     document.body.classList.add(PLANNER_WORKSPACE_BODY_CLASS);
     biggyPlannerWorkspacePanel = panel;
     biggyPlannerWorkspaceFrame = frame;
@@ -1380,9 +1579,209 @@
 
     const openBtn = document.getElementById('biggyPlannerOpenWorkspace');
     if (openBtn) openBtn.setAttribute('aria-expanded', mode === 'workspace' ? 'true' : 'false');
+    const whiteboardBtn = document.getElementById('biggyPlannerOpenWhiteboard');
+    if (whiteboardBtn) whiteboardBtn.setAttribute('aria-expanded', mode === 'whiteboard' ? 'true' : 'false');
     positionBiggyPlannerWorkspace();
     try { exit.focus(); } catch (_err) { /* ignore */ }
     installBiggyPlannerWorkspaceLifecycle();
+  }
+
+  // The Workspace iframe never moves or navigates when Whiteboard opens.
+  // Keep both documents alive, including selected task and manual review drafts.
+  function qualifiedBiggyWhiteboardSource(frame, button) {
+    if (!frame || frame !== biggyPlannerWorkspaceFrame || biggyPlannerWorkspaceKind !== 'workspace') return false;
+    try {
+      return frame.ownerDocument === document && frame.contentWindow.location.origin === location.origin
+        && frame.contentWindow.location.pathname === BIGGY_WORKSPACE_URL
+        && button === frame.contentDocument.getElementById('open-planner-whiteboard')
+        && button.ownerDocument === frame.contentDocument;
+    } catch (_err) { return false; }
+  }
+
+  function positionBiggyPlannerWhiteboard() {
+    const dock = biggyPlannerWhiteboardDock;
+    if (!dock) return;
+    const rect = dock.panel.getBoundingClientRect();
+    const bar = dock.panel.querySelector('.biggy-planner-workspace-bar');
+    const top = Math.max(rect.top, bar?.getBoundingClientRect().bottom || rect.top);
+    const height = Math.max(0, rect.bottom - top);
+    const wide = rect.width >= 1000;
+    dock.frame.style.width = wide ? '45%' : '100%';
+    dock.frame.style.flex = wide ? dock.flex : `0 0 ${Math.round(height * 0.4)}px`;
+    const board = biggyWhiteboardSession.panel;
+    board.style.top = `${Math.round(wide ? top : top + height * 0.4)}px`;
+    board.style.bottom = `${Math.max(0, Math.round(window.innerHeight - rect.bottom))}px`;
+    board.style.left = `${Math.round(wide ? rect.left + rect.width * 0.45 : rect.left)}px`;
+    board.style.right = `${Math.max(0, Math.round(window.innerWidth - rect.right))}px`;
+  }
+
+  function closeBiggyPlannerWhiteboard({restoreFocus = true} = {}) {
+    const dock = biggyPlannerWhiteboardDock;
+    if (!dock) return;
+    biggyPlannerWhiteboardDock = null;
+    const session = biggyWhiteboardSession;
+    session.panel.style.display = 'none';
+    session.panel.id = 'biggyRetainedWhiteboard';
+    session.panel.setAttribute('aria-hidden', 'true');
+    session.panel.setAttribute('role', 'dialog');
+    session.panel.setAttribute('aria-modal', 'true');
+    session.panel.inert = true;
+    dock.frame.style.width = dock.width;
+    dock.frame.style.flex = dock.flex;
+    dock.button.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && dock.button.isConnected) {
+      try { dock.button.focus({preventScroll: true}); } catch (_err) { /* detached host */ }
+    }
+  }
+
+  function openBiggyPlannerWhiteboard(frame, button) {
+    if (!qualifiedBiggyWhiteboardSource(frame, button) || biggyPlannerBriefFrame) return false;
+    if (biggyPlannerWhiteboardDock) { closeBiggyPlannerWhiteboard(); return true; }
+    if (!biggyWhiteboardSession) createBiggyCentralSurfacePanel('whiteboard');
+    const session = biggyWhiteboardSession;
+    biggyPlannerWhiteboardDock = {panel: biggyPlannerWorkspacePanel, frame, button,
+      width: frame.style.width, flex: frame.style.flex};
+    session.panel.id = 'biggyPlannerDockedWhiteboard';
+    session.panel.style.display = '';
+    session.panel.removeAttribute('aria-hidden');
+    session.panel.setAttribute('role', 'region');
+    session.panel.removeAttribute('aria-modal');
+    session.panel.inert = false;
+    button.setAttribute('aria-expanded', 'true');
+    positionBiggyPlannerWhiteboard();
+    session.exit.focus();
+    return true;
+  }
+
+  function bindBiggyParentWhiteboard(frame) {
+    let button;
+    try { button = frame.contentDocument?.getElementById('open-planner-whiteboard'); }
+    catch (_err) { return; }
+    if (!qualifiedBiggyWhiteboardSource(frame, button) || button.dataset.biggyParentWhiteboardBound) return;
+    button.dataset.biggyParentWhiteboardBound = 'true';
+    button.disabled = false;
+    button.addEventListener('click', event => {
+      if (!qualifiedBiggyWhiteboardSource(frame, button)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      openBiggyPlannerWhiteboard(frame, button);
+    }, true);
+    // Key events inside a same-origin iframe do not bubble to the host.
+    frame.contentDocument.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.defaultPrevented && biggyPlannerWhiteboardDock?.frame === frame) {
+        event.preventDefault(); closeBiggyPlannerWhiteboard();
+      }
+    });
+  }
+
+  function createBiggyCentralSurfacePanel(mode) {
+    const isREA = ['rea', 'rea-software'].includes(mode);
+    const isSoftware = mode === 'rea-software';
+    const panel = document.createElement('section');
+    panel.id = mode === 'whiteboard' ? 'biggyRetainedWhiteboard' : 'biggyPlannerWorkspace';
+    panel.className = 'biggy-planner-workspace';
+    panel.setAttribute('role', ['armory','rea','rea-software'].includes(mode) ? 'region' : 'dialog');
+    if (!['armory','rea','rea-software'].includes(mode)) panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('data-surface-kind', mode);
+    panel.setAttribute(
+      'aria-label',
+      isSoftware ? 'Biggy Software Analysis' : mode === 'rea' ? 'Biggy Website Analysis' : mode === 'armory' ? 'Biggy Tool Armory' : mode === 'whiteboard' ? 'Whimsical Whiteboard' : 'Biggy Workspace',
+    );
+    panel.setAttribute('data-testid', isSoftware ? 'biggy-rea-software-pane' : mode === 'rea' ? 'biggy-rea-website-pane' : mode === 'armory' ? 'biggy-tool-armory-pane' : mode === 'whiteboard'
+      ? 'biggy-visual-whiteboard'
+      : 'biggy-planner-workspace');
+
+    const bar = document.createElement('div');
+    bar.className = 'biggy-planner-workspace-bar';
+    const title = document.createElement('b');
+    title.textContent = isSoftware ? 'Software Analysis · REA' : mode === 'rea' ? 'Website Analysis · REA' : mode === 'armory' ? 'Tool Armory · Biggy' : mode === 'whiteboard' ? 'Whiteboard · Whimsical' : 'Biggy Workspace';
+    const exit = document.createElement('button');
+    exit.type = 'button';
+    exit.id = isSoftware ? 'biggyReaSoftwareClose' : mode === 'rea' ? 'biggyReaWebsiteClose' : mode === 'armory' ? 'biggyArmoryClose' : mode === 'whiteboard' ? 'biggyPlannerCloseWhiteboard' : 'biggyPlannerCloseWorkspace';
+    exit.className = 'biggy-planner-close-workspace';
+    exit.setAttribute('data-testid', 'biggy-planner-close-workspace');
+    exit.setAttribute('aria-label', isREA ? 'Close Analysis' : mode === 'armory' ? 'Close Armory' : mode === 'whiteboard' ? 'Close Whiteboard' : 'Close Workspace');
+    exit.textContent = isREA ? 'Close Analysis' : mode === 'armory' ? 'Close Armory' : mode === 'whiteboard' ? 'Close Whiteboard' : 'Close Workspace';
+    exit.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (mode === 'whiteboard' && biggyPlannerWhiteboardDock) closeBiggyPlannerWhiteboard();
+      else closeBiggyPlannerWorkspace();
+    });
+    const controls = document.createElement('div');
+    controls.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap';
+    if (mode === 'whiteboard') {
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'biggy-planner-close-workspace';
+      back.textContent = 'Back to Whiteboard';
+      back.setAttribute('data-testid', 'biggy-whiteboard-back');
+      back.style.display = 'none';
+      back.addEventListener('click', () => showBiggyWhiteboardView('landing'));
+      controls.append(back);
+      panel.__whiteboardBack = back;
+    }
+    controls.append(exit);
+    bar.append(title, controls);
+
+    if (isREA) {
+      const frame = document.createElement('div');
+      frame.className = 'biggy-module-content';
+      panel.__reaTrigger = document.activeElement;
+      panel.append(bar, frame);
+      document.body.append(panel);
+      const module = isSoftware ? window.BiggyREASoftware : window.BiggyREAWebsite;
+      panel.__biggyREA = module.mount(frame, {
+        api: (path, options) => api(path, options), sessionId: currentOriginalToolsSessionId,
+      });
+      return {panel, frame, exit};
+    }
+    if (mode === 'armory') {
+      const frame = document.createElement('div');
+      frame.className = 'biggy-armory-content';
+      panel.__armoryTrigger = document.activeElement;
+      panel.append(bar, frame);
+      document.body.append(panel);
+      panel.__biggyArmory = window.BiggyArmory.mount(frame, { api: window.api });
+      return {panel, frame, exit};
+    }
+
+    const frame = document.createElement('iframe');
+    frame.title = mode === 'whiteboard' ? 'Whimsical Whiteboard' : 'Biggy Workspace';
+    frame.setAttribute('data-testid', mode === 'whiteboard'
+      ? 'biggy-visual-whiteboard-frame'
+      : 'biggy-planner-workspace-frame');
+    // Workspace: same-origin authenticated proxy. Whiteboard: private-board link launcher.
+    // Never put credentials or tokens in the URL.
+    frame.addEventListener('load', () => { if (mode === 'workspace') { bindBiggyParentWhiteboard(frame); bindBiggyParentBrief(frame); window.biggyWorkspaceBindRecovery?.(frame); window.biggyWorkspaceReconcileOnOpen?.(); } });
+    frame.src = mode === 'whiteboard' ? BIGGY_VISUAL_WHITEBOARD_URL : BIGGY_WORKSPACE_URL;
+    panel.append(bar, frame);
+    if (mode === 'whiteboard') {
+      biggyWhiteboardSession = {panel, landing:frame, local:null, back:panel.__whiteboardBack, exit, view:'landing'};
+    }
+    document.body.append(panel);
+    return {panel, frame, exit};
+  }
+
+  function showBiggyWhiteboardView(view) {
+    const session = biggyWhiteboardSession;
+    if (!session || (!biggyPlannerWhiteboardDock && (biggyPlannerWorkspacePanel !== session.panel || biggyPlannerWorkspaceKind !== 'whiteboard'))) return;
+    if (view === 'local' && !session.local) {
+      const local = document.createElement('iframe');
+      local.title = 'Local visual planner';
+      local.setAttribute('data-testid', 'biggy-local-diagram-frame');
+      local.src = BIGGY_LOCAL_DIAGRAM_URL;
+      session.panel.append(local);
+      session.local = local;
+    }
+    session.view = view === 'local' ? 'local' : 'landing';
+    session.landing.style.display = session.view === 'landing' ? '' : 'none';
+    if (session.local) session.local.style.display = session.view === 'local' ? '' : 'none';
+    session.back.style.display = session.view === 'local' ? '' : 'none';
+    if (!biggyPlannerWhiteboardDock) biggyPlannerWorkspaceFrame = session.view === 'local' ? session.local : session.landing;
+    try {
+      if (session.view === 'local') session.back.focus();
+      else (session.landing.contentDocument?.getElementById('local-diagram-editor') || session.exit).focus();
+    } catch (_err) { session.exit.focus(); }
   }
 
   function openBiggyPlannerWorkspace() {
@@ -1398,11 +1797,19 @@
     biggyPlannerWorkspaceBound = true;
     window.addEventListener('resize', () => {
       if (biggyPlannerWorkspacePanel) positionBiggyPlannerWorkspace();
+      positionBiggyPlannerWhiteboard();
     });
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !biggyPlannerWorkspacePanel) return;
       event.preventDefault();
-      closeBiggyPlannerWorkspace();
+      if (biggyPlannerBriefFrame) closeBiggyPlannerBrief();
+      else if (biggyPlannerWhiteboardDock) closeBiggyPlannerWhiteboard();
+      else closeBiggyPlannerWorkspace();
+    });
+    window.addEventListener('popstate', () => {
+      if (biggyPlannerBriefFrame && history.state?.biggyPlannerBrief !== biggyPlannerBriefMarker) {
+        closeBiggyPlannerBrief({fromHistory: true});
+      }
     });
     window.addEventListener('pagehide', () => {
       closeBiggyPlannerWorkspace({ restorePlanner: false, restoreFocus: false });
@@ -1411,6 +1818,19 @@
       if (event.origin !== location.origin) return;
       const data = event.data;
       if (!data || typeof data !== 'object') return;
+      const session = biggyWhiteboardSession;
+      if (data.type === 'argus-open-local-diagram') {
+        if (session && (biggyPlannerWhiteboardDock || biggyPlannerWorkspacePanel === session.panel) && session.view === 'landing' && event.source === session.landing.contentWindow) showBiggyWhiteboardView('local');
+        return;
+      }
+      if (data.type === 'argus-close-whiteboard') {
+        const activeFrame = session?.view === 'local' ? session?.local : session?.landing;
+        if (session && (biggyPlannerWhiteboardDock || biggyPlannerWorkspacePanel === session.panel) && event.source === activeFrame?.contentWindow) {
+          if (biggyPlannerWhiteboardDock) closeBiggyPlannerWhiteboard();
+          else closeBiggyPlannerWorkspace();
+        }
+        return;
+      }
       if (data.type !== 'argus-open-visual-whiteboard') return;
       openBiggyVisualWhiteboard();
     });
@@ -3801,6 +4221,158 @@
     body.appendChild(projects);
   }
 
+  function currentOriginalToolsSessionId() {
+    try {
+      const sid=window.biggyWorkspaceParentSessionId?.();
+      if(!sid||typeof S==='undefined'||S.session?.profile!=='biggy'||(S.activeProfile||S.session?.profile)!=='biggy'
+        ||(typeof _loadingSessionId!=='undefined'&&_loadingSessionId&&_loadingSessionId!==sid))return '';
+      return S.session?.session_id===sid?sid:'';
+    }catch(_){return '';}
+  }
+  let realToolsDialog=null;
+  async function openOriginalTools(kind) {
+    if(realToolsDialog?.isConnected){realToolsDialog.focus();return;}
+    const sid=currentOriginalToolsSessionId();if(!sid)throw Error('Choose an existing Biggy conversation.');
+    await loadBiggySharedAsset('script','/static/biggy-original-armory-bridge.js?v=640ab1252a468250');
+    if(currentOriginalToolsSessionId()!==sid)throw Error('Conversation changed. Nothing was started.');
+    if(kind==='armory')await loadBiggySharedAsset('script','/static/biggy-original-registry-bridge.js?v=11352d6f6cb7a1c0');
+    if(kind==='armory')await loadBiggySharedAsset('script','/static/biggy-original-directory-recovery.js?v=be599aaa2094c58a');
+    if(kind==='armory')await loadBiggySharedAsset('script','/static/original-v8-tools.js?v=9f1d8995160e6770');
+    else await loadBiggySharedAsset('script','/static/biggy-rea-execution.js?v=e8898baee874f48d');
+    if(currentOriginalToolsSessionId()!==sid)throw Error('Conversation changed. Nothing was started.');
+    const dialog=document.createElement('dialog'),close=el('button','biggy-fleet-machine'),root=document.createElement('div'),status=document.createElement('p');
+    dialog.setAttribute('aria-label',kind==='armory'?'Original V8 Tool Armory':'REA analysis');
+    dialog.style.cssText='width:min(1100px,calc(100vw - 24px));height:90dvh;overflow:auto;background:#111218;color:#ececf1;border:1px solid #4a4540;padding:12px';
+    close.type='button';close.textContent='Return to conversation';close.onclick=()=>dialog.close();dialog.append(close,status,root);document.body.append(dialog);
+    let controller=null,bridge=null,unsubscribe=null;
+    try {
+      if(kind==='armory'){
+        status.textContent='Loading the verified original V8 directory…';
+        const registry=window.BiggyOriginalRegistryCore.createBridge({sessionId:currentOriginalToolsSessionId,discuss:window.biggyWorkspaceDiscuss});
+        bridge=window.BiggyOriginalArmoryCore.createBridge({registry,sessionId:currentOriginalToolsSessionId,discuss:window.biggyWorkspaceDiscuss,mountRoot:root,present:text=>{status.textContent=text;}});
+        const recovery=window.BiggyOriginalDirectoryRecovery.create({sessionId:currentOriginalToolsSessionId,
+          api:(path,options)=>api(path,options),storage:localStorage,locks:navigator.locks,isBusy:()=>S.busy||S.activeStreamId});
+        const originalGet=bridge.get.bind(bridge),originalDispose=bridge.dispose.bind(bridge);
+        bridge.get=path=>path==='/api/tools'&&recovery.directory()?Promise.resolve(recovery.directory()):originalGet(path);
+        bridge.dispose=()=>{recovery.dispose();originalDispose();};
+        controller=window.BiggyOriginalArmoryView.mount(bridge);
+        recovery.mount(root,()=>controller.show());
+        unsubscribe=window.biggyToolArmorySubscribeSessionChange(()=>{if(currentOriginalToolsSessionId()!==sid){bridge.dispose();controller.dispose();status.textContent='Conversation changed. Nothing was invoked.';}});
+        if(recovery.records().length)status.textContent='A retained original directory request is available. Review it before authorizing one NEW read. Nothing was resent.';
+        else controller.show();
+      }else controller=window.BiggyReaExecution.mount(root,{sessionId:currentOriginalToolsSessionId,
+        api:(path,options)=>api(path,options),subscribeSessionChange:window.biggyToolArmorySubscribeSessionChange});
+      realToolsDialog=dialog;dialog.showModal();
+      dialog.addEventListener('close',()=>{unsubscribe?.();controller?.dispose();bridge?.dispose();dialog.remove();if(realToolsDialog===dialog)realToolsDialog=null;},{once:true});
+    }catch(e){controller?.dispose();bridge?.dispose();dialog.remove();throw e;}
+  }
+  async function openBiggyReaWebsite(trigger) {
+    const asset = '/static/biggy-rea-website.js?v=a59e7aacfd27921b';
+    try { await loadBiggySharedAsset('script', asset); }
+    catch (error) {
+      document.querySelector(`script[data-biggy-shared-asset="${asset}"]`)?.remove();
+      throw error;
+    }
+    closeBiggyVisionSurface({ restoreFocus: false });
+    closeBiggyFleetDesktop();
+    openBiggyCentralSurface('rea');
+    if (biggyPlannerWorkspaceKind === 'rea' && trigger?.isConnected) biggyPlannerWorkspacePanel.__reaTrigger = trigger;
+  }
+  async function openBiggyReaSoftware(trigger) {
+    const asset = '/static/biggy-rea-software.js?v=c011f17e49a16898';
+    try { await loadBiggySharedAsset('script', asset); }
+    catch (error) {
+      document.querySelector(`script[data-biggy-shared-asset="${asset}"]`)?.remove();
+      throw error;
+    }
+    closeBiggyVisionSurface({ restoreFocus: false });
+    closeBiggyFleetDesktop();
+    openBiggyCentralSurface('rea-software');
+    if (biggyPlannerWorkspaceKind === 'rea-software' && trigger?.isConnected) biggyPlannerWorkspacePanel.__reaTrigger = trigger;
+  }
+  function appendBiggyReaTools(body) {
+    if(!body||body.querySelector('.biggy-rea-tools'))return;
+    const group=el('section','biggy-tools-group biggy-rea-tools'),heading=document.createElement('h3'),status=document.createElement('p'),button=el('button','biggy-fleet-machine biggy-tool-launch');
+    heading.textContent='SOFTWARE ANALYSIS · REA';status.setAttribute('role','status');
+    button.type='button';button.textContent='ANALYZE WEBSITE';button.onclick=()=>openBiggyReaWebsite(button).catch(e=>{status.textContent=String(e.message);});
+    const software=el('button','biggy-fleet-machine biggy-tool-launch');
+    software.type='button';software.textContent='ANALYZE SOFTWARE';software.onclick=()=>openBiggyReaSoftware(software).catch(e=>{status.textContent=String(e.message);});
+    group.append(heading,status,button,software);body.append(group);
+  }
+
+
+  // Observe actual parent scope on existing UI events/mutations; no timer,
+  // network polling, session assignment, draft mutation or source permission.
+  window.biggyToolArmorySubscribeSessionChange = function(listener) {
+    if (typeof listener !== 'function') throw new Error('Invalid Armory scope listener.');
+    const scope = () => {
+      try { return JSON.stringify([typeof S==='undefined'?'':S.session?.session_id||'',
+        typeof S==='undefined'?'':S.session?.profile||'',typeof S==='undefined'?'':S.activeProfile||'',
+        typeof _loadingSessionId==='undefined'?null:_loadingSessionId]); }
+      catch (_) { return 'unavailable'; }
+    };
+    let previous=scope(),disposed=false;
+    const check=()=>{ if(disposed)return;const current=scope();if(current!==previous){previous=current;listener();} };
+    const afterEvent=()=>queueMicrotask(check);
+    const observer=new MutationObserver(check);
+    observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,
+      attributeFilter:['class','data-session-id','data-profile','aria-busy']});
+    document.addEventListener('click',afterEvent,true);
+    window.addEventListener('popstate',afterEvent);
+    window.addEventListener('focus',afterEvent);
+    return ()=>{if(disposed)return;disposed=true;observer.disconnect();
+      document.removeEventListener('click',afterEvent,true);window.removeEventListener('popstate',afterEvent);window.removeEventListener('focus',afterEvent);};
+  };
+
+  function canBrowseBiggyToolArmory() {
+    return typeof window.api === 'function';
+  }
+  async function openBiggyToolArmoryCatalog(trigger, mode = 'catalog') {
+    const asset = '/static/biggy-armory.js?v=efb6e4a3eb0aa962';
+    try { await loadBiggySharedAsset('script', asset); }
+    catch (error) {
+      document.querySelector(`script[data-biggy-shared-asset="${asset}"]`)?.remove();
+      throw error;
+    }
+    closeBiggyVisionSurface({ restoreFocus: false });
+    closeBiggyFleetDesktop();
+    if (biggyPlannerWorkspaceKind !== 'armory' || mode === 'catalog') openBiggyCentralSurface('armory');
+    biggyPlannerWorkspacePanel?.__biggyArmory?.selectMode(mode);
+    if (biggyPlannerWorkspaceKind === 'armory' && trigger?.isConnected) {
+      biggyPlannerWorkspacePanel.__armoryTrigger = trigger;
+    }
+  }
+
+  function appendBiggyToolArmory(body) {
+    if (!body || body.querySelector('.biggy-tool-armory')) return;
+    const group = el('section', 'biggy-tools-group biggy-tool-armory');
+    group.setAttribute('aria-labelledby', 'biggyToolArmoryHeading');
+    group.innerHTML = '<h3 id="biggyToolArmoryHeading">TOOL ARMORY</h3>';
+    const status = el('p', 'biggy-tool-armory-status');
+    status.id = 'biggyToolArmoryStatus';
+    status.textContent = canBrowseBiggyToolArmory()
+      ? 'Browse tools.'
+      : 'Unavailable — Biggy API is not ready.';
+    group.appendChild(status);
+    for (const label of ['OPEN TOOL ARMORY', 'MANAGE CONNECTIONS', 'FIND NEW TOOLS', 'ADD CUSTOM TOOL']) {
+      const button = el('button', 'biggy-fleet-machine biggy-tool-launch');
+      button.type = 'button';
+      button.textContent = label;
+      button.disabled = !canBrowseBiggyToolArmory();
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try { await openBiggyToolArmoryCatalog(button, ({'OPEN TOOL ARMORY':'catalog','MANAGE CONNECTIONS':'connections','FIND NEW TOOLS':'find','ADD CUSTOM TOOL':'custom'})[label]); }
+        catch (error) { status.textContent = String(error?.message || 'Tool Armory could not open.'); }
+        finally { button.disabled = !canBrowseBiggyToolArmory(); }
+      });
+      button.setAttribute('aria-describedby', status.id);
+      button.title = status.textContent;
+      group.appendChild(button);
+    }
+    body.appendChild(group);
+  }
+
+
   async function populateBiggyToolsRail(rail) {
     const body = rail.querySelector('.biggy-tools-rail-body');
     try {
@@ -3824,6 +4396,8 @@
       body.textContent = `Tools unavailable: ${error.message}`;
     } finally {
       appendBiggyProjectsLauncher(body);
+      appendBiggyReaTools(body);
+      appendBiggyToolArmory(body);
     }
   }
 
@@ -4334,6 +4908,9 @@
     return response.json();
   }
 
+  // Confirmed 404 routes stay quarantined for this page; history and drafts remain intact.
+  const unavailableGuiSessions = new Set();
+
   function isValidSessionId(value) {
     return typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(value);
   }
@@ -4341,13 +4918,13 @@
   function readPersistedGuiSessionId() {
     try {
       const stored = localStorage.getItem(SESSION_STORAGE_KEY);
-      if (isValidSessionId(stored)) return stored;
+      if (isValidSessionId(stored) && !unavailableGuiSessions.has(stored)) return stored;
     } catch (_) {}
     return '';
   }
 
   function persistGuiSessionId(sid) {
-    if (!isValidSessionId(sid)) return;
+    if (!isValidSessionId(sid) || unavailableGuiSessions.has(sid)) return;
     state.sessionId = sid;
     try {
       localStorage.setItem(SESSION_STORAGE_KEY, sid);
@@ -4359,6 +4936,8 @@
 
   function forgetUnavailableGuiSession(sid) {
     if (!isValidSessionId(sid)) return;
+    const alreadyUnavailable = unavailableGuiSessions.has(sid);
+    unavailableGuiSessions.add(sid);
     // Clear only this confirmed-dead routing pointer, never drafts or receipts.
     if (state.sessionId === sid) state.sessionId = '';
     try {
@@ -4367,9 +4946,9 @@
     for (const element of [document.body, document.documentElement]) {
       if (element?.dataset?.sessionId === sid) delete element.dataset.sessionId;
     }
-    if (typeof window.showToast === 'function') window.showToast(
-      'Saved Biggy conversation is unavailable. Choose an existing Biggy conversation from the sidebar. Your draft and history are preserved.',
-      8000, 'error');
+    if (!alreadyUnavailable && typeof window.showToast === 'function') window.showToast(
+      'Previous conversation is unavailable. Start a new conversation when needed. Your draft is preserved.',
+      5000, 'info');
   }
 
   let savedGuiSessionRecoveryInFlight = false;
@@ -4409,6 +4988,7 @@
     try {
       if (typeof S !== 'undefined' && S && S.session && S.session.session_id) {
         const sid = String(S.session.session_id);
+        if (unavailableGuiSessions.has(sid)) return '';
         if (isValidSessionId(sid)) return sid;
       }
     } catch (_) {}
@@ -4422,6 +5002,39 @@
     if (isValidSessionId(state.sessionId)) return state.sessionId;
     return readPersistedGuiSessionId();
   }
+
+  // Explicit Chief Open only; do not restore a persisted/sidebar conversation.
+  let chiefParentPreparation = null;
+  window.biggyPrepareChiefParent = function biggyPrepareChiefParent() {
+    if (chiefParentPreparation) return chiefParentPreparation;
+    const qualify = () => {
+      if (typeof S === 'undefined' || !S || S.activeProfile !== 'biggy') throw new Error('Select the Biggy profile before opening Chief.');
+      if (S.busy || S.activeStreamId || S.session?.active_stream_id || S.session?.is_streaming || S.session?.pending_user_message) throw new Error('Wait for the current Biggy conversation before opening Chief.');
+      if (S.session) {
+        if (S.session.profile !== 'biggy' || S.session.read_only || S.session.readonly || !S.session.session_id) throw new Error('The current conversation is not a writable Biggy parent.');
+        return String(S.session.session_id);
+      }
+      return '';
+    };
+    const task = Promise.resolve().then(async () => {
+      const existing = qualify();
+      if (existing) return existing;
+      if (S._bootReady === false) throw new Error('Biggy is still loading. Reopen Chief after loading finishes.');
+      if ((Array.isArray(S.pendingFiles) && S.pendingFiles.length) || window._hasPendingSelections?.() || (Array.isArray(S.messages) && S.messages.length) || (Array.isArray(S.toolCalls) && S.toolCalls.length)) throw new Error('Keep the current Biggy draft and context; prepare its conversation before opening Chief.');
+      if (typeof newSession !== 'function') throw new Error('Biggy conversation preparation is unavailable.');
+      // Existing New Conversation path, no worktree, previous cancellation,
+      // dummy message, model dispatch, history restore or explicit Home reset.
+      try { await newSession(false, { worktree:false }); }
+      catch (_) { if (!qualify()) throw new Error('Biggy could not prepare the conversation. Nothing was sent.'); }
+      const sid = qualify();
+      if (!sid) throw new Error('Biggy did not prepare a conversation. Nothing was sent.');
+      return sid;
+    });
+    chiefParentPreparation = task;
+    const clear = () => { if (chiefParentPreparation === task) chiefParentPreparation = null; };
+    task.then(clear, clear);
+    return task;
+  };
 
   function diagnosticsEnabled() {
     try {
@@ -5540,47 +6153,38 @@
     }
   }
 
+  const argusModuleContext = Object.freeze({module:'argus', scope_id:'ask_argus', source:'ask_argus', provenance:'owner_gui'});
   async function askArgus(raw) {
     const question = String(raw || '').trim();
     const note = document.getElementById('biggyHeaderNote');
-    if (!question) {
-      if (note) note.textContent = 'Type a question, then Ask Argus.';
-      return;
+    if (!question) { if (note) note.textContent = 'Type a question, then Ask Argus.'; return; }
+    if (question.length > 2000) { if (note) note.textContent = 'Enter a question of up to 2000 characters.'; return; }
+    if (argusOrbFlight) return;
+    if (typeof window.biggyWorkspaceDiscuss !== 'function') {
+      if (note) note.textContent = 'The Biggy conversation bridge is unavailable. Your draft is retained.'; return;
     }
     argusOrbFlight = true;
     setArgusOrbState('thinking', 'request in flight');
     if (note) note.textContent = 'A.R.G.U.S. thinking…';
     try {
-      const paSession=await ensureGuiSession();
-      const paReply=await jsonPost('/api/biggy/pa/conversation',{session_id:paSession,message:question,pa_review_id:window.__argusPAReviewContext?.()||''});
-      if(paReply.pa_conversation){
-        if(typeof window.loadSession==='function')await window.loadSession(paSession,{force:true});
-        setArgusOrbState('online','PA reply received');if(note)note.textContent='';
-        if(typeof window.autoReadLastAssistant==='function')window.autoReadLastAssistant();
-        return;
-      }
-      const data = await jsonPost(V6_CHAT_PATH, {
-        message: question,
-        session: `biggy-v6-${currentHermesSessionId() || 'local'}`,
-        context: collectBiggyContext(),
-      });
-      if (data && data.ok) {
-        setArgusOrbState('online', 'reply received');
-        appendArgusTurn(question, data.answer, true);
-        if (note) note.textContent = '';
+      const snapshot = {task_id:'workspace_general',revision:0,title:'General Argus discussion',notes:'',provenance:'owner',module_context:argusModuleContext};
+      const result = await window.biggyWorkspaceDiscuss(question, snapshot, crypto.randomUUID());
+      if (result.current_scope === false) return result;
+      if (result.pending === true) {
+        setArgusOrbState('thinking', 'read unresolved');
+        if (note) note.textContent = result.progress || 'This request is unresolved; nothing was resent.';
+      } else if (result.read_terminal === true) {
+        setArgusOrbState('error', result.message);
+        if (note) note.textContent = result.message || 'No verified answer is available.';
       } else {
-        const state = String((data && data.state) || 'error');
-        setArgusOrbState(state === 'offline' ? 'offline' : 'error', data && data.error);
-        appendArgusTurn(question, '', false, (data && data.error) || 'A.R.G.U.S. request failed');
-        if (note) note.textContent = String((data && data.error) || 'A.R.G.U.S. error');
+        setArgusOrbState('online', 'reply received');
+        if (note) note.textContent = '';
       }
+      return result;
     } catch (err) {
       setArgusOrbState('error', String(err && err.message || err));
-      appendArgusTurn(question, '', false, err && err.message || err);
       if (note) note.textContent = String(err && err.message || err);
-    } finally {
-      argusOrbFlight = false;
-    }
+    } finally { argusOrbFlight = false; }
   }
 
   function installArgusBridge(header) {
@@ -5588,15 +6192,21 @@
     header.dataset.argusBound = '1';
     const prompt = header.querySelector('#biggyAskArgusPrompt');
     const btn = header.querySelector('#biggyAskArgus');
-    const submit = () => {
+    let inputVersion = 0;
+    prompt?.addEventListener('input', () => { inputVersion += 1; });
+    const submit = async () => {
+      const version = inputVersion;
       const typed = prompt && prompt.value ? String(prompt.value) : '';
       const composer = document.getElementById('msg');
       const fallback = composer && !composer.isContentEditable
         ? String(composer.value || '')
         : String((composer && composer.textContent) || '');
       const question = typed.trim() || fallback.trim();
-      if (prompt) prompt.value = '';
-      askArgus(question);
+      const result = await askArgus(question);
+      if (prompt && typed.trim() && result?.submission_accepted === true && result.current_scope !== false
+          && prompt.value === typed && inputVersion === version) {
+        prompt.value = ''; prompt.dispatchEvent(new Event('input', {bubbles:true}));
+      }
     };
     if (btn) {
       btn.addEventListener('click', (ev) => {
@@ -6558,6 +7168,42 @@
   }
 
   window.__biggyRenderArgusConversationLaneNow = renderArgusConversationLane;
+
+  // API Voice owns only this exact current session/turn presentation. It cannot
+  // publish arbitrary rows, alter durable history, or rebind the physical pedal.
+  window.__biggyPresentApiVoiceTurn = function presentApiVoiceTurn(sid, turnId) {
+    if (typeof sid !== 'string' || sid !== currentHermesSessionId()
+        || typeof turnId !== 'string' || !/^[A-Za-z0-9_]{1,32}$/.test(turnId)) return false;
+    if (typeof S === 'undefined' || !S || !S.session || S.session.session_id !== sid
+        || S.session.profile !== 'biggy' || !Array.isArray(S.messages)) return false;
+    const selected = S.messages.filter((row) => row && (row.biggy_realtime?.turn_id === turnId
+      || row.biggy_native_request_id === turnId
+      || (row.role === 'assistant' && row.voice_timing?.request_id === turnId)));
+    if (selected.length !== 2 || selected[0].role !== 'user' || selected[1].role !== 'assistant') return false;
+    const realtimePair = selected.every((row) => row.biggy_realtime?.turn_id === turnId);
+    const nativePair = selected.every((row) => row.biggy_native_request_id === turnId)
+      && selected[1].voice_timing?.request_id === turnId
+      && selected[1].tts_owner === 'api_realtime_austin';
+    if (!realtimePair && !nativePair) return false;
+    if ([...S.messages].reverse().find((row) => row?.role === 'user') !== selected[0]
+        || [...S.messages].reverse().find((row) => row?.role === 'assistant') !== selected[1]) return false;
+    // Freshness is presentation identity here, not a wall-clock guess. Current
+    // generated text can change while its persisted timestamp stays constant.
+    liveTurn.begin(S.messages.filter((row) => !selected.includes(row)));
+    completionMessages = selected.map((row) => ({ ...row, _current_turn: true }));
+    completionMessagesSessionId = sid;
+    clearHomeDismissForOutgoingTurn(sid);
+    window.__biggyBootHydrationPhase = false;
+    const lane = ensureArgusConversationLane();
+    if (lane) {
+      delete lane.dataset.homeHidden;
+      delete lane.dataset.historyView;
+      delete lane.dataset.signature;
+      lane.hidden = false;
+    }
+    renderArgusConversationLane();
+    return true;
+  };
 
   function installArgusConversationLane(mainChat) {
     const lane = ensureArgusConversationLane(mainChat);
@@ -9269,17 +9915,29 @@
         const active = columns.filter((column) => !['done', 'archived'].includes(String(column.name || '').toLowerCase()));
         let shown = 0;
         active.forEach((column) => {
-          (Array.isArray(column.tasks) ? column.tasks : []).slice(0, 4).forEach((task) => {
+          const tasks = Array.isArray(column.tasks) ? column.tasks : [];
+          tasks.slice(0, 4).forEach((task) => {
             shown += 1;
             appendOperatorRow(
               panel,
               String(task.title || 'Untitled task'),
-              `${String(column.name || 'ready').toUpperCase()}${task.assignee ? ` · ${task.assignee}` : ''}`,
-              String(column.name || '').toLowerCase() === 'blocked' ? 'warning' : 'ready',
+              `${String(column.name || 'unknown').toUpperCase()}${task.assignee ? ` · ${task.assignee}` : ''}`,
+              column.status_supported === false || String(column.name || '').toLowerCase() === 'blocked' ? 'warning' : 'ready',
             );
           });
+          if (tasks.length > 4) appendOperatorRow(
+            panel,
+            `${String(column.name || 'unknown').toUpperCase()}: ${tasks.length} tasks`,
+            `Showing 4; ${tasks.length - 4} additional tasks are retained on the coordination board.`,
+            'ready',
+          );
         });
-        if (!shown) appendOperatorRow(panel, 'No open fleet tasks.', 'The coordination board is clear.', 'ready');
+        if (!shown) appendOperatorRow(
+          panel,
+          board.projection_complete === true ? 'No open fleet tasks.' : 'No fleet tasks returned.',
+          board.projection_complete === true ? 'The filtered coordination board has no open tasks.' : 'Count completeness is unavailable; this does not establish a clear board.',
+          board.projection_complete === true ? 'ready' : 'warning',
+        );
         return;
       }
       if (key === 'notes') {
@@ -9356,6 +10014,9 @@
       `<button type="button" id="biggyPlannerOpenWorkspace" class="biggy-planner-open-workspace" hidden ` +
       `data-testid="biggy-planner-open-workspace" aria-expanded="false" aria-controls="biggyPlannerWorkspace" ` +
       `title="Open Biggy Workspace (PLATO)">Open Workspace</button>` +
+      `<button type="button" id="biggyPlannerOpenWhiteboard" class="biggy-planner-open-workspace" hidden ` +
+      `data-testid="biggy-planner-open-whiteboard" aria-expanded="false" aria-controls="biggyPlannerWorkspace" ` +
+      `title="Open default Whimsical Whiteboard">Whiteboard</button>` +
       `<div class="biggy-travel-map-meta" id="biggyTravelMapMeta"></div>` +
       `<button type="button" id="biggyTravelMapClose" class="biggy-travel-map-close" title="Close panel">×</button>` +
       `</div>` +
@@ -9459,6 +10120,11 @@
         openWorkspaceBtn.hidden = !showOpenWorkspace;
         if (!showOpenWorkspace) openWorkspaceBtn.setAttribute('aria-expanded', 'false');
       }
+      const whiteboardBtn = dlg.querySelector('#biggyPlannerOpenWhiteboard');
+      if (whiteboardBtn) {
+        whiteboardBtn.hidden = key !== 'planner';
+        if (key !== 'planner') whiteboardBtn.setAttribute('aria-expanded', 'false');
+      }
       const mapCanvas = dlg.querySelector('#biggyTravelMapCanvas');
       const mapStage = dlg.querySelector('#biggyTravelMapStage');
       const mapActions = dlg.querySelector('#biggyTravelMapActions');
@@ -9558,6 +10224,15 @@
       openWorkspaceBtn.addEventListener('click', (ev) => {
         ev.preventDefault();
         openBiggyPlannerWorkspace();
+      });
+    }
+    const whiteboardBtn = dlg.querySelector('#biggyPlannerOpenWhiteboard');
+    if (whiteboardBtn && whiteboardBtn.dataset.bound !== '1') {
+      whiteboardBtn.dataset.bound = '1';
+      installBiggyPlannerWorkspaceLifecycle();
+      whiteboardBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        openBiggyVisualWhiteboard();
       });
     }
     const collapseBtn = dlg.querySelector('#biggyTravelDockCollapse');
@@ -11167,6 +11842,16 @@ document.addEventListener('click',event=>{
   if (document.getElementById('biggyLiveDialogLoader')) return;
   const script = document.createElement('script');
   script.id = 'biggyLiveDialogLoader';
-  script.src = '/static/biggy-live-dialog.js?v=storm-home-20261008-v1';
+  script.src = '/static/biggy-live-dialog.js?v=374da189a0ad5b8f';
+  script.addEventListener('load', () => {
+    const adapter = document.createElement('script');
+    adapter.id = 'chiefLiveDialogAdapter';
+    adapter.src = '/static/chief-live-dialog-adapter.js?v=56e208399d959ceb';
+    const provider = document.createElement('script');
+    provider.id = 'chiefGuiPageProvider';
+    provider.src = '/static/chief-gui-page-provider.js?v=53c7324d7d8e63b5';
+    provider.addEventListener('load', () => document.head.appendChild(adapter), {once:true});
+    document.head.appendChild(provider);
+  }, {once:true});
   document.head.appendChild(script);
 })();

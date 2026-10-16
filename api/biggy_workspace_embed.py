@@ -452,26 +452,12 @@ def _rag_command_payload(
 
 
 def _fulfill_vision_capability_on_smedley() -> tuple[int, bytes, str]:
-    """Honest capability for Hermes owner path — Smedley LM Studio multimodal."""
+    """Report unavailable analysis until an image read is admitted through Core."""
     capability = {
-        "image_support": "configured_unverified",
+        "image_support": "unavailable",
         "verified": False,
-        # Owner-facing copy only — no endpoints, protocol names, or host prose.
-        "detail": (
-            "Local analysis is configured but not yet tested. "
-            "Capture starts only when you choose Capture or Intake."
-        ),
-        "owner_summary": "Local analysis is configured but not yet tested.",
-        "diagnostics": {
-            "endpoint_kind": "local_chat_completions",
-            "endpoint_host": "127.0.0.1",
-            "model": _VISION_LMSTUDIO_MODEL,
-            "route": "v1/chat/completions",
-            "fulfillment": "hermes_smedley",
-        },
-        "endpoint_kind": "local_chat_completions",
-        "endpoint_host": "127.0.0.1",
-        "model": _VISION_LMSTUDIO_MODEL,
+        "detail": "Image analysis is unavailable. You can still intake, view, or save a frame.",
+        "owner_summary": "Image analysis is unavailable. You can still intake, view, or save a frame.",
         "original_max_bytes": 1_500_000,
         "inference_max_bytes": 400_000,
     }
@@ -479,9 +465,8 @@ def _fulfill_vision_capability_on_smedley() -> tuple[int, bytes, str]:
 
 
 def _fulfill_vision_analyze_on_smedley(body: bytes) -> tuple[int, bytes, str]:
-    """Multimodal analyze against Smedley LM Studio — never PLATO loopback."""
+    """Validate existing intake bounds; no model fallback without Core image admission."""
     import base64
-    from urllib.request import Request, build_opener, ProxyHandler
 
     try:
         data = json.loads(body.decode("utf-8") or "{}")
@@ -534,116 +519,16 @@ def _fulfill_vision_analyze_on_smedley(body: bytes) -> tuple[int, bytes, str]:
         )
     if not isinstance(prompt, str) or not prompt.strip():
         return 400, json.dumps({"error": "prompt must be a non-empty string"}).encode("utf-8"), "application/json"
-    data_url = f"data:{infer_type};base64," + base64.b64encode(infer_bytes).decode("ascii")
-    chat_body = {
-        "model": _VISION_LMSTUDIO_MODEL,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt.strip()[:2000]},
-                    {"type": "image_url", "image_url": {"url": data_url}},
-                ],
-            }
-        ],
-        "stream": False,
-        "temperature": 0.2,
-        "max_tokens": 512,
-        "reasoning_effort": "none",
-    }
-    req = Request(
-        f"{_VISION_LMSTUDIO_BASE}/v1/chat/completions",
-        data=json.dumps(chat_body, separators=(",", ":")).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
-        method="POST",
-    )
-    opener = build_opener(ProxyHandler({}))
-    try:
-        with opener.open(req, timeout=60) as response:
-            raw = response.read(262_144 + 1)
-    except Exception:
-        result = {
-            "available": False,
-            "state": "unavailable",
-            "message": "Local vision endpoint did not return a usable result.",
-            "text": None,
-            "provenance": None,
-            "capability": {
-                "image_support": "configured_failed",
-                "verified": False,
-                "detail": "Local analysis is unavailable.",
-                "model": _VISION_LMSTUDIO_MODEL,
-            },
-        }
-        return 200, json.dumps(result).encode("utf-8"), "application/json"
-    if len(raw) > 262_144:
-        result = {
-            "available": False,
-            "state": "unavailable",
-            "message": "Local vision endpoint response exceeds size limit.",
-            "text": None,
-            "provenance": None,
-        }
-        return 200, json.dumps(result).encode("utf-8"), "application/json"
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-    except Exception:
-        result = {
-            "available": False,
-            "state": "unavailable",
-            "message": "Local vision endpoint did not return a usable result.",
-            "text": None,
-            "provenance": None,
-        }
-        return 200, json.dumps(result).encode("utf-8"), "application/json"
-    text = None
-    try:
-        text = payload["choices"][0]["message"]["content"]
-    except Exception:
-        text = None
-    if not isinstance(text, str) or not text.strip():
-        result = {
-            "available": False,
-            "state": "unavailable",
-            "message": (
-                "Local vision model returned empty content "
-                "(ensure reasoning_effort=none; do not use non-vision models)."
-            ),
-            "text": None,
-            "provenance": None,
-            "capability": {
-                "image_support": "configured_failed",
-                "verified": False,
-                "model": _VISION_LMSTUDIO_MODEL,
-            },
-        }
-        return 200, json.dumps(result).encode("utf-8"), "application/json"
-    stamp = data.get("captured_at") if isinstance(data.get("captured_at"), str) else _now_z()
-    source = data.get("source") if isinstance(data.get("source"), str) else "screen_share"
-    host = data.get("host") if isinstance(data.get("host"), str) else "smedley"
-    model_label = payload.get("model") if isinstance(payload.get("model"), str) else _VISION_LMSTUDIO_MODEL
+    # No qualified Core image-source contract exists on this local route.
+    # Configuration or client-supplied scope/receipt fields cannot grant one.
+    _, capability_body, _ = _fulfill_vision_capability_on_smedley()
     result = {
-        "available": True,
-        "state": "on",
-        "text": text.strip()[:8000],
-        "provenance": {
-            "source": source[:80],
-            "host": host[:120],
-            "captured_at": stamp[:64],
-            "model": model_label[:120],
-            "endpoint_kind": "local",
-            "endpoint_host": "127.0.0.1",
-            "route": "v1/chat/completions",
-        },
-        "capability": {
-            "image_support": "local_verified",
-            "verified": True,
-            "detail": "Local analysis is configured and working.",
-            "model": model_label[:120],
-            "endpoint_kind": "local_chat_completions",
-        },
-        "original_bytes_len": len(image_bytes),
-        "inference_bytes_len": len(infer_bytes),
+        "available": False,
+        "state": "unavailable",
+        "message": "Image analysis is unavailable. Your frame is retained for viewing or saving.",
+        "text": None,
+        "provenance": None,
+        "capability": json.loads(capability_body)["capability"],
     }
     return 200, json.dumps(result).encode("utf-8"), "application/json"
 
@@ -1069,12 +954,17 @@ def handle_biggy_workspace_embed(handler, parsed, method: str) -> bool | None:
     url = upstream + target
 
     headers = _proxy_request_headers(handler, session_token=session_token)
-    # Library search: fulfill on Smedley against localhost:5004 so PLATO never
-    # needs outbound sidecar credentials and :5004 stays off the browser.
-    # Mint remains required first (prior semantics; unchanged by vision tablet fix).
+    # Obsolete Library reader commands fail explicitly after the existing mint gate.
+    # The owner GUI now uses the common native GPT/Core chat admission instead.
     if _is_rag_search_commands_request(upstream_path, method_u, body):
-        status, resp_body, content_type = _fulfill_rag_search_on_smedley(body)
-        return _send_bytes(handler, status, resp_body, content_type=content_type)
+        # Owner queries must enter native GPT/Core through the existing chat bridge.
+        # Do not forward an obsolete direct-reader command to PLATO as a fallback.
+        return _send_bytes(handler, 409, json.dumps({
+            "error": "Library questions require the current Biggy conversation.",
+            "status": "core_admission_required",
+            "available": False,
+            "retrieval_executed": False,
+        }).encode("utf-8"), content_type="application/json")
 
     request = _proxy_upstream_request(
         url, method=method, headers=headers, body=body

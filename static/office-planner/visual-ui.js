@@ -12,6 +12,31 @@ function download(value,name,type='application/json'){const u=URL.createObjectUR
 
 const ACTIVE_PLAN_KEY='argus.visual-plan.active.v1';
 
+export function visualDraftScope(target=window){
+ try{
+  const parent=target.parent,frame=target.frameElement;
+  if(!parent||parent===target||parent.location.origin!==target.location.origin
+   ||target.location.pathname!=='/static/office-planner/index.html'
+   ||!frame||!frame.isConnected||frame.ownerDocument!==parent.document
+   ||frame.contentWindow!==target||typeof parent.biggyWorkspaceParentSessionId!=='function')return null;
+  const sid=parent.biggyWorkspaceParentSessionId();
+  return typeof sid==='string'&&sid?{profile:'biggy',session_id:sid}:null;
+ }catch{return null;}
+}
+
+export async function requestVisualCoreDraft(body,{scope=visualDraftScope,generation,current,request}={}){
+ const before=scope();
+ if(!current()||!before||before.session_id!==body.session_id||generation()!==body.editor_generation)
+  throw Error('The selected conversation or editable plan changed; draft not submitted.');
+ const data=await request('visual-plans',body);
+ const after=scope();
+ if(!current()||!after||after.session_id!==body.session_id||generation()!==body.editor_generation
+  ||data.profile!=='biggy'||data.session_id!==body.session_id||data.request_id!==body.request_id
+  ||data.editor_generation!==body.editor_generation)
+  throw Error('The selected conversation or editable plan changed; result was not applied.');
+ return data;
+}
+
 export {layoutFlowchart, pickLatestPlan, wrapTitleLines};
 
 function chart(plan,kind,availableWidth=1100){
@@ -96,7 +121,7 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
  if(typeof root._visualDispose==='function')root._visualDispose();
  let disposed=false;
  const isCurrent=()=>!disposed&&root._visualDispose===dispose&&board.parentNode===root&&board.isConnected;
- function dispose(){if(disposed)return;disposed=true;window.removeEventListener('resize',onResize);if(root._visualDispose===dispose)delete root._visualDispose;}
+ function dispose(){if(disposed)return;disposed=true;root.removeEventListener('input',markEditorChanged);root.removeEventListener('change',markEditorChanged);window.removeEventListener('resize',onResize);if(root._visualDispose===dispose)delete root._visualDispose;}
  root._visualDispose=dispose;
  async function api(path,body){if(!isCurrent())throw Error('Visual plan view closed; request not sent.');const data=await visualRequestApi(path,body);if(!isCurrent())throw Error('Visual plan view closed; result not applied.');return data;}
  const status=el('p');status.setAttribute('role','status');
@@ -129,7 +154,10 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
  output.addEventListener('planner-node-select',e=>selectNode(e.detail));
  const scope=el('select');scope.setAttribute('aria-label','Board subflow');scope.onchange=()=>{if(plan)render(plan);};
  output.className='visual-board-output';
- let plan=null,saved=null,busy=false,scale=1,editOpen=!workspace;
+ let plan=null,saved=null,busy=false,scale=1,editOpen=!workspace,editorGeneration=0,pendingDraft=null;
+ function markEditorChanged(){editorGeneration++;}
+ root.addEventListener('input',markEditorChanged);
+ root.addEventListener('change',markEditorChanged);
  function clearSelection(){const focused=inspect.contains(document.activeElement);inspect.open=false;inspectBody.replaceChildren();delete inspectBody.dataset.planId;delete inspectBody.dataset.planVersion;inspectSummary.textContent='Select a node for evidence and next action';inspect.scrollTop=0;inspectBody.scrollTop=0;if(focused)history.focus({preventScroll:true});}
 
  const kinds=workspace?['Flowchart','Dependencies']:['Flowchart','Dependencies','Gantt'];
@@ -172,8 +200,9 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
   if(workspace)requestAnimationFrame(fitBoard);
  }
 
- function show(p){
+ function show(p,{persist=false}={}){
   if(!isCurrent())return;
+  editorGeneration++;
   if(!plan||p.id!==plan.id||Number(p.version||0)!==Number(plan.version||0)||p.saved_at!==plan.saved_at)clearSelection();
   plan=p;title.input.value=p.title;start.input.value=p.start;assumptions.input.value=(p.assumptions||[]).join('\n');
   rows.replaceChildren();
@@ -184,15 +213,15 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
     f.input.name=name;if(name==='days'){f.input.type='number';f.input.min=0;f.input.max=365;}
     row.append(f.wrap);
    }
-   row.append(button('Remove step',()=>{row.remove();output.replaceChildren();},status));
+   row.append(button('Remove step',()=>{row.remove();editorGeneration++;output.replaceChildren();},status));
    rows.append(row);
   }
-  rememberActive(p,saved);
+  if(persist)rememberActive(p,saved);
   for(const option of history.options){if(!option.value)continue;const candidate=JSON.parse(option.value);if(candidate.id===saved?.id&&candidate.version===saved?.version){history.value=option.value;break;}}
   render(p);
  }
 
- const checked=async()=>{const d=await api('visual-plans',{action:'validate',plan:read()});show(d.plan);return d.plan;};
+ const checked=async({persist=true}={})=>{const d=await api('visual-plans',{action:'validate',plan:read()});show(d.plan,{persist});return d.plan;};
 
  function syncHistory(plans){
   history.replaceChildren(new Option('Choose revision',''));
@@ -202,26 +231,41 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
   }
  }
 
- async function loadRevisions(){
+ async function loadRevisions({current=isCurrent}={}){
+  // An in-flight list refresh must not replace fields while returning from Edit plan.
+  const preserveEditingDraft=editOpen;
   const data=await api('visual-plans');
-  const fresh=data.plans||[];if(saved&&evidenceScopes(plan||{tasks:[]}).length){const latest=fresh.filter(p=>p.id===saved.id).sort((a,b)=>b.version-a.version)[0];if(latest&&latest.version>saved.version){saved=latest;show(latest);}}syncHistory(fresh);
+  if(!current())return [];
+  const fresh=data.plans||[];if(!preserveEditingDraft&&!editOpen&&saved&&evidenceScopes(plan||{tasks:[]}).length){const latest=fresh.filter(p=>p.id===saved.id).sort((a,b)=>b.version-a.version)[0];if(latest&&latest.version>saved.version){saved=latest;show(latest);}}syncHistory(fresh);
   status.textContent='Saved revisions loaded.';
   return data.plans||[];
  }
 
  const formBlock=el('div');formBlock.className='visual-form-block';
- const editorToggle=button(workspace?'Edit plan':'Hide editor',()=>{
-  editOpen=!editOpen;formBlock.hidden=!editOpen;
+ function setEditorOpen(open,{restoreFocus=false}={}){
+  editOpen=!!open;formBlock.hidden=!editOpen;
   editorToggle.textContent=editOpen?'Hide editor':'Edit plan';
+  editorToggle.setAttribute('aria-expanded',String(editOpen));
+  // Keep fields, selected revision, node and diagram in place. This is not Save or discard.
+  if(restoreFocus)editorToggle.focus({preventScroll:true});
+ }
+ const editorToggle=button(workspace?'Edit plan':'Hide editor',()=>{
+  setEditorOpen(!editOpen);
  },status);
+ editorToggle.setAttribute('aria-expanded',String(editOpen));
+ formBlock.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||!editOpen)return;
+  event.preventDefault();event.stopPropagation();
+  setEditorOpen(false,{restoreFocus:true});
+ });
 
  toolbar.append(
   el('label','Plan'),history,
   button('Load revisions',loadRevisions,status),
   ...(workspace?[]:[button('View',()=>{
-   if(plan)rememberActive(plan,saved);
+   if(plan){/* Existing view only; preserve the shared editor draft. */}
    else if(history.value){
-    try{const p=JSON.parse(history.value);saved=p;show(p);rememberActive(p,saved);}
+    try{const p=JSON.parse(history.value);saved=p;show(p);}
     catch(e){status.textContent=e.message;return;}
    }else{status.textContent='Load or select a revision first.';return;}
    try{window.parent.postMessage({type:'argus-open-visual-whiteboard'},location.origin);}
@@ -248,17 +292,26 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
    const tasks=getTasks().filter(t=>!['done','archived'].includes(t.status));
    if(!tasks.length)throw Error('No open tasks in the current planner scope.');
    if(tasks.length>60)throw Error('This scope has more than 60 tasks. Choose a smaller project.');
-   saved=null;show((await api('visual-plans',{action:'validate',plan:{title:'Plan from current tasks',start:dayKey(new Date()),review_project_id:reviewId,assumptions:['Imported task references only. One calendar day per step is a placeholder; set durations and dependencies before use. Existing due dates are not changed.'],tasks:tasks.map((t,i)=>({id:'task'+(i+1),title:t.title,days:1,depends:[],source:'Planner task '+t.id}))}})).plan);
+   saved=null;show((await api('visual-plans',{action:'validate',plan:{title:'Plan from current tasks',start:dayKey(new Date()),review_project_id:reviewId,assumptions:['Imported task references only. One calendar day per step is a placeholder; set durations and dependencies before use. Existing due dates are not changed.'],tasks:tasks.map((t,i)=>({id:'task'+(i+1),title:t.title,days:1,depends:[],source:'Planner task '+t.id}))}})).plan,{persist:true});
   },status),
-  button('Example plan',async()=>{saved=null;show((await api('visual-plans',{action:'validate',plan:{...sample(),review_project_id:reviewId}})).plan);status.textContent='Example draft. Nothing saved.';},status),
-  button('Ask local AI',async()=>{
-   if(busy)return;busy=true;status.textContent='Drafting locally…';
-   try{const d=await api('visual-plans',{action:'draft',prompt:prompt.input.value,plan:plan?read():null,review_project_id:reviewId});show(d.plan);status.textContent='AI draft ready. Review steps, dates and assumptions.';}
-   finally{busy=false;}
+  button('Example plan',async()=>{saved=null;show((await api('visual-plans',{action:'validate',plan:{...sample(),review_project_id:reviewId}})).plan,{persist:true});status.textContent='Example draft. Nothing saved.';},status),
+  button('Ask Biggy to draft',async()=>{
+   if(busy)return;
+   const owner=visualDraftScope();if(!owner)throw Error('Select the current Biggy conversation before drafting.');
+   const intent={action:'draft',prompt:prompt.input.value,plan:plan?read():null,review_project_id:reviewId,
+    ...owner,editor_generation:editorGeneration};
+   const signature=JSON.stringify(intent);
+   if(!pendingDraft||pendingDraft.signature!==signature)pendingDraft={signature,body:{...intent,
+    request_id:'visual-'+crypto.randomUUID(),draft_date:dayKey(new Date())}};
+   busy=true;status.textContent='Biggy is drafting…';
+   try{
+    const d=await requestVisualCoreDraft(pendingDraft.body,{scope:visualDraftScope,generation:()=>editorGeneration,current:isCurrent,request:api});
+    show(d.plan,{persist:true});pendingDraft=null;status.textContent='AI draft ready. Review steps, dates and assumptions.';
+   }finally{busy=false;}
   },status),
-  button('Add step',()=>{const p=read();let id='step'+(p.tasks.length+1);while(p.tasks.some(t=>t.id===id))id+='x';p.tasks.push({id,title:'New step',days:1,depends:[],source:''});show(p);output.replaceChildren();},status),
+  button('Add step',()=>{const p=read();let id='step'+(p.tasks.length+1);while(p.tasks.some(t=>t.id===id))id+='x';p.tasks.push({id,title:'New step',days:1,depends:[],source:''});show(p,{persist:true});output.replaceChildren();},status),
   button('Validate / redraw',checked,status),
-  button('Save revision',async()=>{const d=await api('visual-plans',{action:'save',plan:read(),id:saved?.id,version:saved?.version||0});saved=d.plan;const revisions=[...history.options].filter(o=>o.value).map(o=>JSON.parse(o.value)).filter(p=>p.id!==saved.id||Number(p.version)!==Number(saved.version));syncHistory([...revisions,saved]);show(d.plan);status.textContent='Saved revision '+saved.version;},status),
+  button('Save revision',async()=>{const d=await api('visual-plans',{action:'save',plan:read(),id:saved?.id,version:saved?.version||0});saved=d.plan;const revisions=[...history.options].filter(o=>o.value).map(o=>JSON.parse(o.value)).filter(p=>p.id!==saved.id||Number(p.version)!==Number(saved.version));syncHistory([...revisions,saved]);show(d.plan,{persist:true});status.textContent='Saved revision '+saved.version;},status),
   button('Export plan',async()=>download(await checked(),'visual-plan.json'),status),
   button('Export diagram SVG',async()=>{await checked();download(new XMLSerializer().serializeToString(output.querySelector('svg')),'plan-diagram.svg','image/svg+xml');},status),
   button('Export workflow handoff',async()=>{const p=await checked();download({schema:'argus-workflow-handoff-v1',authority:'Unreviewed context',stage:'validated draft',next:'Review assumptions and task drafts before committing to schedule',checks:p.checks,plan:p},'planning-handoff.json');},status),
@@ -266,8 +319,8 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
  );
 
  history.onchange=()=>{if(history.value){saved=JSON.parse(history.value);show(saved);status.textContent='Loaded revision '+saved.version;}};
- view.onchange=async()=>{try{if(view.value==='Dependencies'&&evidenceScopes(plan||{tasks:[]}).length)scope.value='all';if(editOpen&&plan)await checked();else if(plan)render(plan);}catch(e){status.textContent=e.message;}};
- rows.oninput=()=>{output.replaceChildren();choices.replaceChildren();status.textContent='Edits pending validation.';};
+ view.onchange=async()=>{try{if(view.value==='Dependencies'&&evidenceScopes(plan||{tasks:[]}).length)scope.value='all';if(editOpen&&plan)await checked({persist:false});else if(plan)render(plan);}catch(e){status.textContent=e.message;}};
+ rows.oninput=()=>{choices.replaceChildren();status.textContent='Edits pending validation. Showing the last validated whiteboard.';};
  title.input.oninput=start.input.oninput=rows.oninput;
 
  formBlock.append(el('p','Create a plan with the local AI or start from the example. All views use the same steps and dependencies. Saving a plan does not create tasks or book calendar events.'),prompt.wrap,actions,title.wrap,start.wrap,assumptions.wrap,rows,choices);
@@ -277,10 +330,14 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
  root.append(board,formBlock);
  if(workspace)root.classList.add('visual-workspace-board');
 
+ const initialGeneration=editorGeneration;
+ const restoreCurrent=()=>isCurrent()&&editorGeneration===initialGeneration;
  (async()=>{
   try{
-   const plans=await loadRevisions();
+   const plans=await loadRevisions({current:restoreCurrent});
+   if(!restoreCurrent())return;
    const active=readActive();
+   if(!restoreCurrent())return;
    if(active?.plan&&(!reviewId||active.plan.review_project_id===reviewId||!active.plan.review_project_id)){
     saved=active.savedId?{id:active.savedId,version:active.version,title:active.plan.title}:null;
     const latest=plans.filter(p=>p.id===active.savedId).sort((a,b)=>b.version-a.version)[0];if(latest&&evidenceScopes(latest).length&&latest.version>=Number(active.version||0)){saved=latest;show(latest);}else show(active.plan);
@@ -295,7 +352,7 @@ export function mountVisual({edit,reviewId='',getTasks=()=>[],workspace=false}={
     return;
    }
    status.textContent='No saved visual plan yet. Use Edit plan to create one.';
-  }catch(e){status.textContent=e.message;}
+  }catch(e){if(restoreCurrent())status.textContent=e.message;}
  })();
 
  function onResize(){if(isCurrent()&&workspace&&plan){if(scope.value==='overview')render(plan);else fitBoard();}}

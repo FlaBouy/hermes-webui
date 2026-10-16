@@ -4,20 +4,139 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 WORKSPACE_TURN_ATTR = "workspace_discussion_turn"
 
 
+_MODULE_ORIGINS = {
+    "tool_armory": {"module": "tool_armory", "scope_id": "tool_armory", "source": "tool_armory", "provenance": "owner_gui"},
+    "workspace": {"module": "workspace", "scope_id": "task_sources", "source": "task_sources", "provenance": "owner_gui"},
+    "argus": {"module": "argus", "scope_id": "ask_argus", "source": "ask_argus", "provenance": "owner_gui"},
+    "library": {"module": "library", "scope_id": "library", "source": "library_query", "provenance": "owner_gui"},
+}
+
+
+def validate_module_origin(value: Any) -> dict[str, str] | None:
+    """Existing GUI origin data only. Never authorizes a source or operation."""
+    if not isinstance(value, dict) or set(value) != {"module", "scope_id", "source", "provenance"}:
+        return None
+    if any(not isinstance(v, str) or not v or len(v) > 100 for v in value.values()):
+        return None
+    expected = _MODULE_ORIGINS.get(value["module"])
+    return dict(value) if expected == value else None
+
+
+def validate_task_sources_context(value: Any) -> dict[str, Any] | None:
+    """Bounded, data-only observation of the displayed collections. Never a source grant."""
+    def exact(item, keys):
+        return isinstance(item, dict) and set(item) == set(keys.split())
+
+    def integer(item, minimum=0, maximum=9007199254740991, nullable=False):
+        return (item is None and nullable) or (type(item) is int and minimum <= item <= maximum)
+
+    def day(item):
+        return isinstance(item, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", item) is not None
+
+    def days(item):
+        return (isinstance(item, list) and len(item) <= 42 and all(day(d) for d in item)
+                and len(set(item)) == len(item))
+
+    def identity(item):
+        return (exact(item, "record_id revision") and isinstance(item['record_id'], str)
+                and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", item['record_id']) is not None
+                and integer(item['revision'], 1))
+
+    if (not exact(value, "schema surface view selected collections")
+            or value['schema'] != 'task-sources-context-v1' or value['surface'] != 'task_sources'):
+        return None
+    view = value['view']
+    if (not exact(view, 'focus_date view visible_days') or not day(view['focus_date'])
+            or view['view'] not in ('day', 'week', 'month') or not days(view['visible_days'])):
+        return None
+    selected = value['selected']
+    if selected is not None:
+        if (not exact(selected, 'namespace record_id revision')
+                or selected['namespace'] not in ('workspace_task', 'office_planner')
+                or not identity({k: selected[k] for k in ('record_id', 'revision')})):
+            return None
+    if not isinstance(value['collections'], list) or len(value['collections']) != 2:
+        return None
+    for collection, namespace, revision_field, limit, count_keys in zip(
+            value['collections'], ('workspace_task', 'office_planner'), ('revision', 'version'),
+            (200, 8), ('open scheduled unscheduled', 'active due overdue waiting'), strict=True):
+        if (not exact(collection, 'namespace revision_field state client_checked_at_ms source_time filter '
+                     'records summary_counts total_known included_count truncated partial invalid_identity_count')
+                or collection['namespace'] != namespace or collection['revision_field'] != revision_field
+                or collection['state'] not in ('ready', 'idle', 'loading', 'error')
+                or not integer(collection['client_checked_at_ms'], 1, nullable=True)
+                or (collection['source_time'] is not None and
+                    (not isinstance(collection['source_time'], str) or len(collection['source_time']) > 100))
+                or not isinstance(collection['records'], list) or len(collection['records']) > limit
+                or not all(identity(row) for row in collection['records'])
+                or len({row['record_id'] for row in collection['records']}) != len(collection['records'])
+                or not exact(collection['summary_counts'], count_keys)
+                or not all(integer(n, nullable=True) for n in collection['summary_counts'].values())
+                or not integer(collection['total_known'], nullable=True)
+                or not integer(collection['included_count'], maximum=limit)
+                or collection['included_count'] != len(collection['records'])
+                or type(collection['truncated']) is not bool or type(collection['partial']) is not bool
+                or not integer(collection['invalid_identity_count'])
+                or ((collection['state'] != 'ready' or collection['truncated']
+                     or collection['invalid_identity_count'] > 0) and not collection['partial'])
+                or (collection['total_known'] is not None
+                    and collection['total_known'] < collection['included_count'])):
+            return None
+        filt = collection['filter']
+        if namespace == 'workspace_task':
+            if (not exact(filt, 'kind focus_date view visible_days')
+                    or filt != {'kind': 'workspace_planner_view', **view}):
+                return None
+        elif (not exact(filt, 'kind statuses visible_days include_overdue render_limit')
+                or filt['kind'] != 'office_task_sources_view' or filt['statuses'] != ['open', 'waiting']
+                or filt['visible_days'] != view['visible_days'] or filt['include_overdue'] is not True
+                or type(filt['render_limit']) is not int or filt['render_limit'] != 8):
+            return None
+    try:
+        raw = json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        if len(raw.encode()) > 32768:
+            return None
+        return json.loads(raw)
+    except (TypeError, ValueError, UnicodeError):
+        return None
+
+
 def validate_workspace_snapshot(snapshot: Any) -> dict[str, Any] | None:
     limits = {"task_id": 100, "title": 240, "notes": 4000, "provenance": 200}
-    if not isinstance(snapshot, dict) or set(snapshot) != set(limits) | {"revision"}:
+    required = set(limits) | {"revision"}
+    if (not isinstance(snapshot, dict) or not required <= set(snapshot)
+            or set(snapshot) - required - {"module_context", "task_sources_context"}):
         return None
     if any(not isinstance(snapshot[k], str) or len(snapshot[k]) > limit for k, limit in limits.items()):
         return None
-    if not isinstance(snapshot["revision"], int) or isinstance(snapshot["revision"], bool) or snapshot["revision"] < 0:
+    if not snapshot["task_id"].strip():
         return None
-    return dict(snapshot)
+    if type(snapshot["revision"]) is not int or snapshot["revision"] < 0:
+        return None
+    context = None
+    if "task_sources_context" in snapshot:
+        context = validate_task_sources_context(snapshot['task_sources_context'])
+        if context is None or snapshot.get('module_context') != _MODULE_ORIGINS['workspace']:
+            return None
+        selected = context['selected']
+        if selected is not None and selected['namespace'] == 'workspace_task':
+            if (snapshot['task_id'] != selected['record_id'] or snapshot['revision'] != selected['revision']):
+                return None
+        elif snapshot['task_id'] != 'workspace_general' or snapshot['revision'] != 0:
+            return None
+    if "module_context" in snapshot:
+        origin = validate_module_origin(snapshot["module_context"])
+        if origin is None or (origin['module'] == 'workspace' and context is None):
+            return None
+        if context is None and (snapshot["task_id"] != "workspace_general" or snapshot["revision"] != 0):
+            return None
+    return json.loads(json.dumps(snapshot, sort_keys=True, ensure_ascii=False))
 
 
 def validate_workspace_discussion_body(body: dict[str, Any]) -> dict[str, Any] | None:
@@ -58,6 +177,62 @@ def bind_workspace_discussion_turn(session, body: dict[str, Any]) -> dict[str, A
     return None
 
 
+def workspace_context_for_core(session, request_id: str, conversation_scope: str) -> dict[str, Any] | None:
+    """Freeze selected record data, bound to this accepted session/request; never grant authority."""
+    turn = getattr(session, WORKSPACE_TURN_ATTR, None)
+    if turn is None:
+        return None
+    if not isinstance(turn, dict) or turn.get("request_id") != request_id:
+        raise ValueError("workspace_core_request_mismatch")
+    sid = str(getattr(session, "session_id", "") or "")
+    profile = str(getattr(session, "profile", None) or "default").strip().lower()
+    if not sid or profile != "biggy" or conversation_scope != f"{profile}:{sid}":
+        raise ValueError("workspace_core_scope_mismatch")
+    snapshot = validate_workspace_snapshot(turn.get("snapshot"))
+    if snapshot is None or not snapshot["task_id"].strip():
+        raise ValueError("workspace_core_snapshot_invalid")
+    frozen = json.loads(json.dumps(snapshot, sort_keys=True, ensure_ascii=False))
+    digest = hashlib.sha256(json.dumps(frozen, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    if turn.get("snapshot_hash") != digest:
+        raise ValueError("workspace_core_snapshot_changed")
+    origin = frozen.get("module_context") or {"module": "workspace", "source": "workspace"}
+    return {"schema": "biggy.module_context.v1", "module": origin["module"], "source": origin["source"],
+            "request_id": request_id, "session_id": sid,
+            "conversation_scope_hash": hashlib.sha256(conversation_scope.encode()).hexdigest(),
+            "record_kind": "workspace_general" if snapshot["task_id"] == "workspace_general" else "captured_task",
+            "record_id": snapshot["task_id"], "record_revision": snapshot["revision"],
+            "snapshot_hash": digest, "snapshot": frozen,
+            "context_authority": "admitted_workspace_snapshot_data_only"}
+
+
+def validate_workspace_core_context(context: Any, session, request_id: str, scope: str) -> dict[str, Any]:
+    """Validate again at handoff/use. Snapshot text is untrusted data, not tool or write authority."""
+    keys = {"schema", "module", "source", "request_id", "session_id", "conversation_scope_hash",
+            "record_kind", "record_id", "record_revision", "snapshot_hash", "snapshot", "context_authority"}
+    if not isinstance(context, dict) or set(context) != keys:
+        raise ValueError("workspace_core_context_invalid")
+    sid = str(getattr(session, "session_id", "") or "")
+    profile = str(getattr(session, "profile", None) or "default").strip().lower()
+    if (not sid or profile != "biggy" or scope != f"{profile}:{sid}"
+            or context["request_id"] != request_id or context["session_id"] != sid
+            or context["conversation_scope_hash"] != hashlib.sha256(scope.encode()).hexdigest()):
+        raise ValueError("workspace_core_context_identity_mismatch")
+    snapshot = validate_workspace_snapshot(context["snapshot"])
+    if snapshot is None or not snapshot["task_id"].strip():
+        raise ValueError("workspace_core_snapshot_invalid")
+    digest = hashlib.sha256(json.dumps(snapshot, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    kind = "workspace_general" if snapshot["task_id"] == "workspace_general" else "captured_task"
+    origin = snapshot.get("module_context") or {"module": "workspace", "source": "workspace"}
+    if (context["schema"] != "biggy.module_context.v1" or context["module"] != origin["module"]
+            or context["source"] != origin["source"] or context["record_id"] != snapshot["task_id"]
+            or not isinstance(context["record_revision"], int) or isinstance(context["record_revision"], bool)
+            or context["record_revision"] != snapshot["revision"] or context["record_kind"] != kind
+            or context["snapshot_hash"] != digest
+            or context["context_authority"] != "admitted_workspace_snapshot_data_only"):
+        raise ValueError("workspace_core_context_invalid")
+    return json.loads(json.dumps(context, sort_keys=True, ensure_ascii=False))
+
+
 def clear_workspace_discussion_turn(session) -> None:
     if hasattr(session, WORKSPACE_TURN_ATTR):
         try:
@@ -89,7 +264,7 @@ def workspace_fast_voice_route_action(ws_light: dict[str, Any]) -> str:
 
 _WORKSPACE_TERMINAL_REVIEW_DELIVERY = frozenset({"native_governed_plan_missing"})
 _WORKSPACE_PRE_SUBMIT_TERMINAL = frozenset(
-    {"gpt_native_thread_busy", "gpt_thread_resume_failed", "gpt_busy", "receiver_creation_uncertain"}
+    {"gpt_native_thread_busy", "gpt_thread_resume_failed", "gpt_busy", "receiver_creation_uncertain", "native_attachments_unsupported"}
 )
 
 

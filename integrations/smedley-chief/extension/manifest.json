@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Smedley Chief GUI Observer",
+  "version": "0.1.0",
+  "host_permissions": [
+    "https://chatgpt.com/dots/*",
+    "http://127.0.0.1:5017/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/dots/*"
+      ],
+      "js": [
+        "observer-only.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

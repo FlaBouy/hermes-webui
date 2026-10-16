@@ -12,3 +12,21 @@
 #mainChat.biggy-live-dialog-open .biggy-argus-conversation-lane{visibility:hidden}
 @media(max-width:800px){#biggyLiveDialog{top:190px;bottom:100px;width:calc(100% - 24px);min-width:0}#biggyLiveDialog.is-collapsed{width:230px}}
 @media(max-height:560px){#biggyLiveDialog{top:65px;bottom:90px}}
+
+/* Workspace is a body portal at z-index 117; use the same stacking context. */
+#biggyLiveDialog.is-workspace-discussion{position:fixed;z-index:118;width:min(560px,calc(100% - 24px));min-width:0}
+#biggyLiveDialog.is-workspace-discussion footer{flex-wrap:wrap}
+#biggyLiveDialog.is-workspace-discussion footer .live-dialog-status{flex-basis:100%;overflow-wrap:anywhere}
+#biggyLiveDialog [hidden]{display:none!important}
+#biggyLiveDialog.is-workspace-discussion.is-collapsed{width:230px}
+#biggyLiveDialog .biggy-discussion-table-wrap{overflow-x:auto}
+#biggyLiveDialog pre{white-space:pre-wrap;overflow-wrap:anywhere}
+
+#biggyLiveDialog #chief-live-dialog-input{display:flex;gap:8px;padding:10px;border-top:1px solid #29434a;flex:none}
+#biggyLiveDialog #chief-live-dialog-input textarea{min-width:0;flex:1;resize:vertical;max-height:120px;background:#12232c;color:#d9e9ed;border:1px solid #36565e}
+#biggyLiveDialog.is-collapsed #chief-live-dialog-input{display:none}
+
+/* Contractor controls stay readable in the same existing Dialog at tablet width. */
+#biggyLiveDialog #chief-live-dialog-input{flex-wrap:wrap}
+#biggyLiveDialog #chief-live-dialog-input textarea{flex-basis:100%;box-sizing:border-box;font:13px/1.5 system-ui,sans-serif}
+#biggyLiveDialog #chief-live-dialog-input button{white-space:normal;overflow-wrap:anywhere}

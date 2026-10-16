@@ -97,12 +97,12 @@ _ASK_JARVIS_SCRIPT = Path(
 _JARVIS_ELEVENLABS_VOICE_ID = "rvugSNzdY0NcpG2PKe4B"
 _JARVIS_TTS_ENGINE = "elevenlabs"
 _SMEDLEY_SPEAK_URL = "http://127.0.0.1:5004/speak"
-_TIMING_DIR = Path("/Users/rick/jarvis-n8n/validation/ask-jarvis-timing")
+_TIMING_DIR = Path("/Users/rick/biggy-pa-core/validation/pa-timing")
 _PA_CORE_WEBHOOK_URL = os.environ.get(
     "HERMES_WEBUI_ARGUS_PA_CORE_URL",
     os.environ.get(
         "HERMES_WEBUI_JARVIS_II_PA_CORE_URL",
-        "http://127.0.0.1:5680/webhook/jarvis-ii-pa",
+        "http://127.0.0.1:5680/webhook/pa-core",
     ),
 ).strip()
 
@@ -173,28 +173,9 @@ def try_argus_pa_core(
         session_present=bool(session_id),
         objective_length=len(str(objective or "")),
     )
-    from api.governed_presentation import native_governed_storm_pa_response
-
-    native_storm = native_governed_storm_pa_response(
-        session_id,
-        objective,
-        correlation_id=corr,
-        request_started=request_started,
-    )
-    if native_storm is not None:
-        return native_storm
-
-    from api.biggy_voice_route import is_governed_weather_or_storm_request
-
-    if is_governed_weather_or_storm_request(objective):
-        from api.argus_storm_report import build_gulf_storm_pa_response
-
-        return build_gulf_storm_pa_response(
-            objective,
-            correlation_id=corr,
-            session_id=session_id,
-            request_started=request_started,
-        )
+    # Owner storm prompts use the existing Core/native path. A native plan or
+    # keyword match is not a scoped source disposition; no local advisory read
+    # is qualified here. Fixed weather launch controls are handled separately.
     token = _pa_core_token()
     if not token:
         terminal_event(corr, component="biggy", ok=False, error="pa_core_auth_unavailable")
@@ -369,6 +350,7 @@ def try_argus_pa_core(
         logger.debug("Core timing observation unavailable", exc_info=True)
     citations = result.get("citations") if isinstance(result.get("citations"), list) else []
     completed = result.get("status") == "COMPLETED"
+    pending = result.get("status") == "TOOL_PENDING"
     # Owner-approved durable learning is deliberately strategy-only.  Never
     # store the objective, response, citation text, URLs, or any raw evidence.
     # A later turn may use this aggregate only to choose an already-approved
@@ -412,29 +394,8 @@ def try_argus_pa_core(
     radar_view_model = (
         result.get("radar_view_model") if isinstance(result.get("radar_view_model"), dict) else None
     )
-    from api.argus_storm_report import apply_gulf_storm_to_pa_response
-
-    spoken, weather_briefing, storm_radar = apply_gulf_storm_to_pa_response(
-        objective=objective,
-        spoken=spoken,
-        weather_briefing=weather_briefing,
-    )
-    if storm_radar:
-        radar_view_model = storm_radar
-    if weather_briefing and not storm_radar:
-        from api.biggy_voice_route import is_governed_weather_or_storm_request
-
-        if (
-            not is_governed_weather_or_storm_request(objective)
-            and str(weather_briefing.get("briefing_kind") or "") != "gulf_storm_report"
-        ):
-            enrich_weather_briefing_from_hal_snapshot(weather_briefing)
-            briefing_spoken = build_weather_briefing_spoken(weather_briefing)
-            if briefing_spoken and (
-                not spoken
-                or _GENERIC_WEATHER_CARD_SPOKEN.search(spoken)
-            ):
-                spoken = briefing_spoken
+    # Render only the Core-returned evidence. Do not fetch a local storm or
+    # weather snapshot to replace an unsupported/refused/unknown Core result.
     if weather_briefing:
         weather_briefing["spoken"] = spoken
     try:
@@ -486,7 +447,9 @@ def try_argus_pa_core(
         if url:
             reply += f"\n\n[Open verified source]({url})"
     response_payload = {
-        "handled": True, "ok": completed, "reply": reply, "spoken_text": spoken,
+        "handled": True, "ok": completed, "pending": pending, "response_status": result.get("status"),
+        "read_status": "completed" if completed else ("pending" if pending else "failed"),
+        "reply": reply, "spoken_text": spoken,
         "spoken_reply": spoken, "citations": citations, "rag_evidence": (result.get("answer") or {}).get("evidence"),
         "tools_selected": result.get("requestedTools") or [], "correlation_id": str(result.get("correlationId") or corr),
         "receipt": result.get("operationId"), "tts_engine": _JARVIS_TTS_ENGINE,
@@ -518,7 +481,7 @@ def try_argus_pa_core(
         "calendar_evidence": result.get("calendar_evidence")
         if isinstance(result.get("calendar_evidence"), dict)
         else None,
-        "error": None if completed else str(result.get("status") or "pa_core_unverified"),
+        "error": None if completed or pending else str(result.get("status") or "pa_core_unverified"),
     }
     terminal_event(
         corr,
@@ -1720,20 +1683,27 @@ def try_argus(message: str, *, biggy_ingress_ts: float | None = None, correlatio
     t_ingress = float(biggy_ingress_ts) if biggy_ingress_ts is not None else time.time()
     t_bind_start = time.time()
 
-    if not _ASK_JARVIS_SCRIPT.is_file():
-        logger.error("ask_jarvis script missing: %s", _ASK_JARVIS_SCRIPT)
+    corr = str(correlation_id or "").strip() or mint_correlation_id()
+
+    def failed(result_status: str, code: str) -> dict[str, Any]:
+        speak = ("The legacy PA briefing is unavailable because its governed request binding is missing."
+                 if result_status == "unavailable" else
+                 "A.R.G.U.S. did not return a verified answer. This request has not been resent.")
         return {
-            "handled": True,
-            "ok": False,
-            "reply": "A.R.G.U.S. briefing unavailable — backend adapter missing. Fail closed.",
-            "spoken_reply": "Argus briefing unavailable.",
-            "spoken_text": "Argus briefing unavailable.",
-            "evidence_footer": "",
-            "error": "ask_jarvis_script_missing",
-            "correlation_id": None,
+            "handled": True, "ok": False, "status": result_status,
+            "read_status": "unknown" if result_status in {"unknown", "partial", "pending", "pending_owner_approval"} else "failed",
+            "reply": speak, "spoken_reply": speak, "spoken_text": speak,
+            "evidence_footer": "", "error": code, "correlation_id": corr,
+            "citations": [], "receipt": None, "map_view_model": None,
+            "lodging_view_model": None, "recommendation_view_model": None,
+            "trip_plan_view_model": None, "weather_speech": None,
+            "weather_speech_gate": None, "replay_allowed": False,
         }
 
-    corr = str(correlation_id or "").strip() or mint_correlation_id()
+    if not _ASK_JARVIS_SCRIPT.is_file():
+        logger.error("ask_jarvis script missing")
+        return failed("unavailable", "ask_jarvis_script_missing")
+
     t_script_start = time.time()
     try:
         proc = subprocess.run(
@@ -1753,32 +1723,35 @@ def try_argus(message: str, *, biggy_ingress_ts: float | None = None, correlatio
             check=False,
         )
     except Exception as exc:  # noqa: BLE001
-        logger.exception("ask_jarvis hard-bind failed")
-        return {
-            "handled": True,
-            "ok": False,
-            "reply": f"A.R.G.U.S. briefing call failed ({type(exc).__name__}). Fail closed.",
-            "spoken_reply": "Argus briefing failed.",
-            "spoken_text": "Argus briefing failed.",
-            "evidence_footer": "",
-            "error": "ask_jarvis_exec_failed",
-            "correlation_id": corr,
-        }
+        logger.warning("ask_jarvis handoff outcome unknown: %s", type(exc).__name__)
+        return failed("unknown", "ask_jarvis_outcome_unknown")
     t_script_end = time.time()
 
     raw = (proc.stdout or "").strip()
     try:
-        payload = json.loads(raw) if raw else {}
-    except json.JSONDecodeError:
-        payload = {}
-
-    if not isinstance(payload, dict):
-        payload = {}
-
-    speak = str(payload.get("speak") or "").strip()
-    if not speak:
-        err = (proc.stderr or raw or "empty speak").strip()[:400]
-        speak = f"Argus briefing returned no response. Fail closed. ({err})"
+        payload = json.loads(raw) if raw else None
+    except (json.JSONDecodeError, TypeError):
+        payload = None
+    if not isinstance(payload, dict) or payload.get("correlation_id") != corr:
+        return failed("unknown", "ask_jarvis_response_binding_invalid")
+    negative = {"unavailable", "denied", "partial", "pending", "pending_owner_approval",
+                "unknown", "empty_answer", "error", "failed", "needs_clarification"}
+    result_status = payload.get("status")
+    if payload.get("ok") is not True or proc.returncode != 0 or payload.get("error"):
+        result_status = result_status if isinstance(result_status, str) and result_status in negative else "unknown"
+        code = payload.get("error")
+        if not isinstance(code, str) or not code.strip() or len(code) > 120:
+            code = "legacy_governance_unavailable" if result_status == "unavailable" else "ask_jarvis_result_not_verified"
+        return failed(result_status, code)
+    speak = payload.get("speak")
+    if (not isinstance(speak, str) or not speak.strip()
+            or (payload.get("transport") != "argus_rag" and (
+                payload.get("schema") != "jarvis.briefing_e2e_result.v1"
+                or result_status != "delivered_direct"
+                or payload.get("terminal_status") not in ("ok", "allow", "delivered_direct")
+                or payload.get("pending_owner_ack") is not False))):
+        return failed("unknown", "ask_jarvis_result_not_verified")
+    speak = speak.strip()
 
     citations = payload.get("citations") or []
     correlation_id = str(payload.get("correlation_id") or corr)
@@ -1921,7 +1894,7 @@ def try_argus(message: str, *, biggy_ingress_ts: float | None = None, correlatio
     reply = f"**A.R.G.U.S.:** {tts_spoken}" if tts_spoken else (tts_spoken or "")
     return {
         "handled": True,
-        "ok": bool(payload.get("ok", True) and proc.returncode == 0 and payload.get("speak")),
+        "ok": payload.get("ok") is True and proc.returncode == 0,
         "reply": reply,
         "spoken_text": tts_spoken,
         "spoken_reply": tts_spoken,  # TTS/PTT only (no citations/receipt)
@@ -1956,3 +1929,47 @@ try_jarvis_ii_pa_core = try_argus_pa_core
 queue_ask_jarvis_smedley_tts = queue_argus_smedley_tts
 is_ask_jarvis_command = is_argus_command
 try_ask_jarvis = try_argus
+
+
+def exchange_native_core_phase(
+    payload: dict[str, Any],
+    *,
+    phase: str,
+    opener,
+    token_provider,
+) -> dict[str, Any]:
+    """Stage admission/disposition on the existing PA Core URL with injected transport.
+
+    Root/updater must adopt core_phase and matching receipts before callers enable it.
+    Dependencies are mandatory to prevent offline fixtures accidentally using live auth
+    or transport. No source reader, native RPC, executor, fallback or replay runs here.
+    """
+    if phase not in {"admission", "disposition", "source_result", "final_disposition"} or not isinstance(payload, dict):
+        raise ValueError("core_phase_invalid")
+    if not callable(opener) or not callable(token_provider):
+        raise ValueError("core_phase_transport_unconfigured")
+    if (not isinstance(payload.get("authority"), str) or not payload["authority"].startswith("owner_")
+            or not isinstance(payload.get("correlation_id"), str) or not payload["correlation_id"].strip()
+            or not isinstance(payload.get("session_id"), str) or not payload["session_id"].strip()):
+        raise ValueError("core_phase_authority_or_identity_invalid")
+    # Round-trip copying prevents caller mutation while an exchange is in progress.
+    body = json.loads(json.dumps(payload, sort_keys=True, ensure_ascii=False))
+    if "core_phase" in body and body["core_phase"] != phase:
+        raise ValueError("core_phase_binding_mismatch")
+    body["core_phase"] = phase
+    token = token_provider()
+    if not isinstance(token, str) or not token.strip():
+        raise ValueError("core_phase_auth_unavailable")
+    request = urllib.request.Request(
+        _PA_CORE_WEBHOOK_URL, data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json", "Authorization": f"Bearer {token}"},
+        method="POST",
+    )
+    with opener(request, timeout=180) as response:
+        raw = response.read()
+    if not raw.strip():
+        raise ValueError("core_phase_response_uncertain")
+    result = json.loads(raw.decode("utf-8"))
+    if not isinstance(result, dict) or result.get("correlation_id") != body["correlation_id"]:
+        raise ValueError("core_phase_response_identity_mismatch")
+    return result

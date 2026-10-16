@@ -8,3 +8,5 @@
 
 /* Preserve Orb position and state while suppressing its entire shadow-DOM menu. */
 body.argus-sentinel-active #biggyArgusReactor,body.argus-sentinel-active #j-orb{visibility:hidden!important;pointer-events:none!important}
+
+body.argus-property-editing #argusSentinelPanel .sentinel-host-bar{display:none}
