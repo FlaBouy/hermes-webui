@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
+import stat
+import uuid
+from zoneinfo import ZoneInfo
 import json
 import os
 import re
@@ -554,7 +558,7 @@ def _mail_row(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def mail_snapshot() -> dict[str, Any]:
+def mail_snapshot(*, _briefing_namespace: str = "") -> dict[str, Any]:
     def load() -> dict[str, Any]:
         connection = _connection_payload()
         rows: list[dict[str, Any]] = []
@@ -600,7 +604,12 @@ def mail_snapshot() -> dict[str, Any]:
             "error": error,
         }
 
-    return _cached("mail", load)
+    def bounded_load():
+        packet = load()
+        if _briefing_namespace:
+            packet["briefing_acquired_at"] = datetime.now(timezone.utc).isoformat()
+        return packet
+    return _cached("mail" if not _briefing_namespace else "briefing:" + _briefing_namespace + ":mail", bounded_load)
 
 
 _MAIL_QUERY_MAX = 200
@@ -920,7 +929,7 @@ def _calendar_pages(resource, params: dict, *, deadline: float) -> dict:
     return {"items": rows, "complete": False, "error": "Calendar result is truncated"}
 
 
-def _calendar_sources() -> tuple[list[dict[str, Any]], str]:
+def _calendar_sources(*, _briefing_namespace: str = "", _force_refresh: bool = False) -> tuple[list[dict[str, Any]], str]:
     def load():
         fallback = [{"id": "primary", "summary": "Primary calendar", "primary": True,
                      "selected": True, "access_role": "owner", "background_color": "#34d399"}]
@@ -944,11 +953,11 @@ def _calendar_sources() -> tuple[list[dict[str, Any]], str]:
             return {"sources": found or fallback, "error": page["error"]}
         except Exception as exc:
             return {"sources": fallback, "error": str(exc)}
-    result = _cached("calendar:sources", load)
+    result = load() if _force_refresh else _cached("calendar:sources" if not _briefing_namespace else "briefing:" + _briefing_namespace + ":calendar:sources", load)
     return result["sources"], result["error"]
 
 
-def _read_calendar_events(calendar_id: str, start: str, end: str) -> dict:
+def _read_calendar_events(calendar_id: str, start: str, end: str, *, _briefing_namespace: str = "") -> dict:
     # Use the existing authenticated client directly: the old CLI projection lost
     # transparency and nextPageToken and spawned a process for each calendar.
     def load():
@@ -966,11 +975,50 @@ def _read_calendar_events(calendar_id: str, start: str, end: str) -> dict:
                 # Google Calendar defaults omitted transparency to opaque.
                 "transparency": item.get("transparency") or "opaque"})
         return {"events": events, "complete": result["complete"], "error": result["error"]}
-    return _cached("calendar:events:" + "|".join((calendar_id, start, end)), load)
+    return _cached(("briefing:" + _briefing_namespace + ":" if _briefing_namespace else "") + "calendar:events:" + "|".join((calendar_id, start, end)), load)
+
+
+def _calendar_projection(item: dict, calendar_id: str, source: dict) -> dict:
+    """One stable projection for ranged intake and exact occurrence reads."""
+    normalized = dict(item)
+    for name in ("start", "end"):
+        value = item.get(name)
+        if isinstance(value, dict):
+            normalized[name] = value.get("dateTime") or value.get("date", "")
+    normalized["transparency"] = item.get("transparency") or "opaque"
+    return {**{key: str(normalized.get(key) or "") for key in
+        ("id", "summary", "start", "end", "location", "description", "status", "transparency")},
+        "calendar_id": calendar_id, "calendar_summary": source.get("summary") or calendar_id,
+        "calendar_color": source.get("background_color") or "#34d399",
+        "recurringEventId": str(item.get("recurringEventId") or ""),
+        "originalStartTime": item.get("originalStartTime") if isinstance(item.get("originalStartTime"),dict) else None,
+        "editable": calendar_id == "primary", "url": str(item.get("htmlLink") or "")}
+
+
+def _briefing_calendar_occurrence(calendar_id: str, event_id: str, namespace: str) -> dict:
+    calendar_id = _calendar_id(calendar_id)
+    event_id = _safe_id(event_id, "event id")
+    def load():
+        connection = _connection_payload()
+        if not connection.get("connected"):
+            raise RuntimeError("Calendar is not connected")
+        sources, error = _calendar_sources(_briefing_namespace=namespace)
+        if error:
+            raise RuntimeError("Calendar authority could not be verified")
+        matches = [source for source in sources if source["id"] == calendar_id]
+        if len(matches) != 1:
+            raise RuntimeError("Calendar is not authorized")
+        item = _google_service("calendar", "v3").events().get(calendarId=calendar_id, eventId=event_id).execute(num_retries=0)
+        if not isinstance(item, dict) or item.get("id") != event_id or item.get("status") == "cancelled":
+            raise RuntimeError("Calendar event is no longer available")
+        return {**connection, "operational_state": "verified_read", "error": "", "events": [_calendar_projection(item, calendar_id, matches[0])],
+                "coverage": {"complete": True}, "range": None,
+                "briefing_acquired_at": datetime.now(timezone.utc).isoformat()}
+    return _cached("briefing:" + namespace + ":calendar:occurrence:" + json.dumps([calendar_id, event_id], separators=(",", ":")), load)
 
 
 def calendar_snapshot(start_value: str = "", end_value: str = "", calendar_ids: list[str] | None = None,
-                      *, selected_only: bool = False) -> dict[str, Any]:
+                      *, selected_only: bool = False, _briefing_namespace: str = "") -> dict[str, Any]:
     start, end = _calendar_range(start_value, end_value)
     requested = list(dict.fromkeys(_calendar_id(value) for value in (calendar_ids or ["primary"])))
     cache_key = ("calendar:selected:" if selected_only else "calendar:") + "|".join((start.isoformat(), end.isoformat(), *requested))
@@ -980,7 +1028,7 @@ def calendar_snapshot(start_value: str = "", end_value: str = "", calendar_ids: 
         selected, sources, rows = requested, [], []
         overlay_error, errors, loaded, truncated = "", {}, [], []
         if connection["connected"]:
-            sources, overlay_error = _calendar_sources()
+            sources, overlay_error = _calendar_sources(_briefing_namespace=_briefing_namespace) if _briefing_namespace else _calendar_sources()
             if selected_only:
                 selected = list(dict.fromkeys(["primary"] + [str(source["id"]) for source in sources
                     if source.get("selected", True) and source.get("id")]))
@@ -988,18 +1036,14 @@ def calendar_snapshot(start_value: str = "", end_value: str = "", calendar_ids: 
             selected = selected[:12]
             by_id = {source["id"]: source for source in sources}
             deadline = time.monotonic() + 30
-            futures = {ident: _CALENDAR_POOL.submit(_read_calendar_events, ident, start.isoformat(), end.isoformat())
+            futures = {ident: _CALENDAR_POOL.submit(_read_calendar_events, ident, start.isoformat(), end.isoformat(), **({"_briefing_namespace": _briefing_namespace} if _briefing_namespace else {}))
                        for ident in selected}
             for ident, future in futures.items():
                 try:
                     result = future.result(timeout=max(0, deadline - time.monotonic()))
                     source = by_id.get(ident, {})
                     for item in result["events"]:
-                        rows.append({**{key: str(item.get(key) or "") for key in
-                            ("id", "summary", "start", "end", "location", "description", "status", "transparency")},
-                            "calendar_id": ident, "calendar_summary": source.get("summary") or ident,
-                            "calendar_color": source.get("background_color") or "#34d399",
-                            "editable": ident == "primary", "url": str(item.get("htmlLink") or "")})
+                        rows.append(_calendar_projection(item, ident, source))
                     if result["complete"]:
                         loaded.append(ident)
                     else:
@@ -1029,10 +1073,16 @@ def calendar_snapshot(start_value: str = "", end_value: str = "", calendar_ids: 
             "coverage": {"complete": complete, "requested": selected + omitted, "loaded": loaded,
                          "failed": errors, "truncated": truncated, "omitted": omitted},
             "events": rows, "error": error}
-    return _cached(cache_key, load)
+    def bounded_load():
+        packet = load()
+        if _briefing_namespace:
+            packet["briefing_acquired_at"] = datetime.now(timezone.utc).isoformat()
+        return packet
+    return _cached(cache_key if not _briefing_namespace else "briefing:" + _briefing_namespace + ":" + cache_key, bounded_load)
 
 
 def create_mail_draft(payload: dict[str, Any]) -> dict[str, Any]:
+    if _mail_panel_requested(payload):return _mail_panel_action(payload,"draft")
     _require_scope(GMAIL_COMPOSE_SCOPE)
     recipients = _email_list(payload.get("to"), "to", required=True)
     cc = _email_list(payload.get("cc"), "cc")
@@ -1065,6 +1115,7 @@ def create_mail_draft(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def send_mail_draft(payload: dict[str, Any]) -> dict[str, Any]:
+    if _mail_panel_requested(payload):return _mail_panel_action(payload,"send")
     _require_scope(GMAIL_COMPOSE_SCOPE)
     draft_id = _safe_id(payload.get("draft_id"), "draft_id")
     if payload.get("confirmed") is not True:
@@ -1083,6 +1134,7 @@ def send_mail_draft(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def discard_mail_draft(payload: dict[str, Any]) -> dict[str, Any]:
+    if _mail_panel_requested(payload):return _mail_panel_action(payload,"discard")
     _require_scope(GMAIL_COMPOSE_SCOPE)
     draft_id = _safe_id(payload.get("draft_id"), "draft_id")
     if payload.get("confirmed") is not True:
@@ -1118,6 +1170,10 @@ def _calendar_event_body(payload: dict[str, Any], *, partial: bool = False) -> d
 
 
 def create_calendar_event(payload: dict[str, Any]) -> dict[str, Any]:
+    if payload.get("schema") == "daily-appointment-create-v1":
+        try:return _create_daily_appointment(payload)
+        except (ValueError,PermissionError) as exc:
+            return {"schema":"biggy.daily.appointment-receipt.v1","status":"not_submitted","effect_started":False,"operation_id":payload.get("operation_id"),"error":str(exc)}
     _require_scope(CALENDAR_EVENTS_SCOPE)
     event = _calendar_event_body(payload)
     result = _google_service("calendar", "v3").events().insert(
@@ -1171,3 +1227,391 @@ def delete_calendar_event(payload: dict[str, Any]) -> dict[str, Any]:
         "status": "deleted",
         "event_id": event_id,
     }
+
+
+def briefing_snapshot(kind: str, profile_home: Path, start: str = "", end: str = "", *, calendar_id: str | None = None, event_id: str | None = None, calendar_ids: list[str] | None = None) -> dict[str, Any]:
+    """Owner UI read with account-bound cache and acquisition-generation fences.
+
+    No credential contents are hashed or returned. The file stat identity is a
+    private change fence only; the public account binding derives from Google.
+    Legacy snapshot calls and their cache keys remain unchanged.
+    """
+    if kind not in {"mail", "calendar"}:
+        raise ValueError("Unsupported briefing Google source")
+    if (calendar_id is not None or event_id is not None) and (kind != "calendar" or not isinstance(calendar_id, str) or not calendar_id or not isinstance(event_id, str) or not event_id):
+        raise ValueError("Exact calendar and event IDs are required")
+    if calendar_ids is not None and (kind != "calendar" or not isinstance(calendar_ids, list) or len(calendar_ids)>12 or any(not isinstance(value,str) or not value or len(value)>512 for value in calendar_ids) or len(set(calendar_ids))!=len(calendar_ids)):
+        raise ValueError("Invalid selected calendars")
+    home = Path(profile_home).resolve()
+    if home != _hermes_home().resolve():
+        raise RuntimeError("Google source profile is not qualified")
+    def fence():
+        _script, token, _client = _google_paths()
+        info = token.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            raise RuntimeError("Google authorization file is not qualified")
+        with _LOCK:
+            generation = _CACHE_GENERATION
+        return (generation, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    before = fence()
+    service = _google_service("gmail", "v1")
+    def identity():
+        data = service.users().getProfile(userId="me").execute(num_retries=0)
+        value = data.get("emailAddress")
+        if not isinstance(value, str) or not value.strip() or len(value) > 512 or any(ord(c) < 33 for c in value):
+            raise RuntimeError("Google account identity is not qualified")
+        return value, None
+    ident, zone = identity()
+    if fence() != before:
+        raise RuntimeError("Google authorization changed during qualification")
+    account_id = "google:" + hashlib.sha256(ident.encode()).hexdigest()[:24]
+    private_namespace = hashlib.sha256(repr((str(home), account_id, before)).encode()).hexdigest()
+    if calendar_ids is not None:
+        sources, error = _calendar_sources(_briefing_namespace=private_namespace)
+        if error or any(value not in {row["id"] for row in sources} for value in calendar_ids):
+            raise RuntimeError("Selected calendars could not be authorized")
+        packet = calendar_snapshot(start, end, calendar_ids, _briefing_namespace=private_namespace) if calendar_ids else {
+            "connected":True,"operational_state":"verified_read","error":"","calendar_sources":sources,"events":[],
+            "coverage":{"complete":True,"requested":[],"loaded":[],"failed":{},"truncated":[],"omitted":[]},"range":{"start":start,"end":end},"briefing_acquired_at":datetime.now(timezone.utc).isoformat()}
+    else:
+        packet = (_briefing_calendar_occurrence(calendar_id, event_id, private_namespace) if event_id is not None else
+                  mail_snapshot(_briefing_namespace=private_namespace) if kind == "mail" else calendar_snapshot(start, end, ["primary"], _briefing_namespace=private_namespace))
+    after_ident, after_zone = identity()
+    if fence() != before or after_ident != ident or after_zone != zone:
+        raise RuntimeError("Google account changed during source acquisition")
+    if not packet.get("connected") or (packet.get("error") and calendar_ids is None) or packet.get("operational_state") not in {"verified_read", "degraded"}:
+        raise RuntimeError("Google source read is unavailable")
+    if kind == "mail":
+        # All Workspace/PA Email acquisitions feed the same enabled local rule.
+        # Account and credential fences above have already qualified these bytes.
+        try:
+            from api.email_subscriptions import observe_pane
+            packet["subscription_filter"]=observe_pane(home,packet.get("messages",[]),{"binding_id":_daily_profile(home),"account_id":account_id})
+        except Exception:
+            packet["subscription_filter"]={"state":"unavailable","message":"Email filtering is unavailable; mail remains readable."}
+    return {**packet, "briefing_account_id": account_id, "briefing_primary_calendar_id": "primary" if kind == "calendar" else None,
+            "briefing_timezone": zone, "briefing_cache_ttl_seconds": _CACHE_TTL,
+            "briefing_checked_at": datetime.now(timezone.utc).isoformat()}
+
+
+# Daily's explicit account-bound read/create contract. Legacy Calendar operations above are unchanged.
+def _daily_fence():
+    _script, token, _client = _google_paths()
+    info=token.lstat()
+    if not stat.S_ISREG(info.st_mode):raise RuntimeError("Calendar authorization is unavailable")
+    with _LOCK:generation=_CACHE_GENERATION
+    return (generation,info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+
+
+def _daily_profile(home):
+    home=Path(home).resolve()
+    if home!=_hermes_home().resolve():raise PermissionError("Calendar profile changed")
+    return "profile:"+hashlib.sha256(str(home).encode()).hexdigest()[:24]
+
+
+def _daily_account():
+    item=_google_service("gmail","v1").users().getProfile(userId="me").execute(num_retries=0)
+    value=item.get("emailAddress")
+    if not isinstance(value,str) or not value or len(value)>512 or any(ord(c)<33 for c in value):raise RuntimeError("Calendar account is unavailable")
+    return "google:"+hashlib.sha256(value.encode()).hexdigest()[:24]
+
+
+def _daily_generation(home,account,fence):
+    return hashlib.sha256(repr((str(Path(home).resolve()),account,fence)).encode()).hexdigest()
+
+
+def _daily_destination(sources):
+    matches=[row for row in sources if row.get("summary")=="Scheduled Chaos"]
+    if len(matches)!=1 or matches[0].get("id")!="primary" or matches[0].get("primary") is not True or matches[0].get("access_role")!="owner":
+        raise PermissionError("Scheduled Chaos is not uniquely available as your writable primary calendar")
+    return matches[0]
+
+
+def daily_calendar_snapshot(home,day,zone_name,calendar_ids):
+    if not isinstance(calendar_ids,list) or len(calendar_ids)>12 or any(not isinstance(value,str) or not value or len(value)>512 for value in calendar_ids) or len(set(calendar_ids))!=len(calendar_ids):raise ValueError("Choose valid calendar IDs")
+    profile=_daily_profile(home)
+    if not isinstance(day,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day) or not isinstance(zone_name,str) or len(zone_name)>100:raise ValueError("Choose a valid date and timezone")
+    zone=ZoneInfo(zone_name);date=datetime.strptime(day,"%Y-%m-%d").date();start=datetime.combine(date,datetime.min.time(),zone);end=datetime.combine(date+timedelta(days=1),datetime.min.time(),zone)
+    before=_daily_fence();packet=briefing_snapshot("calendar",Path(home),start.isoformat(),end.isoformat(),calendar_ids=calendar_ids)
+    account=packet["briefing_account_id"]
+    if _daily_fence()!=before:raise RuntimeError("Calendar authorization changed; refresh before continuing")
+    destination=None;destination_error=""
+    try:destination=_daily_destination(packet.get("calendar_sources",[]))
+    except PermissionError as exc:destination_error=str(exc)
+    return {"schema":"biggy.daily.calendar.v1","binding_id":profile,"account_id":account,"generation":_daily_generation(home,account,before),
+        "date":day,"timezone":zone_name,"range":{"start":start.isoformat(),"end":end.isoformat()},"calendar_ids":calendar_ids,"selected_calendar_ids":calendar_ids,
+        "calendar_sources":packet.get("calendar_sources",[]),"events":packet.get("events",[]),"coverage":packet.get("coverage",{}),
+        "destination":{ "available":destination is not None,"id":destination["id"] if destination else None,"summary":"Scheduled Chaos","reason":destination_error},
+        "checked_at":datetime.now(timezone.utc).isoformat(),"cache_ttl_seconds":_CACHE_TTL}
+
+
+def _daily_local_time(date_value,time_value,zone):
+    if not isinstance(date_value,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",date_value) or not isinstance(time_value,str) or not re.fullmatch(r"\d{2}:\d{2}",time_value):raise ValueError("Choose a valid appointment date and time")
+    wall=datetime.fromisoformat(date_value+"T"+time_value);first=wall.replace(tzinfo=zone,fold=0);second=wall.replace(tzinfo=zone,fold=1)
+    valid=[value for value in (first,second) if value.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None)==wall]
+    if not valid:raise ValueError("This time does not exist because the clocks change; choose another time")
+    if len({value.utcoffset() for value in valid})>1:raise ValueError("This time is ambiguous because the clocks change; choose an unambiguous time")
+    return valid[0]
+
+
+def _create_daily_appointment(payload):
+    if set(payload)!={"schema","mode","operation_id","expected","appointment"} or payload.get("mode") not in {"save","check"}:raise ValueError("Invalid Daily appointment request")
+    operation=str(uuid.UUID(payload["operation_id"]))
+    if operation!=payload["operation_id"]:raise ValueError("Invalid appointment operation identity")
+    expected=payload["expected"];appointment=payload["appointment"]
+    if not isinstance(expected,dict) or set(expected)!={"binding_id","account_id","calendar_id","generation"} or any(not isinstance(v,str) or not v or len(v)>256 for v in expected.values()):raise ValueError("Calendar identity is required")
+    if not isinstance(appointment,dict) or set(appointment) not in ({"summary","date","start_time","end_date","end_time","location","description","timezone"},{"summary","date","start_time","end_date","end_time","location","description","timezone","recurrence"}):raise ValueError("Invalid appointment fields")
+    if any(not isinstance(value,str) or len(value)>10000 for value in appointment.values()):raise ValueError("Invalid appointment field")
+    recurrence=appointment.get("recurrence","none")
+    if recurrence not in {"none","daily","weekly","monthly"}:raise ValueError("Choose a valid repeat frequency")
+    zone_name=appointment["timezone"]
+    if not isinstance(zone_name,str) or len(zone_name)>100:raise ValueError("Appointment timezone is required")
+    zone=ZoneInfo(zone_name);start=_daily_local_time(appointment["date"],appointment["start_time"],zone);end=_daily_local_time(appointment["end_date"],appointment["end_time"],zone)
+    body=_calendar_event_body({"summary":appointment["summary"],"start":start.isoformat(),"end":end.isoformat(),"location":appointment["location"],"description":appointment["description"]})
+    if recurrence!="none":
+        body["recurrence"]=["RRULE:FREQ="+recurrence.upper()]
+        for key in ("start","end"):body[key]["timeZone"]=zone_name
+    from api.profiles import get_active_hermes_home
+    home=get_active_hermes_home();profile=_daily_profile(home);before=_daily_fence();account=_daily_account()
+    private_namespace=hashlib.sha256(repr((str(Path(home).resolve()),account,before)).encode()).hexdigest();sources,error=_calendar_sources(_briefing_namespace=private_namespace,_force_refresh=True)
+    if error:raise PermissionError("Calendar authority could not be verified")
+    destination=_daily_destination(sources)
+    if expected["binding_id"]!=profile or expected["account_id"]!=account or expected["calendar_id"]!=destination["id"]:raise PermissionError("Calendar account or destination changed; refresh before saving")
+    if _daily_fence()!=before:raise RuntimeError("Calendar authorization changed; check the saved result before continuing")
+    event_id="bdda"+hashlib.sha256(operation.encode()).hexdigest();fingerprint=hashlib.sha256(json.dumps({"body":body,"account":account,"calendar":destination["id"],"profile":profile},sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+    request_hash=hashlib.sha256(json.dumps({"operation_id":operation,"appointment":appointment,"expected":{k:expected[k] for k in ("binding_id","account_id","calendar_id")}},sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+    private={"biggy_daily_operation":operation,"biggy_daily_payload":fingerprint,"biggy_daily_request":request_hash};resource=_google_service("calendar","v3").events()
+    def still_bound():
+        try:
+            if _daily_profile(get_active_hermes_home())!=profile or Path(get_active_hermes_home()).resolve()!=Path(home).resolve() or _daily_fence()!=before or _daily_account()!=account:raise RuntimeError("changed")
+        except Exception:raise RuntimeError("Calendar authorization changed; save status is uncertain. Check the saved result") from None
+    def existing():
+        try:return resource.get(calendarId=destination["id"],eventId=event_id).execute(num_retries=0)
+        except Exception as exc:
+            if getattr(getattr(exc,"resp",None),"status",None)==404:return None
+            raise RuntimeError("The saved result could not be checked; nothing was resent") from None
+    def verified(item):
+        if not isinstance(item,dict) or item.get("id")!=event_id or item.get("status")=="cancelled" or (item.get("extendedProperties")or{}).get("private")!=private:raise ValueError("This operation has a different or unavailable saved appointment; nothing was resent")
+        for key in ("summary","location","description"):
+            if str(item.get(key)or"")!=str(body.get(key)or""):raise ValueError("The saved appointment differs from this draft; nothing was resent")
+        if item.get("recurrence",[])!=body.get("recurrence",[]):raise ValueError("The saved appointment repeat frequency differs; nothing was resent")
+        for key in ("start","end"):
+            if recurrence!="none" and (item.get(key)or{}).get("timeZone")!=zone_name:raise ValueError("The saved recurring appointment timezone differs; nothing was resent")
+            actual=(item.get(key)or{}).get("dateTime")
+            if not isinstance(actual,str) or datetime.fromisoformat(actual.replace("Z","+00:00"))!=datetime.fromisoformat(body[key]["dateTime"]):raise ValueError("The saved appointment time differs; nothing was resent")
+        try:
+            fresh_sources,fresh_error=_calendar_sources(_briefing_namespace=private_namespace,_force_refresh=True)
+            if fresh_error or _daily_destination(fresh_sources)["id"]!=destination["id"]:raise RuntimeError("changed")
+        except Exception:raise RuntimeError("Calendar destination changed; save status is uncertain. Check the saved result") from None
+        still_bound();_daily_invalidate_calendar_cache()
+        return {"schema":"biggy.daily.appointment-receipt.v1","status":"saved","operation_id":operation,"payload_hash":fingerprint,"request_hash":request_hash,"binding_id":profile,"account_id":account,"calendar_id":destination["id"],"event":{"id":event_id,"summary":body["summary"]}}
+    item=existing()
+    if item is not None:
+        try:return verified(item)
+        except Exception:raise RuntimeError("Saved appointment could not be verified; status is uncertain. Nothing was resent") from None
+    still_bound()
+    if payload["mode"]=="check":return {"schema":"biggy.daily.appointment-receipt.v1","status":"not_found","operation_id":operation,"request_hash":request_hash,"binding_id":profile,"account_id":account,"calendar_id":destination["id"],"event":{"id":event_id}}
+    if expected["generation"]!=_daily_generation(home,account,before):raise PermissionError("Calendar connection changed; refresh before saving")
+    _require_scope(CALENDAR_EVENTS_SCOPE);still_bound()
+    try:item=resource.insert(calendarId=destination["id"],body={**body,"id":event_id,"extendedProperties":{"private":private}},sendUpdates="none").execute(num_retries=0)
+    except Exception as exc:
+        if getattr(getattr(exc,"resp",None),"status",None)==409:
+            item=existing()
+            if item is None:raise RuntimeError("Save status is uncertain; check the saved result") from None
+        else:raise RuntimeError("Save status is uncertain; check the saved result before continuing") from None
+    try:return verified(item)
+    except Exception:raise RuntimeError("Save status is uncertain. Check the saved result before continuing") from None
+
+
+
+def _daily_invalidate_calendar_cache():
+    global _CACHE_GENERATION
+    with _LOCK:
+        _CACHE_GENERATION+=1
+        for key in tuple(_CACHE):
+            if key.startswith("calendar:") or (key.startswith("briefing:") and ":calendar:" in key):_CACHE.pop(key,None)
+
+
+def calendar_visual_context():
+    """Read-only account/calendar qualification; returns local commit fence."""
+    from api.profiles import get_active_hermes_home
+    home=get_active_hermes_home();profile=_daily_profile(home);before=_daily_fence();account=_daily_account()
+    private_namespace=hashlib.sha256(repr((str(Path(home).resolve()),account,before)).encode()).hexdigest()
+    sources,error=_calendar_sources(_briefing_namespace=private_namespace)
+    if error:raise RuntimeError('Calendar colors could not be qualified')
+    def still_bound():
+        if _daily_profile(get_active_hermes_home())!=profile or _daily_fence()!=before:raise PermissionError('Calendar account changed; refresh colors')
+    still_bound()
+    return {'binding_id':profile,'account_id':account,'generation':_daily_generation(home,account,before),'calendar_ids':[str(s['id']) for s in sources if s.get('id')]},still_bound
+
+
+def verify_created_calendar_visual(context,created,calendar_id,still_bound):
+    """READ exact saved Daily master and markers; never trusts a browser receipt."""
+    if not isinstance(created,dict) or set(created)!={'operation_id','payload_hash','request_hash','event_id'}:raise ValueError('Exact saved appointment identity required')
+    operation=str(uuid.UUID(created['operation_id']))
+    if operation!=created['operation_id']:raise ValueError('Invalid saved operation')
+    event_id='bdda'+hashlib.sha256(operation.encode()).hexdigest()
+    if created['event_id']!=event_id or any(not isinstance(created[k],str) or not re.fullmatch('[a-f0-9]{64}',created[k]) for k in ('payload_hash','request_hash')):raise ValueError('Saved appointment identity mismatch')
+    if calendar_id!='primary' or calendar_id not in context['calendar_ids']:raise PermissionError('Saved appointment calendar changed')
+    still_bound()
+    item=_google_service('calendar','v3').events().get(calendarId=calendar_id,eventId=event_id).execute(num_retries=0)
+    private={'biggy_daily_operation':operation,'biggy_daily_payload':created['payload_hash'],'biggy_daily_request':created['request_hash']}
+    if not isinstance(item,dict) or item.get('id')!=event_id or item.get('status')=='cancelled' or item.get('recurringEventId') or (item.get('extendedProperties')or{}).get('private')!=private:raise ValueError('Saved appointment markers could not be verified')
+    still_bound()
+    return event_id
+
+
+def calendar_visual_snapshot(start,end,calendar_ids):
+    """Opt-in Workspace READ; account-scoped cache and additive row identity."""
+    context,fence=calendar_visual_context()
+    namespace='workspace-visual:'+hashlib.sha256(repr(context).encode()).hexdigest()
+    packet=calendar_snapshot(start,end,calendar_ids,_briefing_namespace=namespace)
+    fence()
+    identity={key:context[key] for key in ('binding_id','account_id','generation')}
+    # Failed/unknown rows remain visible with provider colors, never a false account tag.
+    qualified=(packet.get('schema')=='biggy.pa.calendar.v3' and packet.get('connected') is True
+        and packet.get('reconnect_required') is not True)
+    rows=[]
+    for row in packet.get('events',[]):
+        if not isinstance(row,dict):rows.append(row);continue
+        safe=(qualified and isinstance(row.get('id'),str) and bool(row['id']) and len(row['id'])<=512
+            and row.get('calendar_id') in (calendar_ids or ['primary']) and row.get('calendar_id') in context['calendar_ids'])
+        rows.append({**row,'visual_context':identity if safe else None})
+    return {**packet,'visual_context':identity if qualified else None,'events':rows}
+
+
+# Shared PA/Workspace Mail opt-in. Legacy mail functions remain separate.
+def _mail_panel_requested(payload):
+    return isinstance(payload,dict) and bool(set(payload)&{'schema','operation_id','expected','action','review_hash','message'})
+
+
+def mail_panel_snapshot(home):
+    home=Path(home).resolve();binding=_daily_profile(home)
+    connection=_connection_payload()
+    if not connection.get('connected'):
+        from api.profiles import get_active_hermes_home
+        if Path(get_active_hermes_home()).resolve()!=home:raise PermissionError('Mail profile changed')
+        return {'schema':'biggy.mail.panel.v1','context':None,'connected':False,'write_ready':False,'oauth_ready':bool(connection.get('oauth_ready')),'operational_state':'not_connected','messages':[],'drafts':[],'error':False,'inbox_limit':10,'draft_limit':5,'inbox_days':7}
+    before=_daily_fence()
+    packet=briefing_snapshot('mail',home)
+    account=packet['briefing_account_id']
+    _mail_panel_bound(home,binding,account,before)
+    return {'subscription_filter':packet.get('subscription_filter'),'schema':'biggy.mail.panel.v1','context':{'binding_id':binding,'account_id':account,'generation':_daily_generation(home,account,before)},
+            'connected':packet.get('connected') is True,'write_ready':packet.get('write_ready') is True,'operational_state':packet.get('operational_state'),
+            'messages':packet.get('messages',[]),'drafts':packet.get('drafts',[]),'error':bool(packet.get('error')),
+            'checked_at':packet.get('briefing_checked_at'),'cache_ttl_seconds':_CACHE_TTL,'inbox_limit':10,'draft_limit':5,'inbox_days':7}
+
+
+def _mail_panel_bound(home,binding,account,fence):
+    from api.profiles import get_active_hermes_home
+    if Path(get_active_hermes_home()).resolve()!=home or _daily_profile(home)!=binding or _daily_fence()!=fence or _daily_account()!=account or _daily_fence()!=fence:
+        raise PermissionError('Mail account or authorization changed; refresh before continuing')
+
+
+def _mail_panel_invalidate():
+    global _CACHE_GENERATION
+    with _LOCK:
+        _CACHE_GENERATION+=1
+        for key in tuple(_CACHE):
+            if key=='mail' or key.startswith('mail:') or key.startswith('briefing:') and (key.endswith(':mail') or ':mail:' in key):_CACHE.pop(key,None)
+
+
+def _mail_panel_review(resource,draft_id):
+    from email import policy
+    from email.parser import BytesParser
+    result=resource.get(userId='me',id=draft_id,format='raw').execute(num_retries=0)
+    if not isinstance(result,dict) or result.get('id')!=draft_id or not isinstance(result.get('message'),dict):raise ValueError('Draft identity could not be verified')
+    raw=result['message'].get('raw')
+    if not isinstance(raw,str) or not raw or len(raw)>400000:raise ValueError('Draft content could not be verified')
+    try:content=base64.b64decode(raw.replace('-','+').replace('_','/')+'='*(-len(raw)%4),validate=True)
+    except Exception:raise ValueError('Draft content could not be verified') from None
+    if not content or len(content)>256000:raise ValueError('Draft content is too large to review')
+    fingerprint=hashlib.sha256(content).hexdigest();message_id=_safe_id(result['message'].get('id'),'message id');message=BytesParser(policy=policy.default).parsebytes(content)
+    supported=not message.defects and not message.is_multipart() and message.get_content_type()=='text/plain' and not message.get_filename() and message.get_content_disposition() not in ('attachment',)
+    # No hidden recipients or ambiguous duplicate headers can pass this review.
+    for name in ('To','Cc','Bcc','Subject','Content-Type','Content-Transfer-Encoding','From'):
+        values=message.get_all(name,[])
+        if len(values)>1 or name=='Bcc' and values:supported=False
+    encoding=str(message.get('Content-Transfer-Encoding')or'7bit').lower()
+    if encoding not in ('7bit','8bit','quoted-printable','base64'):supported=False
+    try:
+        encoded=message.get_payload(decode=False)
+        decoded=message.get_payload(decode=True)or b''
+        if encoding=='base64':
+            if not isinstance(encoded,str) or base64.b64decode(re.sub(r'\s+','',encoded).encode('ascii'),validate=True)!=decoded:supported=False
+        if encoding=='quoted-printable' and (not isinstance(encoded,str) or any(ord(ch)>126 for ch in encoded) or re.search(r'=(?![0-9a-fA-F]{2}|\r?\n)',encoded)):supported=False
+        if encoding=='7bit' and any(value>127 for value in decoded):supported=False
+        body=decoded.decode(message.get_content_charset()or'utf-8',errors='strict') if not message.is_multipart() else ''
+        if len(body)>50000:supported=False
+    except (LookupError,UnicodeError,ValueError):body='';supported=False
+    if message.get_all('Reply-To',[]) or any(str(name).lower().startswith('resent-') for name in message.keys()):supported=False
+    try:_email_list(str(message.get('To')or''),'to',required=True);_email_list(str(message.get('Cc')or''),'cc')
+    except ValueError:supported=False
+    if message.defects:supported=False
+    for name in ('To','Cc','Subject','From'):
+        if any(getattr(header,'defects',()) for header in message.get_all(name,[])):supported=False
+    return {'id':draft_id,'message_id':message_id,'review_hash':fingerprint,'supported':bool(supported),
+            'from':str(message.get('From')or''),'to':str(message.get('To')or''),'cc':str(message.get('Cc')or''),'subject':str(message.get('Subject')or''),'body':body if supported else '',
+            'reason':'' if supported else 'This draft has content or headers this screen cannot safely review. Keep it and review it in Gmail.'}
+
+
+def _mail_panel_action(payload,action):
+    started=False;operation=payload.get('operation_id');expected=payload.get('expected');digest=None
+    try:
+        if not isinstance(operation,str) or str(uuid.UUID(operation))!=operation:raise ValueError('Invalid mail operation identity')
+        allowed={'schema','operation_id','expected','action','message'} if action=='draft' else {'schema','operation_id','expected','action','draft_id','review_hash','confirmed'}
+        if payload.get('schema')!='workspace-mail-action-v1' or set(payload)!=allowed or payload.get('action')!=action or not isinstance(expected,dict) or set(expected)!={'binding_id','account_id','generation'} or any(not isinstance(value,str) or not 0<len(value)<=256 for value in expected.values()):raise ValueError('Invalid bound mail request')
+        digest=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+        if action=='draft':
+            values=payload['message']
+            if not isinstance(values,dict) or set(values)!={'to','cc','subject','body'}:raise ValueError('Invalid mail fields')
+            recipients=_email_list(values['to'],'to',required=True);cc=_email_list(values['cc'],'cc');subject=_clean_text(values['subject'],'subject',maximum=998,required=True);body_text=_clean_text(values['body'],'body',maximum=50000,required=True)
+            message=MIMEText(body_text,'plain','utf-8');message['To']=', '.join(recipients);message['Subject']=subject
+            if cc:message['Cc']=', '.join(cc)
+            raw=base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
+        else:
+            draft_id=_safe_id(payload['draft_id'],'draft_id')
+            if payload.get('confirmed') is not True:raise ValueError('Explicit confirmation is required')
+            if not isinstance(payload['review_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',payload['review_hash']):raise ValueError('Qualified draft review is required')
+        from api.profiles import get_active_hermes_home
+        home=Path(get_active_hermes_home()).resolve();binding=_daily_profile(home);before=_daily_fence();account=_daily_account()
+        if expected!={'binding_id':binding,'account_id':account,'generation':_daily_generation(home,account,before)}:raise PermissionError('Mail account or authorization changed; refresh and review before continuing')
+        _require_scope(GMAIL_COMPOSE_SCOPE)
+        resource=_google_service('gmail','v1').users().drafts()
+        _mail_panel_bound(home,binding,account,before)
+        if action!='draft':
+            review=_mail_panel_review(resource,draft_id)
+            _mail_panel_bound(home,binding,account,before)
+            if not review['supported'] or review['review_hash']!=payload['review_hash']:
+                return {'schema':'biggy.mail.action.v1','state':'review_changed','effect_started':False,'operation_id':operation,'payload_hash':digest,**expected,'draft':review}
+        started=True
+        if action=='draft':
+            result=resource.create(userId='me',body={'message':{'raw':raw}}).execute(num_retries=0)
+            draft_id=_safe_id(result.get('id'),'draft_id')
+            _mail_panel_bound(home,binding,account,before)
+            review=_mail_panel_review(resource,draft_id)
+        elif action=='send':result=resource.send(userId='me',body={'id':draft_id}).execute(num_retries=0)
+        else:result=resource.delete(userId='me',id=draft_id).execute(num_retries=0)
+        _mail_panel_bound(home,binding,account,before)
+        if action=='send' and (not isinstance(result,dict) or not isinstance(result.get('id'),str) or not result['id']):raise RuntimeError('Mail result could not be verified')
+        if action=='send':_safe_id(result['id'],'message id')
+        _mail_panel_invalidate()
+        after=_daily_fence()
+        if after[1:]!=before[1:]:raise PermissionError('Mail authorization changed after the action')
+        _mail_panel_bound(home,binding,account,after)
+        receipt={'schema':'biggy.mail.action.v1','state':{'draft':'drafted','send':'sent','discard':'discarded'}[action],'operation_id':operation,'payload_hash':digest,
+                 'binding_id':binding,'account_id':account,'generation':_daily_generation(home,account,after)}
+        if action=='draft':receipt['draft']=review
+        if action=='send':receipt['message_id']=result['id']
+        if action=='discard':receipt['draft_id']=draft_id
+        return receipt
+    except Exception:
+        # Provider errors/404s do not establish that a draft was sent/discarded.
+        # A client must retain this operation and never automatically replay it.
+        if digest is None:
+            try:digest=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+            except Exception:digest=''
+        return {'schema':'biggy.mail.action.v1','state':'uncertain' if started else 'not_submitted','effect_started':started,
+                'operation_id':operation,'payload_hash':digest,'binding_id':expected.get('binding_id') if isinstance(expected,dict) else None,
+                'account_id':expected.get('account_id') if isinstance(expected,dict) else None,
+                'error':'Mail outcome is unknown. Nothing will be resent.' if started else 'Nothing was submitted. Refresh this account and review the draft or correct its fields before confirming again.'}

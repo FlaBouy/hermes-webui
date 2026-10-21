@@ -12854,6 +12854,13 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path.startswith('/biggy-media/'):
         from api.biggy_media import handle_http
         return handle_http(handler, parsed, 'GET')
+    if parsed.path.startswith('/api/biggy/uglys/'):
+        from api.biggy_uglys_reference import handle_http
+        return handle_http(handler, parsed)
+    if parsed.path.startswith('/api/biggy/rea/workspace/'):
+        from api.biggy_rea_workspace_http import handle_http
+        return handle_http(handler,parsed,'GET',None,get_session=get_session,
+            visible=_session_visible_to_active_profile,respond=j)
     if parsed.path.startswith('/api/biggy/rea/software/'):
         from api.biggy_rea_software_http import handle_http
         return handle_http(handler,parsed,'GET',None,get_session=get_session,
@@ -13503,13 +13510,40 @@ def handle_get(handler, parsed) -> bool:
         from api.pa_phone_device import handle
         return handle(handler, parsed, post=False)
 
+    if parsed.path == "/api/biggy/pa/daily-brief/youtube/status":
+        from api.pa_brief_youtube_auth import handle as youtube_handle
+        return youtube_handle(handler, parsed, post=False)
+
     if parsed.path in ("/api/biggy/pa/daily-brief/view", "/api/biggy/pa/daily-brief/preview"):
         from api.pa_brief_http import handle as brief_handle
         return brief_handle(handler, parsed, post=False)
 
+    if parsed.path == '/api/biggy/pa/content/view' or parsed.path.startswith('/api/biggy/shared/content/'):
+        from api.content_runtime import handle_owner
+        return handle_owner(handler, parsed, post=False)
+    if parsed.path.startswith(('/api/biggy/shared/records/','/api/biggy/shared/tasks/')):
+        from api.shared_backend_http import handle_owner
+        return handle_owner(handler, parsed, post=False)
+
+    if parsed.path in {"/api/biggy/pa/content", "/api/biggy/pa/content/source", "/api/biggy/pa/content/asset", "/api/biggy/pa/content/artifact", "/api/biggy/pa/content/view"}:
+        from api.content_poc import handle as content_handle
+        return content_handle(handler, parsed, post=False)
+
+    if parsed.path in {"/api/biggy/pa/briefing/curation", "/api/biggy/pa/briefing/sources", "/api/biggy/pa/briefing/source"}:
+        from api.briefing_http import handle as briefing_handle
+        return briefing_handle(handler, parsed, post=False)
+
+    if parsed.path == "/api/biggy/pa/notes":
+        from api.biggy_notes import handle as notes_handle
+        return notes_handle(handler, parsed, post=False)
+
     if parsed.path == "/api/biggy/pa/planner":
         from api.office_planner import handle_get as office_get
         return office_get(handler, parsed)
+
+    if parsed.path == "/api/biggy/pa/email-automations":
+        from api.email_subscriptions_http import handle as email_rules_handle
+        return email_rules_handle(handler, parsed, post=False)
 
     if parsed.path == "/api/biggy/pa/mail":
         try:
@@ -13560,13 +13594,15 @@ def handle_get(handler, parsed) -> bool:
 
     if parsed.path == "/api/biggy/pa/calendar":
         try:
-            from api.biggy_pa_sources import calendar_snapshot
+            from api.biggy_pa_sources import calendar_snapshot,calendar_visual_snapshot
 
             query = parse_qs(parsed.query or "")
+            if "visual_context" in query and query["visual_context"]!=["1"]:raise ValueError("Invalid visual calendar read")
+            snapshot=calendar_visual_snapshot if query.get("visual_context")==["1"] else calendar_snapshot
             calendar_ids = query.get("calendar_id", [])
             return j(
                 handler,
-                calendar_snapshot(
+                snapshot(
                     query.get("start", [""])[0],
                     query.get("end", [""])[0],
                     calendar_ids or None,
@@ -13686,8 +13722,13 @@ def handle_get(handler, parsed) -> bool:
 
     if parsed.path == "/api/biggy/operator-settings":
         try:
-            from api.biggy_operator_settings import read_operator_settings
-
+            from api.biggy_operator_settings import read_operator_settings, read_calendar_visual_settings
+            query=parse_qs(parsed.query or "")
+            if query:
+                if query!={"namespace":["workspace_calendar_visuals"]}:raise ValueError("Invalid settings namespace")
+                from api.biggy_pa_sources import calendar_visual_context
+                context,_=calendar_visual_context()
+                return j(handler,read_calendar_visual_settings(context),status=200)
             return j(handler, read_operator_settings(), status=200)
         except Exception:
             logger.exception("biggy operator settings read failed")
@@ -13719,6 +13760,8 @@ def handle_get(handler, parsed) -> bool:
             from api.argus_bridge import ArgusBridge
 
             payload, status = ArgusBridge().health()
+            from api.local_model_state import observe_loaded_models
+            payload["local_model_state"] = observe_loaded_models()
             return j(handler, payload, status=status)
         except Exception:
             logger.exception("jarvis v6 health bridge failed")
@@ -15554,9 +15597,32 @@ def handle_post(handler, parsed) -> bool:
         from api.pa_phone_device import handle
         return handle(handler, parsed, post=True)
 
+    if parsed.path in ("/api/biggy/pa/daily-brief/youtube/connect", "/api/biggy/pa/daily-brief/youtube/complete"):
+        from api.pa_brief_youtube_auth import handle as youtube_handle
+        return youtube_handle(handler, parsed, post=True)
+
     if parsed.path == "/api/biggy/pa/daily-brief/collect":
         from api.pa_brief_http import handle as brief_handle
         return brief_handle(handler, parsed, post=True)
+
+    if parsed.path == '/api/biggy/shared/content/tool':
+        from api.content_runtime import handle_owner
+        return handle_owner(handler, parsed, post=True)
+    if parsed.path.startswith(('/api/biggy/shared/records/','/api/biggy/shared/tasks/')):
+        from api.shared_backend_http import handle_owner
+        return handle_owner(handler, parsed, post=True)
+
+    if parsed.path == "/api/biggy/pa/content":
+        from api.content_poc import handle as content_handle
+        return content_handle(handler, parsed, post=True)
+
+    if parsed.path == "/api/biggy/pa/briefing/curation":
+        from api.briefing_http import handle as briefing_handle
+        return briefing_handle(handler, parsed, post=True)
+
+    if parsed.path == "/api/biggy/pa/notes":
+        from api.biggy_notes import handle as notes_handle
+        return notes_handle(handler, parsed, post=True)
 
     if parsed.path == "/api/biggy/pa/planner":
         from api.office_planner import handle_post as office_post
@@ -15632,8 +15698,12 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path == "/api/biggy/operator-settings":
         try:
             body = _read_json_request_body(handler, max_bytes=8 * 1024)
-            from api.biggy_operator_settings import write_operator_settings
-
+            from api.biggy_operator_settings import write_operator_settings,write_calendar_visual_settings,VisualConflict
+            if isinstance(body,dict) and (set(body)&{"action","expected","calendar_id","created","color"} or str(body.get("schema","")).startswith("biggy.workspace.calendar-visual")):
+                from api.biggy_pa_sources import calendar_visual_context,verify_created_calendar_visual
+                context,fence=calendar_visual_context()
+                try:return j(handler,write_calendar_visual_settings(body,context,still_bound=fence,verify_created=lambda created,calendar:verify_created_calendar_visual(context,created,calendar,fence)),status=200)
+                except VisualConflict as exc:return bad(handler,str(exc),409)
             return j(handler, write_operator_settings(body), status=200)
         except ValueError as exc:
             return bad(handler, _sanitize_error(exc), 400)
@@ -15668,6 +15738,10 @@ def handle_post(handler, parsed) -> bool:
         except Exception:
             logger.exception("ARGUS ingestion disposition failed")
             return bad(handler, "ingestion disposition failed", 500)
+
+    if parsed.path in {"/api/biggy/pa/email-automations/configure", "/api/biggy/pa/email-automations/review"}:
+        from api.email_subscriptions_http import handle as email_rules_handle
+        return email_rules_handle(handler, parsed, post=True)
 
     pa_google_actions = {
         "/api/biggy/pa/mail/draft": ("create_mail_draft", "mail draft"),
@@ -15808,6 +15882,10 @@ def handle_post(handler, parsed) -> bool:
             diag.finish()
         return True
 
+    if parsed.path.startswith('/api/biggy/rea/workspace/'):
+        from api.biggy_rea_workspace_http import handle_http
+        return handle_http(handler,parsed,'POST',body,get_session=get_session,
+            visible=_session_visible_to_active_profile,respond=j)
     if parsed.path.startswith('/api/biggy/rea/software/'):
         from api.biggy_rea_software_http import handle_http
         return handle_http(handler,parsed,'POST',body,get_session=get_session,
@@ -17163,6 +17241,15 @@ def handle_post(handler, parsed) -> bool:
 
     if parsed.path == "/api/jarvis-ii/pa-calendar":
         return _handle_jarvis_ii_pa_calendar(handler, body)
+
+    if parsed.path == "/api/jarvis-ii/pa-mail":
+        if not _jarvis_ii_authenticated(handler):
+            return j(handler, {"error":"authenticated Biggy ingress required"}, status=401)
+        from api.core_trip_tools import mail_evidence
+        try:
+            return j(handler, mail_evidence(body.get('query','in:inbox newer_than:7d'),body.get('max_results',5)))
+        except ValueError:
+            return j(handler, {"error":"Invalid bounded mail query."}, status=400)
 
     if parsed.path == "/api/jarvis-ii/pa-place-resolve":
         return _handle_jarvis_ii_pa_place_resolve(handler, body)
@@ -24842,6 +24929,10 @@ def _handle_chat_start(handler, body, diag=None):
                 from api.original_directory_recovery import http_consume,RecoveryRefused
                 try:directory_recovery_claim=http_consume(handler,s,body)
                 except (RecoveryRefused,OSError,ValueError,KeyError,TypeError):return bad(handler,'Original directory recovery authorization refused; nothing was replayed.',409)
+            from api.briefing_discussion import preaccept as briefing_source_preaccept
+            source_refusal = briefing_source_preaccept(s, body)
+            if source_refusal is not None:
+                return j(handler, {key: value for key, value in source_refusal.items() if key != "_status"}, status=int(source_refusal["_status"]))
             bind_err = bind_workspace_discussion_turn(s, body)
             if bind_err is not None:
                 return j(handler, {"error": bind_err["error"]}, status=int(bind_err["_status"]))
@@ -24967,6 +25058,10 @@ def _handle_chat_start(handler, body, diag=None):
                         "workspace_discussion": True,
                     }
                 )
+                if snapshot.get("schema") == "briefing-source-context-v1":
+                    timing.pop("workspace_item_id", None)
+                    timing.pop("workspace_item_revision", None)
+                    timing["workspace_source_ref"] = dict(snapshot["ref"])
                 ws_light["workspace_discussion"] = True
                 _pedal_owned, _server_speak = _sync_voice_route_flags(body)
                 return _return_biggy_fast_voice_route(
@@ -25025,7 +25120,7 @@ def _handle_chat_start(handler, body, diag=None):
                         and terminal_receipt.get("conversation_scope_hash") == hashlib.sha256(
                             (str(getattr(s, "profile", "default")) + ":" + s.session_id).encode()).hexdigest()
                         and terminal_receipt.get("final_answer") is False
-                        and terminal_receipt.get("status") in {"PARTIAL_EVIDENCE", "NO_VERIFIED_EVIDENCE"}):
+                        and terminal_receipt.get("status") in {"PARTIAL_EVIDENCE", "NO_VERIFIED_EVIDENCE", "UNSUPPORTED_SOURCE"}):
                     _pedal_owned, _server_speak = _sync_voice_route_flags(body)
                     return _return_biggy_fast_voice_route(
                         handler, s, msg, terminal_light, server_speak=_server_speak,
@@ -26658,6 +26753,8 @@ def _request_core_voice(session, message, **kwargs):
     from api.biggy_voice_route import request_fast_voice_reply
     from api.native_gpt_entry import conversation_scope_for, session_profile_name
     if session_profile_name(session) == "biggy":
+        from api.core_saved_history import reconcile_saved_core_history
+        reconcile_saved_core_history(session)
         from api.core_native_governance import existing_transport_core_governance
         rid=kwargs.get("conversation_request_id") or str(uuid.uuid4())
         kwargs.update(conversation_request_id=rid, conversation_scope=conversation_scope_for(session),
@@ -26788,7 +26885,11 @@ def _return_biggy_fast_voice_route(
                              and receipt.get('session_id') == s.session_id
                              and receipt.get('conversation_scope_hash') == hashlib.sha256((str(getattr(s,'profile','default'))+':'+s.session_id).encode()).hexdigest()
                              and receipt.get('final_answer') is False
-                             and receipt.get('status') in {'PARTIAL_EVIDENCE','NO_VERIFIED_EVIDENCE'})
+                             and receipt.get('status') in {'PARTIAL_EVIDENCE','NO_VERIFIED_EVIDENCE','UNSUPPORTED_SOURCE'})
+        from api.biggy_realtime import is_handoff
+        realtime_terminal = (routed.get('backend') == 'pa_realtime_tool_execution'
+                             and is_handoff(s.session_id,request_id))
+        accepted_read = accepted_read or realtime_terminal
         if accepted_read:
             error = 'The request was accepted, but the read did not produce a verified answer.'
             if source_gaps:
@@ -26820,6 +26921,11 @@ def _return_biggy_fast_voice_route(
                                    'request_id':request_id,'_governed_read_notice':True,
                                    'final_answer':False,'source_gaps':copy.deepcopy(source_gaps)})
                 s.save()
+            # A terminal negative read is still a saved outcome. Release the
+            # completed native planning receipt so the next question is not
+            # blocked by history that the interface has already displayed.
+            from api.core_saved_history import reconcile_saved_core_history
+            reconcile_saved_core_history(s)
         return send(handler, {"session_id": s.session_id,
             "request_id": request_id,
             "accepted_request": accepted_read, "native_journal_submission": accepted_read,
@@ -26942,6 +27048,10 @@ def _return_biggy_fast_voice_route(
         "voice_personality": personality,
         "voice_timing": (routed or {}).get("timing") or {},
     }
+    if routed.get("backend") in {"pa_local_tool_handoff", "pa_realtime_tool_execution"} and isinstance(routed.get("citations"),list):
+        assistant_row["citations"] = copy.deepcopy(routed["citations"])
+        assistant_row["tool_read_receipt"] = {"correlation_id": routed.get("correlation_id"),
+            "operation_id": routed.get("receipt"), "tools": copy.deepcopy(routed.get("tools_selected") or [])}
     if isinstance(routed.get("core_disposition_receipt"),dict):
         receipt=routed["core_disposition_receipt"]
         assistant_row["core_result_receipt"]={key:receipt.get(key) for key in (
@@ -26949,6 +27059,13 @@ def _return_biggy_fast_voice_route(
             "source_packet_hash","source_result_execution_id","interpretation_admission_execution_id")}
         if isinstance(routed.get("citations"),list):
             assistant_row["citations"]=copy.deepcopy(routed["citations"])
+    if isinstance(routed.get("notes_action_receipt"),dict):
+        note_receipt=routed["notes_action_receipt"];note=note_receipt.get("note") or {}
+        assistant_row["notes_action_receipt"]={"operation_id":note_receipt.get("operation_id"),"payload_hash":note_receipt.get("payload_hash"),"note_id":note.get("id"),"version":note.get("version")}
+        assistant_row["core_action_final_uncertain"]=routed.get("core_action_final_uncertain") is True
+        assistant_row["notes_action_status"]=routed.get("notes_action_status") or "completed"
+    if routed.get("notes_action_status"):
+        assistant_row["notes_action_status"]=routed["notes_action_status"]
     from api.governed_presentation import attach_presentation_fields
 
     attach_presentation_fields(assistant_row, routed or {})
@@ -27004,6 +27121,9 @@ def _return_biggy_fast_voice_route(
             s.title = (str(msg)[:64] or "Biggy").strip()
         s.save()
         acknowledge_gpt_history()
+        if routed.get("core_disposition_receipt"):
+            from api.core_saved_history import reconcile_saved_core_history
+            reconcile_saved_core_history(s)
     except Exception:
         logger.exception("failed to persist Biggy V6 light voice turn for %s", getattr(s, "session_id", None))
         _finish_browser_governed_sync_progress()
@@ -27128,6 +27248,10 @@ def _return_biggy_fast_voice_route(
         )
         if isinstance(routed, dict) and k in routed and routed[k] is not None
     }
+    if "notes_action_status" in assistant_row:
+        for key in ("notes_action_receipt","notes_action_status","core_action_final_uncertain"):
+            if key in assistant_row:http_extra[key]=copy.deepcopy(assistant_row[key])
+
     if argus_server_queued:
         http_extra.pop("jarvis_response", None)
     _finish_browser_governed_sync_progress()
@@ -27185,6 +27309,12 @@ def _argus_active_followup_objective(session, message: str) -> str | None:
     text = _owner_text_without_library_appendix(message)
     if not text:
         return None
+
+    from api.biggy_owner_route_origin import argus_route_origin_clarification_followup
+
+    origin_followup = argus_route_origin_clarification_followup(session, text)
+    if origin_followup:
+        return origin_followup
 
     # Preserve the existing richer travel continuation, including its verified
     # destination/date carry-forward behavior.
@@ -27258,6 +27388,10 @@ def _argus_travel_followup_objective(session, message: str) -> str | None:
     venue, weather, lodging, meals, and fuel refinements stay in that active
     travel lane instead of falling into engineering RAG.
     """
+    from api.active_trip_context import trip_followup_objective
+    saved_trip = trip_followup_objective(session, message)
+    if saved_trip:
+        return saved_trip
     text = _owner_text_without_library_appendix(message)
     biggy_quick_lock = re.search(
         r"(?i)\b(?:tell\s+me\s+(?:a|the)\s+story|what(?:'s|\s+is)\s+your\s+opinion)\b",
@@ -28397,10 +28531,15 @@ def _handle_chat_sync(handler, body):
                     logger.exception("Argus PTT conversational gate failed closed")
             if not has_display_message and not explicit_objective:
                 explicit_objective = _is_aj_sync(msg)
+            from api.biggy_owner_route_origin import argus_route_origin_clarification_followup
+
             _jarvis_followup_objective = (
                 None
                 if explicit_objective
-                else _argus_travel_followup_objective(s, display_msg)
+                else (
+                    argus_route_origin_clarification_followup(s, display_msg)
+                    or _argus_travel_followup_objective(s, display_msg)
+                )
             )
             from api.native_gpt_entry import should_defer_argus_hard_bind
 

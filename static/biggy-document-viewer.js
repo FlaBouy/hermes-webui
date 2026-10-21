@@ -3,7 +3,7 @@
   'use strict';
   // Allow a cache-busted import to replace a stale viewer that lacks presentation
   // support. Skip only when an already-capable viewer is installed.
-  if (window.BiggyDocumentViewer && window.BiggyDocumentViewer.supportsPresentation) return;
+  if (window.BiggyDocumentViewer && window.BiggyDocumentViewer.supportsPresentation && window.BiggyDocumentViewer.supportsUglysReference) return;
   const viewers = new Set();
   let layer = 100000;
   const oldRoot = '/api/extensions/smedley-engineering/sidecar/';
@@ -15,7 +15,7 @@
     const path = url.pathname;
     const evidenceOk = /^\/(?:biggy-workspace\/)?api\/v1\/evidence\/ev_[A-Za-z0-9]+\/(?:original(?:\.(?:png|jpe?g|webp))?|analysis(?:\.txt)?)$/.test(path);
     const presentationOk = /^\/api\/presentation\/file\/prv_[A-Za-z0-9_-]+$/.test(path);
-    if (!evidenceOk && !presentationOk &&
+    if (path !== '/api/biggy/uglys/lookup' && !evidenceOk && !presentationOk &&
         !/^\/api\/biggy\/rag\/(doc|preview)\//.test(path) &&
         !/^\/api\/biggy\/rag-file(?:-path\/|$)/.test(path) &&
         !path.startsWith('/api/jarvis-ii/rag-document/') &&
@@ -175,7 +175,7 @@
     close.focus({preventScroll:true});
     return true;
   }
-  window.BiggyDocumentViewer = { open, supportsPresentation: true, supportsTextDocuments: true, build: 'biggy-document-text-20261003-v1' };
+  window.BiggyDocumentViewer = { open, supportsUglysReference: true, supportsPresentation: true, supportsTextDocuments: true, build: 'biggy-document-text-20261003-v1' };
   const watched = new WeakSet();
   function watch(doc) {
     if(watched.has(doc))return; watched.add(doc);

@@ -127,7 +127,7 @@
   // - Whiteboard → private Whimsical board launcher, retaining local diagrams.
   const BIGGY_WORKSPACE_URL = '/biggy-workspace/';
   const BIGGY_VISUAL_WHITEBOARD_URL =
-    '/static/planner-whimsical.html?v=4ed409dd9c19eb58';
+    '/static/planner-whimsical.html?v=5a8e19cba3680850';
   const PLANNER_WORKSPACE_BODY_CLASS = 'argus-planner-workspace-active';
   let biggyWhiteboardSession = null;
   let biggyPlannerWhiteboardDock = null;
@@ -1300,6 +1300,7 @@
     if (!biggyPlannerBriefFrame) return;
     const restore = biggyPlannerBriefRestore;
     const marker = biggyPlannerBriefMarker;
+    biggyPlannerBriefFrame.__biggyBriefCollectCleanup?.();
     biggyPlannerBriefFrame.remove();
     biggyPlannerBriefFrame = null;
     biggyPlannerBriefRestore = null;
@@ -1316,27 +1317,93 @@
     if (!fromHistory && history.state?.biggyPlannerBrief === marker) history.back();
   }
 
-  function bindBiggyBriefCurrentRefreshScope(preview) {
-    if(typeof S==='undefined' || !S.session || S.session.profile!=='biggy' || S.activeProfile!=='biggy') return;
-    const sid=S.session.session_id;
-    if(typeof sid!=='string' || !sid) return;
-    try {
-      if(preview!==biggyPlannerBriefFrame || preview.ownerDocument!==document
-        || preview.contentWindow.location.origin!==location.origin
-        || preview.contentWindow.location.pathname!=='/api/biggy/pa/daily-brief/view') return;
-    }catch(_err){return;}
-    preview.contentWindow.__biggyBriefCurrentRefreshScope=()=>{
-      try {
-        if(preview!==biggyPlannerBriefFrame || preview.ownerDocument!==document
-          || preview.contentWindow.location.origin!==location.origin
-          || preview.contentWindow.location.pathname!=='/api/biggy/pa/daily-brief/view'
-          || !S.session || S.session.session_id!==sid || S.session.profile!=='biggy'
-          || S.activeProfile!=='biggy' || S.busy || S.activeStreamId) return null;
-        const composer=document.getElementById('msg');
-        if(!composer || composer.disabled || typeof composer.value!=='string' || composer.value.length) return null;
-        return {profile:'biggy',session_id:sid};
-      } catch(_err) { return null; }
+  function bindBiggyBriefCollectControl(preview) {
+    preview.__biggyBriefCollectCleanup?.();
+    let disposed=false, canonical=null, prior=null;
+    const close=biggyPlannerWorkspacePanel?.querySelector('#biggyPlannerCloseWorkspace');
+    const qualified=()=>{
+      try{return !disposed && preview===biggyPlannerBriefFrame && preview.ownerDocument===document
+        && preview.isConnected && preview.contentWindow.location.origin===location.origin
+        && preview.contentWindow.location.pathname==='/api/biggy/pa/daily-brief/view'
+        && close?.isConnected && close.textContent==='Close Brief';}catch(_){return false;}
     };
+    if(!qualified())return;
+    const childDoc=preview.contentDocument;
+    const proxy=document.createElement('button');proxy.type='button';proxy.textContent='Collect now';
+    proxy.id='biggyBriefCollectNow';proxy.className='biggy-planner-close-workspace';proxy.disabled=true;
+    proxy.setAttribute('aria-label','Collect current Daily Brief');
+    proxy.style.cssText='flex:0 0 auto;min-height:36px;padding:6px 12px;margin-right:8px;white-space:nowrap';
+    close.parentElement.insertBefore(proxy,close);
+    const restore=()=>{if(canonical&&prior){canonical.hidden=prior.hidden;canonical.style.display=prior.display;}canonical=null;prior=null;};
+    const sync=()=>{
+      if(!qualified() || preview.contentDocument!==childDoc){dispose();return;}
+      const nodes=childDoc.querySelectorAll('#daily-brief-preview .brief-collect-btn');
+      const next=nodes.length===1?nodes[0]:null;
+      if(next!==canonical){restore();canonical=next;if(canonical)prior={hidden:canonical.hidden,display:canonical.style.display};}
+      proxy.disabled=!canonical || canonical.disabled;
+      proxy.textContent=canonical?.textContent||'Collect now';
+      proxy.setAttribute('aria-busy',canonical?.closest('#daily-brief-preview')?.getAttribute('aria-busy')==='true'?'true':'false');
+      if(canonical){if(!canonical.hidden)canonical.hidden=true;if(canonical.style.display!=='none')canonical.style.display='none';}
+    };
+    const click=()=>{sync();if(!disposed && qualified() && canonical && !canonical.disabled)canonical.click();sync();};
+    const observer=new MutationObserver(sync);
+    function dispose(){if(disposed)return;disposed=true;observer.disconnect();proxy.removeEventListener('click',click);proxy.remove();restore();if(preview.__biggyBriefCollectCleanup===dispose)delete preview.__biggyBriefCollectCleanup;}
+    proxy.addEventListener('click',click);
+    observer.observe(childDoc,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['disabled','aria-busy']});
+    preview.__biggyBriefCollectCleanup=dispose;sync();
+  }
+
+  function bindBiggyBriefCurrentRefreshScope(preview) {
+    let sid = typeof S !== 'undefined' && S?.session?.profile === 'biggy' ? S.session.session_id : null;
+    const qualified = () => {
+      try {
+        if (preview !== biggyPlannerBriefFrame || preview.ownerDocument !== document
+          || preview.contentWindow.location.origin !== location.origin
+          || preview.contentWindow.location.pathname !== '/api/biggy/pa/daily-brief/view'
+          || typeof S === 'undefined' || S.activeProfile !== 'biggy' || S._bootReady === false
+          || S.busy || S.activeStreamId || S.session?.active_stream_id || S.session?.is_streaming
+          || S.session?.pending_user_message || S._loadingSessionId
+          || (typeof _loadingSessionId !== 'undefined' && _loadingSessionId)) return false;
+        const composer = document.getElementById('msg');
+        return !!composer && !composer.disabled && composer.value === ''
+          && !(Array.isArray(S.pendingFiles) && S.pendingFiles.length) && !window._hasPendingSelections?.();
+      } catch (_) { return false; }
+    };
+    const current = () => {
+      if (!qualified() || !sid || !S.session || S.session.session_id !== sid
+        || S.session.profile !== 'biggy' || S.session.read_only || S.session.readonly) return null;
+      return {profile:'biggy', session_id:sid};
+    };
+    try {
+      if (preview !== biggyPlannerBriefFrame || preview.ownerDocument !== document
+        || preview.contentWindow.location.origin !== location.origin
+        || preview.contentWindow.location.pathname !== '/api/biggy/pa/daily-brief/view') return;
+      preview.contentWindow.__biggyBriefCurrentRefreshScope = current;
+      preview.contentWindow.__biggyPrepareBriefCurrentRefreshScope = async () => {
+        if (!qualified() || (sid && !current())) throw new Error('brief_parent_changed');
+        if (S.session) {
+          if (S.session.profile !== 'biggy' || S.session.read_only || S.session.readonly) throw new Error('brief_parent_unavailable');
+          sid = S.session.session_id;
+        } else {
+          if ((Array.isArray(S.messages) && S.messages.length) || (Array.isArray(S.toolCalls) && S.toolCalls.length)
+            || typeof newSession !== 'function' || (typeof _newSessionInFlight !== 'undefined' && _newSessionInFlight)) throw new Error('brief_parent_unavailable');
+          // Only the explicit Collect now click reaches the canonical New Conversation path.
+          // Any owner interaction while it is preparing cancels collection admission.
+          let changed = false;
+          const cancel = () => { changed = true; };
+          const events = ['pointerdown', 'keydown', 'input', 'popstate'];
+          for (const event of events) window.addEventListener(event, cancel, true);
+          try { await newSession(false, {worktree:false}); }
+          finally { for (const event of events) window.removeEventListener(event, cancel, true); }
+          if (changed || !qualified() || !S.session || S.session.profile !== 'biggy'
+            || (Array.isArray(S.session.messages) && S.session.messages.length)) throw new Error('brief_parent_changed');
+          sid = S.session.session_id;
+        }
+        const value = current();
+        if (!value) throw new Error('brief_parent_unavailable');
+        return value;
+      };
+    } catch (_) { return; }
   }
 
   window.biggyWorkspaceTaskReviewContext = function biggyWorkspaceTaskReviewContext() {
@@ -1445,11 +1512,13 @@
     preview.title = 'Saved Daily Brief';
     preview.src = '/api/biggy/pa/daily-brief/view';
     preview.addEventListener('load', () => {
+      preview.__biggyBriefCollectCleanup?.();
       if (preview !== biggyPlannerBriefFrame) return;
       try {
         if (preview.contentWindow.location.origin !== location.origin
             || preview.contentWindow.location.pathname !== '/api/biggy/pa/daily-brief/view') return;
         bindBiggyBriefPlannerReview(preview);
+        bindBiggyBriefCollectControl(preview);
         preview.contentDocument.addEventListener('keydown', event => {
           if (event.key === 'Escape' && !event.defaultPrevented) {
             event.preventDefault(); closeBiggyPlannerBrief();
@@ -1490,6 +1559,10 @@
     const closingKind = biggyPlannerWorkspaceKind;
     panel?.__biggyArmory?.dispose();
     panel?.__biggyREA?.dispose();
+    panel?.__biggyCalc?.dispose();
+    panel?.__biggyPhotometrics?.dispose();
+    panel?.__referenceRailObserver?.disconnect();
+    if (closingKind === 'uglys-reference' && biggyPlannerWorkspaceFrame) biggyPlannerWorkspaceFrame.src = 'about:blank';
     document.body.classList.remove(PLANNER_WORKSPACE_BODY_CLASS);
     if (panel && panel.parentNode) {
       if (closingKind === 'whiteboard' && biggyWhiteboardSession?.panel === panel) {
@@ -1522,7 +1595,7 @@
       }
     }
     if (restoreFocus) {
-      const focusTarget = (['rea', 'rea-software'].includes(closingKind)
+      const focusTarget = (['photometrics-quick','photometrics-studio'].includes(closingKind) ? panel?.__photometricsTrigger : closingKind === 'uglys-reference' ? panel?.__referenceTrigger : closingKind === 'biggycalc' ? panel?.__calcTrigger : ['rea', 'rea-software', 'rea-workspace'].includes(closingKind)
         ? panel?.__reaTrigger
         : closingKind === 'armory'
         ? panel?.__armoryTrigger
@@ -1530,12 +1603,21 @@
         ? document.getElementById('biggyPlannerOpenWhiteboard')
         : document.getElementById('biggyPlannerOpenWorkspace'))
         || document.getElementById('biggyTravelMapClose');
-      try { focusTarget?.focus(); } catch (_err) { /* ignore */ }
+      const focusCandidates = [focusTarget, document.getElementById('msg'), document.querySelector('#biggyHermesStrip .biggy-hermes-tools')];
+      for (const target of focusCandidates) {
+        if (!target?.isConnected || target.closest('[hidden], [inert], [aria-hidden="true"]') || target.matches(':disabled') || !target.getClientRects().length) continue;
+        const style = getComputedStyle(target);
+        if (style.visibility === 'hidden' || style.visibility === 'collapse' || style.display === 'none') continue;
+        try {
+          target.focus({preventScroll:true});
+          if (document.activeElement === target) break;
+        } catch (_err) { /* Try the next visible return target. */ }
+      }
     }
   }
 
   function openBiggyCentralSurface(kind) {
-    const mode = ['whiteboard', 'armory', 'rea', 'rea-software'].includes(kind) ? kind : 'workspace';
+    const mode = ['whiteboard', 'armory', 'rea', 'rea-software', 'rea-workspace', 'biggycalc', 'uglys-reference', 'photometrics-quick', 'photometrics-studio'].includes(kind) ? kind : 'workspace';
     if (biggyPlannerWorkspacePanel && biggyPlannerWorkspaceKind === mode) {
       closeBiggyPlannerWorkspace({ restorePlanner: true, restoreFocus: true });
       return;
@@ -1600,19 +1682,20 @@
 
   function positionBiggyPlannerWhiteboard() {
     const dock = biggyPlannerWhiteboardDock;
-    if (!dock) return;
+    if (!dock || !biggyWhiteboardSession?.panel) return;
     const rect = dock.panel.getBoundingClientRect();
-    const bar = dock.panel.querySelector('.biggy-planner-workspace-bar');
-    const top = Math.max(rect.top, bar?.getBoundingClientRect().bottom || rect.top);
-    const height = Math.max(0, rect.bottom - top);
-    const wide = rect.width >= 1000;
-    dock.frame.style.width = wide ? '45%' : '100%';
-    dock.frame.style.flex = wide ? dock.flex : `0 0 ${Math.round(height * 0.4)}px`;
     const board = biggyWhiteboardSession.panel;
-    board.style.top = `${Math.round(wide ? top : top + height * 0.4)}px`;
+    if (!dock.workspaceHidden) {
+      dock.prevFrameDisplay = dock.frame.style.display || '';
+      dock.frame.style.display = 'none';
+      dock.workspaceHidden = true;
+    }
+    board.style.top = `${Math.round(rect.top)}px`;
     board.style.bottom = `${Math.max(0, Math.round(window.innerHeight - rect.bottom))}px`;
-    board.style.left = `${Math.round(wide ? rect.left + rect.width * 0.45 : rect.left)}px`;
+    board.style.left = `${Math.round(rect.left)}px`;
     board.style.right = `${Math.max(0, Math.round(window.innerWidth - rect.right))}px`;
+    board.style.width = '';
+    board.style.zIndex = '118';
   }
 
   function closeBiggyPlannerWhiteboard({restoreFocus = true} = {}) {
@@ -1626,6 +1709,11 @@
     session.panel.setAttribute('role', 'dialog');
     session.panel.setAttribute('aria-modal', 'true');
     session.panel.inert = true;
+    session.panel.style.zIndex = '';
+    if (dock.workspaceHidden) {
+      dock.frame.style.display = dock.prevFrameDisplay || '';
+      dock.workspaceHidden = false;
+    }
     dock.frame.style.width = dock.width;
     dock.frame.style.flex = dock.flex;
     dock.button.setAttribute('aria-expanded', 'false');
@@ -1640,7 +1728,7 @@
     if (!biggyWhiteboardSession) createBiggyCentralSurfacePanel('whiteboard');
     const session = biggyWhiteboardSession;
     biggyPlannerWhiteboardDock = {panel: biggyPlannerWorkspacePanel, frame, button,
-      width: frame.style.width, flex: frame.style.flex};
+      width: frame.style.width, flex: frame.style.flex, workspaceHidden: false, prevFrameDisplay: ''};
     session.panel.id = 'biggyPlannerDockedWhiteboard';
     session.panel.style.display = '';
     session.panel.removeAttribute('aria-hidden');
@@ -1675,33 +1763,39 @@
   }
 
   function createBiggyCentralSurfacePanel(mode) {
-    const isREA = ['rea', 'rea-software'].includes(mode);
+    const isREA = ['rea', 'rea-software', 'rea-workspace'].includes(mode);
     const isSoftware = mode === 'rea-software';
+    const isReaWorkspace = mode === 'rea-workspace';
+    const isBiggyCalc = mode === 'biggycalc';
+    const isPhotometrics = ['photometrics-quick','photometrics-studio'].includes(mode);
+    const photometricsTitle = mode === 'photometrics-studio' ? 'Visual IES' : 'Luminous';
+    const isUglys = mode === 'uglys-reference';
     const panel = document.createElement('section');
     panel.id = mode === 'whiteboard' ? 'biggyRetainedWhiteboard' : 'biggyPlannerWorkspace';
     panel.className = 'biggy-planner-workspace';
-    panel.setAttribute('role', ['armory','rea','rea-software'].includes(mode) ? 'region' : 'dialog');
-    if (!['armory','rea','rea-software'].includes(mode)) panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('role', ['armory','rea','rea-software','rea-workspace','biggycalc','uglys-reference','photometrics-quick','photometrics-studio'].includes(mode) ? 'region' : 'dialog');
+    if (!['armory','rea','rea-software','rea-workspace','biggycalc','uglys-reference','photometrics-quick','photometrics-studio'].includes(mode)) panel.setAttribute('aria-modal', 'true');
     panel.setAttribute('data-surface-kind', mode);
     panel.setAttribute(
       'aria-label',
-      isSoftware ? 'Biggy Software Analysis' : mode === 'rea' ? 'Biggy Website Analysis' : mode === 'armory' ? 'Biggy Tool Armory' : mode === 'whiteboard' ? 'Whimsical Whiteboard' : 'Biggy Workspace',
+      isPhotometrics ? photometricsTitle : isUglys ? 'Ugly’s References' : isBiggyCalc ? 'PhaseWorks electrical engineering calculator' : isReaWorkspace ? 'Biggy REA Workspace' : isSoftware ? 'Biggy Software Analysis' : mode === 'rea' ? 'Biggy Website Analysis' : mode === 'armory' ? 'Biggy Tool Armory' : mode === 'whiteboard' ? 'Whimsical Whiteboard' : 'Biggy Workspace',
     );
-    panel.setAttribute('data-testid', isSoftware ? 'biggy-rea-software-pane' : mode === 'rea' ? 'biggy-rea-website-pane' : mode === 'armory' ? 'biggy-tool-armory-pane' : mode === 'whiteboard'
+    panel.setAttribute('data-testid', isPhotometrics ? 'biggy-' + mode + '-pane' : isUglys ? 'biggy-uglys-reference-pane' : isBiggyCalc ? 'biggycalc-pane' : isReaWorkspace ? 'biggy-rea-workspace-pane' : isSoftware ? 'biggy-rea-software-pane' : mode === 'rea' ? 'biggy-rea-website-pane' : mode === 'armory' ? 'biggy-tool-armory-pane' : mode === 'whiteboard'
       ? 'biggy-visual-whiteboard'
       : 'biggy-planner-workspace');
 
     const bar = document.createElement('div');
     bar.className = 'biggy-planner-workspace-bar';
     const title = document.createElement('b');
-    title.textContent = isSoftware ? 'Software Analysis · REA' : mode === 'rea' ? 'Website Analysis · REA' : mode === 'armory' ? 'Tool Armory · Biggy' : mode === 'whiteboard' ? 'Whiteboard · Whimsical' : 'Biggy Workspace';
+    title.textContent = isPhotometrics ? photometricsTitle : isUglys ? 'UGLY’S REFERENCES' : isBiggyCalc ? 'PhaseWorks' : isReaWorkspace ? 'REA · Software Investigation' : isSoftware ? 'Software Analysis · REA' : mode === 'rea' ? 'Website Analysis · REA' : mode === 'armory' ? 'Tool Armory · Biggy' : mode === 'whiteboard' ? 'Whiteboard · Whimsical' : 'Biggy Workspace';
+    if (isUglys) { title.style.color = '#75e5b8'; title.style.fontWeight = '800'; }
     const exit = document.createElement('button');
     exit.type = 'button';
-    exit.id = isSoftware ? 'biggyReaSoftwareClose' : mode === 'rea' ? 'biggyReaWebsiteClose' : mode === 'armory' ? 'biggyArmoryClose' : mode === 'whiteboard' ? 'biggyPlannerCloseWhiteboard' : 'biggyPlannerCloseWorkspace';
+    exit.id = isPhotometrics ? 'biggyPhotometricsClose' : isUglys ? 'biggyUglysReferenceClose' : isBiggyCalc ? 'biggyCalcClose' : isReaWorkspace ? 'biggyReaWorkspaceClose' : isSoftware ? 'biggyReaSoftwareClose' : mode === 'rea' ? 'biggyReaWebsiteClose' : mode === 'armory' ? 'biggyArmoryClose' : mode === 'whiteboard' ? 'biggyPlannerCloseWhiteboard' : 'biggyPlannerCloseWorkspace';
     exit.className = 'biggy-planner-close-workspace';
     exit.setAttribute('data-testid', 'biggy-planner-close-workspace');
-    exit.setAttribute('aria-label', isREA ? 'Close Analysis' : mode === 'armory' ? 'Close Armory' : mode === 'whiteboard' ? 'Close Whiteboard' : 'Close Workspace');
-    exit.textContent = isREA ? 'Close Analysis' : mode === 'armory' ? 'Close Armory' : mode === 'whiteboard' ? 'Close Whiteboard' : 'Close Workspace';
+    exit.setAttribute('aria-label', isPhotometrics ? 'Close ' + photometricsTitle : isUglys ? 'Close References' : isBiggyCalc ? 'Close PhaseWorks' : isREA ? 'Close Analysis' : mode === 'armory' ? 'Close Armory' : mode === 'whiteboard' ? 'Close Whiteboard' : 'Close Workspace');
+    exit.textContent = isPhotometrics ? 'Close ' + photometricsTitle : isUglys ? 'Close References' : isBiggyCalc ? 'Close PhaseWorks' : isREA ? 'Close Analysis' : mode === 'armory' ? 'Close Armory' : mode === 'whiteboard' ? 'Close Whiteboard' : 'Close Workspace';
     exit.addEventListener('click', (event) => {
       event.preventDefault();
       if (mode === 'whiteboard' && biggyPlannerWhiteboardDock) closeBiggyPlannerWhiteboard();
@@ -1723,15 +1817,72 @@
     controls.append(exit);
     bar.append(title, controls);
 
+    if (isUglys) {
+      const frame = document.createElement('iframe');
+      frame.title = 'Ugly’s reference lookup';
+      frame.setAttribute('data-testid', 'biggy-uglys-reference-frame');
+      frame.referrerPolicy = 'same-origin';
+      frame.src = '/api/biggy/uglys/lookup';
+      panel.__referenceTrigger = document.activeElement;
+      const rail = document.querySelector('.biggy-top-rail-group');
+      if (rail && typeof ResizeObserver === 'function') {
+        panel.__referenceRailObserver = new ResizeObserver(() => {
+          if (biggyPlannerWorkspacePanel === panel) positionBiggyPlannerWorkspace();
+        });
+        panel.__referenceRailObserver.observe(rail, {box:'border-box'});
+      }
+      panel.append(bar, frame);
+      document.body.append(panel);
+      return {panel, frame, exit};
+    }
+
+    if (isPhotometrics) {
+      const frame = document.createElement('div');
+      frame.className = 'biggy-photometrics-content';
+      panel.__photometricsTrigger = document.activeElement;
+      panel.append(bar, frame);
+      document.body.append(panel);
+      try {
+        panel.__biggyPhotometrics = window.BiggyPhotometrics.mount(frame, {
+          mode: mode === 'photometrics-studio' ? 'studio' : 'quick',
+          sessionId: currentOriginalToolsSessionId,
+          ownerId: () => photometricsOwnerScope,
+          profileId: () => typeof S === 'undefined' ? '' : S.activeProfile || S.session?.profile || '',
+          storage: photometricsStorage,
+          subscribeSessionChange: window.biggyToolArmorySubscribeSessionChange,
+          openStudio: () => { const trigger = panel.__photometricsTrigger; openBiggyCentralSurface('photometrics-studio'); if (biggyPlannerWorkspacePanel) biggyPlannerWorkspacePanel.__photometricsTrigger = trigger; },
+        });
+      } catch (error) { panel.remove(); throw error; }
+      return { panel, frame, exit };
+    }
+
+    if (isBiggyCalc) {
+      const frame = document.createElement('div');
+      frame.className = 'biggycalc-content';
+      panel.__calcTrigger = document.activeElement;
+      panel.append(bar, frame);
+      document.body.append(panel);
+      try {
+        panel.__biggyCalc = window.BiggyCalc.mount(frame, {
+          sessionId: currentOriginalToolsSessionId,
+          ownerId: () => biggyCalcOwnerScope,
+          storage: biggyCalcStorage,
+          subscribeSessionChange: window.biggyToolArmorySubscribeSessionChange,
+        });
+      } catch (error) { panel.remove(); throw error; }
+      return {panel, frame, exit};
+    }
     if (isREA) {
       const frame = document.createElement('div');
       frame.className = 'biggy-module-content';
       panel.__reaTrigger = document.activeElement;
       panel.append(bar, frame);
       document.body.append(panel);
-      const module = isSoftware ? window.BiggyREASoftware : window.BiggyREAWebsite;
+      const module = isReaWorkspace ? window.BiggyREAWorkspace : isSoftware ? window.BiggyREASoftware : window.BiggyREAWebsite;
       panel.__biggyREA = module.mount(frame, {
         api: (path, options) => api(path, options), sessionId: currentOriginalToolsSessionId,
+        openWebsite: () => openBiggyReaWebsite(), openSoftware: () => openBiggyReaSoftware(),
+        subscribeSessionChange: window.biggyToolArmorySubscribeSessionChange,
       });
       return {panel, frame, exit};
     }
@@ -1819,6 +1970,14 @@
       const data = event.data;
       if (!data || typeof data !== 'object') return;
       const session = biggyWhiteboardSession;
+      if (data.type === 'biggy-whimsical-retry-board') {
+        const session = biggyWhiteboardSession;
+        const landing = session?.landing;
+        if (landing?.contentWindow && event.source === landing.contentWindow) {
+          try { landing.contentWindow.postMessage({type: 'biggy-whimsical-reload-embed'}, location.origin); } catch (_err) { /* cross */ }
+        }
+        return;
+      }
       if (data.type === 'argus-open-local-diagram') {
         if (session && (biggyPlannerWhiteboardDock || biggyPlannerWorkspacePanel === session.panel) && session.view === 'landing' && event.source === session.landing.contentWindow) showBiggyWhiteboardView('local');
         return;
@@ -3042,9 +3201,16 @@
     const previous = Number(strip.dataset.railFleetObservedAt || 0);
     if (!Number.isFinite(generated) || generated <= 0 || generated < previous) return;
     strip.dataset.railFleetObservedAt = String(generated);
-    strip.innerHTML = '<span class="biggy-fleet-strip-label">FLEET</span>';
+    if (!strip.querySelector('.biggy-fleet-strip-label')) {
+      const label = el('span', 'biggy-fleet-strip-label'); label.textContent = 'FLEET'; strip.prepend(label);
+    }
     machines.forEach((machine) => {
-      const button = el('button', `biggy-fleet-machine is-${machine.state || 'offline'}`);
+      let button = Array.from(strip.querySelectorAll('.biggy-fleet-machine')).find(node => node.dataset.machine === machine.id && !isChiefFleetStaticButton(node));
+      const freshButton = !button;
+      if (!button) button = el('button', 'biggy-fleet-machine');
+      button.classList.remove('is-online', 'is-busy', 'is-error', 'is-offline');
+      button.classList.add(`is-${machine.state || 'offline'}`);
+      delete button.dataset.railFleetRequestFailedAt;
       button.type = 'button';
       button.dataset.machine = machine.id;
       button.dataset.kind = machine.kind;
@@ -3080,29 +3246,40 @@
       button.title = fleetButtonTitle(machine);
       button.setAttribute('aria-label', button.title);
       button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${machine.label}</span>`;
-      button.addEventListener('click', (event) => {
-        event.preventDefault();
-        launchFleetMachine(machine);
-      });
-      strip.appendChild(button);
+      button.__biggyFleetMachine = machine;
+      if (freshButton) {
+        button.addEventListener('click', (event) => {
+          event.preventDefault();
+          const machine = button.__biggyFleetMachine;
+          launchFleetMachine(machine);
+        });
+        strip.appendChild(button);
+      }
     });
     ensureChiefFleetControl(strip);
   }
 
   async function refreshFleetStrip(strip) {
-    if (!strip || !strip.isConnected || document.hidden) return;
+    if (!strip || !strip.isConnected || document.hidden || strip.__fleetRequestInFlight) return;
+    strip.__fleetRequestInFlight = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await fetch(FLEET_STATUS_PATH, { credentials: 'same-origin', cache: 'no-store' });
+      const response = await fetch(FLEET_STATUS_PATH, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error(`fleet status ${response.status}`);
-      renderFleetStrip(strip, await response.json());
+      const payload = await response.json();
+      if (strip.isConnected) renderFleetStrip(strip, payload);
     } catch (_) {
+      if (!strip.isConnected) return;
       strip.querySelectorAll('.biggy-fleet-machine').forEach((button) => {
         if (isChiefFleetStaticButton(button)) return;
-        button.classList.remove('is-online', 'is-busy', 'is-error');
-        button.classList.add('is-offline');
-        recordRailEvidence(button, false, 'Existing fleet status request failed.');
+        // Request failure is not a fresh machine-down observation. Preserve the
+        // last report's original time; the shared qualifier expires it to unknown.
+        button.dataset.railFleetRequestFailedAt = String(Date.now());
       });
-      ensureChiefFleetControl(strip);
+    } finally {
+      window.clearTimeout(timeout);
+      strip.__fleetRequestInFlight = false;
     }
   }
 
@@ -4218,6 +4395,24 @@
       await pane.__refresh();
     });
     projects.appendChild(projectButton);
+    const calculatorStatus = document.createElement('p');
+    calculatorStatus.setAttribute('role','status');calculatorStatus.hidden = true;
+    const calculatorButton = el('button','biggy-fleet-machine biggy-tool-launch');
+    calculatorButton.type = 'button';calculatorButton.textContent = 'OPEN PHASEWORKS';
+    calculatorButton.onclick = () => openBiggyCalc(calculatorButton).catch(error => { calculatorStatus.hidden = false;calculatorStatus.textContent = 'PhaseWorks could not open. Try again.';calculatorStatus.title = String(error.message || error); });
+    const referenceStatus = document.createElement('p');
+    referenceStatus.setAttribute('role','status');referenceStatus.hidden = true;
+    const referenceButton = el('button','biggy-fleet-machine biggy-tool-launch');referenceButton.type = 'button';referenceButton.textContent = 'OPEN UGLY’S';
+    referenceButton.onclick = async () => {try {
+      closeBiggyToolsSurfaces();
+      setBiggyPaRailOpen(false, { closeCards: true });
+      closeBiggyVisionSurface({restoreFocus:false});
+      closeBiggyFleetDesktop();
+      openBiggyCentralSurface('uglys-reference');
+      if (biggyPlannerWorkspaceKind === 'uglys-reference' && referenceButton.isConnected) biggyPlannerWorkspacePanel.__referenceTrigger = referenceButton;
+      referenceStatus.hidden = true;referenceStatus.textContent = '';
+    } catch (_) {referenceStatus.hidden = false;referenceStatus.textContent = 'References could not open. Try again.';}};
+    projects.append(calculatorButton,referenceButton,calculatorStatus,referenceStatus);
     body.appendChild(projects);
   }
 
@@ -4290,14 +4485,90 @@
     openBiggyCentralSurface('rea-software');
     if (biggyPlannerWorkspaceKind === 'rea-software' && trigger?.isConnected) biggyPlannerWorkspacePanel.__reaTrigger = trigger;
   }
+  async function openBiggyReaWorkspace(trigger) {
+    await loadBiggySharedAsset('link', '/static/biggy-rea-workspace.css?v=a70986b50230a70c');
+    await loadBiggySharedAsset('script', '/static/biggy-rea-workspace.js?v=1479529caef879d9');
+    closeBiggyVisionSurface({ restoreFocus: false });
+    closeBiggyFleetDesktop();
+    openBiggyCentralSurface('rea-workspace');
+    if (biggyPlannerWorkspaceKind === 'rea-workspace' && trigger?.isConnected) biggyPlannerWorkspacePanel.__reaTrigger = trigger;
+  }
+  let photometricsOwnerScope = '', photometricsStorage = null, photometricsOpenGeneration = 0;
+  async function openBiggyPhotometrics(mode, trigger) {
+    const sid = currentOriginalToolsSessionId(), originalSurface = biggyPlannerWorkspaceKind;
+    const initialProfile = typeof S === 'undefined' ? '' : S.activeProfile || S.session?.profile || '';
+    const generation = ++photometricsOpenGeneration;
+    await loadBiggyCalcAsset('link', '/static/biggy-photometrics.css?v=357cd16a791dbece');
+    await loadBiggyCalcAsset('script', '/static/biggy-photometrics-engine.js?v=2ee3aefc68dab0c0');
+    await loadBiggyCalcAsset('script', '/static/biggy-photometrics.js?v=d633248012861bb0');
+    let owner = '';
+    try {
+      const auth = await api('/api/auth/status', {method:'GET', timeoutMs:4000, retries:0, timeoutToast:false, redirect401:false});
+      if (sid && auth.logged_in && typeof auth.user === 'string' && auth.user && (!auth.bound_profile || auth.bound_profile === 'biggy')) owner = JSON.stringify([auth.user, auth.bound_profile || '']);
+    } catch (_) { /* The local tool still works transiently without qualified owner storage. */ }
+    const profile = typeof S === 'undefined' ? '' : S.activeProfile || S.session?.profile || '';
+    if (generation !== photometricsOpenGeneration || currentOriginalToolsSessionId() !== sid || profile !== initialProfile || biggyPlannerWorkspaceKind !== originalSurface) return;
+    photometricsOwnerScope = owner;
+    try { photometricsStorage = owner ? localStorage : null; } catch (_) { photometricsStorage = null; }
+    closeBiggyToolsSurfaces();
+    closeBiggyVisionSurface({restoreFocus:false});
+    closeBiggyFleetDesktop();
+    openBiggyCentralSurface(mode === 'studio' ? 'photometrics-studio' : 'photometrics-quick');
+    if (biggyPlannerWorkspacePanel && trigger?.isConnected) biggyPlannerWorkspacePanel.__photometricsTrigger = trigger;
+  }
+  function appendBiggyPhotometricsTools(body) {
+    if (!body || body.querySelector('.biggy-photometrics-tools')) return;
+    const group = el('section', 'biggy-tools-group biggy-photometrics-tools');
+    group.setAttribute('aria-label', 'Photometric tools');
+    const status = el('p'); status.setAttribute('role', 'status'); status.hidden = true;
+    for (const [label, mode] of [['Luminous','quick'], ['Visual IES','studio']]) {
+      const button = el('button', 'biggy-fleet-machine biggy-tool-launch'); button.type = 'button'; button.textContent = label;
+      button.addEventListener('click', () => { status.hidden = true; openBiggyPhotometrics(mode, button).catch(error => { status.hidden = false; status.textContent = String(error.message || 'Photometrics could not open.'); }); });
+      group.append(button);
+    }
+    group.append(status); body.append(group);
+  }
+  let biggyCalcOwnerScope = '', biggyCalcStorage = null, biggyCalcOpenGeneration = 0;
+  async function loadBiggyCalcAsset(kind, url) {
+    try { await loadBiggySharedAsset(kind, url); }
+    catch (error) {
+      document.querySelector(`${kind}[data-biggy-shared-asset="${url}"]`)?.remove();
+      throw error;
+    }
+  }
+  async function openBiggyCalc(trigger) {
+    const sid = currentOriginalToolsSessionId(), originalSurface = biggyPlannerWorkspaceKind;
+    // Idle-shell calculations are transient; persistence still requires a qualified owner conversation.
+    const generation = ++biggyCalcOpenGeneration;
+    await loadBiggyCalcAsset('link', '/static/biggycalc.css?v=3fcbf0db58bc0ff1');
+    await loadBiggyCalcAsset('script', '/static/biggycalc-engine.js?v=21468030818df389');
+    await loadBiggyCalcAsset('script', '/static/biggycalc-reference-data.js?v=3c53f065e2e2a201');
+    await loadBiggyCalcAsset('script', '/static/biggycalc-edition-data.js?v=ea37ce49bb3923fd');
+    await loadBiggyCalcAsset('script', '/static/biggycalc-electrical.js?v=1ad60255d240c5f3');
+    await loadBiggyCalcAsset('script', '/static/biggycalc.js?v=cfaf81a81507f238');
+    let owner = '';
+    try {
+      const auth = await api('/api/auth/status', {method:'GET', timeoutMs:4000, retries:0, timeoutToast:false, redirect401:false});
+      if (sid && auth.logged_in && typeof auth.user === 'string' && auth.user) owner = JSON.stringify([auth.user, auth.bound_profile || '']);
+    } catch (_) { /* Calculation still works without persistent owner storage. */ }
+    if (generation !== biggyCalcOpenGeneration || currentOriginalToolsSessionId() !== sid || biggyPlannerWorkspaceKind !== originalSurface) return;
+    biggyCalcOwnerScope = owner;
+    try { biggyCalcStorage = owner ? localStorage : null; } catch (_) { biggyCalcStorage = null; }
+    closeBiggyVisionSurface({restoreFocus:false});
+    closeBiggyFleetDesktop();
+    openBiggyCentralSurface('biggycalc');
+    if (biggyPlannerWorkspaceKind === 'biggycalc' && trigger?.isConnected) biggyPlannerWorkspacePanel.__calcTrigger = trigger;
+  }
   function appendBiggyReaTools(body) {
     if(!body||body.querySelector('.biggy-rea-tools'))return;
     const group=el('section','biggy-tools-group biggy-rea-tools'),heading=document.createElement('h3'),status=document.createElement('p'),button=el('button','biggy-fleet-machine biggy-tool-launch');
-    heading.textContent='SOFTWARE ANALYSIS · REA';status.setAttribute('role','status');
-    button.type='button';button.textContent='ANALYZE WEBSITE';button.onclick=()=>openBiggyReaWebsite(button).catch(e=>{status.textContent=String(e.message);});
+    heading.textContent='REA';status.setAttribute('role','status');
+    button.type='button';button.textContent='OPEN REA';button.onclick=()=>openBiggyReaWorkspace(button).catch(e=>{status.textContent=String(e.message);});
     const software=el('button','biggy-fleet-machine biggy-tool-launch');
     software.type='button';software.textContent='ANALYZE SOFTWARE';software.onclick=()=>openBiggyReaSoftware(software).catch(e=>{status.textContent=String(e.message);});
-    group.append(heading,status,button,software);body.append(group);
+    const website=el('button','biggy-fleet-machine biggy-tool-launch');
+    website.type='button';website.textContent='ANALYZE WEBSITE';website.onclick=()=>openBiggyReaWebsite(website).catch(e=>{status.textContent=String(e.message);});
+    group.append(heading,status,button,website);body.append(group);
   }
 
 
@@ -4351,8 +4622,9 @@
     const status = el('p', 'biggy-tool-armory-status');
     status.id = 'biggyToolArmoryStatus';
     status.textContent = canBrowseBiggyToolArmory()
-      ? 'Browse tools.'
+      ? ''
       : 'Unavailable — Biggy API is not ready.';
+    status.hidden = !status.textContent;
     group.appendChild(status);
     for (const label of ['OPEN TOOL ARMORY', 'MANAGE CONNECTIONS', 'FIND NEW TOOLS', 'ADD CUSTOM TOOL']) {
       const button = el('button', 'biggy-fleet-machine biggy-tool-launch');
@@ -4362,7 +4634,7 @@
       button.addEventListener('click', async () => {
         button.disabled = true;
         try { await openBiggyToolArmoryCatalog(button, ({'OPEN TOOL ARMORY':'catalog','MANAGE CONNECTIONS':'connections','FIND NEW TOOLS':'find','ADD CUSTOM TOOL':'custom'})[label]); }
-        catch (error) { status.textContent = String(error?.message || 'Tool Armory could not open.'); }
+        catch (error) { status.hidden = false;status.textContent = String(error?.message || 'Tool Armory could not open.'); }
         finally { button.disabled = !canBrowseBiggyToolArmory(); }
       });
       button.setAttribute('aria-describedby', status.id);
@@ -4382,7 +4654,6 @@
       const groups = [['standard', 'GENERIC CIRCUIT TOOLS'], ['motor', 'MOTOR & STARTER TOOLS']];
       groups.forEach(([key, label]) => {
         const group = el('section', 'biggy-tools-group');
-        group.innerHTML = `<h3>${label}</h3>`;
         runtime.tools.filter((tool) => tool.group === key).forEach((tool) => {
           const button = el('button', 'biggy-fleet-machine biggy-tool-launch is-online');
           button.type = 'button';
@@ -4395,6 +4666,7 @@
     } catch (error) {
       body.textContent = `Tools unavailable: ${error.message}`;
     } finally {
+      appendBiggyPhotometricsTools(body);
       appendBiggyProjectsLauncher(body);
       appendBiggyReaTools(body);
       appendBiggyToolArmory(body);
@@ -4934,7 +5206,7 @@
     document.documentElement.dataset.sessionId = sid;
   }
 
-  function forgetUnavailableGuiSession(sid) {
+  function forgetUnavailableGuiSession(sid, { notify = true } = {}) {
     if (!isValidSessionId(sid)) return;
     const alreadyUnavailable = unavailableGuiSessions.has(sid);
     unavailableGuiSessions.add(sid);
@@ -4946,7 +5218,7 @@
     for (const element of [document.body, document.documentElement]) {
       if (element?.dataset?.sessionId === sid) delete element.dataset.sessionId;
     }
-    if (!alreadyUnavailable && typeof window.showToast === 'function') window.showToast(
+    if (notify && !alreadyUnavailable && typeof window.showToast === 'function') window.showToast(
       'Previous conversation is unavailable. Start a new conversation when needed. Your draft is preserved.',
       5000, 'info');
   }
@@ -5541,7 +5813,10 @@
         pttLinkedSessionIdFromStatus(status) || currentHermesSessionId() || ''
       ).trim();
       if (!isValidSessionId(sid)) return false;
-      if (phase === 'processing') pollBiggySyncProgress(sid, null, status);
+      if (phase === 'processing') {
+        beginTravelRequest(status.turn_transcript, status.turn_request_id || status.turn_transcript);
+        pollBiggySyncProgress(sid, null, status);
+      }
       const now = Date.now();
       if (progressHydrationPromise || (now - lastProgressHydrationAt) < 1200) return false;
       lastProgressHydrationAt = now;
@@ -6010,7 +6285,7 @@
     const note = document.getElementById('biggyModelEvidence');
     if (!note) return;
     const e = reactorModelEvidence;
-    const text = e.model
+    const text = e.loaded ? (e.model ? `Loaded in LM Studio: ${e.model} · Checked: ${e.observedAt}.` : 'Loaded-model state unavailable or no language models loaded.') : e.model
       ? `Last service report: ${e.model} · Provider: ${e.provider || 'not reported'} · Report received: ${e.observedAt}. Loaded/used: unverified.`
       : 'Service model/provider report unavailable. Loaded/used: unverified.';
     if (note.textContent !== text) note.textContent = text;
@@ -6143,7 +6418,16 @@
       const state = String((data && data.state) || (data && data.online ? 'online' : 'offline'));
       const detail = data && (data.model || data.error) ? String(data.model || data.error) : '';
       setArgusOrbState(ORB_STATES.includes(state) ? state : 'error', detail);
-      setReactorModelChip(data && data.model, data && data.provider);
+      const local = data && data.local_model_state;
+      const loaded = local && local.available && Array.isArray(local.loaded_models) ? local.loaded_models : [];
+      const labels = loaded.map(model => /35b-a3b/i.test(model) ? 'A3B' : /gpt-oss-120b/i.test(model) ? '120B' : formatReactorModel(model));
+      setReactorModelChip(labels.length ? labels.join(' + ') : '', 'LM Studio');
+      const orb = document.getElementById('j-orb');
+      if (orb) orb.title = local && local.available
+        ? (loaded.length ? 'Loaded in LM Studio: ' + loaded.join(', ') : 'LM Studio: no language models loaded')
+        : 'LM Studio loaded-model state unavailable';
+      reactorModelEvidence = {model:loaded.join(', '),provider:'LM Studio',observedAt:local && local.observed_at_ms ? new Date(local.observed_at_ms).toISOString() : '',loaded:true};
+      updateModelEvidenceNote();
     } catch (err) {
       if (argusOrbFlight || argusSpeechPulseSignature) return;
       setArgusOrbState('error', String(err && err.message || err));
@@ -6310,7 +6594,8 @@
     if (!message || message.role !== 'assistant'
         || message.ask_argus_pending || message.ask_jarvis_pending) return false;
     const identity = String(message.assistant_identity || '').toLowerCase();
-    const isArgus = identity === 'argus' || identity === 'jarvis'
+    const isArgus = !!(message.core_result_receipt && (message.map_view_model || message.trip_plan_view_model))
+      || identity === 'argus' || identity === 'jarvis'
       || message.ask_argus_hard_bind || message.argus_response || message.argus_v1
       || message.ask_jarvis_hard_bind || message.jarvis_response || message.jarvis_v6;
     if (!isArgus) return false;
@@ -6523,7 +6808,7 @@
 
   // Load the small optional diagnostic without changing conversation state.
   const reflexScript = document.createElement('script');
-  reflexScript.src = '/static/core-reflex.js?v=20260923';
+  reflexScript.src = '/static/core-reflex.js?v=18040382fa375a24';
   document.head.appendChild(reflexScript);
   const monitorScript = document.createElement('script');
   monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-monitor-storm-home-20261008-v1`;
@@ -6567,6 +6852,10 @@
   }
 
   function argusConversationText(message) {
+    if (typeof window.__biggyPublicRealtimeAssistantText === 'function') {
+      const projected = window.__biggyPublicRealtimeAssistantText(message);
+      if (typeof projected === 'string' && projected) return projected;
+    }
     let value = message && message.content;
     if (Array.isArray(value)) {
       value = value.map((part) => {
@@ -6591,7 +6880,7 @@
   // conversation content. Keep this boundary in the renderer as well as the
   // request path so older contaminated sessions are safe to display.
   function argusVisibleOwnerPrompt(message) {
-    const text = argusConversationText(message);
+    const text = argusConversationText(message).replace(/^\[GPT Codex coordinator\]\s*/i, '');
     if (!message || message.role !== 'user' || !text) return text;
     const owner = text.match(/Owner request:\s*([\s\S]*?)(?:[.!?]\s+(?:The relevant event date|Complete\b|Weather must use|Return only)|$)/i);
     if (owner) return owner[1].trim();
@@ -6610,6 +6899,10 @@
   }
 
   function argusConversationIdentity(message) {
+    if (message?.role === 'user' && (message.coordinator_identity === 'gpt_codex'
+        || /^\[GPT Codex coordinator\]\s*/i.test(String(message.content || '')))) {
+      return { key: 'operator', label: 'GPT CODEX' };
+    }
     if (!message || message.role === 'user') return { key: 'operator', label: 'PROMPT' };
     const identity = String(message.assistant_identity || '').toLowerCase();
     if (identity === 'smedley' || message.voice_personality === 'smedley') {
@@ -6835,6 +7128,18 @@
     const routeBtn = document.getElementById('biggyAudioRoute');
     return !!(routeBtn && routeBtn.dataset && routeBtn.dataset.outputMuted === 'true');
   }
+  window.__biggyRouteOutputMuted = routeOutputMuted;
+
+  window.__biggyPresentApiVoiceDraft = function presentApiVoiceDraft(sid, turnId, assistantText) {
+    const ok = window.__biggyPresentApiVoiceTurn(sid, turnId);
+    if (!ok || typeof assistantText !== 'string' || !assistantText) return ok;
+    if (completionMessagesSessionId === sid && Array.isArray(completionMessages) && completionMessages.length === 2) {
+      completionMessages[1] = { ...completionMessages[1], content: assistantText, _biggyApiVoiceDraft: true };
+      renderArgusConversationLane();
+    }
+    return ok;
+  };
+
 
   function governedQuickAckMatchesBoundTurn(sid, requestId) {
     const boundSid = String(biggySyncProgressBound.sid || '').trim();
@@ -7049,7 +7354,7 @@
     const working = biggyAgentWorkingTurn(activeSid, lane);
     const visible = source.filter((message) => message
       && (message.role === 'user' || message.role === 'assistant')
-      && !message.tool_only && !message._hidden && !(working && message._live));
+      && !message.tool_only && !message._hidden && !(working && message._live && !message._biggyApiVoiceDraft));
     // Rendering the conversation is presentation-only. Visual ownership is
     // applied at the direct-response or PTT-session completion boundary, not
     // repeatedly from this timer-driven transcript decorator.
@@ -7077,7 +7382,7 @@
       turns.push(working);
       scheduleBiggyWorkingRefresh();
     }
-    const signature = JSON.stringify([activeSid, turns.map((turn) => [turn.identity.key, turn.pending, turn.text, turn.reflexCorrelation])]);
+    const signature = JSON.stringify([activeSid, turns.map((turn) => [turn.identity.key, turn.identity.label, turn.pending, turn.text, turn.reflexCorrelation])]);
     if (lane.dataset.signature === signature) {
       if (window.__coreReflexDecorate) window.__coreReflexDecorate(lane, activeSid);
       if (lane.dataset.homeHidden === '1') lane.hidden = true;
@@ -7277,6 +7582,14 @@
     const reason = String(row.reason || phase);
     dialog.dataset.source = source;
     dialog.hidden = false;
+    if (String(row.phase || '').toLowerCase() === 'needs_review') {
+      dialog.innerHTML = '<div class="biggy-argus-ingest-dialog-kicker">LIBRARY // REVIEW REQUIRED</div>'
+        + `<strong>${esc(file)}</strong><small>${esc(source)}</small><p>${esc(reason)}</p>`
+        + `<p>${esc(row.quality_state || '')}</p><p>Review the source and extraction evidence. This screen does not approve, resolve or re-ingest it.</p>`
+        + '<div class="biggy-argus-ingest-dialog-actions"><button type="button" data-argus-ingest-review-close>CLOSE</button></div>';
+      dialog.querySelector('[data-argus-ingest-review-close]').addEventListener('click', closeArgusIngestDialog);
+      return;
+    }
     dialog.innerHTML = '<div class="biggy-argus-ingest-dialog-kicker">ARGUS // INGEST ACTION</div>'
       + `<strong>${esc(file)}</strong><small>${esc(source)}</small>`
       + `<p>${esc(reason)}</p><div class="biggy-argus-ingest-dialog-actions">`
@@ -7350,9 +7663,9 @@
 
   function heartbeatAgeSeconds(value) {
     const numeric = Number(value);
-    if (Number.isFinite(numeric) && numeric > 0) return (Date.now() / 1000) - numeric;
-    const parsed = Date.parse(String(value || ''));
-    return Number.isFinite(parsed) ? (Date.now() - parsed) / 1000 : Infinity;
+    const parsed = Number.isFinite(numeric) && numeric > 0 ? numeric * 1000 : Date.parse(String(value || ''));
+    const age = (Date.now() - parsed) / 1000;
+    return Number.isFinite(age) && age >= 0 ? Math.max(0, age) : Infinity;
   }
 
   function ensureArgusRagIngestTools(hud) {
@@ -7475,20 +7788,28 @@
 
     const renderQueue = (status) => {
       const box = panel.querySelector('#biggyArgusIngestQueue');
-      const rows = (status && Array.isArray(status.queue) ? status.queue : [])
-        .filter((row) => ['failed', 'quarantined'].includes(String(row && row.phase || '').toLowerCase()));
-      if (!rows.length) {
-        box.innerHTML = '<div class="biggy-argus-ingest-empty">NO INGEST EVENTS YET</div>';
+      if (!status || !Array.isArray(status.queue)) {
+        box.innerHTML = '<div class="biggy-argus-ingest-empty">LIBRARY ATTENTION FEED UNAVAILABLE</div>';
         return;
       }
-      box.innerHTML = rows.slice(0, 8).map((row) => {
+      const rows = status.queue.filter((row) => ['failed', 'quarantined', 'needs_review'].includes(String(row && row.phase || '').toLowerCase()));
+      if (!rows.length) {
+        box.innerHTML = '<div class="biggy-argus-ingest-empty">No Library failures or reviews in this feed.</div>';
+        return;
+      }
+      box.innerHTML = '<div class="biggy-argus-ingest-empty">GLOBAL LIBRARY · BOUNDED ATTENTION FEED · SHOWING ' + Math.min(rows.length, 8) + ' OF ' + rows.length + ' RETURNED</div>' + rows.slice(0, 8).map((row) => {
         const phaseName = String(row && row.phase || 'issue').toLowerCase();
         const path = encodeURIComponent(String(row && row.path || ''));
         const reason = row && row.reason ? `<small>${esc(row.reason)}</small>` : '';
+        const review = phaseName === 'needs_review';
+        const detail = encodeURIComponent(JSON.stringify({file: row.pub_id || row.basename || '', source: row.source || row.path || '', phase: phaseName, reason: row.reason || 'Review required', quality_state: row.quality_state || ''}));
         return `<div class="biggy-argus-ingest-queue-row is-${esc(phaseName)}"><b>${esc(row && (row.pub_id || row.basename) || 'UNKNOWN FILE')}</b>`
-          + `<span>${esc(phaseName.toUpperCase())} · ${esc(row && (row.folder || row.source) || '')}</span>${reason}`
-          + `<button type="button" data-argus-ingest-retry="${path}">RETRY</button></div>`;
+          + `<span>${review ? 'REVIEW REQUIRED' : esc(phaseName.toUpperCase())} · ${esc(row && (row.folder || row.source) || '')}</span>${reason}<small>Retained record updated ${esc(row.updated_at || 'clock unavailable')}</small>`
+          + (review ? `<button type="button" data-argus-ingest-review="${detail}">REVIEW DETAILS</button>` : `<button type="button" data-argus-ingest-retry="${path}">RETRY</button>`) + '</div>';
       }).join('');
+      box.querySelectorAll('[data-argus-ingest-review]').forEach((button) => button.addEventListener('click', () => {
+        try { openArgusIngestDialog(JSON.parse(decodeURIComponent(button.dataset.argusIngestReview))); } catch (_) {}
+      }));
       box.querySelectorAll('[data-argus-ingest-retry]').forEach((button) => button.addEventListener('click', async () => {
         const path = decodeURIComponent(button.dataset.argusIngestRetry || '');
         if (!path) return;
@@ -7657,48 +7978,60 @@
     const data = status && typeof status === 'object' ? status : {};
     const state = String(data.state || 'offline').toLowerCase();
     const phase = String(data.phase || '').trim();
-    const ingesting = state === 'active' || /^(detected|queued|indexing|extracting|embedding|active)$/i.test(phase);
-    const reconnecting = state === 'monitor_offline' || phase === 'reconnecting';
+    const monitorFresh = data.monitor_fresh === true;
+    const ingesting = monitorFresh && (state === 'active' || /^(detected|queued|indexing|extracting|embedding|active)$/i.test(phase));
+    const reconnecting = state === 'monitor_offline' || phase === 'reconnecting' || !monitorFresh;
     const issue = !data.ok || state === 'error' || /^(failed|quarantined)$/i.test(phase);
-    const stateClass = issue ? 'is-issue' : ((ingesting || reconnecting) ? 'is-ingesting' : 'is-ready');
+    const attention = Number.isSafeInteger(data.attention_count) ? data.attention_count : null;
+    const ledgerKnown = data.ledger_available === true;
+    const ledgerPartial = data.ledger_partial === true;
+    const stateClass = issue || attention > 0 ? 'is-issue' : ((ingesting || reconnecting || !ledgerKnown || ledgerPartial || attention === null) ? 'is-ingesting' : 'is-ready');
     const stateText = issue ? 'INGEST STATUS UNAVAILABLE'
-      : (reconnecting ? 'INGEST MONITOR RECONNECTING'
-        : (ingesting ? `INGESTING${phase ? ` // ${phase.toUpperCase()}` : ''}` : 'INGEST READY'));
-    const metric = (value) => Number.isFinite(Number(value)) ? Number(value).toLocaleString() : '—';
-    const latency = Number.isFinite(Number(data.latency_ms)) ? `${Math.round(Number(data.latency_ms))} ms` : '—';
+      : (reconnecting ? (state === 'monitor_offline' || phase === 'reconnecting' ? 'INGEST MONITOR RECONNECTING' : 'INGEST MONITOR UNAVAILABLE OR STALE')
+        : !ledgerKnown || attention === null ? 'MONITOR READY · LIBRARY ATTENTION UNKNOWN'
+          : ledgerPartial ? 'MONITOR READY · LIBRARY COVERAGE PARTIAL'
+        : (attention > 0 ? 'LIBRARY ATTENTION REQUIRED' : ingesting ? `INGESTING${phase ? ` // ${phase.toUpperCase()}` : ''}` : 'INGEST READY'));
+    const metric = (value) => value !== null && value !== undefined && Number.isFinite(Number(value)) ? Number(value).toLocaleString() : '—';
+    const latency = data.latency_ms != null && Number.isFinite(Number(data.latency_ms)) ? `${Math.round(Number(data.latency_ms))} ms` : '—';
     const currentSource = String(data.last_file || '').replace(/\\/g, '/').replace(/^.*?\/Library\//, '').replace(/^\/+/, '');
     const currentFile = currentSource.split('/').filter(Boolean).pop() || '';
-    const currentRow = ingesting && currentFile ? {
+    const recent = Array.isArray(data.recent) ? data.recent.slice() : [];
+    const failures = recent.filter((row) => String(row && row.state || '').toLowerCase() === 'issue');
+    const currentRow = ingesting && currentFile && !failures.some(row => row.source === currentSource) ? {
       state: 'ingesting', file: currentFile, source: currentSource,
       phase: phase || 'ingesting', reason: '', current: true,
     } : null;
-    const recent = Array.isArray(data.recent) ? data.recent.slice() : [];
-    // Only remove last_file when it is separately represented by the active
-    // ingestion row. In ready state last_file is historical evidence and must
-    // remain, otherwise a five-row backend radar renders as four.
-    const remaining = currentRow
-      ? recent.filter((row) => String(row && row.source || '') !== currentSource)
-      : recent;
-    const failures = remaining.filter((row) => String(row && row.state || '').toLowerCase() === 'issue');
-    const completed = remaining.filter((row) => String(row && row.state || '').toLowerCase() !== 'issue');
-    // This is intentional operator ordering, not chronological ordering:
-    // current work, then trouble, then the most recent healthy evidence.
-    const cards = (currentRow ? [currentRow] : []).concat(failures, completed).slice(0, 5);
+    const retainedProcessing = recent.filter(row => row.state === 'ingesting' && (!currentRow || row.source !== currentSource));
+    const completed = recent.filter(row => !['issue', 'ingesting'].includes(row.state));
+    // Attention is first; retained processing is never called proof of a live job.
+    const cards = failures.concat(currentRow ? [currentRow] : [], retainedProcessing, completed).slice(0, 5);
+    const clockText = (row) => row.current ? 'Live monitor'
+      : row.clock_state === 'known' && row.updated_at ? 'Record updated ' + row.updated_at
+        : row.clock_state === 'future' ? 'Record clock is in the future' : 'Record clock unavailable';
     const radar = cards.length ? cards.map((row) => {
-      const rowState = String(row && row.state || 'complete').toLowerCase();
-      const rowPhase = String(row && row.phase || '').toLowerCase();
+      const rowState = String(row && row.state || 'unknown').toLowerCase();
+      const rowPhase = String(row && row.phase || 'unknown').toLowerCase();
       const file = String(row && row.file || row && row.source || 'unknown file');
-      const detail = rowState === 'issue'
-        ? String(row && (row.reason || row.phase) || 'issue')
-        : (rowState === 'ingesting' ? String(row && row.phase || 'ingesting')
-          : (rowPhase === 'resolved' ? 'resolved' : 'indexed'));
-      const actionable = rowState === 'issue' || /^(detected|failed|quarantined|quarantine|error)$/i.test(rowPhase);
+      const review = rowPhase === 'needs_review' && rowState === 'issue';
+      const detail = review ? 'REVIEW REQUIRED'
+        : rowState === 'issue' ? String(row.reason || row.phase || 'Attention required')
+          : rowState === 'ingesting' ? (row.current ? 'LIVE ' : 'RETAINED PHASE: ') + rowPhase
+            : row.resolution === 'indexed_metadata' ? 'INDEXED · PRODUCER METADATA'
+              : rowState === 'complete' && ['indexed', 'indexed_via_sidecar', 'duplicate', 'resolved'].includes(rowPhase) ? rowPhase : 'UNKNOWN PHASE: ' + rowPhase;
+      const actionable = (rowState === 'issue' || rowPhase === 'detected') && /^(detected|failed|quarantined|quarantine|error|needs_review)$/i.test(rowPhase);
+      const details = `<small>${esc(detail)}</small><small>${esc(clockText(row))}</small>`;
       if (actionable) {
-        const encoded = encodeURIComponent(JSON.stringify({ file, source: String(row && row.source || ''), reason: String(row && row.reason || ''), phase: String(row && row.phase || '') }));
-        return `<li class="is-${esc(rowState)}"><button type="button" data-argus-ingest-action="${encoded}" title="Single-click for ingestion actions"><i>◆</i><b>${esc(file)}</b><small>${esc(detail)} · ACTION</small></button></li>`;
+        const encoded = encodeURIComponent(JSON.stringify({ file, source: String(row.source || ''), reason: String(row.reason || (review ? 'Review required' : '')), phase: rowPhase, quality_state: String(row.quality_state || '') }));
+        return `<li class="is-${esc(rowState)}"><button type="button" data-argus-ingest-action="${encoded}" title="${review ? 'Show review details' : 'Single-click for ingestion actions'}"><i>◆</i><b>${esc(file)}</b>${details}</button></li>`;
       }
-      return `<li class="is-${esc(rowState)}"><i>◆</i><b>${esc(file)}</b><small>${esc(detail)}</small></li>`;
-    }).join('') : '<li class="is-empty"><small>NO RECENT LEDGER EVENTS</small></li>';
+      return `<li class="is-${esc(rowState)}"><i>◆</i><b>${esc(file)}</b>${details}</li>`;
+    }).join('') : `<li class="is-empty"><small>${ledgerKnown && !ledgerPartial ? 'No Library failures or reviews in this feed.' : ledgerPartial ? 'Library coverage is partial; attention may be incomplete.' : 'Library ledger unavailable; attention is unknown.'}</small></li>`;
+    const shownAttention = cards.filter(row => row.state === 'issue').length;
+    const coverage = data.ledger_available === true
+      ? `${shownAttention} of ${attention ?? 'unknown'} known attention items shown · ${cards.length} radar rows · Global Library${ledgerPartial ? ' · PARTIAL COVERAGE' : ''}`
+      : 'Library ledger unavailable; retained evidence is not a complete queue';
+    const noAttention = ledgerKnown && !ledgerPartial && attention === 0 ? '<small>No Library failures or reviews in this feed.</small>' : '';
+    const monitorClock = (data.monitor_heartbeat_at || 'unavailable') + ' · ' + (data.monitor_clock_state || 'unqualified') + (Number.isFinite(data.monitor_age_seconds) ? ' · age ' + data.monitor_age_seconds + 's' : '');
     summary.innerHTML = '<div class="biggy-argus-rag-title">A.R.G.U.S.</div>'
       + '<div class="biggy-argus-rag-subtitle">AUGMENTED RETRIEVAL &amp; GROUNDED UNDERSTANDING SYSTEM</div>'
       + '<div class="biggy-argus-rag-section">SYSTEM STATUS</div>'
@@ -7709,8 +8042,11 @@
       + `<div><dt>LATENCY</dt><dd>${latency}</dd></div>`
       + `<div><dt>STORE COUNT</dt><dd>${metric(data.store_count)}</dd></div>`
       + '</dl>'
-      + '<div class="biggy-argus-rag-radar-label">INGEST RADAR // LAST 5</div>'
-      + `<ol class="biggy-argus-rag-radar">${radar}</ol>`;
+      + '<div class="biggy-argus-rag-radar-label">LIBRARY INGEST RADAR // ATTENTION FIRST</div>'
+      + `<small>${esc(coverage)}</small>${noAttention}`
+      + `<ol class="biggy-argus-rag-radar">${radar}</ol>`
+      + `<small>${esc(data.ledger_coverage || 'Coverage unavailable')}</small>`
+      + `<small>Ledger saved ${esc(data.ledger_observed_at || 'unavailable')} · Monitor heartbeat ${esc(monitorClock)}</small>`;
     summary.querySelectorAll('[data-argus-ingest-action]').forEach((button) => {
       button.addEventListener('pointerdown', (event) => event.stopPropagation());
       button.addEventListener('dblclick', (event) => {
@@ -7751,7 +8087,7 @@
     // single missed poll must not replace known-good operator truth with a
     // red status card. Only declare the feed unavailable after three misses.
     if (ragWorldStatusFailures >= 3 || !lastGoodRagWorldStatus) {
-      renderArgusRagOverview({ ok: false, state: 'offline' });
+      renderArgusRagOverview(lastGoodRagWorldStatus ? {...lastGoodRagWorldStatus, state: 'monitor_offline', phase: 'reconnecting', monitor_online: false, monitor_fresh: false, feed_unavailable: true} : {ok: false, state: 'offline'});
     }
   }
 
@@ -9594,86 +9930,6 @@
     panel.appendChild(grid);
   }
 
-  function appendMailComposer(panel, dlg) {
-    const form = document.createElement('form');
-    form.className = 'biggy-operator-form biggy-mail-form';
-    form.appendChild(operatorHeading('New draft'));
-    form.appendChild(operatorField('To', 'to', 'email'));
-    form.appendChild(operatorField('Cc', 'cc', 'text'));
-    form.appendChild(operatorField('Subject', 'subject'));
-    form.appendChild(operatorField('Message', 'body', 'textarea'));
-    const actions = document.createElement('div');
-    actions.className = 'biggy-operator-actions';
-    const create = operatorButton('Create draft', 'primary');
-    create.type = 'submit';
-    actions.appendChild(create);
-    form.appendChild(actions);
-    form.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const data = new FormData(form);
-      create.disabled = true;
-      operatorFormStatus(form, 'Creating Gmail draft…', 'loading');
-      try {
-        const result = await operatorFetch('/api/biggy/pa/mail/draft', {
-          method: 'POST',
-          body: {
-            to: String(data.get('to') || '').trim(),
-            cc: String(data.get('cc') || '').trim(),
-            subject: String(data.get('subject') || '').trim(),
-            body: String(data.get('body') || '').trim(),
-          },
-        });
-        renderMailDraftReview(panel, dlg, result.draft || {});
-      } catch (error) {
-        operatorFormStatus(form, String(error && error.message || 'Draft creation failed.'), 'warning');
-        create.disabled = false;
-      }
-    });
-    panel.appendChild(form);
-  }
-
-  function renderMailDraftReview(panel, dlg, draft) {
-    clearOperatorPanel(panel);
-    panel.appendChild(operatorHeading('Review Gmail draft'));
-    appendOperatorRow(panel, String(draft.subject || '(no subject)'), `To: ${String(draft.to || '')}${draft.cc ? ` · Cc: ${draft.cc}` : ''}`, 'warning');
-    const body = document.createElement('pre');
-    body.className = 'biggy-operator-draft-body';
-    body.textContent = String(draft.body || '');
-    panel.appendChild(body);
-    const note = document.createElement('p');
-    note.className = 'biggy-operator-confirm-note';
-    note.textContent = 'Nothing has been sent. Review the recipient, subject, and message before confirming.';
-    panel.appendChild(note);
-    const actions = document.createElement('div');
-    actions.className = 'biggy-operator-actions';
-    const send = operatorButton('Send email', 'danger');
-    const discard = operatorButton('Discard draft');
-    const back = operatorButton('Keep draft and return');
-    actions.append(send, discard, back);
-    panel.appendChild(actions);
-    back.addEventListener('click', () => refreshOperatorPanel(dlg, 'mail'));
-    send.addEventListener('click', async () => {
-      if (!window.confirm(`Send this email to ${String(draft.to || 'the listed recipient')}?`)) return;
-      send.disabled = true;
-      try {
-        await operatorFetch('/api/biggy/pa/mail/send', { method: 'POST', body: { draft_id: draft.id, confirmed: true } });
-        operatorMessage(panel, 'Email sent.', 'ready');
-      } catch (error) {
-        operatorMessage(panel, String(error && error.message || 'Email send failed.'), 'warning');
-      }
-    });
-    discard.addEventListener('click', async () => {
-      if (!window.confirm('Discard this Gmail draft?')) return;
-      discard.disabled = true;
-      try {
-        await operatorFetch('/api/biggy/pa/mail/discard', { method: 'POST', body: { draft_id: draft.id, confirmed: true } });
-        await refreshOperatorPanel(dlg, 'mail');
-      } catch (error) {
-        operatorMessage(panel, String(error && error.message || 'Draft discard failed.'), 'warning');
-      }
-    });
-  }
-
   function notesPanelIsCurrent(dlg) {
     return dlg && dlg.getAttribute('data-active-category') === 'notes';
   }
@@ -9741,7 +9997,7 @@
             method: 'POST',
             body: { source: 'obsidian', id: String(note.id), confirmed: true },
           });
-          await refreshOperatorPanel(dlg, 'notes');
+          await refreshOperatorPanel(dlg, 'notes', {notesLegacyReset: true});
         } catch (error) {
           remove.disabled = false;
           operatorFormStatus(form, String(error && error.message || 'Delete failed.'), 'warning');
@@ -9749,7 +10005,7 @@
       });
     }
     form.appendChild(actions);
-    back.addEventListener('click', () => refreshOperatorPanel(dlg, 'notes'));
+    back.addEventListener('click', () => refreshOperatorPanel(dlg, 'notes', {notesLegacyReset: true}));
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const data = new FormData(form);
@@ -9845,10 +10101,23 @@
     recent.forEach((note) => appendNotesResult(results, dlg, note));
   }
 
-  async function refreshOperatorPanel(dlg, key) {
+  async function refreshOperatorPanel(dlg, key, notesOptions = {}) {
     const panel = operatorPanel(dlg, key);
     if (!panel) return;
     const current = () => dlg.getAttribute('data-active-category') === key;
+    if (key === 'notes') {
+      try {
+        const context = () => ({profile: String(S.activeProfile || S.session?.profile || ''), sessionId: String(S.session?.session_id || ''), epoch: dlg.__biggyNotesEpoch || 0});
+        const requestedContext = JSON.stringify(context());
+        const module = await import('/static/biggy-pa-notes.js?v=pa-notes-visual-v2');
+        if (!current() || requestedContext !== JSON.stringify(context())) return;
+        return await module.showNotes(panel, dlg, {
+          context,
+          isCurrent: () => current() && !dlg.hidden && !dlg.classList.contains('is-collapsed'), legacyRender: renderNotesWorkspace, legacyFetch: operatorFetch, resetLegacy: notesOptions.notesLegacyReset === true,
+        });
+      } catch (error) { if (current()) operatorMessage(panel, String(error.message || 'Notes unavailable'), 'warning'); }
+      return;
+    }
     operatorMessage(panel, 'Loading local status…', 'loading');
     try {
       if (key === 'planner') {
@@ -9862,30 +10131,11 @@
         return;
       }
       if (key === 'mail') {
-        const mail = await operatorFetch('/api/biggy/pa/mail');
+        const mailUI = await import('/static/biggy-pa-mail.js?v=email-subscriptions-v2');
         if (!current()) return;
         clearOperatorPanel(panel);
-        panel.appendChild(operatorHeading('Mail'));
-        if (mail.operational_state) appendOperatorRow(panel, `Google: ${mail.operational_state.replaceAll('_', ' ')}`, 'Read connectivity is separate from configuration and write permission.', 'muted');
-        if (!mail.connected) {
-          appendOperatorRow(panel, 'Biggy local Google authorization is required.', mail.oauth_ready ? 'OAuth client is ready for account approval.' : 'Codex plugins are connected; Biggy still needs its own profile-scoped OAuth client.', 'warning');
-          return;
-        }
-        if (mail.write_ready) {
-          appendMailComposer(panel, dlg);
-        } else {
-          appendOperatorRow(panel, 'Mail is currently read-only.', 'Reconnect Google once to enable Gmail drafts and confirmed sending.', 'warning');
-        }
-        if (mail.error) appendOperatorRow(panel, 'Mail refresh failed.', String(mail.error), 'warning');
-        const drafts = Array.isArray(mail.drafts) ? mail.drafts : [];
-        if (drafts.length) {
-          panel.appendChild(operatorHeading('Saved drafts'));
-          drafts.slice(0, 5).forEach((draft) => appendOperatorRow(panel, String(draft.subject || '(no subject)'), `DRAFT · To: ${String(draft.to || '')}${draft.snippet ? ` · ${draft.snippet}` : ''}`, 'warning'));
-        }
-        panel.appendChild(operatorHeading('Recent inbox'));
-        const messages = Array.isArray(mail.messages) ? mail.messages : [];
-        if (!messages.length && !mail.error) appendOperatorRow(panel, 'Inbox clear.', 'No recent inbox messages returned.', 'ready');
-        messages.slice(0, 10).forEach((message) => appendOperatorRow(panel, String(message.subject || '(no subject)'), `${message.unread ? 'UNREAD · ' : ''}${String(message.from || '')}${message.date ? ` · ${message.date}` : ''}`, message.unread ? 'warning' : 'ready'));
+        const controller = mailUI.mountMail(panel, { isCurrent: current });
+        await controller.refresh();
         return;
       }
       if (key === 'phone') {
@@ -10076,6 +10326,7 @@
     mountTravelRailInWorkspace(dlg);
 
     const setCollapsed = (collapsed) => {
+      if (collapsed && dlg.getAttribute('data-active-category') === 'notes') dlg.__biggyNotesEpoch = (dlg.__biggyNotesEpoch || 0) + 1;
       dlg.classList.toggle('is-collapsed', !!collapsed);
       if (collapsed) clearCalendarConflictHighlight(dlg);
       const collapseBtn = dlg.querySelector('#biggyTravelDockCollapse');
@@ -10318,9 +10569,19 @@
   // travel request can finish later and reopen its panel over a RAG result.
   let travelVisualEpoch = 0;
   let dismissedTravelCorrelation = '';
+  let travelHydrationKey = '';
+
+  function travelHydrationIdentity(sessionId, correlation, message) {
+    return JSON.stringify([sessionId, correlation,
+      message.map_view_model, message.recommendation_view_model,
+      message.trip_plan_view_model, message.lodging_view_model,
+      message.visual_action_view_model, message.weather_briefing,
+      message.radar_view_model, message.calendar_evidence]);
+  }
 
   function invalidateTravelVisuals() {
     travelVisualEpoch += 1;
+    travelHydrationKey = '';
     lastMapModelKey = '';
     lastMapViewModel = null;
     lastAttemptedViewportKey = '';
@@ -11171,7 +11432,7 @@
     if (note) {
       note.textContent =
         rendered > 0
-          ? 'Display only · Agent recommendation_view_model · no booking/rates'
+          ? 'Public listings · availability not checked'
           : 'No safe public links to show';
     }
     const cardOwner = captureRoundTripOwner(rvm.correlation_id);
@@ -11337,7 +11598,25 @@
   }
   window.__biggyShouldDeferTravelHandoffForPendingUser = shouldDeferTravelHandoffForPendingUser;
 
+  // A newly requested route owns an empty workspace until its own result arrives.
+  // Invalidate asynchronous old renders too; hiding alone lets them reopen later.
+  let pendingTravelRequestKey = '';
+  function beginTravelRequest(text, requestKey) {
+    if (!/\b(map|route|directions)\b/i.test(String(text || ''))) return false;
+    const key = String(requestKey || text);
+    if (key !== pendingTravelRequestKey) {
+      pendingTravelRequestKey = key;
+      invalidateTravelVisuals();
+    }
+    return true;
+  }
+  window.__biggyBeginTravelRequest = beginTravelRequest;
+
   async function handoffTravelVisualsFromMessages(messages, correlationId, options) {
+    const pendingList = Array.isArray(messages) ? messages : (typeof S !== 'undefined' && S && S.messages) || [];
+    const pendingUser = pendingList[pendingList.length - 1];
+    if (pendingUser && pendingUser.role === 'user' && beginTravelRequest(
+      pendingUser.content, pendingUser._correlation_id || pendingUser.timestamp || pendingUser.content)) return false;
     if (shouldDeferTravelHandoffForPendingUser(messages)) return false;
     const opts = options && typeof options === 'object' ? options : {};
     const liveCompletion = !!opts.liveCompletion;
@@ -11399,7 +11678,16 @@
       // Clear every prior category and invalidate in-flight Mapbox work before
       // hydrating this generation, so route identity and card body change as
       // one transaction rather than mixing two trips.
-      invalidateTravelVisuals();
+      const hydrationKey = travelHydrationIdentity(currentHermesSessionId(), corr, m);
+      if (hydrationKey === travelHydrationKey && mvm && (staticMapImage || mapRenderPromise)) {
+        // Speech/progress polling rehydrates the same saved result. Preserve
+        // the image, zoom and selected category instead of clearing the dock.
+        return true;
+      }
+      if (hydrationKey !== travelHydrationKey) {
+        invalidateTravelVisuals();
+        travelHydrationKey = hydrationKey;
+      }
       clearRagTrace();
 
       const calendarDialog = calendarEvidence ? ensureTravelMapDialog() : null;
@@ -11556,7 +11844,8 @@
   }
 
   async function reconcileActiveBiggySessionCompletion({ force = false, primeOnly = false, early = false } = {}) {
-    if (!currentHermesSessionId()) await recoverSavedGuiSession();
+    // Completion polling follows the active conversation; it must not undo clean HOME boot
+    // by restoring a saved routing pointer. Explicit Workspace recovery remains available.
     const sid = currentHermesSessionId();
     if (!isValidSessionId(sid) || activeSessionReconcileInFlight) return false;
     activeSessionReconcileInFlight = true;
@@ -11567,7 +11856,7 @@
         { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Biggy-Completion-Reason': 'glass-reconcile' } },
       );
       if (response.status === 404) {
-        if (currentHermesSessionId() === sid) forgetUnavailableGuiSession(sid);
+        if (currentHermesSessionId() === sid) forgetUnavailableGuiSession(sid, { notify: false });
         return false;
       }
       if (!response.ok) return false;
@@ -11842,14 +12131,14 @@ document.addEventListener('click',event=>{
   if (document.getElementById('biggyLiveDialogLoader')) return;
   const script = document.createElement('script');
   script.id = 'biggyLiveDialogLoader';
-  script.src = '/static/biggy-live-dialog.js?v=374da189a0ad5b8f';
+  script.src = '/static/biggy-live-dialog.js?v=e97df77e6524e18c';
   script.addEventListener('load', () => {
     const adapter = document.createElement('script');
     adapter.id = 'chiefLiveDialogAdapter';
-    adapter.src = '/static/chief-live-dialog-adapter.js?v=56e208399d959ceb';
+    adapter.src = '/static/chief-live-dialog-adapter.js?v=947e064fd118b9bb';
     const provider = document.createElement('script');
     provider.id = 'chiefGuiPageProvider';
-    provider.src = '/static/chief-gui-page-provider.js?v=53c7324d7d8e63b5';
+    provider.src = '/static/chief-gui-page-provider.js?v=80543933a32e8343';
     provider.addEventListener('load', () => document.head.appendChild(adapter), {once:true});
     document.head.appendChild(provider);
   }, {once:true});

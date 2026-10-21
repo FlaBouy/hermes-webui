@@ -19,7 +19,7 @@ _KEYS = (
     "module_context_hash",
     "inference_tier",
 )
-_NAMESPACES = {"office_planner": "version", "workspace_task": "revision"}
+_NAMESPACES = {"office_planner": "version", "workspace_task": "revision", "biggy_notes":"version"}
 
 
 def _canonical(value):
@@ -52,6 +52,15 @@ def _capabilities(receipt, binding):
     )
     seen = set()
     for cap in caps:
+        if isinstance(cap,dict) and cap.get('namespace')=='shared_backend':
+            # Qualified retained descriptor; never an admission or dispatch path.
+            from api.shared_backend_contract import validate_retained_capability
+            validate_retained_capability(cap,profile='biggy',session_id=binding['session_id'])
+            _require(cap['namespace'] not in seen
+                and _hash_scope(cap['profile'],cap['session_id'])==binding['conversation_scope_hash'],
+                'shared_capability_binding')
+            seen.add(cap['namespace'])
+            continue
         if isinstance(cap,dict) and cap.get('namespace')=='original_armory_registry':
             from api.original_v8_registry_contract import capability,canonical
             expected=capability('biggy',binding['session_id'])
@@ -113,14 +122,14 @@ def _capabilities(receipt, binding):
             and cap.get("qualified") is True
             and isinstance(cap.get("profile"), str)
             and re.fullmatch(r"[-A-Za-z0-9_]{1,64}", cap["profile"])
-            and cap.get("operations") == ["list", "detail"]
+            and cap.get("operations") == (["list","detail","create","update","delete","restore"] if namespace=="biggy_notes" else ["list", "detail"])
             and cap.get("revision_field") == _NAMESPACES[namespace]
             and cap.get("owner_approval_coverage") == "not_an_approval_queue",
             "capability_binding",
         )
         expected_provenance = (
             ["source", "created", "updated"]
-            if namespace == "office_planner"
+            if namespace in {"office_planner","biggy_notes"}
             else ["provenance", "source_key", "created_at", "updated_at"]
         )
         _require(
@@ -398,7 +407,7 @@ def _approved_packet(evidence, disposition, binding, caps):
                 "updated",
                 "version",
             }
-            if packet["namespace"] == "office_planner"
+            if packet["namespace"] in {"office_planner","biggy_notes"}
             else {
                 "id",
                 "project_id",
@@ -413,6 +422,8 @@ def _approved_packet(evidence, disposition, binding, caps):
                 "source_key",
             }
         )
+        if packet["namespace"]=="biggy_notes":
+            allowed={"id","title","body","folder_id","links","created","updated","deleted_at","version","status","source"}
         allowed |= {"source_id", "record_revision", "owner_approval_state"}
         _require(isinstance(row, dict) and set(row) == allowed, "row_shape")
         ident = row.get("id")
@@ -431,7 +442,7 @@ def _approved_packet(evidence, disposition, binding, caps):
             and row.get("owner_approval_state") == "unqualified",
             "row_binding",
         )
-        _require(len(_canonical(row).encode()) <= 32768, "row_limit")
+        _require(len(_canonical(row).encode()) <= (600000 if packet["namespace"]=="biggy_notes" else 32768), "row_limit")
         if req.get("record_id") is not None:
             _require(
                 ident == req["record_id"]

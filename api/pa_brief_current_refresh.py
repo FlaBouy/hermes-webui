@@ -162,6 +162,11 @@ def reserve_current_refresh(config, request_id, session_id, *, prior_request_id=
         today = datetime.now(timezone.utc).astimezone(ZONE).date().isoformat()
         unresolved = [rid for rid, intent in store["intents"].items()
                       if intent.get("local_date") == today and rid not in store["revisions"]]
+        if unresolved and prior_request_id is None:
+            old_id = max(unresolved, key=lambda key: store['intents'][key]['reserved_at'])
+            # No invocation was reserved. Return exact old scope, never replay it.
+            pending = _terminal_view(config, old_id, store['intents'][old_id], store) or _pending(config, old_id, store['intents'][old_id])
+            return {'owned': False, 'intent': None, 'independent_required': pending}
         if any(store['intents'][rid]['session_id'] == session_id for rid in unresolved):
             raise ValueError('brief_independent_distinct_unresolved_scope_required')
         if prior_request_id is not None:
@@ -412,7 +417,7 @@ def project_retained_current_refresh(config, request_id, result):
     }
 
 
-def current_refresh_request(config):
+def current_refresh_request(config, *, committed_only=False):
     store = _read(_path(config, missing_ok=True), config)
     if not store or not store["intents"]:
         return None
@@ -424,9 +429,12 @@ def current_refresh_request(config):
         for rid, intent in store["intents"].items()
         if intent.get("local_date") == today
     ]
+    if committed_only:
+        eligible = [key for key in eligible if key in store["revisions"]]
     if not eligible:
         return None
-    rid = max(eligible, key=lambda key: store["intents"][key]["reserved_at"])
+    uncommitted = [key for key in eligible if key not in store["revisions"]]
+    rid = max(uncommitted or eligible, key=lambda key: store["intents"][key]["reserved_at"])
     if rid in store["revisions"]:
         _response(config, store["revisions"][rid], rid)
     else:

@@ -375,6 +375,7 @@
       input.append(composer,send);
       if(view.provider==='chief'){
         const call=button('Call Chief',()=>chiefView?.canEndCall?chiefActions?.endCall?.():chiefActions?.call?.());call.id='chief-live-dialog-call';input.append(call);
+        const reset=button('Reset audio',()=>chiefActions?.resetAudio?.());reset.id='chief-live-dialog-reset-audio';input.append(reset);
         const giveBack=button('Chief call has ended — restore Biggy audio',()=>chiefActions?.returnAudio?.());giveBack.id='chief-live-dialog-return-audio';input.append(giveBack);
         const reconnect=button('Reconnect Chief',()=>chiefActions?.reconnect?.());reconnect.id='chief-live-dialog-reconnect';input.append(reconnect);
         const reload=button('Reload Chief extension',()=>chiefActions?.reloadExtension?.());reload.id='chief-live-dialog-reload-extension';input.append(reload);
@@ -384,10 +385,12 @@
     if(actions.reveal){panel.classList.remove('is-collapsed');const toggle=panel.querySelector('.live-dialog-heading button');toggle.textContent='Hide';toggle.setAttribute('aria-expanded','true');}
     const callButton=panel.querySelector('#chief-live-dialog-call'),returnButton=panel.querySelector('#chief-live-dialog-return-audio');
     if(callButton){callButton.textContent=view.canEndCall?'Hang up Chief':'Call Chief';callButton.disabled=view.canCall!==true&&view.canEndCall!==true;}
+    const resetButton=panel.querySelector('#chief-live-dialog-reset-audio');
+    if(resetButton){resetButton.hidden=false;resetButton.disabled=view.canResetAudio!==true;}
     if(returnButton){returnButton.hidden=view.canReturnAudio!==true;returnButton.disabled=view.canReturnAudio!==true;}
     const reconnect=panel.querySelector('#chief-live-dialog-reconnect'),reload=panel.querySelector('#chief-live-dialog-reload-extension');
     if(reconnect)reconnect.disabled=view.canReconnect!==true;
-    if(reload)reload.disabled=view.canReloadExtension!==true;
+    if(reload){reload.hidden=true;reload.disabled=true;} // Version activation is not a normal connection control.
     render();if(actions.reveal)body.focus();return true;
   }
   function showChiefConversation(view, actions = {}) {

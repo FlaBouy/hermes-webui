@@ -70,13 +70,13 @@ def _validate_native(store, binding, admission, output):
         if (native.get('governed_plan') is not None or reply != native.get('reply')
                 or not isinstance(reply, str) or not reply.strip() or reply.strip() == 'AGENT_TURN'):
             raise ValueError('Disposition conversation does not match journal')
-    elif output.get('decision_kind') == 'governed_read':
+    elif output.get('decision_kind') in {'governed_read','notes_action','shared_backend_read','shared_backend_action'}:
         from api.biggy_gpt_governed_bridge import _gpt_planning_from_native_receipt
         from api.biggy_gpt_governed_plan import validate_governed_read_plan
         plan = native.get('governed_plan')
         if not isinstance(plan, dict):
             raise ValueError('Disposition governed plan missing')
-        validated = validate_governed_read_plan({k: v for k, v in plan.items() if k != 'provenance'})
+        validated = validate_governed_read_plan({k: v for k, v in plan.items() if k != 'provenance'}, retained_shared_admission=admission)
         if plan.get('provenance'):
             validated['provenance'] = plan['provenance']
         expected_plan = _gpt_planning_from_native_receipt(native, validated, inference_tier='ordinary')
@@ -106,6 +106,14 @@ def _validate_decision(decision, binding, admission, output):
             or decision.get('native_output') != output or decision.get('decision_kind') != output['decision_kind']):
         raise ValueError('Disposition result execution/native binding mismatch')
     status = decision.get('status')
+    if output['decision_kind'] in {'shared_backend_read','shared_backend_action'}:
+        from api.shared_backend_core import validate_disposition
+        validate_disposition(decision,binding,admission,output,retained=True)
+        return 'action_requested'
+    if status=='ACTION_REQUESTED' and output['decision_kind']=='notes_action':
+        from api.core_notes_action import validate_disposition
+        validate_disposition(decision,binding,admission,output)
+        return 'action_requested'
     if status == 'COMPLETED':
         if decision.get('final_answer') is not True:
             raise ValueError('Disposition completion is not a final answer')
@@ -211,9 +219,9 @@ def _validate_source_requested(decision, binding, admission, output):
     if (len(matching) != 1 or matching[0].get('qualified') is not True
             or matching[0].get('session_id') != binding['session_id']
             or matching[0].get('profile') != request['profile']
-            or matching[0].get('operations') != ['list', 'detail']
+            or matching[0].get('operations') != (['list','detail','create','update','delete','restore'] if request['namespace']=='biggy_notes' else ['list','detail'])
             or matching[0].get('owner_approval_coverage') != 'not_an_approval_queue'
-            or request['namespace'] not in {'office_planner', 'workspace_task'}):
+            or request['namespace'] not in {'office_planner', 'workspace_task','biggy_notes'}):
         raise ValueError('Source request namespace/profile unqualified')
     if (request['request_id'] != binding['request_id'] or request['session_id'] != binding['session_id']
             or request['operation_id'] != admission['operation_id']
@@ -283,7 +291,7 @@ def _validate_packet(payload, request, *, admitted_capabilities=None):
     except (ValueError, TypeError, AttributeError):
         raise ValueError('Source packet observation timestamp invalid') from None
     identifiers = set()
-    revision = 'version' if request['namespace'] == 'office_planner' else 'revision'
+    revision = 'version' if request['namespace'] in {'office_planner','biggy_notes'} else 'revision'
     for row in rows:
         if (not isinstance(row, dict) or not isinstance(row.get('id'), str)
                 or not re.fullmatch(r'[-A-Za-z0-9_]{1,128}', row['id']) or row['id'] in identifiers
@@ -342,6 +350,12 @@ def _validate_child(store, binding, admission, payload, source_result):
 
 
 def _validate_source_phase_inputs(store, native, binding, admission, output, phase, payload):
+    if phase=='action_result':
+        from api.shared_backend_core import validate_result_inputs
+        if output.get('decision_kind')=='notes_action':
+            from api.core_notes_action import validate_result_inputs
+        validate_result_inputs(native,binding,admission,output,payload)
+        return
     disposition = native.get('core_disposition')
     if not isinstance(disposition, dict) or disposition.get('state') != 'source_requested':
         raise ValueError('Core source phase requires retained SOURCE_REQUESTED')
@@ -372,7 +386,7 @@ def _validate_source_phase_inputs(store, native, binding, admission, output, pha
                         or selected['content_sha256'] is not None and row['content_sha256']!=selected['content_sha256']):
                     raise ValueError('Document source packet changed admitted revision')
     if (source['source_request']['namespace'] in {'task_sources', 'tool_catalog', 'original_armory', 'original_armory_registry'}
-            or (source['source_request']['namespace'] in {'office_planner', 'workspace_task'} and 'record_source_read' in native)):
+            or (source['source_request']['namespace'] in {'office_planner', 'workspace_task','biggy_notes'} and 'record_source_read' in native)):
         # Existing retained source-result receipts remain readable. Newly reserved
         # captures must match their exact completed read before any Core return.
         fetch = native.get('record_source_read', {})
@@ -396,6 +410,11 @@ def _validate_source_phase_inputs(store, native, binding, admission, output, pha
 
 
 def _validate_phase_decision(store, native, decision, binding, admission, output, phase, payload):
+    if phase=='action_result':
+        from api.shared_backend_core import validate_result
+        if output.get('decision_kind')=='notes_action':
+            from api.core_notes_action import validate_result
+        return validate_result(decision,native,binding,admission,output,payload)
     if phase == 'disposition':
         return _validate_decision(decision, binding, admission, output)
     _validate_source_phase_inputs(store, native, binding, admission, output, phase, payload)
@@ -490,7 +509,7 @@ def get_scoped_source_request(request, *, conversation_scope, state_dir=None, re
 
 def get_scoped_core_phase(request_id, *, conversation_scope, phase, state_dir=None):
     """Read-only retained phase/payload lookup; no transport or native history mutation."""
-    if phase not in {'disposition', 'source_result', 'final_disposition'} or not isinstance(conversation_scope, str):
+    if phase not in {'disposition', 'source_result', 'final_disposition','action_result'} or not isinstance(conversation_scope, str):
         raise ValueError('Core phase lookup invalid')
     root = _state_dir_path(state_dir)
     with (root / 'conversation.lock').open('r') as lock:
@@ -539,7 +558,7 @@ def resolve_core_phase(binding, admission, native_output, *, phase="disposition"
     binding, admission, output = copy.deepcopy((binding, admission, native_output))
     if not all(isinstance(v, dict) for v in (binding, admission, output)) or not callable(submit):
         raise ValueError('Disposition inputs invalid')
-    if phase not in {'disposition', 'source_result', 'final_disposition'}:
+    if phase not in {'disposition', 'source_result', 'final_disposition','action_result'}:
         raise ValueError('Core phase invalid')
     payload = copy.deepcopy({} if phase_payload is None else phase_payload)
     if not isinstance(payload, dict) or (phase == 'disposition' and payload):
@@ -566,9 +585,9 @@ def resolve_core_phase(binding, admission, native_output, *, phase="disposition"
         if prior is not None:
             if not isinstance(prior, dict) or prior.get('identity_hash') != identity:
                 raise ValueError('Disposition immutable input conflict')
-            if prior.get('state') not in {'submitting', 'uncertain', 'accepted', 'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence'}:
+            if prior.get('state') not in {'submitting', 'uncertain', 'accepted', 'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence','action_requested'}:
                 raise ValueError('Disposition journal state invalid')
-            if prior['state'] in {'accepted', 'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence'}:
+            if prior['state'] in {'accepted', 'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence','action_requested'}:
                 verified = _validate_phase_decision(store, native, prior.get('receipt'), binding, admission, output, phase, payload)
                 if verified != prior['state'] or prior.get('disposition_execution_id') != prior['receipt']['core_execution_id']:
                     raise ValueError('Disposition cached receipt invalid')
@@ -582,7 +601,7 @@ def resolve_core_phase(binding, admission, native_output, *, phase="disposition"
         return (row, True), True
 
     row, first = transaction(reserve)
-    if row['state'] in {'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence'}:
+    if row['state'] in {'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence','action_requested'}:
         return _view(row)
 
     def commit(decision=None):
@@ -591,8 +610,8 @@ def resolve_core_phase(binding, admission, native_output, *, phase="disposition"
             current = _phase_row(native, phase)
             if current.get('identity_hash') != identity or current.get('attempt_id') != row['attempt_id']:
                 raise ValueError('Disposition reservation changed')
-            if current['state'] in {'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence'}:
-                if result_state in {'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence'} and current.get('receipt') != decision:
+            if current['state'] in {'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence','action_requested'}:
+                if result_state in {'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence','action_requested'} and current.get('receipt') != decision:
                     raise ValueError('Disposition terminal receipt immutable')
                 return current, False
             if decision is None and current['state'] == 'accepted':
@@ -631,7 +650,7 @@ def resolve_core_phase(binding, admission, native_output, *, phase="disposition"
                 raise ValueError('Disposition recovery lacks exact GET terminal proof')
             decision = proof.get('receipt')
             terminal_state = transaction(lambda native, store: (_validate_phase_decision(store, native, decision, binding, admission, output, phase, payload), False))
-            if terminal_state not in {'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence'} or proof.get('execution_id') != decision['core_execution_id']:
+            if terminal_state not in {'completed', 'failed', 'source_requested', 'evidence_ready', 'partial_evidence','action_requested'} or proof.get('execution_id') != decision['core_execution_id']:
                 raise ValueError('Disposition recovery is not terminal')
             if query['expected_execution_id'] and proof['execution_id'] != query['expected_execution_id']:
                 raise ValueError('Disposition recovery execution mismatch')
@@ -663,7 +682,7 @@ def resolve_brief_source_read(binding, admission, output, request, *, read, stat
 
 
 def resolve_record_source_read(binding, admission, output, request, *, read, state_dir=None):
-    if not isinstance(request, dict) or request.get('namespace') not in {'office_planner', 'workspace_task', 'task_sources', 'tool_catalog', 'original_armory', 'original_armory_registry'}:
+    if not isinstance(request, dict) or request.get('namespace') not in {'office_planner', 'workspace_task', 'task_sources', 'tool_catalog', 'original_armory', 'original_armory_registry','biggy_notes'}:
         raise ValueError('Record source namespace invalid')
     return _resolve_reserved_source_read(binding, admission, output, request, read=read,
                                          state_dir=state_dir, namespace=request['namespace'])

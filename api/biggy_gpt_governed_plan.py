@@ -19,6 +19,7 @@ ALLOWED_READ_TOOLS = frozenset(
         "weather_read",
         "rag_read",
         "web_research_read",
+        "maps_read",
     }
 )
 
@@ -46,6 +47,7 @@ GOVERNED_NATIVE_PLAN_TURN_APPENDIX = (
     "After biggy_governed_read_plan returns success, the accepted tool plan is already recorded: "
     "your final message MUST be exactly AGENT_TURN, without repeating JSON, rewriting the plan, reasoning or commentary. "
     "Only when no plan tool call has succeeded, supply the complete validated JSON plan once before AGENT_TURN. "
+    "For driving routes/maps use maps_read and route_parameters={origin: the supplied or configured departure, destination: the named destination}. Do not ask for a departure when the OWNER CONFIGURED ROUTE ORIGIN context supplies it. If the resumed tool schema lacks maps_read or route_parameters, emit the complete JSON plan before AGENT_TURN instead. "
     "When calendar_read is in allowed_read_tools, the plan MUST include calendar_window with ISO-8601 "
     "time_min and time_max, IANA timezone, and optional expression in the owner's timezone—never guess dates "
     "from keywords or client heuristics. "
@@ -68,6 +70,8 @@ GOVERNED_NATIVE_PLAN_TURN_APPENDIX = (
     "For admitted tool_catalog metadata, use only records_read and record_read={namespace:tool_catalog,operation:list,limit:100} "
     "or operation:detail with exact catalog_id and SHA-string expected_revision. Never use task IDs/integer revisions, invoke tools, "
     "connect servers, install apps or infer execution readiness from catalog metadata. "
+    "For Biggy Notes reads, use only records_read and record_read={namespace:biggy_notes}; for a specific note use its exact UUID and observed expected_revision. Notes are first-party; Obsidian remains an explicit separate source. "
+    "When Rick explicitly asks to save, take, edit, delete or restore a Biggy Note, use the same plan tool with notes_action={action:create,note:{title,body,folder_id,links}} or action:update with exact id/version and full note content, or delete/restore with exact id/version. This Notes-only action uses allowed_read_tools:[] and structured_intent.write_requested:true; never mix it with a read. First read unknown note UUID/version; do not invent them. At most one task and one project link, using exact current IDs; omit links if none requested. Wait for the retained action result before claiming success. If a resumed schema cannot carry notes_action, emit the full JSON plan before AGENT_TURN as with current record selectors. "
     "Preserve restricted OURA and owner-deferred Media; no missing source may be described as complete."
 
 )
@@ -135,8 +139,9 @@ _PLAN_INPUT_SCHEMA: dict[str, Any] = {
         "allowed_read_tools": {
             "type": "array",
             "items": _string_enum_schema(ALLOWED_READ_TOOLS),
-            "minItems": 1,
+            "minItems": 0,
         },
+        "route_parameters": {"type": "object", "additionalProperties": False, "properties": {"origin": {"type": "string"}, "destination": {"type": "string"}}, "required": ["origin", "destination"]},
         "calendar_window": {
             "type": "object",
             "additionalProperties": False,
@@ -162,6 +167,9 @@ _PLAN_INPUT_SCHEMA['properties']['record_read'] = RECORD_READ_SCHEMA
 from api.core_document_source import DOCUMENT_READ_SCHEMA, validate_document_read
 _PLAN_INPUT_SCHEMA['properties']['document_read'] = DOCUMENT_READ_SCHEMA
 
+from api.core_notes_action import ACTION_SCHEMA, validate_action
+_PLAN_INPUT_SCHEMA['properties']['notes_action']=ACTION_SCHEMA
+
 # Bundled app-server DynamicToolSpec (FunctionDynamicToolSpec): type + name + inputSchema
 DYNAMIC_TOOL_SPEC: dict[str, Any] = {
     "type": "function",
@@ -169,7 +177,7 @@ DYNAMIC_TOOL_SPEC: dict[str, Any] = {
     "description": (
         "Record the governed read plan for this turn. Required once before you reply AGENT_TURN "
         "when owner data or tools are needed. After success, reply only AGENT_TURN; do not repeat the recorded JSON plan. "
-        "Do not claim reads were performed. "
+        "Do not claim reads were performed. For shared Tasks, Projects, Records and Content, use the finite shared_call tool/access/arguments schema exclusively with allowed_read_tools empty, text_only delivery and write_requested matching the fixed access. Read catalog/record first to obtain exact source authority, ID and revision. Never invent an authority binding, revision, account or owner approval. For a new mutation generate one fresh canonical operation UUID; preserve it for all reconciliation. Preserve the exact operation UUID and arguments when reconciling an uncertain result. "
         "Set delivery_presentation to gulf_storm_tracking_map when the owner requested a tracking map or GUI storm view, "
         "even if advisory or context text is available; the model selects output shape, not only facts."
     ),
@@ -272,7 +280,7 @@ def validate_structured_intent_kind(raw_kind: Any) -> str:
     return kind
 
 
-def validate_governed_read_plan(raw: Any) -> dict[str, Any]:
+def validate_governed_read_plan(raw: Any, *, retained_shared_admission=None) -> dict[str, Any]:
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -289,6 +297,29 @@ def validate_governed_read_plan(raw: Any) -> dict[str, Any]:
     kind = validate_structured_intent_kind(intent.get("kind"))
     if not isinstance(intent.get("needs_evidence"), bool):
         raise GovernedPlanValidationError("structured_intent_needs_evidence_invalid")
+    if raw.get('shared_call') is not None:
+        from api.shared_backend_contract import validate_call,validate_retained_call
+        try: call=(validate_retained_call(raw['shared_call'],admission=retained_shared_admission) if retained_shared_admission is not None else validate_call(raw['shared_call']))
+        except (ValueError,TypeError) as exc: raise GovernedPlanValidationError(str(exc)) from exc
+        if (intent.get('write_requested') is not (call['access']=='write') or raw.get('allowed_read_tools')!=[]
+                or any(raw.get(k) is not None for k in ('notes_action','record_read','document_read','calendar_window','route_parameters'))
+                or raw.get('delivery_presentation','text_only')!='text_only'):
+            raise GovernedPlanValidationError('shared_call_exclusive_capability_contract')
+        return {'schema_version':PLAN_SCHEMA_VERSION,'read_objective':objective,
+                'structured_intent':{'kind':kind,'needs_evidence':intent['needs_evidence'],'write_requested':call['access']=='write'},
+                'allowed_read_tools':[],'delivery_presentation':'text_only','owner_request_verbatim':str(raw.get('owner_request_verbatim') or '')[:4000],
+                'weather_operation':'none','weather_parameters':{},'shared_call':call}
+    if raw.get('notes_action') is not None:
+        if (intent.get('write_requested') is not True or raw.get('allowed_read_tools')!=[]
+                or any(raw.get(k) is not None for k in ('record_read','document_read','calendar_window','route_parameters'))
+                or raw.get('delivery_presentation','text_only')!='text_only'):
+            raise GovernedPlanValidationError('notes_action_exclusive_write_contract')
+        try: action=validate_action(raw['notes_action'])
+        except ValueError as exc: raise GovernedPlanValidationError(str(exc)) from exc
+        return {'schema_version':PLAN_SCHEMA_VERSION,'read_objective':objective,
+                'structured_intent':{'kind':kind,'needs_evidence':intent['needs_evidence'],'write_requested':True},
+                'allowed_read_tools':[],'delivery_presentation':'text_only','owner_request_verbatim':str(raw.get('owner_request_verbatim') or '')[:4000],
+                'weather_operation':'none','weather_parameters':{},'notes_action':action}
     if intent.get("write_requested") is not False:
         if not isinstance(intent.get("write_requested"), bool):
             raise GovernedPlanValidationError("structured_intent_write_invalid")
@@ -327,6 +358,14 @@ def validate_governed_read_plan(raw: Any) -> dict[str, Any]:
         raise GovernedPlanValidationError("weather_operation_required")
     if "weather_read" in tools and weather_op in {"regional_forecast", "current_conditions"} and not weather_params.get("postal_code") and not weather_params.get("location_label"):
         raise GovernedPlanValidationError("weather_parameters_required")
+    route_parameters = raw.get("route_parameters")
+    if "maps_read" in tools:
+        if (not isinstance(route_parameters, dict) or set(route_parameters) != {"origin", "destination"}
+                or any(not isinstance(v, str) or not v.strip() or len(v) > 500
+                       or any(ord(c) < 32 for c in v) for v in route_parameters.values())):
+            raise GovernedPlanValidationError("route_parameters_required")
+    elif route_parameters is not None:
+        raise GovernedPlanValidationError("route_parameters_without_maps")
     calendar_window = validate_calendar_window(raw.get("calendar_window"), required="calendar_read" in tools)
     plan_out = {
         "schema_version": PLAN_SCHEMA_VERSION,
@@ -342,6 +381,8 @@ def validate_governed_read_plan(raw: Any) -> dict[str, Any]:
         "weather_operation": weather_op,
         "weather_parameters": weather_params,
     }
+    if route_parameters is not None:
+        plan_out["route_parameters"] = {k: v.strip() for k, v in route_parameters.items()}
     if calendar_window:
         plan_out["calendar_window"] = calendar_window
     if raw.get('record_read') is not None:
@@ -374,3 +415,7 @@ def tool_call_success_response() -> dict[str, Any]:
         "success": True,
         "contentItems": [{"type": "inputText", "text": "Governed read plan validated and recorded for this native turn. Your final message must now be exactly AGENT_TURN. Do not repeat or rewrite the recorded JSON plan or add commentary."}],
     }
+
+# Installed finite model tool schema; adapters remain server-bound.
+from api.shared_backend_contract import call_schema as _shared_call_schema
+_PLAN_INPUT_SCHEMA['properties']['shared_call']=_shared_call_schema()

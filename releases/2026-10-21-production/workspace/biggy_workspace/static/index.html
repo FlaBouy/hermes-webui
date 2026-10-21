@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Biggy Workspace — Planner</title>
+  <link rel="stylesheet" href="static/app.css" />
+</head>
+<body>
+  <header class="top" id="top-bar">
+    <div class="brand-row">
+      <div class="brand">Biggy Workspace</div>
+    </div>
+  </header>
+
+  <section class="workspace-entry" id="workspace-entry" hidden aria-live="polite">
+    <h2>Open Workspace in Biggy</h2>
+    <p class="hint" id="workspace-entry-message">Workspace uses your existing Biggy session.</p>
+    <a id="open-in-biggy" href="https://smedley.tail061f03.ts.net:8790/" target="_top">Open Workspace in Biggy</a>
+  </section>
+
+  <main id="app" class="planner-shell" hidden>
+    <header class="workspace-chrome" id="workspace-chrome">
+    <div class="planner-top workspace-primary-bar" role="toolbar" aria-label="Planner navigation">
+      <div class="nav-cluster">
+        <button type="button" id="nav-prev" aria-label="Previous">‹</button>
+        <button type="button" id="nav-today">Today</button>
+        <button type="button" id="nav-next" aria-label="Next">›</button>
+        <h1 id="plan-heading">Today</h1>
+      </div>
+      <div class="view-switch" role="group" aria-label="Day, week or month">
+        <button type="button" id="view-day" class="active" data-view="day">Day</button>
+        <button type="button" id="view-week" data-view="week">Week</button>
+        <button type="button" id="view-month" data-view="month">Month</button>
+      </div>
+      <div class="mode-switch workspace-mode-switch" role="group" aria-label="Workspace mode">
+        <button type="button" id="mode-planner" class="mode-btn active" aria-pressed="true">Planner</button>
+        <button type="button" id="mode-operations" class="mode-btn" aria-pressed="false">Operations</button>
+      </div>
+      <form id="command-form" class="command-form workspace-ask-row" autocomplete="off" role="search">
+        <label class="sr-only" for="command-input">Search tasks or ask Biggy GPT</label>
+        <input id="command-input" type="search" placeholder="Search or Ask Biggy…" maxlength="400" />
+        <button type="submit" id="command-search-btn" class="secondary" title="Filter the task list (does not send a question)">Search</button>
+        <button type="button" id="ai-command-btn" title="Discuss with Biggy in the current conversation">Ask Biggy GPT</button>
+      </form>
+    </div>
+    <div id="workspace-legacy-chrome" class="workspace-legacy-chrome" hidden aria-hidden="true">
+    <details id="chief-top-disclosure" class="workspace-secondary chief-top-disclosure">
+      <summary class="workspace-secondary-summary">Retained Chief history <span id="chief-top-summary-hint" class="meta"></span></summary>
+    <section id="chief-top-panel" class="ai-answer chief-top-panel" aria-live="polite">
+      <div class="ai-answer-head">
+        <span class="chief-panel-title">Chief conversation (retained)</span>
+        <button type="button" id="chief-top-refresh" class="secondary" title="Load retained Chief conversation history (does not enqueue)">Refresh</button>
+      </div>
+      <p class="chief-owner-status" id="chief-top-status">Use Refresh to load retained history.</p>
+      <pre id="chief-top-conversation" class="ai-answer-body chief-everyday-body"></pre>
+      <details id="chief-top-diagnostics" class="chief-diagnostics">
+        <summary>Packet text and retained history</summary>
+        <pre id="chief-top-diagnostics-body" class="chief-diagnostics-body"></pre>
+      </details>
+      <label class="sr-only" for="chief-top-followup">Follow-up question</label>
+      <textarea id="chief-top-followup" rows="2" maxlength="2000" placeholder="Follow-up for Biggy (Chief history stays separate)…"></textarea>
+      <div class="row chief-top-actions">
+        <button type="button" id="chief-top-followup-btn">Ask Biggy</button>
+        <button type="button" id="chief-top-copy" class="secondary">Copy conversation</button>
+      </div>
+    </section>
+    </details>
+    <details id="local-ai-details" class="workspace-secondary chief-diagnostics">
+      <summary>Local AI and integrations</summary>
+      <div id="integration-chip" class="integration-chip" aria-live="polite">Integrations…</div>
+    </details>
+    <section id="ai-answer-panel" class="ai-answer" hidden aria-live="polite">
+      <div class="ai-answer-head">
+        <h2>Local AI answer</h2>
+        <button type="button" id="ai-retry" hidden>Retry</button>
+      </div>
+      <p id="ai-loading" class="meta" hidden>Waiting on local inference…</p>
+      <pre id="ai-answer" class="ai-answer-body"></pre>
+      <p id="ai-answer-meta" class="meta"></p>
+    </section>
+    </div>
+
+    <nav class="action-toolbar workspace-actions-bar" id="action-toolbar" aria-label="Workspace actions">
+      <button type="button" id="open-library-search" class="secondary tb-direct library-search-trigger">Library search</button>
+      <div id="toolbar-planner" class="toolbar-mode-cluster" data-workspace-mode="planner">
+        <div class="tb-menu">
+          <button type="button" class="tb-trigger secondary" aria-expanded="false" aria-controls="tb-new">+ New ▾</button>
+          <div class="tb-pop tb-pop-wide tb-pop-group" id="tb-new" role="group" aria-label="+ New" hidden>
+            <section id="tb-capture" role="group" aria-label="Quick capture">
+              <h3 class="tb-group-head">Capture</h3>
+              <form id="capture-form">
+                <label for="capture-title">Quick capture — local inbox on this Workspace</label>
+                <textarea id="capture-title" name="title" required maxlength="240" rows="2" placeholder="Short title for the idea…"></textarea>
+                <label for="capture-notes">Idea notes (optional)</label>
+                <textarea id="capture-notes" name="notes" maxlength="4000" rows="3" placeholder="Optional details — saved on the local inbox task"></textarea>
+                <div class="row capture-actions">
+                  <button type="submit">Capture</button>
+                </div>
+              </form>
+            </section>
+            <section id="tb-task" role="group" aria-label="New task">
+              <h3 class="tb-group-head">Task</h3>
+              <form id="task-form" class="compact-form tb-form">
+                <label for="task-title">Title</label>
+                <input id="task-title" name="title" required maxlength="240" placeholder="Concept task" />
+                <label for="task-due">Due</label>
+                <input name="due_on" type="date" id="task-due" />
+                <label for="task-priority">Priority</label>
+                <select name="priority" id="task-priority">
+                  <option value="normal">normal</option>
+                  <option value="high">high</option>
+                  <option value="low">low</option>
+                </select>
+                <label for="project-select">Project</label>
+                <select name="project_id" id="project-select">
+                  <option value="">No project</option>
+                </select>
+                <button type="submit">Create</button>
+              </form>
+            </section>
+            <section id="tb-project" role="group" aria-label="Add project">
+              <h3 class="tb-group-head">Project</h3>
+              <form id="project-form" class="compact-form">
+                <label for="project-name">New project</label>
+                <input id="project-name" name="name" required maxlength="200" placeholder="Project name" />
+                <button type="submit">Add</button>
+              </form>
+            </section>
+          </div>
+        </div>
+        <div class="tb-menu">
+          <button type="button" class="tb-trigger secondary" aria-expanded="false" aria-controls="tb-comms">Comms ▾</button>
+          <div class="tb-pop tb-pop-wide tb-pop-group" id="tb-comms" role="group" aria-label="Comms" hidden>
+            <section id="tb-mail" role="group" aria-label="Mail">
+              <h3 class="tb-group-head">Mail</h3>
+              <div class="row">
+                <button type="button" id="check-mail" class="secondary small" disabled>Check mail</button>
+                <button type="button" id="open-mail" class="small" disabled title="Inbox, search, thread reading, local reply drafts and task proposals — read-only through Biggy">Open mail</button>
+              </div>
+              <p class="meta">Read-only through Biggy; status appears under Today readiness.</p>
+            </section>
+            <section id="tb-phone" role="group" aria-label="Phone">
+              <h3 class="tb-group-head">Phone</h3>
+              <p id="phone-status" class="phone-status state-idle">Not checked yet.</p>
+              <p class="meta" id="phone-last-ok"></p>
+              <div class="row">
+                <button type="button" id="check-phone" class="secondary small" disabled title="Uses Biggy's existing phone check; it may retry the existing wireless-debugging connection">Check phone</button>
+                <button type="button" id="reconnect-phone" class="secondary small" disabled title="Asks Biggy's existing adapter to reconnect the already-paired phone">Reconnect</button>
+                <button type="button" id="open-phone" class="secondary small" disabled title="Opens Biggy's existing phone device panel">Open phone controls</button>
+              </div>
+              <p class="meta">Existing wireless-debugging adapter; reconnect reuses the existing pairing. Workspace never pairs, calls or texts.</p>
+            </section>
+          </div>
+        </div>
+        <button type="button" id="open-planner-whiteboard" disabled class="secondary tb-direct" aria-expanded="false" title="Open Whiteboard beside this Planner inside Biggy">Whiteboard</button>
+        <button type="button" id="open-daily-brief" class="secondary tb-direct" aria-controls="daily-brief-dialog" aria-expanded="false">Brief</button>
+      </div>
+
+      <div id="toolbar-operations" class="toolbar-mode-cluster" data-workspace-mode="operations" hidden>
+        <div class="tb-menu">
+          <button type="button" class="tb-trigger secondary" aria-expanded="false" aria-controls="records-panel">Records ▾</button>
+        </div>
+        <div class="tb-menu">
+          <button type="button" class="tb-trigger secondary" aria-expanded="false" aria-controls="tb-dash">Dashboards ▾</button>
+          <div class="tb-pop tb-pop-wide" id="tb-dash" role="group" aria-label="HAL dashboards" hidden>
+            <ul id="hal-dash-list" class="hal-dash-list">
+              <li class="meta">Weather &amp; radar · metals · Oura · Auburn football — HAL Secondary Glass, collected and rendered by HAL.</li>
+            </ul>
+            <div class="row">
+              <button type="button" id="open-hal-glass" class="secondary small" disabled>Open here</button>
+              <button type="button" id="hal-dash-refresh" class="secondary small" disabled title="Re-read HAL's existing feeds through Biggy">Refresh</button>
+              <a id="hal-glass-link" class="small-link" href="https://smedley.tail061f03.ts.net:5280/hal-glass/secondary/" target="_blank" rel="noopener noreferrer">Existing dashboard ↗</a>
+            </div>
+            <p class="meta" id="hal-glass-note">Opens through PRISM's existing read-only HAL Glass connection. Loads only when opened.</p>
+          </div>
+        </div>
+        <button type="button" id="open-senses-drawer" class="secondary tb-direct" title="Screen vision, focus sessions, gestures and device control — nothing starts until you turn it on">Senses &amp; Control</button>
+        <button type="button" id="tb-worker-runs" class="secondary tb-direct" disabled title="Coming soon on a later card">Worker runs (coming soon)</button>
+      </div>
+
+      <button type="button" id="emergency-stop" class="danger tb-direct" hidden>Stop</button>
+    </nav>
+    </header>
+
+    <div class="planner-body">
+      <aside class="left-rail" aria-label="Planning rail">
+        <section class="inbox-rail">
+          <h2>Captured / unscheduled</h2>
+          <p class="meta">Select a task for its details and actions.</p>
+          <ul id="inbox-list" class="inbox-list"></ul>
+        </section>
+        <section class="mini-cal" id="mini-cal"></section>
+        <section class="calendars-rail" id="calendars-section" aria-label="Calendar overlays">
+          <div class="rail-head">
+            <h2>Calendars</h2>
+            <button type="button" id="calendar-refresh" class="secondary small" disabled>Refresh</button>
+          </div>
+          <p class="meta" id="calendar-status" aria-live="polite">Calendars load inside Biggy.</p>
+          <ul id="calendar-source-list" class="calendar-source-list"></ul>
+          <p class="meta">Read-only overlays from Biggy's Google connection. Calendars stay separate; nothing is copied or edited here.</p>
+          <h3 class="rail-subhead">Layers</h3>
+          <ul id="calendar-layer-list" class="calendar-source-list"></ul>
+          <p class="meta">Workspace layers from existing sources; never written to Google.</p>
+        </section>
+        <section class="projects-rail">
+          <h2>Projects</h2>
+          <ul id="project-list"></ul>
+        </section>
+        <section class="filters-rail">
+          <h2>Filters</h2>
+          <label><input type="checkbox" id="filter-open" checked /> Open</label>
+          <label><input type="checkbox" id="filter-done" /> Done</label>
+          <label><input type="checkbox" id="filter-capture" /> Phone capture</label>
+        </section>
+
+      </aside>
+
+      <section class="time-canvas" id="time-canvas" aria-label="Schedule canvas">
+        <p class="calendar-canvas-note" id="calendar-canvas-note" hidden aria-live="polite"></p>
+        <div class="all-day-row" id="all-day-row">
+          <div class="all-day-label">All day</div>
+          <div class="all-day-blocks" id="all-day-blocks"></div>
+        </div>
+        <div class="timeline-scroll" id="timeline-scroll">
+          <div class="timeline" id="timeline"></div>
+        </div>
+        <div class="month-grid" id="month-grid" role="grid" aria-label="Month" hidden></div>
+        <p class="empty-hint" id="canvas-empty" hidden>No scheduled blocks — drag from Unscheduled or create a timed task.</p>
+      </section>
+
+      <aside class="right-rail" aria-label="Biggy rail">
+        <section class="selected-rail" id="selected-section" aria-label="Selected item" aria-live="polite">
+          <h2>Selected</h2>
+          <div id="selected-card"><p class="meta">Click an event or task to see its details and source.</p></div>
+        </section>
+        <section class="task-sources-rail" id="task-sources-section" aria-label="Task sources">
+          <h2>Task sources</h2>
+          <p class="meta" id="workspace-task-source"></p>
+          <p class="meta" id="office-planner-status">Office Planner loads inside Biggy.</p>
+          <ul id="office-planner-list" class="office-planner-list"></ul>
+        </section>
+        <section class="brief-rail">
+          <h2>Daily brief</h2>
+          <ul id="brief-list"></ul>
+        </section>
+        <section class="conflicts-rail">
+          <h2>Conflicts &amp; gaps</h2>
+          <ul id="conflict-list"></ul>
+        </section>
+        <section class="activity">
+          <h2>Recent changes</h2>
+          <ul id="activity-list"></ul>
+        </section>
+        <details class="diagnostics" id="diagnostics-section">
+          <summary>Diagnostics (developer)</summary>
+          <section class="health" id="health-section">
+            <h2>Database / worker / integrations</h2>
+            <p class="meta">Status as last recorded by this Workspace. The offline worker is a manual maintenance job; it is not required for calendars or tasks.</p>
+            <ul id="health-list"></ul>
+            <button type="button" id="run-worker" class="secondary small">Run offline worker once</button>
+          </section>
+          <section class="senses-status">
+            <h2>Senses status</h2>
+            <ul id="senses-list"></ul>
+          </section>
+        </details>
+      </aside>
+    </div>
+  </main>
+
+  <section class="records-dialog" id="records-panel" role="dialog" aria-modal="true" aria-labelledby="records-title" hidden>
+    <div class="records-panel">
+      <header class="records-head">
+        <div>
+          <h2 id="records-title">Records</h2>
+          <p id="records-status" class="meta" aria-live="polite">Open to load read-only registers. Not configured until the records directory is set.</p>
+        </div>
+        <button type="button" id="close-records" class="secondary" aria-label="Close Records">×</button>
+      </header>
+      <div class="records-body">
+        <div class="records-registers-pane" aria-label="Registers">
+          <h3 class="rail-subhead">Registers</h3>
+          <div class="records-table-scroll" tabindex="0" aria-label="Register list, scroll horizontally when needed">
+            <table id="records-registers" class="records-table">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Columns</th>
+                  <th scope="col">Rows</th>
+                  <th scope="col">Updated</th>
+                </tr>
+              </thead>
+              <tbody id="records-register-rows">
+                <tr><td colspan="4" class="meta">Not loaded yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3 id="records-detail-heading" class="rail-subhead" hidden>Register rows</h3>
+          <div id="records-detail-wrap" class="records-table-scroll" tabindex="0" aria-label="Register rows, scroll horizontally when needed" hidden>
+            <table id="records-detail" class="records-table">
+              <thead id="records-detail-head"></thead>
+              <tbody id="records-detail-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="records-document-pane" aria-label="Canonical document viewer">
+          <h3 class="rail-subhead">Document</h3>
+          <p id="records-document-path" class="meta"></p>
+          <pre id="records-document-body" class="ai-answer-body" hidden></pre>
+          <p id="records-document-status" class="meta" role="status" aria-live="polite">Select a register row with an evidence source, or open a canonical markdown path.</p>
+        </div>
+      </div>
+      <p class="records-foot meta">Read-only Views registers and canonical markdown (Workers, Models, Skills, Documents, Evidence). Workspace never writes here.</p>
+    </div>
+  </section>
+
+  <div id="senses-drawer" class="drawer" hidden role="dialog" aria-modal="true" aria-labelledby="senses-drawer-title">
+    <div class="drawer-panel">
+      <header class="drawer-head">
+        <h2 id="senses-drawer-title">Senses &amp; Control</h2>
+        <button type="button" id="close-senses-drawer" aria-label="Close">×</button>
+      </header>
+      <div class="drawer-body">
+        <section id="focus-panel" aria-label="Focus session">
+          <h3>Focus</h3>
+          <p class="sub">Task-bound timer. No camera or screen permission required.</p>
+          <label for="focus-task">Task</label>
+          <select id="focus-task"></select>
+          <div class="row">
+            <button type="button" id="focus-start">Start 25m</button>
+            <button type="button" id="focus-pause">Pause</button>
+            <button type="button" id="focus-resume">Resume</button>
+            <button type="button" id="focus-snooze">Snooze 5m</button>
+            <button type="button" id="focus-stop" class="danger">Stop focus</button>
+          </div>
+          <p id="focus-status" class="meta" aria-live="polite">Focus off</p>
+        </section>
+
+        <section id="vision-panel" aria-label="Visual capture">
+          <h3>Visual capture</h3>
+          <p class="sub">Select a Smedley screen/window (browser share) or intake an image. Permission is requested only after Capture. Original intake ≤1.5&nbsp;MB; analyze may send a separate resized copy ≤400&nbsp;KB. Originals are retained only when you save task media to an existing task. Guidance never clicks or types.</p>
+          <p id="vision-capability" class="meta">Checking local vision capability…</p>
+          <p id="vision-viewer-error" class="meta" hidden></p>
+          <div class="row">
+            <button type="button" id="vision-capture">Capture frame</button>
+            <label class="vision-file-label" for="vision-file">Intake image
+              <input type="file" id="vision-file" accept="image/png,image/jpeg,image/webp" hidden />
+            </label>
+            <button type="button" id="vision-analyze" disabled>Analyze locally</button>
+            <button type="button" id="vision-save" disabled aria-label="Save task media">Save task media</button>
+            <button type="button" id="vision-attach" disabled>Attach text only</button>
+            <button type="button" id="vision-discard" disabled>Discard</button>
+          </div>
+          <p id="vision-meta" class="meta">No capture</p>
+          <p id="vision-source-state" class="meta" hidden></p>
+          <canvas id="vision-preview" width="320" height="180" hidden></canvas>
+          <pre id="vision-text" class="vision-text" hidden></pre>
+          <div id="vision-evidence-list" class="vision-evidence" hidden>
+            <h4>Saved task media for selected task</h4>
+            <ul id="vision-evidence-items"></ul>
+          </div>
+        </section>
+
+        <section id="gesture-panel" aria-label="Gesture adapter">
+          <h3>Gestures</h3>
+          <p class="sub">Opt-in typed gesture commands map to planner navigation only. Never approve consequential actions.</p>
+          <label><input type="checkbox" id="gestures-enable" /> Enable gesture adapter</label>
+          <div class="row">
+            <button type="button" id="gesture-nav-prev" data-gesture="nav_prev" disabled>Prev</button>
+            <button type="button" id="gesture-nav-next" data-gesture="nav_next" disabled>Next</button>
+            <button type="button" id="gesture-today" data-gesture="nav_today" disabled>Today</button>
+            <button type="button" id="gesture-day" data-gesture="view_day" disabled>Day</button>
+            <button type="button" id="gesture-week" data-gesture="view_week" disabled>Week</button>
+            <button type="button" id="gesture-stop" data-gesture="stop" disabled>Stop</button>
+          </div>
+        </section>
+
+        <section id="guidance-panel" aria-label="Screen guidance">
+          <h3>Guidance</h3>
+          <p class="sub">Highlight/arrow at normalized coordinates from an approved local vision result. Guides only — does not click or type.</p>
+          <div class="row">
+            <button type="button" id="guidance-demo" disabled>Show sample guide</button>
+            <button type="button" id="guidance-clear">Clear</button>
+          </div>
+        </section>
+
+        <section id="control-panel" aria-label="Machine control">
+          <h3>Machine control</h3>
+          <p class="sub">Selected fleet device, typed allowlist, preview-before-run, audit, and Stop. Read-only / reversible UI-safe only.</p>
+          <label for="control-device">Device</label>
+          <select id="control-device"></select>
+          <label for="control-command">Allowlisted command</label>
+          <select id="control-command">
+            <option value="inspect_status">inspect_status</option>
+            <option value="list_capabilities">list_capabilities</option>
+            <option value="ui_highlight_reset">ui_highlight_reset</option>
+          </select>
+          <div class="row">
+            <button type="button" id="control-preview">Preview</button>
+            <button type="button" id="control-run" disabled>Run</button>
+            <button type="button" id="control-stop-btn" class="danger">Stop</button>
+          </div>
+          <pre id="control-preview-out" class="vision-text" hidden></pre>
+          <h4>Audit</h4>
+          <ul id="control-audit-list"></ul>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="daily-brief-dialog" class="daily-brief-dialog" aria-labelledby="daily-brief-title">
+    <div class="daily-brief-panel">
+      <header class="drawer-head">
+        <h2 id="daily-brief-title">Daily Brief</h2>
+        <button type="button" id="close-daily-brief" aria-label="Close Daily Brief">×</button>
+      </header>
+      <iframe id="daily-brief-frame" title="Daily Brief review" src="about:blank" referrerpolicy="same-origin"></iframe>
+    </div>
+  </dialog>
+
+  <div id="hal-glass-dialog" class="drawer hal-glass-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="hal-glass-title">
+    <div class="drawer-panel hal-glass-panel">
+      <header class="drawer-head">
+        <h2 id="hal-glass-title">HAL Secondary Glass</h2>
+        <span class="meta" id="hal-glass-dialog-meta">Rendered by HAL · check each tile's own update time</span>
+        <button type="button" id="close-hal-glass" aria-label="Close">×</button>
+      </header>
+      <iframe id="hal-glass-frame" title="HAL Secondary Glass" referrerpolicy="no-referrer"></iframe>
+    </div>
+  </div>
+
+  <div id="library-search-dialog" class="drawer mail-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="library-search-title">
+    <div class="drawer-panel mail-panel library-search-panel">
+      <header class="drawer-head">
+        <h2 id="library-search-title">Library search</h2>
+        <button type="button" id="close-library-search" aria-label="Close library search">×</button>
+      </header>
+      <section id="rag-panel" class="rag-panel" aria-label="Library search">
+        <form id="rag-form" class="command-form" autocomplete="off">
+          <label class="sr-only" for="rag-input">Library search</label>
+          <input id="rag-input" type="search" placeholder="Search the library…" maxlength="1000" disabled aria-describedby="rag-status" />
+          <button type="submit" id="rag-search-btn" disabled>Search</button>
+          <button type="button" id="rag-retry" class="secondary" hidden>Retry</button>
+          <button type="button" id="rag-clear" hidden>Clear sources</button>
+        </form>
+        <p class="sub" id="rag-status" role="status" hidden></p>
+        <p id="rag-loading" class="meta" hidden>Searching the library…</p>
+        <pre id="rag-answer" class="ai-answer-body" hidden></pre>
+        <ul id="rag-citations" class="rag-citations" hidden></ul>
+        <p id="rag-meta" class="meta"></p>
+      </section>
+    </div>
+  </div>
+
+  <div id="mail-dialog" class="drawer mail-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="mail-title">
+    <div class="drawer-panel mail-panel">
+      <header class="drawer-head">
+        <h2 id="mail-title">Mail</h2>
+        <span class="meta" id="mail-source">Biggy Gmail</span>
+        <button type="button" id="close-mail" aria-label="Close">×</button>
+      </header>
+      <form id="mail-search-form" class="row mail-toolbar" role="search">
+        <input id="mail-query" type="search" maxlength="200" placeholder="Search Gmail, e.g. from:vendor invoice" aria-label="Search Gmail" />
+        <button type="submit" class="small">Search</button>
+        <button type="button" id="mail-inbox" class="secondary small">Inbox</button>
+        <button type="button" id="mail-refresh" class="secondary small">Refresh</button>
+      </form>
+      <p class="mail-status state-idle" id="mail-status" aria-live="polite">Not loaded yet.</p>
+      <div class="mail-body">
+        <ul id="mail-list" class="mail-list" aria-label="Messages"></ul>
+        <section id="mail-thread" class="mail-thread" aria-label="Selected thread">
+          <p class="meta">Select a message to read it. Reading here does not mark it read.</p>
+        </section>
+      </div>
+      <p class="meta mail-guard">Read-only through Biggy: Workspace never sends, deletes, archives or marks mail read. Replies are local drafts on this device only.</p>
+    </div>
+  </div>
+
+  <div id="phone-dialog" class="drawer hal-glass-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="phone-title">
+    <div class="drawer-panel hal-glass-panel phone-panel">
+      <header class="drawer-head">
+        <h2 id="phone-title">Phone controls</h2>
+        <span class="meta">Biggy's existing device panel (same as PA → Phone → Device apps and screen)</span>
+        <button type="button" id="close-phone" aria-label="Close">×</button>
+      </header>
+      <iframe id="phone-frame" title="Biggy phone device panel"></iframe>
+    </div>
+  </div>
+
+  <div id="guidance-overlay" class="guidance-overlay" hidden aria-hidden="true">
+    <div id="guidance-arrow" class="guidance-arrow"></div>
+    <p id="guidance-label" class="guidance-label"></p>
+  </div>
+
+  <div id="task-focus-dialog" class="drawer mail-dialog task-focus-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="task-focus-title">
+    <div class="drawer-panel task-focus-panel"><header class="drawer-head"><h2 id="task-focus-title">Selected task</h2><button type="button" id="close-task-focus" aria-label="Close task details">×</button></header><div id="task-focus-body" class="drawer-body"></div></div>
+  </div>
+
+  <div id="idea-handoff-dialog" class="drawer mail-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="idea-handoff-title">
+    <div class="drawer-panel mail-panel">
+      <header class="drawer-head">
+        <h2 id="idea-handoff-title">Prepare for Chief</h2>
+        <span class="chief-owner-status" id="idea-handoff-meta">Prepare a versioned task packet for your existing external Chief conversation. No automated send.</span>
+        <button type="button" id="close-idea-handoff" aria-label="Close">×</button>
+      </header>
+      <div class="drawer-body">
+        <label for="idea-handoff-question">Your question</label>
+        <textarea id="idea-handoff-question" rows="3" maxlength="2000" placeholder="What do you want Chief to consider?"></textarea>
+        <p class="chief-owner-status" id="idea-handoff-status"></p>
+        <p class="chief-owner-status" id="idea-handoff-owner-hint">Review the task context and your question, then Copy handoff and paste into your existing external Chief conversation. This screen does not send or coordinate through Biggy.</p>
+        <label for="idea-handoff-preview">Chief packet (review and edit before copying)</label>
+        <textarea id="idea-handoff-preview" rows="8" spellcheck="false"></textarea>
+        <p id="chief-outbox-paused-banner" class="chief-owner-status" hidden>Chief outbox paused; queued requests and receipts retained; no automatic resend</p>
+        <div class="row chief-top-actions">
+          <button type="button" id="idea-handoff-send" hidden disabled>Automated Chief send unavailable</button>
+          <button type="button" id="idea-handoff-copy" class="secondary">Copy handoff</button>
+          <button type="button" id="idea-handoff-load-outbox" class="secondary">Load outbox</button>
+          <button type="button" id="idea-handoff-cancel" class="secondary">Close</button>
+        </div>
+        <label for="chief-outbox-conversation">Retained Chief conversation</label>
+        <pre id="chief-outbox-conversation" class="chief-everyday-body" aria-live="polite"></pre>
+        <p class="chief-owner-status" id="chief-outbox-conversation-status" role="status" aria-live="polite">Conversation not loaded. Refresh to show retained history — this does not send a new question.</p>
+        <label for="chief-outbox-followup-question" hidden>Retained historical follow-up (not an active sender)</label>
+        <textarea hidden disabled id="chief-outbox-followup-question" rows="3" maxlength="2000" placeholder="Optional follow-up…"></textarea>
+        <div class="row chief-top-actions">
+          <button type="button" id="chief-outbox-followup" hidden disabled>Historical follow-up unavailable</button>
+          <button type="button" id="chief-outbox-refresh-chain" class="secondary">Refresh conversation</button>
+          <button type="button" id="chief-outbox-copy-chain" class="secondary">Copy conversation</button>
+        </div>
+        <details id="chief-outbox-coordinator-details" class="chief-diagnostics">
+          <summary>Technical details</summary>
+          <p class="meta">Coordinator IDs, hashes, raw receipts, and engineering controls. Everyday status stays above.</p>
+
+          <p class="meta" id="idea-handoff-relay-hint">Chief automated delivery is disconnected. Preparation and copying are available; no request is queued or sent by this screen.</p>
+          <section id="chief-outbox-inspector" class="chief-outbox-inspector" hidden>
+            <h3>Outbox request (immutable)</h3>
+            <label for="chief-outbox-select">Queued / prior requests</label>
+            <select id="chief-outbox-select" aria-label="Select outbox request"></select>
+            <pre id="chief-outbox-inspect-body" class="mail-proposal-notes chief-diagnostics-body"></pre>
+            <p class="meta" id="chief-outbox-inspect-status"></p>
+            <p class="meta" id="chief-outbox-holder-line">claim_holder: (none)</p>
+            <p class="meta">Correlation fields are copied from the selected immutable request. Receipt evidence is coordinator-recorded delivery/ack — not cryptographic Chief attestation and not a displayed chat reply. Ambiguous never auto-resends; recovery requires same claim_holder plus owner-authorized native turn id and readback evidence.</p>
+            <label for="chief-outbox-relay-id">Relay instance id (this page)</label>
+            <input id="chief-outbox-relay-id" type="text" maxlength="120" autocomplete="off" />
+            <label for="chief-outbox-corr-hash">payload_hash (immutable)</label>
+            <input id="chief-outbox-corr-hash" type="text" maxlength="128" readonly />
+            <label for="chief-outbox-corr-target">target_chief_id (immutable)</label>
+            <input id="chief-outbox-corr-target" type="text" maxlength="80" readonly />
+            <label for="chief-outbox-turn-id">Native turn id (delivered / ambiguous recovery)</label>
+            <input id="chief-outbox-turn-id" type="text" maxlength="200" />
+            <label for="chief-outbox-response-id">Response id (acknowledged)</label>
+            <input id="chief-outbox-response-id" type="text" maxlength="200" />
+            <label for="chief-outbox-evidence">Receipt / correlation evidence (coordinator-recorded; required for ambiguous→delivered)</label>
+            <textarea id="chief-outbox-evidence" rows="3" maxlength="8000" placeholder="Paste owner-authorized native readback / correlation evidence…"></textarea>
+            <label for="chief-outbox-assistant-text">Verified Chief reply (plain text; separate from delivery/ack)</label>
+            <textarea id="chief-outbox-assistant-text" rows="4" maxlength="4000" placeholder="Paste the verified Chief assistant reply as plain text…"></textarea>
+            <div class="row">
+              <button type="button" id="chief-outbox-claim">Claim / same-holder resume</button>
+              <button type="button" id="chief-outbox-submitting">Record submitting</button>
+              <button type="button" id="chief-outbox-delivered">Record delivered</button>
+              <button type="button" id="chief-outbox-ack">Record acknowledged</button>
+              <button type="button" id="chief-outbox-reply">Record verified Chief reply</button>
+              <button type="button" id="chief-outbox-fail" class="secondary">Pre-send fail</button>
+              <button type="button" id="chief-outbox-ambiguous" class="secondary">Mark ambiguous</button>
+            </div>
+          </section>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <div id="idea-decision-dialog" class="drawer mail-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="idea-decision-title">
+    <div class="drawer-panel mail-panel">
+      <header class="drawer-head">
+        <h2 id="idea-decision-title">Record decision</h2>
+        <span class="meta" id="idea-decision-meta">Appends to this task’s notes only after you confirm</span>
+        <button type="button" id="close-idea-decision" aria-label="Close">×</button>
+      </header>
+      <div class="drawer-body">
+        <p class="meta" id="idea-decision-task-meta"></p>
+        <label for="idea-decision-existing">Existing notes</label>
+        <pre id="idea-decision-existing" class="mail-proposal-notes"></pre>
+        <label for="idea-decision-conclusion">Conclusion</label>
+        <textarea id="idea-decision-conclusion" rows="4" maxlength="4000" placeholder="Paste or write the decision…"></textarea>
+        <label for="idea-decision-preview">Proposed notes after save</label>
+        <pre id="idea-decision-preview" class="mail-proposal-notes"></pre>
+        <p class="meta" id="idea-decision-status"></p>
+        <div class="row">
+          <button type="button" id="idea-decision-confirm">Confirm and save notes</button>
+          <button type="button" id="idea-decision-cancel" class="secondary">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p id="error" class="error" hidden></p>
+  <p class="license-note">Planner visual grammar inspired by Obsidian Day Planner (MIT). No upstream source copied.</p>
+  <script src="static/cockpit_panel.js"></script>
+  <script src="static/vision_frame_guard.js"></script>
+  <script src="static/calendar_overlay.js"></script>
+  <script src="static/today_sources.js"></script>
+  <script src="static/records_panel.js"></script>
+  <script src="static/menu_mode.js"></script>
+  <script src="static/idea_handoff.js"></script>
+  <script src="static/pa_panels.js?v=bdca8e98dad0b4d8"></script>
+  <script src="static/calendar_layers.js"></script>
+  <script src="static/workspace_bootstrap.js"></script>
+  <script src="static/workspace_discussion_embed.js?v=13aa8b96431e6400"></script>
+  <script src="static/workspace_discussion_caller.js?v=ws-chrome-20261009e"></script>
+  <script src="static/workspace_discussion_ui.js?v=d07f4a2fb34c481e"></script>
+  <script src="static/workspace_discussion_panel.js?v=461d46a60cb3faf7"></script>
+  <script src="static/shared-task-client.js?v=b89c46ed41ec9892"></script>
+  <script src="static/app.js?v=b527816c3d665598"></script>
+<script src="/static/biggy-document-viewer.js?v=biggy-document-text-20261003-v1"></script>
+  <script src="static/brief_popup.js?v=planner-brief-20261012" data-brief-popup></script>
+</body>
+</html>

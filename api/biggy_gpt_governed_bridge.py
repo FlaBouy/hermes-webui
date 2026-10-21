@@ -56,8 +56,11 @@ def _gpt_planning_from_native_receipt(row: dict[str, Any], plan: dict[str, Any],
         "weather_parameters",
         "owner_request_verbatim",
         "calendar_window",
+        "route_parameters",
         "record_read",
         "document_read",
+        "notes_action",
+        "shared_call",
     ):
         if plan.get(key) is not None:
             body[key] = plan[key]
@@ -321,11 +324,11 @@ def native_output_for_core_disposition(
     if native_plan is not None and not isinstance(native_plan, dict):
         raise ValueError("native_core_plan_invalid")
     if isinstance(native_plan, dict):
-        plan = validate_governed_read_plan({k: v for k, v in native_plan.items() if k != "provenance"})
+        plan = validate_governed_read_plan({k: v for k, v in native_plan.items() if k != "provenance"}, retained_shared_admission=row.get("core_admission"))
         if native_plan.get("provenance"):
             plan["provenance"] = native_plan["provenance"]
         # Same existing native plan fields; Core chooses the data source/executor.
-        output = {"decision_kind": "governed_read", "gpt_planning":
+        output = {"decision_kind": (("shared_backend_action" if plan["shared_call"]["access"]=="write" else "shared_backend_read") if plan.get("shared_call") else "notes_action" if plan.get("notes_action") else "governed_read"), "gpt_planning":
                   _gpt_planning_from_native_receipt(row, plan, inference_tier="ordinary")}
     else:
         reply = row.get("reply")

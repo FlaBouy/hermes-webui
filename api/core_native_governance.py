@@ -38,6 +38,9 @@ def build_core_governance(
                                       or getattr(runtime_sources,'registry_factory',None) is not None):
         capabilities=copy.deepcopy(runtime_sources.capabilities)
 
+    if runtime_sources is not None:
+        capabilities=copy.deepcopy(runtime_sources.capabilities)
+
     def envelope(binding):
         if (binding.get('request_id') != request_id or binding.get('session_id') != sid
                 or binding.get('module_context') != context):
@@ -110,7 +113,20 @@ def build_core_governance(
             on_delta=None, expect_governed_plan=False, core_admission=callback,
             **timing)
 
+    def action_result(binding,accepted,decision,payload):
+        body=envelope(binding)
+        body.update(admission_receipt=copy.deepcopy(accepted),action_disposition_receipt=copy.deepcopy(decision),**copy.deepcopy(payload))
+        return exchange_native_core_phase(body,phase='action_result',opener=opener,token_provider=token_provider)
+
     def finish_read(primary, binding, accepted, output, decision):
+        if output.get('decision_kind') in {'shared_backend_action','shared_backend_read'}:
+            from api.shared_backend_core import complete
+            return complete(primary,binding,accepted,output,decision,conversation_scope=conversation_scope,
+                sources=runtime_sources,submit=action_result,state_dir=state_dir)
+        if output.get('decision_kind')=='notes_action':
+            from api.core_notes_action import complete
+            return complete(primary,binding,accepted,output,decision,conversation_scope=conversation_scope,
+                sources=runtime_sources,submit=action_result,state_dir=state_dir)
         from api.core_record_orchestration import complete_record_read
         return complete_record_read(primary,binding,accepted,output,decision,
             conversation_scope=conversation_scope,sources=runtime_sources,state_dir=state_dir,
@@ -182,6 +198,16 @@ def existing_transport_core_governance(session, *, request_id, conversation_scop
     sources=RuntimeRecordSources(profile=str(session.profile).lower(), session_id=session.session_id,
         profile_home=home, state_root=STATE_DIR, workspace_origin=load_upstream_origin(),
         workspace_fetcher=workspace_snapshot_via_existing_proxy,document_source=document_source,brief_source=brief_source,catalog_factory=catalog_factory)
+    if str(session.profile).lower()=='biggy':
+        from api.shared_backend_runtime import SharedBackendRuntime
+        try:
+            sources.shared_backend=SharedBackendRuntime(profile='biggy',session_id=session.session_id,home=home)
+        except (ValueError,OSError):
+            # Missing shared authority cannot widen admission or block existing Notes/conversation/read lanes.
+            sources.shared_backend=None
+        if sources.shared_backend is not None:
+            sources.capabilities.append(sources.shared_backend.capability)
+            sources.capabilities.sort(key=lambda c:c['namespace'])
     return build_core_governance(session, request_id=request_id, conversation_scope=conversation_scope,
         opener=urlopen, token_provider=_pa_core_token, source_bindings=sources.bindings.values(),
         runtime_sources=sources, durable_phases=True)

@@ -13,6 +13,7 @@ import logging
 import os
 import threading
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -843,7 +844,94 @@ def _embed_security_headers(handler) -> None:
     handler._skip_default_csp_report_only_once = True
 
 
+_BRIEFING_SHELL_SCRIPT = b'<script type="module" src="/static/biggy-planner-briefing.js?v=workspace-email-subscriptions-v2"></script>'
+_NOTES_SHELL_SCRIPT = b'<script type="module" src="/static/biggy-workspace-notes.js?v=notes-content-v1"></script>'
+
+
+class _NotesShellAnchors(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.comms_ids = 0
+        self.comms_groups = 0
+        self.comms_triggers = 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if attrs.get("id") == "tb-comms":
+            self.comms_ids += 1
+            if tag == "div" and attrs.get("role") == "group":
+                self.comms_groups += 1
+        if tag == "button" and attrs.get("aria-controls") == "tb-comms":
+            self.comms_triggers += 1
+
+
+def _extend_notes_shell(handler, status: int, body: bytes, content_type: str) -> bytes:
+    """Extend only the authenticated proxied Workspace shell; no upstream edits."""
+    path = urlsplit(str(getattr(handler, "path", "") or "")).path
+    if (str(getattr(handler, "command", "")).upper() != "GET" or status != 200
+            or content_type.split(";", 1)[0].strip().lower() != "text/html"
+            or path not in {EMBED_PREFIX, EMBED_PREFIX + "/", EMBED_PREFIX + "/index.html"}):
+        return body
+    if _NOTES_SHELL_SCRIPT in body and _BRIEFING_SHELL_SCRIPT in body:
+        return body
+    anchors = _NotesShellAnchors()
+    try:
+        anchors.feed(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        logger.warning("Workspace Notes extension skipped: unsupported shell encoding")
+        return body
+    if (anchors.comms_ids, anchors.comms_groups, anchors.comms_triggers) != (1, 1, 1) or body.count(b"</body>") != 1:
+        logger.warning("Workspace Notes extension skipped: expected unique shell Comms anchors/body")
+        return body
+    colors_anchor=b'<script src="static/calendar_overlay.js"></script>'
+    colors_script=b'<script src="/static/biggy-workspace-calendar-colors.js?v=workspace-calendar-color-fill-v3"></script>'
+    if body.count(colors_anchor)!=1:return body
+    if colors_script not in body:body=body.replace(colors_anchor,colors_script+colors_anchor,1)
+    scripts = (b'' if _NOTES_SHELL_SCRIPT in body else _NOTES_SHELL_SCRIPT) + (b'' if _BRIEFING_SHELL_SCRIPT in body else _BRIEFING_SHELL_SCRIPT)
+    return body.replace(b"</body>", scripts + b"</body>", 1)
+
+
+def _extend_calendar_read_refresh(handler, status: int, body: bytes, content_type: str) -> bytes:
+    """Expose only native Google-calendar read refresh on the exact qualified script."""
+    from hashlib import sha256
+    if getattr(handler,"command",None)!="GET" or status!=200 or urlsplit(getattr(handler,"path","")).path!="/biggy-workspace/static/app.js" or content_type.split(";",1)[0].lower() not in {"text/javascript","application/javascript"}:
+        return body
+    color_pairs=[
+        (b'    const body = first.body || {};',b'    const body = first.body || {};\n    calendarState.visualContext = body.visual_context;\n    void window.BiggyCalendarColors?.load().catch(() => {});'),
+        (b'&calendar_id=${encodeURIComponent(id)}`;',b'&calendar_id=${encodeURIComponent(id)}&visual_context=1`;'),
+        (b'      swatch.style.setProperty("--swatch", source.background_color || "#34d399");',b'      swatch.style.setProperty("--swatch", source.background_color || "#34d399");\n      window.BiggyCalendarColors?.decorateSwatch(swatch, source, calendarState.visualContext);'),
+        (b'      li.append(box, swatch, label);',b'      li.append(box, swatch, label);\n      const visualControls = window.BiggyCalendarColors?.controls(source, calendarState.visualContext);\n      if (visualControls) li.appendChild(visualControls);'),
+        (b'    el.style.setProperty("--cal-color", ev.color);',b'    el.style.setProperty("--cal-color", ev.color);\n    if (!ev.layerGame) window.BiggyCalendarColors?.decorate(el, ev);')]
+    anchor=b"  function openHalGlass() {"
+    lane_anchor=b"  function drawCalendarLayer() {"
+    items_anchor=b"      if (!items.length) continue;\n      col.classList.add(\"has-cal\");"
+    geometry=b"        const width = 50 / item.lanes;\n        el.style.left = `calc(${50 + width * item.lane}% + 1px)`;"
+    # Qualify every original anchor before applying refresh and lane transforms together.
+    if (sha256(body).hexdigest() not in {"e00857df6ae6ab431164d0f63255202c3ccd81ff1665376fcad5633983e327a9", "b527816c3d665598196b116be8365e869425bfef2355e6dcc1d6d3109ae88256"}
+            or any(body.count(value)!=1 for value in (anchor,lane_anchor,items_anchor,geometry))
+            or any(body.count(old)!=1 for old,_ in color_pairs)
+            or b"BiggyWorkspaceCalendarRefresh" in body or b"calendarLaneBands" in body):return body
+    for old,new in color_pairs:body=body.replace(old,new,1)
+    lane_helper=b'  function calendarLaneBands(items, col, hourHeight) {\n    const bands = new Map(items.map((item) => [item, 50]));\n    const tasks = Array.from(col.querySelectorAll(":scope > .block")).map((block) => {\n      const px = (value) => typeof value === "string" && /^-?\\d+(?:\\.\\d+)?px$/.test(value) ? Number(value.slice(0, -2)) : NaN;\n      const top = px(block.style.top), height = px(block.style.height);\n      return { top, end: top + height, height };\n    });\n    if (tasks.some((task) => !Number.isFinite(task.top) || !Number.isFinite(task.end) || task.height <= 0)) return bands;\n    tasks.sort((a, b) => a.top - b.top);\n    const placed = items.map((item) => {\n      const top = (item.startMin / 60) * hourHeight;\n      const height = Math.max(item.event.layerGame ? 44 : 18, ((item.endMin - item.startMin) / 60) * hourHeight);\n      return { item, top, end: top + height };\n    });\n    if (placed.some((entry) => !Number.isFinite(entry.top) || !Number.isFinite(entry.end))) return bands;\n    placed.sort((a, b) => a.top - b.top);\n    let taskIndex = 0, index = 0;\n    while (index < placed.length) {\n      const group = [placed[index++]], top = group[0].top;\n      let end = group[0].end;\n      while (index < placed.length && placed[index].top < end) {\n        const entry = placed[index++]; group.push(entry); end = Math.max(end, entry.end);\n      }\n      while (taskIndex < tasks.length && tasks[taskIndex].end <= top) taskIndex += 1;\n      const collides = taskIndex < tasks.length && tasks[taskIndex].top < end;\n      for (const entry of group) bands.set(entry.item, collides ? 50 : 100);\n    }\n    return bands;\n  }\n\n'
+    body=body.replace(lane_anchor,lane_helper+lane_anchor,1)
+    body=body.replace(items_anchor,b"      if (!items.length) continue;\n      const bands = calendarLaneBands(items, col, HOUR_H);\n      col.classList.add(\"has-cal\");",1)
+    body=body.replace(geometry,b"        const band = bands.get(item);\n        const width = band / item.lanes;\n        el.style.left = `calc(${100 - band + width * item.lane}% + 1px)`;",1)
+    return body.replace(anchor,b"  window.BiggyWorkspaceCalendarRefresh=Object.freeze({refresh:async()=>{const range=CalendarOverlay?.rangeForDays(visibleDays());if(!EMBED_ROOT||!range)throw Error('Calendar range unavailable');const revision=calendarState.revision+1;await refreshCalendars();if(calendarState.revision!==revision||calendarState.loading||calendarState.rangeKey!==`${range.start}|${range.end}`||calendarState.connection?.state!=='ready'||calendarState.selected.some(id=>calendarState.perSource[id]?.state!=='ready'))throw Error('Calendar display refresh incomplete');return {ready:true};}});\n"+anchor,1)
+
+
+
+def _extend_calendar_visual_overlay(handler,status,body,content_type):
+    from hashlib import sha256
+    if (getattr(handler,'command',None)!='GET' or status!=200 or urlsplit(getattr(handler,'path','')).path!='/biggy-workspace/static/calendar_overlay.js'
+            or content_type.split(';',1)[0].lower() not in {'text/javascript','application/javascript'}):return body
+    anchor=b'      eventId,\n      calendarSummary:'
+    if sha256(body).hexdigest()!='ec056270d44778628b838c9a478f062862ac8aac245b470929d38d54fc8f2b25' or body.count(anchor)!=1:return body
+    return body.replace(anchor,b'      eventId,\n      recurringEventId: typeof raw.recurringEventId === "string" ? raw.recurringEventId : "",\n      originalStartTime: raw.originalStartTime || null,\n      visual_context: raw.visual_context || null,\n      calendarSummary:',1)
+
 def _send_bytes(handler, status: int, body: bytes, *, content_type: str) -> bool:
+    body = _extend_calendar_visual_overlay(handler,status,body,content_type)
+    body = _extend_calendar_read_refresh(handler, status, body, content_type)
+    body = _extend_notes_shell(handler, status, body, content_type)
     if content_type.lower().startswith("text/html") and b"</body>" in body:
         script = b'<script src="/static/biggy-document-viewer.js?v=20260912"></script>'
         body = body.replace(b"</body>", script + b"</body>", 1)

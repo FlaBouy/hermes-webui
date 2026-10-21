@@ -129,6 +129,11 @@ def _invoke_composer_gpt_primary_turn(
     if isinstance(body, dict) and body.get("attachments"):
         return {"status": "routing_error", "light": native_attachment_routing_error(request_id)}
 
+    from api.realtime_tool_handoff import try_turn as try_realtime_handoff
+    public = try_realtime_handoff(session, message, request_id)
+    if public is not None:
+        return {"status": "handled_completed",
+                "light": public["routed"]}
     from api.governed_quick_ack import resolve_governed_ack_delivery_lane_from_chat_body
 
     light = request_fast_voice_reply(
@@ -195,6 +200,10 @@ def execute_sync_composer_gpt_primary_turn(
     complete_sync_governed_handoff_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Sync /api/chat GPT-primary orchestration (testable without importing routes)."""
+    from api.pa_parallel_live_trial import try_turn
+    trial = try_turn(session, display_msg, request_id)
+    if trial is not None:
+        return trial
     complete = complete_sync_governed_handoff_fn or complete_sync_governed_handoff
     gate = run_sync_composer_gpt_primary_gate(
         session,
@@ -393,6 +402,7 @@ def run_core_admitted_native_call(
     disposition: Callable[..., dict[str, Any]],
     native_output: Callable[..., dict[str, Any]],
     journal_owned_admission: bool = False,
+    conversation_first: bool = False,
     source_capabilities: list[dict[str, Any]] | None = None,
     finish_read: Callable | None = None,
 ) -> dict[str, Any]:
@@ -418,16 +428,19 @@ def run_core_admitted_native_call(
     capabilities = copy.deepcopy(source_capabilities)
     if capabilities is not None:
         from api.core_source_contract import canonical_json, canonical_hash
-        if not isinstance(capabilities,list) or len(capabilities)>5:
+        if not isinstance(capabilities,list) or len(capabilities)>7:
             raise ValueError('core_capabilities_invalid')
         seen=set()
         for capability in capabilities:
             if (not isinstance(capability,dict) or capability.get('qualified') is not True
-                    or capability.get('namespace') not in {'office_planner','workspace_task','library_document','daily_brief','tool_catalog','original_armory','original_armory_registry'}
+                    or capability.get('namespace') not in {'office_planner','workspace_task','library_document','daily_brief','tool_catalog','original_armory','original_armory_registry','biggy_notes','shared_backend'}
                     or capability.get('namespace') in seen
                     or capability.get('profile') != conversation_scope.split(':',1)[0]
                     or capability.get('session_id') != sid):
                 raise ValueError('core_capabilities_binding_invalid')
+            if capability['namespace'] == 'shared_backend':
+                from api.shared_backend_contract import validate_capability
+                validate_capability(capability,profile=conversation_scope.split(':',1)[0],session_id=sid)
             if capability['namespace'] == 'original_armory_registry':
                 from api.original_v8_registry_contract import capability as registry_capability,canonical
                 expected=registry_capability(conversation_scope.split(':',1)[0],sid)
@@ -525,6 +538,11 @@ def run_core_admitted_native_call(
         raise ValueError("core_native_output_missing")
     if primary.get("delivery_state") != "completed":
         return primary  # Uncertain/error is not an answer and never runs a tool.
+    if conversation_first and primary.get('conversation_direct') is True:
+        output=native_output(copy.deepcopy(primary),copy.deepcopy(binding))
+        if not isinstance(output,dict) or output.get('decision_kind')!='conversation':
+            raise ValueError('direct_conversation_cannot_execute_tools')
+        return primary
     if journal_owned_admission:
         # Cached completed native rows reuse the original persisted admission; they
         # cannot manufacture a fresh Core admission for the same native request.
@@ -534,7 +552,7 @@ def run_core_admitted_native_call(
             raise ValueError("core_journal_persisted_admission_mismatch")
         accepted = copy.deepcopy(persisted)
     output = native_output(copy.deepcopy(primary), copy.deepcopy(binding))
-    if not isinstance(output, dict) or output.get("decision_kind") not in {"conversation", "governed_read"}:
+    if not isinstance(output, dict) or output.get("decision_kind") not in {"conversation", "governed_read", "notes_action", "shared_backend_read", "shared_backend_action"}:
         raise ValueError("core_native_output_invalid")
     decision = disposition(copy.deepcopy(binding), copy.deepcopy(accepted), copy.deepcopy(output))
     verify_binding(decision, phase="disposition", operation_id=accepted["operation_id"])
@@ -545,7 +563,7 @@ def run_core_admitted_native_call(
         raise ValueError("core_disposition_conversation_not_final")
     if output["decision_kind"] == "conversation" and decision.get("conversation_reply") != output.get("conversation_reply"):
         raise ValueError("core_disposition_answer_mismatch")
-    if output["decision_kind"] == "governed_read" and finish_read is not None:
+    if output["decision_kind"] in {"governed_read","notes_action","shared_backend_read","shared_backend_action"} and finish_read is not None:
         return finish_read(primary, binding, accepted, output, decision)
     out = copy.deepcopy(primary)
     out["core_admission_receipt"] = copy.deepcopy(accepted)

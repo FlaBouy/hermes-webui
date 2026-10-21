@@ -1,0 +1,41 @@
+.rea-workspace{color:inherit;font:inherit;overflow:auto;padding:16px;box-sizing:border-box;min-width:0}
+.rea-workspace *{box-sizing:border-box;min-width:0}
+.rea-workspace button,.rea-workspace input,.rea-workspace select,.rea-workspace textarea{font:inherit;color:inherit;background:var(--bg-secondary,#0b161f);border:1px solid var(--border,#28444e);border-radius:6px;padding:8px;max-width:100%}
+.rea-workspace button{cursor:pointer}.rea-workspace button:disabled{cursor:default;opacity:.5}
+.rea-workspace .rea-toolbar,.rea-workspace .rea-actions,.rea-workspace .rea-workflow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rea-workspace h2{font-size:18px;margin:0 auto 0 0}.rea-workspace h3{font-size:15px;margin:0 0 12px}
+.rea-workspace .rea-status{min-height:1.5em}.rea-workspace section,.rea-workspace .rea-advanced{border:1px solid var(--border,#28444e);border-radius:8px;padding:14px;margin-block:12px}
+.rea-workspace .rea-target{display:grid;grid-template-columns:minmax(150px,1fr) auto minmax(150px,1fr);gap:8px}.rea-workspace .rea-target h3{grid-column:1/-1}
+.rea-workspace .rea-task-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.rea-workspace .rea-task-grid button{text-align:left;padding:12px;display:flex;flex-direction:column;gap:6px}.rea-workspace .rea-task-grid span,.rea-workspace small{font-size:12px;opacity:.8;line-height:1.45}
+.rea-workspace .rea-tool-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-height:280px;overflow:auto;margin-top:10px}
+.rea-workspace .rea-tool-list button{text-align:left;display:flex;flex-direction:column;gap:3px}
+.rea-workspace .rea-field{margin-block:8px}.rea-workspace label{display:flex;flex-direction:column;gap:5px}.rea-workspace fieldset{border:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}
+.rea-workspace .rea-field fieldset fieldset{display:block}.rea-workspace input[type=checkbox]{align-self:flex-start}.rea-workspace textarea{width:100%;min-height:80px;resize:vertical}
+.rea-workspace details{padding-block:6px}.rea-workspace summary{cursor:pointer}.rea-workspace .rea-results details details{margin-left:12px}.rea-workspace pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:500px;overflow:auto;font-size:12px;line-height:1.5}.rea-workspace p{overflow-wrap:anywhere}
+@media(max-width:760px){.rea-workspace .rea-task-grid,.rea-workspace .rea-tool-list{grid-template-columns:repeat(2,minmax(0,1fr))}.rea-workspace .rea-target{grid-template-columns:1fr}.rea-workspace fieldset{grid-template-columns:1fr}}
+@media(max-width:420px){.rea-workspace{padding:10px}.rea-workspace .rea-task-grid,.rea-workspace .rea-tool-list{grid-template-columns:1fr}}
+.rea-workspace [hidden]{display:none!important}
+.rea-workspace .rea-target{grid-template-columns:minmax(150px,1fr) minmax(150px,1fr) auto}
+.rea-workspace .rea-import-path,.rea-workspace .rea-import-selection{grid-column:1/3;width:100%}
+.rea-workspace .rea-import-button{grid-column:3}
+.rea-workspace .rea-target-note,.rea-workspace .rea-target-details{grid-column:1/-1;margin:0}
+.rea-workspace .rea-method-row{display:grid;grid-template-columns:minmax(150px,1fr) auto minmax(100px,auto);gap:6px;align-items:center;margin-block:5px}
+.rea-workspace .rea-class-results{display:flex;flex-direction:column;align-items:stretch;gap:5px;max-height:320px;overflow:auto;margin-block:8px}
+.rea-workspace .rea-class-results button{text-align:left;overflow-wrap:anywhere}
+.rea-workspace .rea-result-navigation{padding-block:8px}.rea-workspace .rea-result-navigation>button{margin:3px}
+.rea-workspace .rea-selected-target{font-size:12px;color:var(--text-secondary,inherit)}
+.rea-workspace .rea-field>label:has(>input[type=checkbox]){flex-direction:row;align-items:center;gap:6px}
+.rea-workspace button:focus-visible,.rea-workspace input:focus-visible,.rea-workspace select:focus-visible,.rea-workspace textarea:focus-visible{outline:2px solid var(--accent,#76c8bd);outline-offset:2px}
+.rea-workspace .rea-workflow{margin-top:10px}.rea-workspace .rea-workflow button[aria-current=step]{border-color:var(--accent,#76c8bd)}
+@media(max-width:760px){.rea-workspace .rea-target{grid-template-columns:1fr}.rea-workspace .rea-import-path,.rea-workspace .rea-import-selection,.rea-workspace .rea-import-button{grid-column:1}.rea-workspace .rea-method-row{grid-template-columns:1fr}.rea-workspace .rea-toolbar button{margin-top:6px}}
+.rea-workspace .rea-task-menu{margin-block:12px;border-block:1px solid var(--border,#28444e);padding-block:10px}
+.rea-workspace .rea-task-menu[open] summary{margin-bottom:10px}
+.rea-workspace .rea-field>label{overflow-wrap:anywhere}.rea-workspace h4{font-size:14px;margin-block:10px}
+.rea-workspace fieldset.rea-optional-field{display:block;border:0;padding:0;margin:0}
+.rea-workspace .rea-primary-members{grid-column:1/-1}
+.rea-workspace .rea-member-picker{display:grid;grid-template-columns:minmax(120px,1fr) minmax(140px,1fr);gap:8px;margin-block:8px}
+.rea-workspace .rea-member-picker>p,.rea-workspace .rea-member-picker>small,.rea-workspace .rea-member-list{grid-column:1/-1;margin-block:0}
+.rea-workspace .rea-member-list{display:flex;flex-direction:column;gap:4px;max-height:280px;overflow:auto}.rea-workspace .rea-member-list button{text-align:left;overflow-wrap:anywhere}
+@media(max-width:760px){.rea-workspace .rea-member-picker{grid-template-columns:1fr}}
+.rea-workspace .rea-field>small{display:block;margin-top:4px}

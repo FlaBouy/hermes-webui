@@ -125,6 +125,7 @@ class PreviewService:
 
     def preview(self,request):
         request_identity(request);c=self.config.validate()
+        from api.pa_brief_auto_prepare import attach_auto_prepare_metadata
         from api.pa_brief_current_refresh import lookup_current_refresh
         current=lookup_current_refresh(c,request)
         if current is not None:
@@ -144,12 +145,12 @@ class PreviewService:
                 from api.biggy_gpt_readiness import scope_readiness
                 readiness=scope_readiness(c.profile+':'+current['session_id'],request,state_dir=c.state_root/'biggy-gpt')
                 current['native_readiness']={key:readiness[key] for key in ('clean','reason','request_absent')}
-            return current
+            return attach_auto_prepare_metadata(current,c,self.clock)
         legacy=self._legacy_result(request)
-        if legacy is not None:return legacy
+        if legacy is not None:return attach_auto_prepare_metadata(legacy,c,self.clock)
         # Page entry and recovery do not create even a lock file or directory.
-        if not c.directory.exists():return self.empty(request)
-        return self._enrolled().get_preview(request)
+        if not c.directory.exists():return attach_auto_prepare_metadata(self.empty(request),c,self.clock)
+        return attach_auto_prepare_metadata(self._enrolled().get_preview(request),c,self.clock)
 
     def current_request(self):
         """Read the first existing v2 day request; never collect/register on GET."""
@@ -159,7 +160,14 @@ class PreviewService:
         return self.saved_request()
 
     def saved_request(self):
-        """Read only today's original immutable day binding, never a refresh ID."""
+        """Today's prepared current refresh when committed; else legacy day binding."""
+        from api.pa_brief_current_refresh import current_refresh_request
+        committed=current_refresh_request(self.config,committed_only=True)
+        if committed is not None:return committed
+        from api.pa_brief_auto_prepare import prepared_request_id
+        prepared=prepared_request_id(self.config,self.clock)
+        if prepared is not None:
+            return prepared
         if self.config.routine_id!=COMPLETED_ROUTINE or not self.config.directory.exists():return None
         from .pa_daily_brief import ZONE
         day=self.clock.now().astimezone(ZONE).date().isoformat()
@@ -167,6 +175,10 @@ class PreviewService:
         with store._db(readonly=True) as db:
             row=db.execute('SELECT id FROM requests WHERE day=? ORDER BY rowid LIMIT 1',(day,)).fetchone()
         return request_identity(row[0]) if row else None
+
+    def view_requests(self):
+        """Keep current operational custody separate from latest committed facts."""
+        return self.current_request(), self.saved_request()
 
     def _storage_for_collect(self):
         c=self.config.validate()
@@ -226,13 +238,16 @@ def passive_sources(config, *, captured_mail=None, mail_evidence=None,
     from .pa_source_factory_evidence import source_evidence_adapters
     source_adapters=source_evidence_adapters(config,calendar_context=calendar_context,
                                            owner_feed_evidence=owner_feed_evidence)
+    hal_oura=PassiveAdapter('oura',config.profile,'private-restricted-v1')
     if getattr(config,'routine_id',LEGACY_ROUTINE)==COMPLETED_ROUTINE and owner_feed_evidence is None:
         from .pa_public_source_reads import public_adapters
         from .pa_existing_calendar_read import calendar_adapter
-        source_adapters=tuple(a for a in source_adapters if a.source_id not in {'weather','weather_alerts','calendar','football'})+public_adapters(config.profile)+(calendar_adapter(config),)
-        async def unavailable_spot():
-            return {'state':'unavailable','reason':'true_spot_instrument_unit_original_quote_clock_unqualified'}
-        source_adapters=tuple(a for a in source_adapters if a.source_id!='silver')+(PassiveAdapter('silver',config.profile,'true-spot-unqualified-v2',unavailable_spot),)
+        from .pa_hal_dashboard_brief import hal_owner_feed_adapters
+        hal_silver,hal_oura=hal_owner_feed_adapters(config.profile)
+        source_adapters=tuple(
+            a for a in source_adapters
+            if a.source_id not in {'weather','weather_alerts','calendar','football','silver'}
+        )+public_adapters(config.profile)+(calendar_adapter(config),hal_silver)
     mail=()
     if captured_mail is not None or mail_evidence is not None:
         from .pa_usps_mail_composition import classify_mail_thread,usps_mail_adapter
@@ -250,7 +265,7 @@ def passive_sources(config, *, captured_mail=None, mail_evidence=None,
             from .pa_existing_mail_read import combined_mail_adapter
             mail=(combined_mail_adapter(config,mail_config),)
         else:mail=(automatic_mail_adapter(mail_config),)
-    return (planner,projects,*source_adapters,*mail,PassiveAdapter('oura',config.profile,'private-restricted-v1'))
+    return (planner,projects,*source_adapters,*mail,hal_oura)
 
 
 def collect_current_refresh(config, data, *, session_loader=None, core_voice=None, commit=None, reserve=None):
@@ -301,6 +316,18 @@ def collect_current_refresh(config, data, *, session_loader=None, core_voice=Non
         # Once reserved, a lost or unknown outcome is not permission to invoke
         # native/Core again. GET/final reconstruction is the recovery path.
         reservation=reserve(config,rid,sid,prior_request_id=data['prior_request_id']) if 'prior_request_id' in data else reserve(config,rid,sid)
+        if isinstance(reservation,dict) and 'independent_required' in reservation:
+            pending=reservation['independent_required']
+            if (reservation.get('owned') is not False or reservation.get('intent') is not None
+                    or pending.get('profile')!=config.profile or pending.get('view_kind')!='current_refresh'
+                    or pending.get('request_id')==rid or not isinstance(pending.get('session_id'),str)):
+                raise ValueError('Brief independent refusal unqualified')
+            return {'schema':'pa.brief.preview.v1','profile':config.profile,'routine_id':config.routine_id,
+                    'request_id':rid,'session_id':sid,'view_kind':'current_refresh',
+                    'state':'collection_failed','execution':'not_started','delivery':'not_started',
+                    'snapshot':None,'final_answer':False,'replay_allowed':False,
+                    'pre_admission_refusal':'independent_refresh_required','intent_reserved':False,
+                    'no_effect':True,'attempted_request':dict(data),'independent_requirement':pending}
         if isinstance(reservation,dict) and 'refused' in reservation:
             from api.pa_brief_current_refresh import preadmission_refusal
             return preadmission_refusal(config,rid,sid,reservation['refused']['reason'])
@@ -329,7 +356,7 @@ def collect_current_refresh(config, data, *, session_loader=None, core_voice=Non
         objective=('Collect a current Daily Brief refresh for Chicago local date '+day+'. '
             'Use admitted daily_brief records_read with request_id and refresh_id '+rid+'. '
             'Preserve every section and truthful individual source clocks, gaps and restrictions. '
-            'OURA is restricted; Media is owner-deferred. No messages, scheduling or source writes.')
+            'Oura may include only the admitted HAL cache wellness summary, with unknown metric sample clocks; otherwise keep it restricted. YouTube includes only newest public uploads from current subscriptions through the admitted media contract; missing connection and partial coverage remain explicit. No messages, scheduling or source writes.')
         generation=getattr(session,'_home_generation',0)
         result=core_voice(session,objective,history=getattr(session,'messages',None),
             personality='biggy',system_context='Daily Brief current_refresh '+day+'; original request UUID '+rid,
@@ -380,12 +407,15 @@ def session_csrf_token(handler):
     return (csrf_token_for_session(cookie) or '') if cookie and verify_session(cookie) else ''
 
 
-def view_shell(config,csrf_token='',request=None,saved_request=None):
+def view_shell(config,csrf_token='',request=None,saved_request=None,prepared_request=None):
     request=request_identity(request) if request is not None else str(uuid.uuid4())
     saved=request_identity(saved_request) if saved_request is not None else ''
+    prepared=''
+    if prepared_request is not None:
+        prepared=request_identity(prepared_request)
     return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>Daily Brief preview</title><link rel="stylesheet" href="'+asset_url(STYLE)+'"></head><body>'
-            '<main id="daily-brief-preview" data-request-id="'+request+'" data-saved-request-id="'+saved+'" data-profile="'+html.escape(config.profile,quote=True)+
+            '<main id="daily-brief-preview" data-request-id="'+request+'" data-saved-request-id="'+saved+'" data-prepared-request-id="'+prepared+'" data-profile="'+html.escape(config.profile,quote=True)+
             '" data-routine-id="'+html.escape(config.routine_id,quote=True)+'" data-csrf-token="'+html.escape(csrf_token,quote=True)+'"></main><script src="'+asset_url(SCRIPT)+'" defer></script></body></html>')
 
 
@@ -415,14 +445,24 @@ def handle(handler,parsed,post=False,*,service=None,responder=None,csrf_resolver
                         or not isinstance(result.get('snapshot'),dict)):
                     raise ValueError('current_refresh scope required; no legacy collection started')
             return responder(handler,result,status=202 if result.get('state')=='collection_uncertain' else 200,extra_headers={'Cache-Control':'no-store'})
+        if parsed.path==BASE+'/preview' and query=={'auburn':['1']}:
+            from api.pa_brief_auburn_display import read_auburn_display
+            return responder(handler,read_auburn_display(service.config),extra_headers={'Cache-Control':'no-store'})
+        if parsed.path==BASE+'/preview' and query=={'inbox':['1']}:
+            from api.pa_brief_inbox_display import read_inbox_display
+            return responder(handler,read_inbox_display(service.config),extra_headers={'Cache-Control':'no-store'})
+        if parsed.path==BASE+'/preview' and query=={'owner_captures':['1']}:
+            from api.pa_brief_owner_captures import read_owner_captures
+            return responder(handler,read_owner_captures(service.config),extra_headers={'Cache-Control':'no-store'})
         if parsed.path==BASE+'/view':
             if query:raise ValueError('view query overrides rejected')
-            body=view_shell(service.config,(csrf_resolver or session_csrf_token)(handler),service.current_request(),service.saved_request()).encode()
+            req,saved=service.view_requests()
+            body=view_shell(service.config,(csrf_resolver or session_csrf_token)(handler),req,saved,prepared_request=saved if saved else None).encode()
             handler.send_response(200)
             handler.send_header('Content-Type','text/html; charset=utf-8')
             handler.send_header('Content-Length',str(len(body)))
             handler.send_header('Cache-Control','no-store')
-            handler.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+            handler.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
             handler.end_headers();handler.wfile.write(body);return True
         if set(query)!={'request_id'} or len(query['request_id'])!=1:raise ValueError('exact request query required')
         return responder(handler,service.preview(query['request_id'][0]),extra_headers={'Cache-Control':'no-store'})

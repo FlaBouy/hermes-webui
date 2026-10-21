@@ -11,6 +11,10 @@ contributor guidance; it does not change runtime behavior or CI gates.
 
 ## Biggy / Workspace product lanes
 
+- [`docs/production-checkpoint-20261021.md`](production-checkpoint-20261021.md):
+  installed shared backend, Workspace/Brief repairs, paid-subscription intake,
+  verification limits, retained source snapshots and Security Gate hold.
+
 - [`docs/workspace-ask-biggy-gpt-lane-20261008.md`](workspace-ask-biggy-gpt-lane-20261008.md):
   Workspace Ask Biggy GPT-primary lane, native governed-read plan, resumed-thread
   instruction contract, calendar window, n8n PA Core routing reference, and storm
