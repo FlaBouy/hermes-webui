@@ -1084,6 +1084,10 @@
   }
 
   const FLEET_STATUS_PATH = '/api/biggy/fleet/status';
+  let fleetLastPayload = null;
+  let fleetLastReceipt = null;
+  const fleetCacheKey = "biggy.fleet.rail-metadata.v1";
+  let fleetVisibilityHandlerInstalled = false;
   const PRISM_OFFICE_ORIGIN = 'https://smedley.tail061f03.ts.net:5280';
   const PRISM_OFFICE_PATH = '/office.html';
   const PRISM_DESKTOP_HOSTS = Object.freeze(['machine-td', 'machine-hal', 'machine-prometheus']);
@@ -1242,6 +1246,7 @@
     chief.classList.remove('is-offline', 'is-busy', 'is-error');
     chief.classList.remove('is-online');
     chief.classList.add('biggy-fleet-chief');
+    chief.style.order = '1'; // Stable after machines on first load, recovery and rebuild.
     chief.title = 'Chief connection not recently verified';
     chief.setAttribute('aria-label', chief.title);
     window.biggyApplyChiefConnectionIndicator?.(chief);
@@ -1379,13 +1384,14 @@
         || preview.contentWindow.location.origin !== location.origin
         || preview.contentWindow.location.pathname !== '/api/biggy/pa/daily-brief/view') return;
       preview.contentWindow.__biggyBriefCurrentRefreshScope = current;
-      preview.contentWindow.__biggyPrepareBriefCurrentRefreshScope = async () => {
+      preview.contentWindow.__biggyPrepareBriefCurrentRefreshScope = async ({independentFrom} = {}) => {
         if (!qualified() || (sid && !current())) throw new Error('brief_parent_changed');
-        if (S.session) {
-          if (S.session.profile !== 'biggy' || S.session.read_only || S.session.readonly) throw new Error('brief_parent_unavailable');
+        if (independentFrom && (typeof independentFrom !== 'string' || S.session?.session_id !== independentFrom)) throw new Error('brief_parent_changed');
+        if (S.session && (S.session.profile !== 'biggy' || S.session.read_only || S.session.readonly)) throw new Error('brief_parent_unavailable');
+        if (S.session && !independentFrom) {
           sid = S.session.session_id;
         } else {
-          if ((Array.isArray(S.messages) && S.messages.length) || (Array.isArray(S.toolCalls) && S.toolCalls.length)
+          if ((!independentFrom && ((Array.isArray(S.messages) && S.messages.length) || (Array.isArray(S.toolCalls) && S.toolCalls.length)))
             || typeof newSession !== 'function' || (typeof _newSessionInFlight !== 'undefined' && _newSessionInFlight)) throw new Error('brief_parent_unavailable');
           // Only the explicit Collect now click reaches the canonical New Conversation path.
           // Any owner interaction while it is preparing cancels collection admission.
@@ -2188,12 +2194,12 @@
     return sync;
   }
 
-  function recordRailEvidence(button, available, reason, checkedAt = Date.now()) {
+  function recordRailEvidence(button, available, reason, checkedAt = Date.now(), receipt = null) {
     if (!button) return;
     let previous;
     try { previous = JSON.parse(button.dataset.railEvidence || 'null'); } catch (_) { previous = null; }
     if (previous && Number.isFinite(previous.checkedAt) && checkedAt < previous.checkedAt) return;
-    button.dataset.railEvidence = JSON.stringify({ available: !!available, reason, checkedAt });
+    button.dataset.railEvidence = JSON.stringify({ available: available === null ? null : !!available, reason, checkedAt, ...(receipt || {}) });
   }
 
   function setCockpitAvailability(button, available) {
@@ -3194,13 +3200,15 @@
     });
   }
 
-  function renderFleetStrip(strip, payload) {
+  function renderFleetStrip(strip, payload, receipt = fleetLastReceipt) {
     if (!strip || !payload || !Array.isArray(payload.machines)) return;
     const machines = payload.machines;
     const generated = Number(payload.generated_at) * 1000;
     const previous = Number(strip.dataset.railFleetObservedAt || 0);
     if (!Number.isFinite(generated) || generated <= 0 || generated < previous) return;
     strip.dataset.railFleetObservedAt = String(generated);
+    fleetLastPayload = payload;
+    strip.querySelector('[data-fleet-source-status]')?.remove();
     if (!strip.querySelector('.biggy-fleet-strip-label')) {
       const label = el('span', 'biggy-fleet-strip-label'); label.textContent = 'FLEET'; strip.prepend(label);
     }
@@ -3208,8 +3216,9 @@
       let button = Array.from(strip.querySelectorAll('.biggy-fleet-machine')).find(node => node.dataset.machine === machine.id && !isChiefFleetStaticButton(node));
       const freshButton = !button;
       if (!button) button = el('button', 'biggy-fleet-machine');
+      // cockpit-rail-status alone owns availability color; machine state remains detail.
       button.classList.remove('is-online', 'is-busy', 'is-error', 'is-offline');
-      button.classList.add(`is-${machine.state || 'offline'}`);
+      button.dataset.fleetReportedState = machine.state || 'unknown';
       delete button.dataset.railFleetRequestFailedAt;
       button.type = 'button';
       button.dataset.machine = machine.id;
@@ -3232,7 +3241,7 @@
       const reportedReachable = machine.state === 'online' || machine.state === 'busy';
       // Owner confirmed successful Smedley NAS login October 5. Availability
       // still follows the current reachability report; TLS trust is advisory.
-      recordRailEvidence(button, routeValid && reportedReachable,
+      recordRailEvidence(button, !routeValid ? false : reportedReachable ? true : machine.state === 'error' ? false : null,
         machine.id === 'PLATO' ? (!routeValid ? 'The PLATO NAS launch route is invalid or missing.'
           : !reportedReachable ? `Existing PLATO reachability report: ${machine.detail || machine.state || 'unavailable'}.`
           : 'Current fleet report says PLATO is reachable. Rick confirmed successful TrueNAS login on Smedley October 5. Certificate advisory: the current self-signed certificate covers localhost, not 192.168.0.25; browser trust is not repaired.')
@@ -3242,7 +3251,7 @@
           : machine.kind === 'rdp' ? 'Existing fleet report says the target is reachable and its accepted remote-desktop entry can be opened. Desktop sign-in is separate.'
           : machine.kind === 'hermes' ? 'Existing fleet report says Smedley is reachable and the Smedley GUI launch route is available.'
           : 'Existing fleet report says the NAS is reachable and its login entry is available. Signing in is separate.',
-        Number.isFinite(observed) && observed > 0 ? observed : 0);
+        Number.isFinite(observed) && observed > 0 ? observed : 0, receipt);
       button.title = fleetButtonTitle(machine);
       button.setAttribute('aria-label', button.title);
       button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${machine.label}</span>`;
@@ -3263,14 +3272,30 @@
     if (!strip || !strip.isConnected || document.hidden || strip.__fleetRequestInFlight) return;
     strip.__fleetRequestInFlight = true;
     const controller = new AbortController();
+    const started = performance.now();
     const timeout = window.setTimeout(() => controller.abort(), 8000);
     try {
       const response = await fetch(FLEET_STATUS_PATH, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error(`fleet status ${response.status}`);
       const payload = await response.json();
-      if (strip.isConnected) renderFleetStrip(strip, payload);
+      if (!Array.isArray(payload?.machines) || !Number.isFinite(Number(payload.generated_at)) || Number(payload.generated_at) <= 0) throw new Error('fleet source schema');
+      if (Number(payload.generated_at) * 1000 < Number(strip.dataset.railFleetObservedAt || 0)) return;
+      if (strip.isConnected) {
+        const responseClock = Date.parse(response.headers.get('Date') || '');
+        const sourceAge = responseClock + 1000 - Number(payload.generated_at) * 1000;
+        // Missing/contradictory response clocks cannot establish fresh availability.
+        fleetLastReceipt = { receivedMono: performance.now(), ageAtReceipt: Number.isFinite(sourceAge) && sourceAge >= -1000
+          ? Math.max(0, sourceAge, performance.now() - started) : 45000 };
+        renderFleetStrip(strip, payload, fleetLastReceipt);
+        // Cache only launch/status metadata, never extend its freshness on reload.
+        try { const encoded = JSON.stringify(payload); if (encoded.length <= 16000) sessionStorage.setItem(fleetCacheKey, encoded); } catch (_) {}
+      }
     } catch (_) {
       if (!strip.isConnected) return;
+      let status = strip.querySelector('[data-fleet-source-status]');
+      if (!status) { status = el('span', 'biggy-fleet-strip-label'); status.dataset.fleetSourceStatus = 'true'; strip.appendChild(status); }
+      status.textContent = 'Fleet status unavailable';
+      status.setAttribute('role', 'status');
       strip.querySelectorAll('.biggy-fleet-machine').forEach((button) => {
         if (isChiefFleetStaticButton(button)) return;
         // Request failure is not a fresh machine-down observation. Preserve the
@@ -3305,6 +3330,24 @@
     strip.setAttribute('aria-label', 'Fleet machine status and launch controls');
     strip.setAttribute('data-testid', 'biggy-fleet-strip');
     group.appendChild(strip);
+    // A retained catalog keeps launch controls through reload without claiming current status.
+    if (!fleetLastPayload) {
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(fleetCacheKey) || 'null');
+        const ids = new Set(['SMEDLEY', 'THUNDERDOME', 'HAL9000', 'PROMETHEUS', 'PLATO']);
+        if (cached?.schema === 'biggy.fleet_status.v1' && Number(cached.generated_at) > 0
+            && Array.isArray(cached.machines) && cached.machines.length <= 5
+            && cached.machines.every(machine => ids.has(machine.id))) fleetLastPayload = cached;
+      } catch (_) {}
+    }
+    // Keep source-backed controls through shell rebuilds, retaining their original timestamps.
+    if (fleetLastPayload) renderFleetStrip(strip, fleetLastPayload);
+    ensureChiefFleetControl(strip);
+    if (!fleetLastPayload) { const status = el('span', 'biggy-fleet-strip-label'); status.dataset.fleetSourceStatus = 'true'; status.textContent = 'Loading fleet status…'; status.setAttribute('role', 'status'); strip.appendChild(status); }
+    if (!fleetVisibilityHandlerInstalled) {
+      fleetVisibilityHandlerInstalled = true;
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshFleetStrip(document.getElementById('biggyFleetStrip')).catch(() => {}); });
+    }
     refreshFleetStrip(strip).catch(() => {});
     if (fleetStatusTimer) window.clearInterval(fleetStatusTimer);
     fleetStatusTimer = window.setInterval(() => refreshFleetStrip(strip).catch(() => {}), 15000);

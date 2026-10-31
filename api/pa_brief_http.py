@@ -403,7 +403,7 @@ def session_csrf_token(handler):
     # Existing index-shell session derivation; no new auth material or policy.
     from api.auth import csrf_token_for_session,is_auth_enabled,parse_cookie,verify_session
     if not is_auth_enabled():return ''
-    cookie=parse_cookie(handler) or getattr(handler,'_trusted_auth_session_cookie_value',None)
+    cookie=getattr(handler,'_trusted_auth_session_cookie_value',None) or parse_cookie(handler)
     return (csrf_token_for_session(cookie) or '') if cookie and verify_session(cookie) else ''
 
 

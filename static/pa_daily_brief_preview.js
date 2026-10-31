@@ -703,6 +703,7 @@
     const expected = { profile: root.getAttribute('data-profile'), routine_id: root.getAttribute('data-routine-id') };
     let busy = false, destroyed = false, sequence = 0, unresolved = false;
     let terminalRefreshScope = null, terminalRefreshId=null;
+    let failedStartRecovery = false;
     let collecting = false, preparingScope = false;
     let snapshotPin = null;
     const element = (tag, text) => {
@@ -754,9 +755,11 @@
       const current=currentScope();
       return !!(unresolvedSession && current && current.session_id!==unresolvedSession && (pendingRefreshId || terminalRefreshId));
     };
+    const prepareScope = () => options.prepareCurrentRefreshScope || scope.__biggyPrepareBriefCurrentRefreshScope;
+    const canPrepareFailedStart = () => failedStartRecovery && !!terminalRefreshId && typeof prepareScope() === 'function';
     const controls = () => {
       syncPrimaryLabel();
-      build.disabled = preparingScope || busy || destroyed || (!canCollectIndependent() && (unresolved || collecting || pendingRefreshId!==null || terminalRefreshId!==null));
+      build.disabled = preparingScope || busy || destroyed || (!canCollectIndependent() && !canPrepareFailedStart() && (unresolved || collecting || pendingRefreshId!==null || terminalRefreshId!==null));
       const current=currentScope();
       independent.hidden=!(unresolvedSession && current && current.session_id!==unresolvedSession && (pendingRefreshId || terminalRefreshId));
       independent.disabled=busy || destroyed || independent.hidden;
@@ -818,7 +821,7 @@
         if(data.view_kind!=='current_refresh' || data.state!=='collection_failed' || data.execution!=='not_started'
           || data.snapshot!==null || data.final_answer!==false || data.replay_allowed!==false
           || typeof data.intent_reserved!=='boolean' || typeof data.session_id!=='string' || !data.session_id
-          || !['history_reconciliation_required','scope_unresolved','journal_unavailable','request_already_reserved','independent_refresh_required'].includes(data.pre_admission_refusal)) throw new Error('Invalid pre-admission refusal');
+          || !['history_reconciliation_required','scope_unresolved','journal_unavailable','request_already_reserved','independent_refresh_required','native_entry_failed'].includes(data.pre_admission_refusal)) throw new Error('Invalid pre-admission refusal');
       }
       if(data.terminal_attested===true) {
         const proof=data.terminal_evidence;
@@ -867,6 +870,7 @@
       const notStarted=data.execution==='not_started' && data.pre_admission_refusal!==undefined;
       const confirmedTerminal=(data.terminal_attested===true || notStarted) && data.state==='collection_failed';
       if(!readOnlyProjection) {
+      failedStartRecovery = notStarted && data.pre_admission_refusal==='native_entry_failed' && data.intent_reserved===true;
       if(confirmedTerminal) {terminalRefreshScope=data.session_id;terminalRefreshId=notStarted && data.intent_reserved===false ? previousReceiptId : data.request_id;pendingRefreshId=null;}
       else {terminalRefreshId=null;if(data.view_kind==='current_refresh' && data.state!=='ready') pendingRefreshId=data.request_id;}
       if(data.view_kind==='current_refresh' && data.state==='ready' && pendingRefreshId===data.request_id) pendingRefreshId=null;
@@ -908,7 +912,7 @@
           collection_failed: 'Collection failed. Review is needed; no automatic retry.'
         };
         if(!readOnlyProjection) collecting = !confirmedTerminal && (pendingRefreshId!==null || data.state !== 'not_collected');
-        status.textContent = notStarted ? 'Collection could not start here. Open Brief in a different idle conversation to collect a new snapshot.' : confirmedTerminal ? 'Collection ended before the new Brief was saved. A new collection is available in a different idle conversation.' : messages[data.state]+(unresolvedSession ? ' For an independent collection, open a different idle Biggy conversation and reopen Brief.' : '');
+        status.textContent = notStarted ? data.pre_admission_refusal==='native_entry_failed' ? (data.error_code==='privacy_gate_held' ? 'The previous collection was blocked by Security Gate. Collect now explicitly prepares a fresh idle conversation; nothing is replayed.' : 'Collection could not start'+(/^[a-z0-9_]{1,80}$/.test(data.error_code||'')?' ('+data.error_code+')':'')+'. Collect now explicitly prepares a fresh idle conversation; nothing is replayed.') : 'Collection could not start here. Open Brief in a different idle conversation to collect a new snapshot.' : confirmedTerminal ? 'Collection ended before the new Brief was saved. A new collection is available in a different idle conversation.' : messages[data.state]+(unresolvedSession ? ' For an independent collection, open a different idle Biggy conversation and reopen Brief.' : '');
         if(data.state==='collection_uncertain' && data.native_readiness?.request_absent===true
           && data.native_readiness.reason==='history_reconciliation_required') {
           const current=currentScope();
@@ -1524,7 +1528,7 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
             'Content-Type': 'application/json', 'X-Hermes-CSRF-Token': csrf()
           }, body: JSON.stringify(submitted)
         } : { method: 'GET', credentials: 'include', cache: 'no-store' });
-        if (!response || !response.ok) throw new Error('Preview unavailable');
+        if (!response || !response.ok) {const error=new Error('Preview unavailable');if(Number.isInteger(response?.status))error.httpStatus=response.status;throw error;}
         const data = await response.json();
         const presentation = validate(data,operationId);
         if (destroyed || mine !== sequence || (!savedView && refreshScope && !sameScope(refreshScope))) return false;
@@ -1543,9 +1547,9 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
         paint(data, presentation, savedView || previousView);
         if(previousView) status.textContent='Previous collection: '+(data.state==='collection_uncertain' ? 'still unresolved' : data.state==='ready' ? 'saved result available' : 'collection did not complete')+'. Check collection returns to the active current request.';
         return true;
-      } catch (_) {
+      } catch (error) {
         if (!destroyed && mine === sequence) {
-          status.textContent = unresolved ?
+          status.textContent = Number.isInteger(error?.httpStatus) ? (post?'Collection':'Preview')+' request failed (HTTP '+error.httpStatus+'). Check collection before starting anything else; nothing was resent.' : unresolved ?
             'Collection has not finished. Check collection to see whether the new Brief is ready.' :
             'Preview unavailable. Read saved preview to try recovery.';
           if (!snapshotPin && !retainedFinalPins.has(operationId)) content.replaceChildren(); // Retain the dated facts already shown.
@@ -1558,6 +1562,17 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
     const onBuild = async () => {
       if (destroyed || busy || preparingScope) return false;
       if(canCollectIndependent()) return operation(true,false,true);
+      if(canPrepareFailedStart()) {
+        const priorSession=unresolvedSession, independentFrom=currentScope()?.session_id;
+        preparingScope=true;controls();status.hidden=false;status.textContent='Preparing a fresh Biggy conversation…';
+        try {
+          await prepareScope()({independentFrom});
+          const freshScope=currentScope();
+          if(!freshScope || freshScope.session_id===priorSession)throw new Error('brief_independent_scope_required');
+        } catch (_) {status.textContent='Collection did not start. Keep Biggy idle with an empty composer, then try Collect now. Your saved Brief and previous request are unchanged.';return false;}
+        finally {preparingScope=false;controls();}
+        return operation(true,false,true);
+      }
       if(unresolved || collecting || pendingRefreshId || terminalRefreshId) return false;
       const prepare = options.prepareCurrentRefreshScope || scope.__biggyPrepareBriefCurrentRefreshScope;
       if (!currentScope() && typeof prepare === 'function') {

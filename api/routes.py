@@ -12972,9 +12972,7 @@ def handle_get(handler, parsed) -> bool:
                 from api.auth import csrf_token_for_session, is_auth_enabled, parse_cookie, verify_session
 
                 if is_auth_enabled():
-                    cookie_val = parse_cookie(handler)
-                    if not cookie_val:
-                        cookie_val = getattr(handler, "_trusted_auth_session_cookie_value", None)
+                    cookie_val = getattr(handler, "_trusted_auth_session_cookie_value", None) or parse_cookie(handler)
                     if cookie_val and verify_session(cookie_val):
                         csrf_token = csrf_token_for_session(cookie_val) or ""
             except Exception:

@@ -32,7 +32,7 @@ def owner_context(handler):
     origin=handler.headers.get('Origin','')
     if origin not in {ORIGIN,*LOCAL_ORIGINS} or handler.headers.get_content_type()!='application/json':
         raise PermissionError('Same-origin JSON required')
-    cookie = parse_cookie(handler) or getattr(handler, '_trusted_auth_session_cookie_value', None)
+    cookie = getattr(handler, '_trusted_auth_session_cookie_value', None) or parse_cookie(handler)
     if cookie and verify_session(cookie):
         if not get_session_info(cookie): raise PermissionError('Authenticated session unavailable')
         if not verify_csrf_token(cookie,handler.headers.get('X-Hermes-CSRF-Token','')): raise PermissionError('Invalid CSRF')

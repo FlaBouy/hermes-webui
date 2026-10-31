@@ -18,9 +18,9 @@
     {key:'PLATO',selector:'[data-machine="PLATO"]',scope:'fleet-report',action:'Open NAS login. Browser/NAS access is unverified; listener reachability is not successful login.'}
   ]);
   const RAIL_FRESH_MS=Object.freeze({'health-report':45000,'device-report':10000,'fleet-report':45000});
-  function qualifyRailControl(spec,button,now=Date.now()){
+  function qualifyRailControl(spec,button,now=Date.now(),tick=root.performance?.now?.()??Date.now()){
     const checkedAt=new Date(now).toISOString();
-    const result=(available,reason,observedAt,expiresAt=0)=>({state:available?'available':'unavailable',color:available?'online':'offline',checkedAt:observedAt,expiresAt,label:`${spec.key}: ${available?'available':'unavailable'}. ${reason} Checked: ${observedAt||'not yet observed'}. ${spec.action}`});
+    const result=(available,reason,observedAt,expiresAt=0)=>({state:available===null?'unknown':available?'available':'unavailable',color:available===null?'unknown':available?'online':'offline',checkedAt:observedAt,expiresAt,label:`${spec.key}: ${available===null?'unknown':available?'available':'unavailable'}. ${reason} Checked: ${observedAt||'not yet observed'}. ${spec.action}`});
     if(button.disabled)return result(false,'This control is disabled.',checkedAt);
     if(spec.scope==='local-control'){
       const entry=spec.key==='WORKSPACE'?button.ownerDocument.getElementById('biggyPlannerOpenWorkspace'):null;
@@ -28,9 +28,17 @@
       return result(!!ready,ready?'The existing local action is installed and enabled. This checks the button function, not its downstream service or device.':'The existing local action is not installed or its required entry is unavailable.',checkedAt);
     }
     let report;
-    try{report=JSON.parse(button.dataset.railEvidence||'null');}catch(_){return result(false,'Existing status evidence is malformed.','');}
-    if(!report||typeof report.available!=='boolean'||!Number.isFinite(report.checkedAt)||report.checkedAt<=0||typeof report.reason!=='string'||!report.reason.trim())return result(false,'No usable observation from the existing status source.','');
-    const stamp=new Date(report.checkedAt).toISOString(),age=now-report.checkedAt,limit=RAIL_FRESH_MS[spec.scope];
+    try{report=JSON.parse(button.dataset.railEvidence||'null');}catch(_){return result(spec.scope==='fleet-report'?null:false,'Existing status evidence is malformed.','');}
+    if(!report||(typeof report.available!=='boolean'&&report.available!==null)||!Number.isFinite(report.checkedAt)||report.checkedAt<=0||typeof report.reason!=='string'||!report.reason.trim())return result(spec.scope==='fleet-report'?null:false,'No usable observation from the existing status source.','');
+    const stamp=new Date(report.checkedAt).toISOString(),limit=RAIL_FRESH_MS[spec.scope];
+    // Fleet timestamps belong to the server. Only elapsed receipt time qualifies them.
+    if(spec.scope==='fleet-report'){
+      if(!Number.isFinite(report.receivedMono)||!Number.isFinite(report.ageAtReceipt)||report.ageAtReceipt<0||tick<report.receivedMono)return result(null,'Retained fleet metadata; awaiting a fresh status response.',stamp);
+      const age=report.ageAtReceipt+tick-report.receivedMono;
+      if(age>=limit)return result(null,'Fleet status observation expired; current availability unknown.',stamp);
+      return result(report.available,report.reason,stamp,now+limit-age);
+    }
+    const age=now-report.checkedAt;
     if(age<0)return result(false,'Status observation is dated in the future.',stamp);
     if(age>=limit)return result(false,'The last status observation expired; a fresh successful function check is required.',stamp);
     return result(report.available,report.reason,stamp,report.checkedAt+limit);

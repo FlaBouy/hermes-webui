@@ -23,3 +23,5 @@
  #biggyTopRailGroup>.biggy-cockpit-strip,#biggyTopRailGroup>.biggy-fleet-strip{gap:3px;padding:4px 5px}
  #biggyTopRailGroup .biggy-fleet-machine{height:44px;min-height:44px;padding:5px 6px;font-size:11px}
 }
+
+[data-rail-color="unknown"] .biggy-fleet-state{background:#94a3b8!important;box-shadow:none!important}

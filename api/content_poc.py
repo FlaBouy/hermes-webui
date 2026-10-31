@@ -482,7 +482,7 @@ def view(handler,store):
  token=''
  if is_auth_enabled():
   from api.local_trust import anonymous_local_browser_allowed
-  cookie=parse_cookie(handler) or getattr(handler,'_trusted_auth_session_cookie_value',None)
+  cookie=getattr(handler,'_trusted_auth_session_cookie_value',None) or parse_cookie(handler)
   if cookie and verify_session(cookie):
    token=csrf_token_for_session(cookie) or ''
    if not token:raise Unavailable('Authenticated content token is unavailable')
