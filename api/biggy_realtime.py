@@ -32,6 +32,53 @@ class Refused(Exception):
         self.status = status
 
 
+def verified_argus_map(result):
+    model=result.get('map_view_model') if isinstance(result,dict) else None
+    return (isinstance(model,dict) and model.get('schema') in {'argus.map_view_model.v1','jarvis.map_view_model.v1'}
+        and model.get('emitted_by') in {'A.R.G.U.S. PA Tool','Jarvis II PA Tool'}
+        and model.get('available') is True)
+
+
+
+def result_speaker(result_row=None):
+    if isinstance(result_row, dict) and (result_row.get('voice_personality') == 'argus'
+            or (result_row.get('delivery_state')=='completed' and verified_argus_map(result_row)
+                and result_row.get('tts_voice_profile')=='argus_alistar')):
+        return 'argus'
+    return 'biggy'
+
+
+
+def result_voice_id(result_row=None):
+    if result_speaker(result_row)=='argus':
+        from api.argus_route import argus_voice_id
+        return argus_voice_id()
+    return AUSTIN
+
+
+
+def open_existing_speech_audio(text, result_row=None, *, assert_custody, opener=None, key_reader=None):
+    """Same Austin/Alistar renderer for GUI and admitted device speech; no playback or new turn."""
+    if os.getenv('BIGGY_REALTIME_ENABLED')!='1':raise Refused('Existing Biggy voice is not enabled.',503)
+    if not isinstance(text,str) or not 1<=len(text.strip())<=2500:
+        raise Refused('Invalid Austin speech segment.',400)
+    from api.security_gate.outbound import enrolled
+    if enrolled('biggy'):
+        raise Refused('Unreviewed private text cannot be sent to external speech. System sound is unchanged.',403)
+    assert_custody()
+    voice_id=result_voice_id(result_row)
+    key=(key_reader or _private_key)(os.getenv('BIGGY_AUSTIN_KEY_FILE',''))
+    request=urllib.request.Request('https://api.elevenlabs.io/v1/text-to-speech/'+voice_id+'/stream?output_format=mp3_44100_128',
+        data=json.dumps({'text':text,'model_id':'eleven_turbo_v2_5',
+            'voice_settings':{'stability':.72,'similarity_boost':.82,'style':0,'use_speaker_boost':True,'speed':.90}}).encode(),
+        headers={'Content-Type':'application/json','Accept':'audio/mpeg'})
+    request.add_unredirected_header('xi-api-key',key)
+    assert_custody()
+    try:return (opener or urllib.request.urlopen)(request,timeout=20)
+    except Exception:raise Refused('Austin unavailable. No substitute voice was used.',502) from None
+
+
+
 def context_for(session):
     """Only canonical content enters inference; generated audit text never does."""
     result, budget = [], 24000
@@ -111,6 +158,34 @@ class ConversationOwner:
         self.handoff_origins = {}
         self.result_attempts = set()
         self.physical_intent = None
+        from api.phone_watch_ptt.device_output import DeviceOutput
+        self.device_output = DeviceOutput(clock)
+
+    def claim_device_output(self, identity, remaining, *, blocked, authorize):
+        from api.chief_gui.native_call import voice_admission
+        with self.lock,voice_admission():
+            self.device_output.claim(identity,remaining,blocked=blocked,authorize=authorize)
+            self.lease={'sid':identity[2],'token':secrets.token_urlsafe(32),'turn':identity[6],
+                'transport':'watch_reply','device_identity':identity,'expires':self.device_output.active['expires']}
+
+
+    def check_device_output(self, identity, *, blocked, authorize):
+        with self.lock:
+            if not self.lease or self.lease.get('transport')!='watch_reply' or self.lease.get('device_identity')!=identity:
+                from api.phone_watch_ptt.device_output import OutputRefused
+                raise OutputRefused('device_output_custody_changed')
+            try:return self.device_output.check(identity,blocked=blocked,authorize=authorize)
+            finally:
+                if self.device_output.active:self.lease['expires']=self.device_output.active['expires']
+                else:self.lease=None
+
+
+    def release_device_output(self,target,rid,pid):
+        with self.lock:
+            released=self.device_output.release(target,rid,pid)
+            if released and self.lease and self.lease.get('transport')=='watch_reply':self.lease=None
+            return released
+
 
     def owns(self, sid):
         with self.lock:

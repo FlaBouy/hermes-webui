@@ -1,0 +1,7 @@
+{
+  "at": "2026-11-01T19:30:18.316514+00:00",
+  "compile_exit": 0,
+  "test_exit": 0,
+  "results": "PASS only real player completion reports played\nPASS multiple segments one playback owner\nPASS wrong request never starts\nPASS focus refusal never speaks\nPASS focus loss pauses without automatic resume\nPASS close rejects late prepared callback\nPASS bounded deadline fails and releases\n7 phone-player adapter scenarios passed; simulated Android callbacks, no devices\n",
+  "production_changed": false
+}

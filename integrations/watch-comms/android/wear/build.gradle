@@ -1,0 +1,31 @@
+// Uses existing approved AGP binary. Run only after locked Wearable bundle approval.
+apply plugin: 'com.android.application'
+repositories {
+ maven { url=uri(rootProject.file('/Users/rick/Documents/Codex/2026-10-29/task-3/outputs/android-build-tools/wearable/20.0.1/maven-repository'));metadataSources { mavenPom();artifact();ignoreGradleMetadataRedirection() } }
+ maven { url=uri(rootProject.file('/Users/rick/Documents/Codex/2026-10-29/task-3/outputs/android-build-tools/maven-repository'));metadataSources { mavenPom();artifact();ignoreGradleMetadataRedirection() } }
+}
+def pins = new groovy.json.JsonSlurper().parse(rootProject.file('approved-project-coordinates.json'))
+def existingTools = new groovy.json.JsonSlurper().parse(rootProject.file('approved-existing-build-tools.json'))
+configurations.configureEach {
+ resolutionStrategy.eachDependency { details ->
+  def ga=details.requested.group+':'+details.requested.name
+  if(pins.containsKey(ga)) { details.useVersion(pins[ga]);details.because('Fixed reviewed Wearable/project dependency') }
+  else if(!existingTools.contains(ga+':'+details.requested.version))throw new GradleException('STOP unapproved dependency '+ga+':'+details.requested.version)
+ }
+}
+android {
+ namespace 'local.biggy.companion.wear'
+ compileSdk 36
+ buildToolsVersion '36.0.0'
+ defaultConfig { applicationId 'local.biggy.companion';minSdk 29;targetSdk 36;versionCode 17;versionName '1.0.0-clean-comms' }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17;targetCompatibility JavaVersion.VERSION_17 }
+ sourceSets.main.java.srcDirs=[file('src/main/java'),rootProject.file('shared/src/main/java'),rootProject.file('../core/src')]
+ buildTypes { release { minifyEnabled false;signingConfig=null } }
+}
+kotlin { jvmToolchain(21);compilerOptions { jvmTarget=org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+dependencies {
+ implementation 'com.google.android.gms:play-services-wearable:20.0.1'
+ implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
+}
+
+android.sourceSets.named('main') { kotlin.directories.add(rootProject.file('shared/src/main/java').absolutePath); kotlin.directories.add(rootProject.file('../core/src').absolutePath) }

@@ -12837,6 +12837,9 @@ def _handle_biggy_workspace_embed(handler, parsed, method: str):
 
 def handle_get(handler, parsed) -> bool:
     """Handle all GET routes. Returns True if handled, False for 404."""
+    if parsed.path.startswith('/api/phone-watch/ptt/'):
+        from api.phone_watch_ptt import handle_http as phone_watch_ptt_http
+        return phone_watch_ptt_http(handler, parsed, 'GET')
     if parsed.path.startswith('/api/biggy/armory/'):
         from api.biggy_armory_http import handle as armory_http
         return armory_http(handler,parsed,'GET',None,j)
@@ -15280,6 +15283,9 @@ def _validate_session_toolsets_shape(toolsets):
 
 def handle_post(handler, parsed) -> bool:
     """Handle all POST routes. Returns True if handled, False for 404."""
+    if parsed.path.startswith('/api/phone-watch/ptt/'):
+        from api.phone_watch_ptt import handle_http as phone_watch_ptt_http
+        return phone_watch_ptt_http(handler, parsed, 'POST')
     if parsed.path.startswith('/biggy-music/'):
         from api.biggy_music import handle_http
         return handle_http(handler, parsed, 'POST')

@@ -1,0 +1,51 @@
+// Uses existing approved AGP binary. Run only after locked Wearable bundle approval.
+apply plugin: 'com.android.application'
+repositories {
+ maven { url=uri(rootProject.file('health-samsung-runtime-maven'));metadataSources { mavenPom();artifact();ignoreGradleMetadataRedirection() } }
+ maven { url=uri(rootProject.file('/Users/rick/Documents/Codex/2026-10-29/task-3/outputs/android-build-tools/wearable/20.0.1/maven-repository'));metadataSources { mavenPom();artifact();ignoreGradleMetadataRedirection() } }
+ maven { url=uri(rootProject.file('/Users/rick/Documents/Codex/2026-10-29/task-3/outputs/android-build-tools/maven-repository'));metadataSources { mavenPom();artifact();ignoreGradleMetadataRedirection() } }
+}
+def pins = new groovy.json.JsonSlurper().parse(rootProject.file('approved-project-coordinates.json'))
+pins.putAll(new groovy.json.JsonSlurper().parse(file('samsung-runtime-pins.json')))
+def existingTools = new groovy.json.JsonSlurper().parse(rootProject.file('approved-existing-build-tools.json'))
+configurations.configureEach {
+ resolutionStrategy.eachDependency { details ->
+  def ga=details.requested.group+':'+details.requested.name
+  if(pins.containsKey(ga)) { details.useVersion(pins[ga]);details.because('Fixed reviewed Wearable/project dependency') }
+  else if(!existingTools.contains(ga+':'+details.requested.version))throw new GradleException('STOP unapproved dependency '+ga+':'+details.requested.version)
+ }
+}
+android {
+ namespace 'local.biggy.companion.phone'
+ compileSdk 36
+ buildToolsVersion '36.0.0'
+ defaultConfig { applicationId 'local.biggy.companion';minSdk 29;targetSdk 36;versionCode 19;versionName '1.0.0-clean-comms' }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17;targetCompatibility JavaVersion.VERSION_17 }
+ sourceSets.main.java.srcDirs=[file('src/main/java'),rootProject.file('shared/src/main/java'),rootProject.file('../core/src')]
+ buildTypes { release { minifyEnabled false;signingConfig=null } }
+}
+kotlin { jvmToolchain(21);compilerOptions { jvmTarget=org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+dependencies {
+ implementation 'com.google.android.gms:play-services-wearable:20.0.1'
+ implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
+ implementation files('/Users/rick/Documents/Codex/2026-10-29/task-3/outputs/android-build-tools/samsung-health-data/1.1.0/unpacked/1.1.0/libs/samsung-health-data-api-1.1.0.aar')
+ implementation 'com.google.code.gson:gson:2.11.0'
+ implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0'
+ implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+ implementation 'org.jetbrains.kotlin:kotlin-parcelize-runtime:2.2.10'
+ implementation 'androidx.databinding:databinding-adapters:9.0.1'
+}
+
+// Resolution proof only; this task cannot sign or install an app.
+tasks.register('verifySamsungRuntime') {
+ doLast {
+  def sdk=file('/Users/rick/Documents/Codex/2026-10-29/task-3/outputs/android-build-tools/samsung-health-data/1.1.0/unpacked/1.1.0/libs/samsung-health-data-api-1.1.0.aar')
+  def digest=java.security.MessageDigest.getInstance('SHA-256').digest(sdk.bytes).encodeHex().toString()
+  if(digest!='f5d3d83cf00b97d0bb1b1db4da076e861eb1c3e6e704d89a34e68909d2f38654')throw new GradleException('SDK artifact hash mismatch')
+  def resolved=configurations.releaseRuntimeClasspath.resolve()
+  resolved.each { println 'RUNTIME_ARTIFACT '+it.name }
+  def receipt=file('build/reports/samsung-runtime-artifacts.json');receipt.parentFile.mkdirs();receipt.text=groovy.json.JsonOutput.toJson(resolved.collect { it.absolutePath })
+ }
+}
+
+android.sourceSets.named('main') { kotlin.directories.add(rootProject.file('shared/src/main/java').absolutePath); kotlin.directories.add(rootProject.file('../core/src').absolutePath) }

@@ -1,0 +1,10 @@
+{
+  "phone_version": 19,
+  "watch_version": 17,
+  "signed_apk_sha256": {
+    "phone": "4b49b98ee31e53b4b8aea1a519f6328c9fe8166830f90e1bd8598b04a5afb17a",
+    "watch": "b475f4104df0a5827482e5488e72910b3ed85fbceaf91fb7fd746f4d28ea2078"
+  },
+  "acceptance": "Functional watch PTT, phone Austin speech and visible GUI accepted for now; latency deferred",
+  "build_docs_sha256": "468adde8aba77d7e8cce38cc9795be16bc0c2360c7e451f185a962972e0dd41d"
+}

@@ -61,10 +61,14 @@ def _save(path: Path, value: dict) -> None:
         with path.with_suffix('.lock').open('a+') as journal_lock:
             fcntl.flock(journal_lock, fcntl.LOCK_EX)
             current = json.loads(path.read_text())
-            merged = copy.deepcopy(current)
+            # json.loads owns this fresh tree; no caller can alias it.
+            merged = current
+            next_baseline = dict(value.baseline)
+            changed = False
             for section in ('requests', 'scopes', 'admissions'):
                 before = value.baseline.get(section, {})
                 after = value.get(section, {})
+                baseline_section = None
                 for key in before.keys() | after.keys():
                     if before.get(key) == after.get(key):
                         continue
@@ -72,18 +76,27 @@ def _save(path: Path, value: dict) -> None:
                         raise ValueError('Concurrent journal row changed; reconciliation required')
                     if key not in after:
                         raise ValueError('Journal rows cannot be removed')
+                    changed = True
                     merged.setdefault(section, {})[key] = copy.deepcopy(after[key])
+                    if baseline_section is None:
+                        baseline_section = dict(before)
+                        next_baseline[section] = baseline_section
+                    baseline_section[key] = copy.deepcopy(after[key])
             for key in (value.keys() | value.baseline.keys()) - {'requests', 'scopes', 'admissions'}:
                 if value.get(key) != value.baseline.get(key):
                     raise ValueError('Scoped writer cannot change journal identity')
             _validate_journal_ownership(merged)
+            if not changed:
+                return  # Validated no-op: do not rewrite the entire journal.
             _save(path, merged)
-            value.baseline = copy.deepcopy(dict(value))
+            # Advance only after the atomic durable save succeeded. Unchanged
+            # baseline rows remain private snapshots, never caller-owned values.
+            value.baseline = next_baseline
         return
     tmp = path.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as out:
-        json.dump(value, out, ensure_ascii=False)
+        out.write(json.dumps(value, ensure_ascii=False))
         out.flush()
         os.fsync(out.fileno())
     os.replace(tmp, path)
@@ -148,6 +161,9 @@ def _result(row: dict) -> dict:
             "final_text_ms": row.get("final_text_ms"),
         },
     }
+    if row.get('conversation_direct') is True:
+        out['conversation_direct']=True
+        out['timing']['lane']='gpt_direct_conversation'
     grant = row.get('core_admission')
     if isinstance(grant, dict):
         out['core_admission_receipt'] = copy.deepcopy(grant)
@@ -823,7 +839,7 @@ def _attach_native_thread_for_turn(
 
 
 def _core_admission_before_rpc(store, path, request_id, scope_hash, input_hash, messages,
-                               conversation_scope, core_admission):
+                               conversation_scope, core_admission, *, completed_plan=False):
     """Injected existing-Core boundary only. No transport, replay or dispatcher here."""
     prior = store['admissions'].get(request_id)
     if prior:
@@ -838,7 +854,10 @@ def _core_admission_before_rpc(store, path, request_id, scope_hash, input_hash, 
                 return None, _blocked(request_id, 'core_admission_receipt_invalid')
             return dict(grant), None
         return None, _blocked(request_id, 'core_admission_' + str(prior.get('state') or 'uncertain'))
-    if request_id in store['requests']:
+    existing=store['requests'].get(request_id)
+    if existing is not None and not (completed_plan and existing.get('conversation_first') is True
+            and existing.get('state')=='completed' and isinstance(existing.get('governed_plan'),dict)
+            and existing.get('scope_hash')==scope_hash and existing.get('input_hash')==input_hash):
         return None, _blocked(request_id, 'core_admission_legacy_unverified')
     if core_admission is None:
         return None, _routing_error(request_id, 'core_admission_required', 'Core admission is not available for this request.')
@@ -875,7 +894,8 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
                       on_delta=None, story=False, deadline_seconds=55, conversation_scope="",
                       expect_governed_plan: bool = False,
                       require_native_governed_plan: bool = False,
-                      ack_delivery_lane: str | None = None, original_directory_recovery_claim=None) -> dict | None:
+                      ack_delivery_lane: str | None = None, original_directory_recovery_claim=None,
+                      conversation_first: bool = False) -> dict | None:
     """Return a routing dict, provider_unavailable handoff, or None only when GPT primary is disabled.
 
     Caller passes existing bounded persona/context/history. Scope and request locks own native RPC work; the journal lock covers only
@@ -884,6 +904,15 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
     if not enabled():
         return None
     accepted_at = time.monotonic()
+    setup_stage_started = accepted_at
+    setup_timings_ms: dict[str, float] = {}
+
+    def mark_setup_stage(name: str) -> None:
+        nonlocal setup_stage_started
+        now = time.monotonic()
+        setup_timings_ms[name] = round(max(0.0, now - setup_stage_started) * 1000, 2)
+        setup_stage_started = now
+
     request_id = request_id or str(uuid.uuid4())
     if not isinstance(request_id, str) or len(request_id) > 200:
         return _blocked("invalid", "request_identity_conflict")
@@ -925,6 +954,7 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
         except (OSError, ValueError, KeyError, TypeError):
             return _blocked(request_id, "receipt_unreadable")
         scope_hash = hashlib.sha256(str(conversation_scope).encode()).hexdigest()
+        journal_adoption_needed = "scopes" not in store or "admissions" not in store
         if "scopes" not in store:
             first_scope = hashlib.sha256(str(store.get("scope", conversation_scope)).encode()).hexdigest()
             store["scopes"] = {first_scope: {"receiver": QUALIFIED_RECEIVER, "state": "ready"}}
@@ -938,7 +968,8 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
         except ValueError:
             return _blocked(request_id, "native_scope_ownership_conflict")
         store.setdefault("admissions", {})
-        _save(path, store)  # Persist first-scope adoption before releasing journal ownership.
+        if journal_adoption_needed:
+            _save(path, store)  # Persist migration before releasing journal ownership.
         store = _ScopedJournal(store)
         fcntl.flock(lock, fcntl.LOCK_UN)
         row = store["requests"].get(request_id)
@@ -963,10 +994,15 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
         for pending in unresolved:
             if pending['request_id'] != request_id and store['admissions'].get(pending['request_id'], {}).get('state') != 'accepted':
                 return _blocked(pending['request_id'], 'core_admission_legacy_unverified')
-        grant, admission_error = _core_admission_before_rpc(
-            store, path, request_id, scope_hash, digest, messages, conversation_scope, core_admission)
-        if admission_error:
-            return admission_error
+        if conversation_first and (not callable(core_admission) or original_directory_recovery_claim is not None):
+            return _blocked(request_id,'conversation_first_binding_invalid')
+        grant = None
+        if not conversation_first:
+            grant, admission_error = _core_admission_before_rpc(
+                store, path, request_id, scope_hash, digest, messages, conversation_scope, core_admission)
+            if admission_error:
+                return admission_error
+        mark_setup_stage("journal_validation_and_admission")
         if rpc_factory is None:
             from api.biggy_gpt_rpc import Rpc
             rpc_factory = Rpc
@@ -992,6 +1028,7 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
                 "gpt_rpc_init_failed",
                 "GPT RPC could not start for this turn.",
             )
+        mark_setup_stage("rpc_initialize")
         for pending in unresolved:
             previous = pending.get("native_thread_id", QUALIFIED_RECEIVER)
             restored = rpc.call("thread/resume", {"threadId": previous, "excludeTurns": True}, 15)
@@ -1002,6 +1039,7 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
                 return _blocked(request_id, "history_reconciliation_required")
         if row:
             return _result(row) if row["state"] == "completed" else _blocked(request_id, "delivery_" + row["state"])
+        mark_setup_stage("recover_existing")
         # Supported account readiness read, using the inherited signed-in
         # transport. No owner turn is submitted if readiness is refused.
         try:
@@ -1012,6 +1050,7 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
         except Exception as exc:  # noqa: BLE001 -- readiness refusal is a routing error, not V6 chat
             logger.warning("Biggy GPT readiness refused request_id=%s err=%s", request_id, type(exc).__name__)
             return _routing_error(request_id, "gpt_readiness_refused", "GPT readiness check failed before this turn could be submitted.")
+        mark_setup_stage("account_readiness")
         attached = _attach_native_thread_for_turn(
             rpc,
             store,
@@ -1026,14 +1065,17 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
                 return err
             return err
         receiver, binding = attached
+        mark_setup_stage("thread_attach")
         row = {"request_id": request_id, "input_hash": digest, "state": "submitting", "story": story,
                "model": binding.get("model", "gpt"), "scope_hash": scope_hash, "native_thread_id": receiver,
-               "core_admission": grant,
+               "core_admission": grant, "conversation_first": bool(conversation_first),
                "governed_plan_lane": bool(expect_governed_plan or require_native_governed_plan),
                "native_governed_plan_required": bool(require_native_governed_plan),
                "ack_delivery_lane": str(ack_delivery_lane or "").strip() or None}
         store["requests"][request_id] = row
         _save(path, store)  # Durable reservation BEFORE the only submission.
+        mark_setup_stage("reservation_persist")
+        row["setup_timings_ms"] = dict(setup_timings_ms)
         started = time.monotonic()
         submitted = True  # Even a lost turn/start response is uncertain.
         if require_native_governed_plan or expect_governed_plan:
@@ -1152,7 +1194,22 @@ def request_gpt_reply(messages: list[dict], *, request_id: str | None = None,
                     final_text_ms=round((time.monotonic() - accepted_at) * 1000, 2),
                     dispatch_final_text_ms=round((time.monotonic() - started) * 1000, 2),
                 )
+                # A direct conversation needs one atomic terminal receipt, including
+                # its disposition. Governed plans still persist completion before
+                # any Core admission side effect.
+                direct_completion = conversation_first and not isinstance(row.get('governed_plan'), dict)
+                if direct_completion:
+                    row['conversation_direct'] = True
                 _save(path, store)
+                if conversation_first and not direct_completion:
+                    if isinstance(row.get('governed_plan'),dict):
+                        grant, error = _core_admission_before_rpc(store,path,request_id,scope_hash,digest,
+                            messages,conversation_scope,core_admission,completed_plan=True)
+                        if error:return error
+                        row['core_admission']=grant
+                    else:
+                        row['conversation_direct']=True
+                    _save(path,store)
                 return _result(row)
         if row and row.get("state") == "accepted":
             row["delivery_state"] = "native_completion_timeout"

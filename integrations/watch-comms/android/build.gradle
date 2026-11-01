@@ -1,0 +1,5 @@
+// SOURCE PREP ONLY: no dependency/build execution before bundle approval.
+buildscript {
+ repositories { maven { url=uri(file('/Users/rick/Documents/Codex/2026-10-29/task-3/outputs/android-build-tools/maven-repository')); metadataSources { mavenPom();artifact();ignoreGradleMetadataRedirection() } } }
+ dependencies { classpath 'com.android.tools.build:gradle:9.0.1' }
+}
