@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>VoiceModule on</title>
+<body style="font:16px system-ui;background:#0b0e13;color:#e6e9ee;padding:2em">
+<p id="m">Turning the new voice path ON for this browser…</p>
+<script>
+try { localStorage.setItem('biggy_voicemodule', 'on'); document.getElementById('m').textContent = 'New voice path is ON for this browser. Opening Biggy…'; }
+catch (e) { document.getElementById('m').textContent = 'Could not set the switch: ' + e.message; }
+setTimeout(function () { location.replace('/'); }, 900);
+</script>

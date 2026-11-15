@@ -1,0 +1,154 @@
+"""Same-origin pass-through from the Biggy WebUI to the VoiceModule harness.
+
+DRAFT, NOT INSTALLED. Lives in /Users/rick/Projects/voicemodule/cutover/ until Rick's cutover go.
+
+Why: the harness listens on 127.0.0.1:8820 on Smedley. A GUI page on the tablet cannot reach that address, but it
+can reach the WebUI it was loaded from. This file lets the signed-in page talk to the harness through the WebUI:
+
+    /api/voicemodule/v1/<path>   ->   http://127.0.0.1:8820/v1/<path>
+
+Rules:
+- Only the GUI's own calls are passed (the lists below). The watch/phone form, the model-set control and the test
+  page are NOT reachable this way.
+- Who may call is decided by the WebUI itself: server.py runs check_auth() before handle_get()/handle_post() for
+  every /api/ path, so an unsigned caller never gets here.
+- Nothing from the browser except the body and its Content-Type goes on to the harness: no cookies, no
+  Authorization, no forwarding headers. The harness therefore sees a caller on this machine, which is correct:
+  the WebUI is vouching for its signed-in owner.
+- A pane command on its way to the page gets the page executor's own action name and "detail" added here, using
+  the WebUI's existing api.biggy_gui_control tables, so the page never has to guess them.
+
+Registration (two places in api/routes.py; see cutover/README.md):
+    if parsed.path.startswith("/api/voicemodule/"):
+        from api.voicemodule_proxy import handle as _voicemodule
+        return _voicemodule(handler, parsed, "GET")      # "POST" in handle_post
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import re
+from urllib.parse import parse_qs, urlencode
+
+HARNESS_HOST, HARNESS_PORT = "127.0.0.1", 8820
+PREFIX = "/api/voicemodule"
+MAX_BODY = 25 * 1024 * 1024
+GET_PATHS = re.compile(r"^/v1/(?:health|status|turns|audio/[a-f0-9]{12})$")
+POST_PATHS = re.compile(r"^/v1/(?:turn|stop|wake|forget|workmode|gui/poll|gui/ack|gui/watch)$")
+CLIENT_ID = re.compile(r"^[A-Za-z0-9_.:\-]{1,160}$")      # the page's own id: which screen a turn came from
+GUI_SOURCES = ("typed", "ptt", "biggy_voice")       # the three inputs the GUI provides
+TURN_TIMEOUT_S, OTHER_TIMEOUT_S = 250, 10
+# Harness module name -> the page executor's family name, where they differ.
+MODULE_NAMES = {"planner": "daily_planner", "project_review": "planner_reviews"}
+NO_DETAIL = re.compile(r"^(?:workspace|resources|sentinel|rag|paperclip)_(?:open|close)$")
+
+
+def _send(handler, status, body, mime="application/json"):
+    data = body if isinstance(body, (bytes, bytearray)) else json.dumps(body).encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", mime)
+    handler.send_header("Content-Length", str(len(data)))
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+    handler.wfile.write(data)
+    return True
+
+
+def page_command(command, control=None):
+    """Add what the page's executor needs to one harness pane command. Returns the command with either
+    executor_action (+ detail when that action takes one) or refused (a short reason). Never raises."""
+    out = dict(command)
+    module, action = str(command.get("module") or ""), str(command.get("action") or "")
+    if action in ("route", "document"):   # a map route or a library document: the page glue does these itself
+                                           # with the map module and the document viewer the GUI already has
+        return out
+    if action not in ("open", "close"):
+        out["refused"] = "the page cannot do '%s' from the voice module yet" % action
+        return out
+    name = "%s_%s" % (MODULE_NAMES.get(module, module), action)
+    try:
+        if control is None:
+            from api import biggy_gui_control as control        # the WebUI's own tables
+        # The page executor's full list is ACTIONS + SCREEN_ACTIONS (the WebUI's own tool schema uses that sum).
+        # Checking ACTIONS alone refused the Planner, Daily Brief, Settings and every close (found 2026-11-15).
+        if name not in tuple(control.ACTIONS) + tuple(getattr(control, "SCREEN_ACTIONS", ())):
+            out["refused"] = "%s is not something the GUI can %s by command" % (module.replace("_", " "), action)
+            return out
+        out["executor_action"] = name
+        if not NO_DETAIL.match(name):
+            out["detail"] = control.screen_detail({"action": name, "query": str(command.get("query") or "")})
+    except Exception as error:      # ScreenRefused and anything else: the page is told, nothing is guessed
+        out.pop("executor_action", None)
+        out["refused"] = "the GUI could not work out what to show (%s)" % (str(error) or type(error).__name__)[:120]
+    return out
+
+
+def _forward(method, path, query, body, content_type, connect=http.client.HTTPConnection):
+    """One call to the harness. Returns (status, mime, bytes)."""
+    timeout = TURN_TIMEOUT_S if path == "/v1/turn" else OTHER_TIMEOUT_S
+    connection = connect(HARNESS_HOST, HARNESS_PORT, timeout=timeout)
+    try:
+        headers = {"Content-Type": content_type} if body is not None and content_type else {}
+        connection.request(method, path + ("?" + query if query else ""), body=body, headers=headers)
+        response = connection.getresponse()
+        return response.status, response.getheader("Content-Type") or "application/json", response.read()
+    finally:
+        connection.close()
+
+
+def handle(handler, parsed, method, connect=http.client.HTTPConnection, control=None):
+    """Entry point for routes.py. Always answers the request and returns True."""
+    path = parsed.path[len(PREFIX):] if parsed.path.startswith(PREFIX + "/") else ""
+    allowed = GET_PATHS if method == "GET" else POST_PATHS if method == "POST" else None
+    if not allowed or not allowed.match(path):
+        return _send(handler, 404, {"error": "not found"})
+    body, content_type, query = None, "", ""
+    if method == "GET":
+        if path == "/v1/turns":
+            limit = parse_qs(parsed.query or "").get("limit", ["20"])[0]
+            query = urlencode({"limit": limit if limit.isdigit() else "20"})
+    else:
+        try:
+            length = int(handler.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_BODY:
+            return _send(handler, 413, {"error": "body too large"})
+        body = handler.rfile.read(length) if length else b""
+        content_type = (handler.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if path == "/v1/turn" and content_type.startswith("audio/"):
+            asked = parse_qs(parsed.query or "")
+            source, client = asked.get("source", ["ptt"])[0], asked.get("client", [""])[0]
+            fields = {"source": source if source in ("ptt", "biggy_voice") else "ptt"}
+            if CLIENT_ID.match(client):
+                fields["client"] = client
+            query = urlencode(fields)
+        elif not body and path != "/v1/turn":
+            content_type = ""                       # e.g. Stop: no body at all
+        elif content_type != "application/json":
+            return _send(handler, 415, {"error": "application/json or audio/wav expected"})
+        elif path == "/v1/turn":
+            try:                    # a page can only speak as one of the GUI's own inputs
+                data = json.loads(body.decode("utf-8"))
+                if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+                    raise ValueError
+            except (ValueError, UnicodeDecodeError):
+                return _send(handler, 400, {"error": "text required"})
+            client = data.get("client_id")
+            data = {"source": data.get("source") if data.get("source") in GUI_SOURCES else "typed", "text": data["text"]}
+            if isinstance(client, str) and CLIENT_ID.match(client):
+                data["client_id"] = client
+            body = json.dumps(data).encode("utf-8")
+    try:
+        status, mime, data = _forward(method, path, query, body, content_type, connect)
+    except (OSError, http.client.HTTPException) as error:
+        return _send(handler, 502, {"error": "the voice service is not reachable (%s)" % type(error).__name__})
+    if path == "/v1/gui/poll" and status == 200:
+        try:
+            reply = json.loads(data.decode("utf-8"))
+            if isinstance(reply, dict) and isinstance(reply.get("command"), dict):
+                reply["command"] = page_command(reply["command"], control)
+                data = json.dumps(reply).encode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            pass
+    return _send(handler, status, data, mime)
