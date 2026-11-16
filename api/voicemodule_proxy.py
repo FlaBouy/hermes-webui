@@ -37,6 +37,7 @@ GET_PATHS = re.compile(r"^/v1/(?:health|status|turns|audio/[a-f0-9]{12})$")
 POST_PATHS = re.compile(r"^/v1/(?:turn|stop|wake|forget|workmode|gui/poll|gui/ack|gui/watch)$")
 CLIENT_ID = re.compile(r"^[A-Za-z0-9_.:\-]{1,160}$")      # the page's own id: which screen a turn came from
 GUI_SOURCES = ("typed", "ptt", "biggy_voice")       # the three inputs the GUI provides
+TURN_OPTIONS = ("text_only", "memory_context", "exercise")
 TURN_TIMEOUT_S, OTHER_TIMEOUT_S = 250, 10
 # Harness module name -> the page executor's family name, where they differ.
 MODULE_NAMES = {"planner": "daily_planner", "project_review": "planner_reviews"}
@@ -64,6 +65,14 @@ def page_command(command, control=None):
         return out
     if action not in ("open", "close"):
         out["refused"] = "the page cannot do '%s' from the voice module yet" % action
+        return out
+    # OLYMPUS has its own existing native mount, not a pa_gui_control action.
+    # Translate only these two pane intents into the private page executor.
+    if module == "olympus":
+        if str(command.get("query") or "").strip():
+            out["refused"] = "OLYMPUS open/close does not navigate to a location"
+        else:
+            out["executor_action"] = "olympus_" + action
         return out
     name = "%s_%s" % (MODULE_NAMES.get(module, module), action)
     try:
@@ -105,8 +114,13 @@ def handle(handler, parsed, method, connect=http.client.HTTPConnection, control=
     body, content_type, query = None, "", ""
     if method == "GET":
         if path == "/v1/turns":
-            limit = parse_qs(parsed.query or "").get("limit", ["20"])[0]
-            query = urlencode({"limit": limit if limit.isdigit() else "20"})
+            asked = parse_qs(parsed.query or "")
+            limit = asked.get("limit", ["20"])[0]
+            fields = {"limit": limit if limit.isdigit() else "20"}
+            client = asked.get("client", [""])[0]
+            if CLIENT_ID.match(client):          # a page reading back its OWN exercise turns (harness filters)
+                fields["client"] = client
+            query = urlencode(fields)
     else:
         try:
             length = int(handler.headers.get("Content-Length") or 0)
@@ -135,9 +149,16 @@ def handle(handler, parsed, method, connect=http.client.HTTPConnection, control=
             except (ValueError, UnicodeDecodeError):
                 return _send(handler, 400, {"error": "text required"})
             client = data.get("client_id")
+            asked = data
             data = {"source": data.get("source") if data.get("source") in GUI_SOURCES else "typed", "text": data["text"]}
             if isinstance(client, str) and CLIENT_ID.match(client):
                 data["client_id"] = client
+            # Per-turn options the harness understands, passed only when exactly true (2026-11-16, Cognitive Core
+            # exercises): text_only (nothing synthesized), memory_context (advisory context), exercise (kept out of
+            # the shared conversation and the default turn list).
+            for option in TURN_OPTIONS:
+                if asked.get(option) is True:
+                    data[option] = True
             body = json.dumps(data).encode("utf-8")
     try:
         status, mime, data = _forward(method, path, query, body, content_type, connect)
