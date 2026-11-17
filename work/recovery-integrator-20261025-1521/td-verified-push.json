@@ -1,0 +1,22 @@
+[
+  {
+    "repository": "hermes",
+    "remote": "https://github.com/FlaBouy/hermes-webui-smedley.git",
+    "branch": "recovery/chief-five-workstreams-20261025",
+    "expected_sha": "c9536d04e811ed3e1eb3eea800087d87fda6b2ca",
+    "advertised_sha": "c9536d04e811ed3e1eb3eea800087d87fda6b2ca",
+    "verified": true,
+    "exit_code": 0,
+    "checked_utc": "2026-10-25T15:39:18.846125+00:00"
+  },
+  {
+    "repository": "workspace",
+    "remote": "https://github.com/FlaBouy/biggy-workspace.git",
+    "branch": "recovery/chief-five-workstreams-20261025",
+    "expected_sha": "c97d79d2816fedffb8100d1dd8e268cdbcbea99d",
+    "advertised_sha": "c97d79d2816fedffb8100d1dd8e268cdbcbea99d",
+    "verified": true,
+    "exit_code": 0,
+    "checked_utc": "2026-10-25T15:39:19.571399+00:00"
+  }
+]

@@ -1,0 +1,10 @@
+Restore this backup over the live files. Do not use git 1e5275a0.
+Previous capture constants before this correction: TARGET 640x480, MAX_JPEG_BYTES 180000, relay MAX 640x480 / 180000.
+This backup was taken AFTER the 1920x1080 edit of the python files and BEFORE the static copy.
+Static files in this backup are the previous live overlay/composite/brand (stamp egs-bg-20260921b).
+cp -p backups/egs-camera-resolution-20260921T133119/static/td-camera/viewer-overlay.js static/td-camera/
+cp -p backups/egs-camera-resolution-20260921T133119/static/td-camera/viewer-composite.js static/td-camera/
+cp -p backups/egs-camera-resolution-20260921T133119/static/biggy-brand.js static/
+cp -p backups/egs-camera-resolution-20260921T133119/api/local_obsbot.py api/
+cp -p backups/egs-camera-resolution-20260921T133119/api/td_camera_relay.py api/
+Then kickstart gui launchd ai.biggy.webui so Python reloads. Refresh the Biggy tab.

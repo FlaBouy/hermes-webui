@@ -1,0 +1,67 @@
+ISOLATED_GUI_READY
+[webui] {"ts": "2026-10-27T13:45:36Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions/events", "status": 200, "ms": 16.4}
+[webui] {"ts": "2026-10-27T13:45:36Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/projects", "status": 200, "ms": 1.4}
+[webui] {"ts": "2026-10-27T13:45:36Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions?sidebar_source=webui&exclude_hidden=1", "status": 200, "ms": 38.3}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session/stream?session_id=3c11d206479f&known_count=2", "status": 200, "ms": 2.3}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session/stream?session_id=acd51658335a&known_count=2", "status": 200, "ms": 2.1}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/health?offline_probe=1793108737534", "status": 200, "ms": 3.0}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/health?offline_probe=1793108737544", "status": 200, "ms": 0.3}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session?session_id=3c11d206479f", "status": 200, "ms": 12.1}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session?session_id=acd51658335a", "status": 200, "ms": 15.7}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions/gateway/stream", "status": 200, "ms": 2.6}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions/gateway/stream", "status": 200, "ms": 0.7}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/projects", "status": 200, "ms": 0.6}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/projects", "status": 200, "ms": 0.8}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions?sidebar_source=webui&exclude_hidden=1", "status": 200, "ms": 3.0}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions?sidebar_source=webui&exclude_hidden=1", "status": 200, "ms": 2.6}
+[webui] {"ts": "2026-10-27T13:45:37Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=acd51658335a", "status": 200, "ms": 4.6}
+[webui] {"ts": "2026-10-27T13:45:38Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions/events", "status": 200, "ms": 0.4}
+[webui] {"ts": "2026-10-27T13:45:38Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/projects", "status": 200, "ms": 1.8}[webui] {"ts": "2026-10-27T13:45:38Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions?sidebar_source=webui&exclude_hidden=1", "status": 200, "ms": 2.3}
+
+[webui] {"ts": "2026-10-27T13:45:38Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=3c11d206479f", "status": 200, "ms": 6.0}
+[webui] {"ts": "2026-10-27T13:45:38Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/session/new", "status": 200, "ms": 1.9}
+[webui] {"ts": "2026-10-27T13:45:38Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/session/update", "status": 200, "ms": 5.1}
+[webui] {"ts": "2026-10-27T13:45:41Z", "remote": "127.0.0.1", "method": "GET", "path": "/session/333a09efdb63", "status": 200, "ms": 19.6}
+[webui] {"ts": "2026-10-27T13:45:41Z", "remote": "127.0.0.1", "method": "GET", "path": "/static/messages.js?v=isolated-admission-test-4", "status": 200, "ms": 82.6}
+[webui] {"ts": "2026-10-27T13:45:41Z", "remote": "127.0.0.1", "method": "GET", "path": "/manifest.json", "status": 200, "ms": 1.1}
+[webui] {"ts": "2026-10-27T13:45:41Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/biggy/realtime/status", "status": 200, "ms": 0.2}
+[webui] {"ts": "2026-10-27T13:45:41Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/dashboard/config", "status": 200, "ms": 2.8}
+[webui] {"ts": "2026-10-27T13:45:41Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/dashboard/status", "status": 200, "ms": 9.4}
+[webui] {"ts": "2026-10-27T13:45:41Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/transcribe/capability", "status": 200, "ms": 17.0}
+[webui] {"ts": "2026-10-27T13:45:41Z", "remote": "127.0.0.1", "method": "GET", "path": "/static/favicon.svg", "status": 200, "ms": 5.4}
+[webui] {"ts": "2026-10-27T13:45:41Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=acd51658335a", "status": 200, "ms": 4.0}
+[webui] {"ts": "2026-10-27T13:45:41Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/settings", "status": 200, "ms": 250.8}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/settings", "status": 200, "ms": 221.5}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/profile/active", "status": 200, "ms": 1.0}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/reasoning?model=openai%2Fgpt-5.4-mini", "status": 200, "ms": 1.1}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/workspaces", "status": 200, "ms": 2.9}[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/projects", "status": 200, "ms": 2.3}
+
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/models", "status": 200, "ms": 1.2}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/models?freshness=session_visit", "status": 200, "ms": 1.3}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions?sidebar_source=webui&exclude_hidden=1", "status": 200, "ms": 23.8}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session?session_id=333a09efdb63&messages=0&resolve_model=0", "status": 200, "ms": 2.3}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions/events", "status": 200, "ms": 0.3}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session?session_id=333a09efdb63&messages=1&resolve_model=0&msg_limit=30&expand_renderable=1", "status": 200, "ms": 2.4}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session/stream?session_id=333a09efdb63&known_count=0", "status": 200, "ms": 0.4}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session/compress/status?session_id=333a09efdb63", "status": 200, "ms": 0.4}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/projects", "status": 200, "ms": 0.8}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions?sidebar_source=webui&exclude_hidden=1", "status": 200, "ms": 2.4}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions/gateway/stream", "status": 200, "ms": 0.6}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/projects", "status": 200, "ms": 0.5}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions?sidebar_source=webui&exclude_hidden=1", "status": 200, "ms": 2.3}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/list?session_id=333a09efdb63&path=.", "status": 200, "ms": 2.8}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session?session_id=333a09efdb63&messages=0&resolve_model=1", "status": 200, "ms": 6.0}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/profiles", "status": 200, "ms": 45.0}
+[webui] {"ts": "2026-10-27T13:45:42Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/git-info?session_id=333a09efdb63", "status": 200, "ms": 616.0}
+[webui] {"ts": "2026-10-27T13:45:45Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=333a09efdb63", "status": 200, "ms": 2.5}
+[webui] {"ts": "2026-10-27T13:45:45Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=acd51658335a", "status": 200, "ms": 1.2}
+[webui] {"ts": "2026-10-27T13:45:47Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=333a09efdb63", "status": 200, "ms": 2.3}
+[webui] {"ts": "2026-10-27T13:45:47Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/session/draft", "status": 200, "ms": 6.8}
+[webui] {"ts": "2026-10-27T13:45:47Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/approval/pending?session_id=333a09efdb63", "status": 200, "ms": 0.7}
+[webui] {"ts": "2026-10-27T13:45:47Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/clarify/pending?session_id=333a09efdb63", "status": 200, "ms": 0.5}
+[webui] {"ts": "2026-10-27T13:45:47Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session/yolo?session_id=333a09efdb63", "status": 200, "ms": 0.4}
+[webui] {"ts": "2026-10-27T13:45:47Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/opencode/start-reservation", "status": 200, "ms": 2.5}
+[webui] {"ts": "2026-10-27T13:45:47Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/chat/start", "status": 200, "ms": 249.9}
+[webui] {"ts": "2026-10-27T13:45:48Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/projects", "status": 200, "ms": 1.6}
+[webui] {"ts": "2026-10-27T13:45:48Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/chat/stream?stream_id=e113b96788c34f32babcf2d23355dd13", "status": 200, "ms": 0.3}
+[webui] {"ts": "2026-10-27T13:45:48Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions?sidebar_source=webui&exclude_hidden=1", "status": 200, "ms": 20.4}

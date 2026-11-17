@@ -105,9 +105,16 @@ def embed(texts):
     return out
 
 def chat(messages):
-    res = _req(LMS + "/chat/completions",
-               {"model": CHAT_MODEL, "messages": messages, "temperature": 0.2, "stream": False},
-               timeout=300)
+    # Heavy role from the owner's model-roles map, read per call (no restart needed).
+    try:
+        from rag_config import heavy_role
+        model, reasoning = heavy_role()
+    except Exception:
+        model, reasoning = CHAT_MODEL, None
+    payload = {"model": model, "messages": messages, "temperature": 0.2, "stream": False}
+    if reasoning:
+        payload["reasoning_effort"] = reasoning
+    res = _req(LMS + "/chat/completions", payload, timeout=300)
     return res["choices"][0]["message"]["content"]
 
 # ---------- extraction ----------

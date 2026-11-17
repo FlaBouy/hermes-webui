@@ -1,0 +1,10 @@
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "Local first.", "pid": 85270, "t": 1793122649.285846}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "Local first.", "pid": 85270, "t": 1793122649.300371}
+{"event": "play_start", "head": "RIFF", "size": 2444, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full1-1793122624/test_voicestudio_selection_doe0/tmpdir/biggy-voicestudio-8koqz7pm/tmpfg8cgt30.wav", "pid": 85270, "t": 1793122649.301135}
+{"event": "play_end", "pid": 85270, "t": 1793122649.3012311}
+{"event": "exit", "pid": 85270, "t": 1793122649.301404}
+{"event": "start", "provider_env": "elevenlabs", "voicestudio_voice_env": null, "voice_id_env": null, "text": "Legacy after.", "pid": 85272, "t": 1793122649.3552692}
+{"event": "synth", "provider": "elevenlabs", "url": "https://api.elevenlabs.io/v1/text-to-speech/Bj9UqZbhQsanLzgalpEG", "text": "Legacy after.", "pid": 85272, "t": 1793122649.3577259}
+{"event": "play_start", "head": "ID3-", "size": 18, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full1-1793122624/test_voicestudio_selection_doe0/tmpdir/tmp0o2etj3s.mp3", "pid": 85272, "t": 1793122649.358443}
+{"event": "play_end", "pid": 85272, "t": 1793122649.358508}
+{"event": "exit", "pid": 85272, "t": 1793122649.358596}

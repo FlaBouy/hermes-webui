@@ -8,7 +8,7 @@ import os
 import tempfile
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -20,8 +20,8 @@ ENROLLMENT_NAME = "auto-prepare-enrollment.json"
 STATE_NAME = "auto-prepare-state.json"
 SCHEDULE_NAME = "auto-prepare-schedule.json"
 PREPARE_ROUTINE = "daily-brief-auto-prepare:v1"
-DEFAULT_LEAD_TIME = time(1, 55)
-DEFAULT_READY_BY = time(2, 0)
+DEFAULT_LEAD_TIME = time(2, 30)
+DEFAULT_READY_BY = time(3, 0)
 MAX_RETAINED_DAYS = 14
 CRON_JOB_ID = "daily-brief-auto-prepare"
 
@@ -72,8 +72,10 @@ class PrepareEnrollment:
             or raw.get("timezone") != "America/Chicago"
         ):
             raise ValueError("brief_auto_prepare_enrollment_invalid")
-        lead = _parse_hhmm(raw.get("lead_local_time", "01:55"))
-        ready = _parse_hhmm(raw.get("ready_by_local_time", "02:00"))
+        lead = _parse_hhmm(raw.get("lead_local_time", "02:30"))
+        ready = _parse_hhmm(raw.get("ready_by_local_time", "03:00"))
+        if ready <= lead:
+            raise ValueError("brief_auto_prepare_window_invalid")
         return cls(
             profile="biggy",
             enabled=raw["enabled"],
@@ -200,13 +202,21 @@ def collect_window_open(
     now: datetime,
     *,
     lead_at: time = DEFAULT_LEAD_TIME,
+    ready_at: time = DEFAULT_READY_BY,
     tz: ZoneInfo = ZONE,
 ) -> bool:
     if now.tzinfo is None:
         raise ValueError("timezone-aware timestamp required")
     local = now.astimezone(tz)
-    lead = local.replace(hour=lead_at.hour, minute=lead_at.minute, second=0, microsecond=0)
-    return local >= lead
+    if ready_at <= lead_at:
+        raise ValueError("brief_auto_prepare_window_invalid")
+    # Work backward in elapsed UTC time from the real 03:00 occurrence. The
+    # 02:30 wall clock does not exist on spring-forward day; this opens at
+    # 01:30 CST then, giving the same thirty actual minutes before 03:00 CDT.
+    target = local.replace(hour=ready_at.hour, minute=ready_at.minute,
+                           second=0, microsecond=0).astimezone(timezone.utc)
+    minutes = (ready_at.hour * 60 + ready_at.minute) - (lead_at.hour * 60 + lead_at.minute)
+    return now.astimezone(timezone.utc) >= target - timedelta(minutes=minutes)
 
 
 def today_brief_status(config, clock: Clock = Clock()) -> dict[str, Any]:
@@ -223,6 +233,8 @@ def today_brief_status(config, clock: Clock = Clock()) -> dict[str, Any]:
         "blocked_request_id": None,
         "blocked_reason": None,
         "source_complete": None,
+        "saved_readiness": "missing",
+        "committed_at": None,
     }
     if not store:
         return base
@@ -240,21 +252,19 @@ def today_brief_status(config, clock: Clock = Clock()) -> dict[str, Any]:
             complete = body.get("source_complete")
         except (TypeError, json.JSONDecodeError):
             complete = None
-        readiness = "ready" if complete is not False else "partial"
-        return {
-            **base,
-            "readiness": readiness,
-            "committed_request_id": rid,
-            "source_complete": complete,
-        }
-    for rid, intent in store.get("intents", {}).items():
+        readiness = "ready" if complete is True else "partial"
+        base.update(readiness=readiness, saved_readiness=readiness,
+            committed_request_id=rid, source_complete=complete, committed_at=row.get('committed_at'))
+    for rid, intent in sorted(store.get("intents", {}).items(), key=lambda item:item[1].get("reserved_at", ""), reverse=True):
         if intent.get("local_date") != today:
             continue
         if rid in store.get("revisions", {}):
             continue
+        if committed and intent.get("reserved_at", "") <= max(committed, key=lambda item:item[0])[0]:
+            continue  # Earlier unresolved work remains retained; a newer explicit success owns current status.
         if rid in store.get("interpretation_outcomes", {}) or rid in store.get(
             "preadmission_outcomes", {}
-        ):
+        ) or rid in store.get("start_failures", {}):
             return {
                 **base,
                 "readiness": "failed",
@@ -273,7 +283,7 @@ def today_brief_status(config, clock: Clock = Clock()) -> dict[str, Any]:
 def prepared_request_id(config, clock: Clock = Clock()) -> str | None:
     status = today_brief_status(config, clock)
     rid = status.get("committed_request_id")
-    if status["readiness"] in {"ready", "partial"} and isinstance(rid, str) and rid:
+    if status.get("saved_readiness", status["readiness"]) in {"ready", "partial"} and isinstance(rid, str) and rid:
         return rid
     return None
 
@@ -288,7 +298,8 @@ def auto_prepare_public_view(
     due = False
     if enrollment and enrollment.enabled:
         due = (
-            collect_window_open(clock.now(), lead_at=enrollment.lead_local_time)
+            collect_window_open(clock.now(), lead_at=enrollment.lead_local_time,
+                                ready_at=enrollment.ready_by_local_time)
             and status["readiness"] == "missing"
             and day_state.get("blocked") is not True
         )
@@ -311,6 +322,7 @@ def auto_prepare_public_view(
         "prepared_request_id": prepared_request_id(config, clock),
         "last_tick_at": day_state.get("last_tick_at"),
         "last_outcome": day_state.get("last_outcome"),
+        "blocked_reason": day_state.get("blocked_reason") if day_state.get("blocked") is True else None,
     }
 
 
@@ -342,6 +354,22 @@ def _day_record(state: dict, today: str) -> dict:
     return rec
 
 
+def _new_daily_routine_session():
+    """Create a private saved session for one day's unattended native/Core read.
+
+    No browser or window API is involved. The existing enrolled session remains
+    untouched, including any unresolved native receipt bound to its scope.
+    """
+    from api.models import new_session
+
+    session = new_session(profile="biggy")
+    session.title = "Daily Brief automatic routine"
+    session.source_tag = "daily_brief_auto_prepare"
+    session.session_source = "daily_brief_auto_prepare"
+    session.save()
+    return session
+
+
 def run_auto_prepare_tick(
     config,
     *,
@@ -349,6 +377,7 @@ def run_auto_prepare_tick(
     session_loader: Callable[[str], Any] | None = None,
     collect_fn: Callable[..., dict] | None = None,
     enrollment: PrepareEnrollment | None = None,
+    session_factory: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
     from api.pa_brief_http import collect_current_refresh
 
@@ -369,7 +398,11 @@ def run_auto_prepare_tick(
         raise ValueError("brief_auto_prepare_lock_symlink")
     fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            outcome["reason"] = "in_flight"
+            return outcome
         enrollment = enrollment if enrollment is not None else load_enrollment(config)
         state = _read_state(state_path_file)
         state["days"] = _trim_days(state["days"], today)
@@ -386,6 +419,7 @@ def run_auto_prepare_tick(
             outcome["reason"] = "already_ready"
             return outcome
         if status["readiness"] in {"uncertain", "failed"}:
+            outcome["action"] = "error"
             day["blocked"] = True
             day["blocked_reason"] = status.get("blocked_reason") or status["readiness"]
             day["blocked_request_id"] = status.get("blocked_request_id")
@@ -396,14 +430,26 @@ def run_auto_prepare_tick(
             outcome["request_id"] = status.get("blocked_request_id")
             return outcome
         if day.get("blocked"):
+            outcome["action"] = "error"
             outcome["reason"] = day.get("blocked_reason") or "blocked_no_replay"
             outcome["request_id"] = day.get("blocked_request_id")
             return outcome
         if day.get("in_flight_request_id"):
-            outcome["reason"] = "in_flight"
+            # The nonblocking file lock is ours now. An in-flight marker from
+            # a prior process is therefore an uncertain abandoned attempt.
+            # Preserve its exact UUID and never manufacture a retry.
+            day["blocked"] = True
+            day["blocked_reason"] = "in_flight_uncertain_no_auto_replay"
+            day["blocked_request_id"] = day["in_flight_request_id"]
+            day["last_outcome"] = day["blocked_reason"]
+            day["last_tick_at"] = now.astimezone(timezone.utc).isoformat()
+            _save_state(state_path_file, state)
+            outcome["action"] = "error"
+            outcome["reason"] = day["blocked_reason"]
             outcome["request_id"] = day.get("in_flight_request_id")
             return outcome
-        if not collect_window_open(now, lead_at=enrollment.lead_local_time):
+        if not collect_window_open(now, lead_at=enrollment.lead_local_time,
+                                   ready_at=enrollment.ready_by_local_time):
             outcome["reason"] = "before_lead_window"
             return outcome
 
@@ -411,8 +457,22 @@ def run_auto_prepare_tick(
             from api.models import get_session
 
             session_loader = get_session
-        session = session_loader(enrollment.routine_session_id)
-        if not _qualified_session(session, enrollment.routine_session_id):
+        sid = day.get("routine_session_id")
+        if sid is None:
+            create = session_factory or _new_daily_routine_session
+            session = create()
+            sid = getattr(session, "session_id", None)
+            if not isinstance(sid, str) or not sid or not _qualified_session(session, sid):
+                outcome["action"] = "error"
+                outcome["reason"] = "daily_routine_session_unqualified"
+                return outcome
+            # Durably bind this date before any collection can be admitted.
+            day["routine_session_id"] = sid
+            _save_state(state_path_file, state)
+        else:
+            session = session_loader(sid)
+        if not _qualified_session(session, sid):
+            outcome["action"] = "error"
             outcome["reason"] = "routine_session_not_qualified"
             day["last_outcome"] = outcome["reason"]
             day["last_tick_at"] = now.astimezone(timezone.utc).isoformat()
@@ -443,7 +503,7 @@ def run_auto_prepare_tick(
         collect = collect_fn or collect_current_refresh
         payload = {
             "mode": "current_refresh",
-            "session_id": enrollment.routine_session_id,
+            "session_id": sid,
             "request_id": rid,
         }
         outcome["action"] = "collect"
@@ -474,6 +534,14 @@ def run_auto_prepare_tick(
             day["blocked"] = True
             day["blocked_reason"] = "collection_uncertain_no_auto_replay"
             day["blocked_request_id"] = rid
+            outcome["action"] = "error"
+            outcome["reason"] = day["blocked_reason"]
+        elif outcome["collect_state"] not in {"ready", "partial"} or status["readiness"] not in {"ready", "partial"}:
+            day["blocked"] = True
+            day["blocked_reason"] = "collection_failed_no_auto_replay"
+            day["blocked_request_id"] = rid
+            outcome["action"] = "error"
+            outcome["reason"] = day["blocked_reason"]
         elif status["readiness"] in {"uncertain", "failed"}:
             day["blocked"] = True
             day["blocked_reason"] = status.get("blocked_reason")
@@ -499,7 +567,7 @@ def default_cron_job_spec(webui_root: Path, profile_home: Path) -> dict:
             "kind": "cron",
             "expr": "* * * * *",
             "tz": "America/Chicago",
-            "display": "every minute America/Chicago (collect gate opens 01:55; ready by 02:00)",
+            "display": "every minute America/Chicago (collect gate opens 30 elapsed minutes before 03:00; ready by 03:00)",
         },
         "notes": {
             "hermes_home": str(profile_home.resolve()),

@@ -40,10 +40,18 @@ SOURCE_SECTIONS = {
     "media": "owner_feeds",
 }
 SOURCE_NAMES = sorted(SOURCE_SECTIONS)
-SOURCE_CONTRACTS = [
-    {"source_id": name, "contract_revision": "brief-current-v1"}
+from .pa_oura_summary_contract import CONTRACT as OURA_SUMMARY_CONTRACT, valid_summary
+
+LEGACY_SOURCE_CONTRACTS = [
+    {"source_id": name, "contract_revision": "brief-current-v1"} for name in SOURCE_NAMES
+]
+PRE_YOUTUBE_SOURCE_CONTRACTS = [
+    {"source_id": name, "contract_revision": OURA_SUMMARY_CONTRACT if name == "oura" else "brief-current-v1"}
     for name in SOURCE_NAMES
 ]
+SOURCE_CONTRACTS = [dict(item, contract_revision='brief-youtube-subscriptions-v1') if item['source_id'] == 'media' else dict(item) for item in PRE_YOUTUBE_SOURCE_CONTRACTS]
+ACCEPTED_SOURCE_CONTRACTS = (SOURCE_CONTRACTS, PRE_YOUTUBE_SOURCE_CONTRACTS, LEGACY_SOURCE_CONTRACTS)
+
 ROW_KEYS = {
     "name",
     "section",
@@ -153,9 +161,10 @@ def validate_brief_capability(cap):
         "capability_description",
     )
     require(
-        all(cap[k] == v for k, v in expected.items() if k != "description"),
+        all(cap[k] == v for k, v in expected.items() if k not in {"description", "source_contracts"}),
         "capability_binding",
     )
+    require(cap["source_contracts"] in ACCEPTED_SOURCE_CONTRACTS, "capability_contracts")
     return copy.deepcopy(cap)
 
 
@@ -295,13 +304,22 @@ def validate_brief_packet(packet, request):
             and canonical(rows) == row["rows_json"],
             "row_canonical",
         )
-        exempt = row["name"] in {"oura", "media"}
-        if exempt:
-            require(
-                row["state"]
-                == ("restricted" if row["name"] == "oura" else "policy_deferred"),
-                "policy_state",
-            )
+        if row["name"] == "oura":
+            summary_admitted = request.get("source_contracts") in (SOURCE_CONTRACTS, PRE_YOUTUBE_SOURCE_CONTRACTS)
+            if row["state"] in {"verified", "stale"}:
+                require(summary_admitted and valid_summary(coverage, rows), "oura_summary_contract")
+                require(coverage["cache_observed_at"] == row["observed_at"], "oura_cache_clock")
+            else:
+                require(row["state"] == "restricted", "oura_policy_state")
+        elif row["name"] == "media":
+            if request.get("source_contracts") != SOURCE_CONTRACTS:
+                require(row["state"] == "policy_deferred", "policy_state")
+            else:
+                require(row["state"] in {"verified", "stale", "unavailable"}, "media_state")
+                if row["state"] in {"verified", "stale"}:
+                    from .pa_brief_youtube import valid_media
+                    require(valid_media(coverage, rows), "media_contract")
+                    require(coverage["observed_at"] == row["observed_at"], "media_clock")
         else:
             require(
                 row["state"] not in {"restricted", "policy_deferred"},
@@ -352,7 +370,7 @@ def validate_brief_packet(packet, request):
                 "coverage_gap",
             )
         require(row["evidence_hash"] == _row_hash(row, coverage, rows), "row_hash")
-        if not exempt and (
+        if (row["name"] != "media" or request.get("source_contracts") == SOURCE_CONTRACTS) and not (row["name"] == "oura" and row["state"] == "restricted") and (
             row["state"] != "verified" or coverage["complete"] is not True
         ):
             gaps.append(row["name"] + ":" + (row["gap"] or row["state"]))
@@ -405,7 +423,7 @@ async def read_current_brief(
         and request.get("profile") == profile == "biggy"
         and request.get("session_id") == session_id
         and request.get("operation") == "current_refresh"
-        and request.get("source_contracts") == SOURCE_CONTRACTS
+        and request.get("source_contracts") in ACCEPTED_SOURCE_CONTRACTS
         and request.get("timezone") == "America/Chicago"
         and valid_uuid(request.get("request_id"))
         and request.get("refresh_id") == request["request_id"],
@@ -434,8 +452,8 @@ async def read_current_brief(
         )
         require(name in SOURCE_NAMES and name not in seen_adapters, "adapter_identity")
         seen_adapters.add(name)
-        if name in {"oura", "media"}:
-            continue  # No policy reader is invoked, even if a client supplies one.
+        if name == "media" and request.get("source_contracts") != SOURCE_CONTRACTS:
+            continue  # Preserve old receipts and their original deferred policy.
         if isinstance(adapter, SourceSpec):
             require(
                 adapter.section == SOURCE_SECTIONS[name] and adapter.name == name,
@@ -448,16 +466,14 @@ async def read_current_brief(
         specs[name] = spec
     for name in SOURCE_NAMES:
         if name not in specs:
-            specs[name] = SourceSpec(
-                name, SOURCE_SECTIONS[name], None, restricted=name == "oura"
-            )
+            specs[name] = SourceSpec(name, SOURCE_SECTIONS[name], None, restricted=False)
     snapshot, _ = await BriefBuilder(clock).build(
         request["refresh_id"], tuple(specs[n] for n in SOURCE_NAMES)
     )
     require(snapshot.local_date == request["local_date"], "refresh_day_changed")
     rows = [asdict(source) for source in snapshot.sources]
     for index, row in enumerate(rows):
-        if row["name"] == "media":
+        if row["name"] == "media" and request.get("source_contracts") != SOURCE_CONTRACTS:
             item = asdict(
                 gap_source(
                     SourceSpec("media", SOURCE_SECTIONS["media"]), "policy_deferred"
@@ -471,7 +487,8 @@ async def read_current_brief(
     gaps = sorted(
         row["name"] + ":" + (row["gap"] or row["state"])
         for row in rows
-        if row["name"] not in {"oura", "media"}
+        if (row["name"] != "media" or request.get("source_contracts") == SOURCE_CONTRACTS)
+        and not (row["name"] == "oura" and row["state"] == "restricted")
         and (
             row["state"] != "verified"
             or json.loads(row["coverage_json"])["complete"] is not True

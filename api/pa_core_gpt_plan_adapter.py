@@ -17,6 +17,7 @@ NATIVE_TO_N8N_TOOL: dict[str, str] = {
     "weather_read": "weather",
     "rag_read": "rag_core",
     "web_research_read": "research",
+    "maps_read": "maps",
 }
 
 
@@ -77,6 +78,7 @@ def enrich_webhook_body_with_native_plan(body: dict[str, Any]) -> dict[str, Any]
         "weather_operation": planning.get("weather_operation"),
         "weather_parameters": planning.get("weather_parameters"),
         "calendar_window": planning.get("calendar_window"),
+        "route_parameters": planning.get("route_parameters"),
         "record_read": planning.get("record_read"),
         "document_read": planning.get("document_read"),
     }

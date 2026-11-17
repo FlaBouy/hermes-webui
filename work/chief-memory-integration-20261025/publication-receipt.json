@@ -1,0 +1,16 @@
+{
+  "release": "chief-memory-20261025.2",
+  "published": true,
+  "restarted": false,
+  "hashes": {
+    "api/chief_memory_inspector.py": "1060f2bb16b360dfb7b485a6a350b9250ff9e2e8166b3f1d4a6e93a513da6ad1",
+    "api/chief_memory_broker.py": "87a2f6ad3d3db839abcccabed3564babdfaf206d5d3e110ec0d9a969d3fe3fac",
+    "static/chief-memory.html": "84c509550e962e185265cb1c867434d26e2084155ec460f88e218d5bd5f87d48",
+    "static/chief-memory.js": "e15c7f821ab7aa40e5ff6df2686cd5565202c9b131418d610ec94f2136ad749b",
+    "static/chief-memory.css": "fef2af71e8394b7b836ccaf5884c75e4d8f1d8ffe1032d9de66bd473f6eeec60"
+  },
+  "backups": "/Users/rick/hermes-webui/work/chief-memory-integration-20261025/before",
+  "preserved_routes": true,
+  "canonical_memory_written": false,
+  "new_database": false
+}

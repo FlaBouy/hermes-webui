@@ -336,15 +336,12 @@
   }
 
   function parseGlassForecastLine(text) {
-    const m = /^Glass daily forecast ([^:]+): hi ([-\d.]+) F, lo ([-\d.]+) F, ([\d.]+)% precip, ([^;]+);/.exec(String(text));
-    if (!m || ![m[2],m[3],m[4]].every(v=>Number.isFinite(Number(v))) || Number(m[4])>100 || Number(m[4])<0 || [m[2],m[3]].some(v=>Number(v)<-100 || Number(v)>150)) return null;
-    const extended = /; detail (\{.*\}); HAL/.exec(String(text));
-    let extra={};try { extra=extended ? JSON.parse(extended[1]) : {}; } catch(_) {}
-    return {label:m[1].trim(),hi:m[2],lo:m[3],pop:m[4],short:m[5].trim(),
-      narrative:typeof extra.narrative==='string'?extra.narrative.slice(0,1500):null,
-      date:typeof extra.date==='string'?extra.date:null,
-      wind:typeof extra.wind==='string'?extra.wind.slice(0,120):null,
-      buildClock:(/HAL glass_weather_v1 cache build ([^; ]+)\./.exec(String(text))||[])[1]||null};
+    const m=/^Glass daily forecast ([^:]+): hi (unknown|[-\d.]+) F, lo (unknown|[-\d.]+) F, (unknown|[\d.]+)% precip, ([^;]+);/.exec(String(text));
+    if(!m)return null;
+    const value=(v,lo,hi)=>v==='unknown'?null:Number.isFinite(Number(v))&&Number(v)>=lo&&Number(v)<=hi?v:undefined;
+    const hi=value(m[2],-100,150),lo=value(m[3],-100,150),pop=value(m[4],0,100);if([hi,lo,pop].some(v=>v===undefined))return null;
+    const extended=/; detail (\{.*\}); HAL/.exec(String(text));let extra={};try{extra=extended?JSON.parse(extended[1]):{};}catch(_){}
+    return {label:m[1].trim(),hi,lo,pop,short:m[5].trim(),narrative:typeof extra.narrative==='string'?extra.narrative.slice(0,1500):null,date:typeof extra.date==='string'?extra.date:null,wind:typeof extra.wind==='string'?extra.wind.slice(0,120):null,provider:extra.provider==='NWS'?'NWS':null,buildClock:(/HAL glass_weather_v1 cache build ([^; ]+)\./.exec(String(text))||[])[1]||null};
   }
 
   function fullConditionLabel(value) {
@@ -414,7 +411,7 @@
     }
     const outlook = fields.outlook_days;
     return {
-      status: fields.status || 'unknown',
+      status: fields.status || 'unknown',scope:fields.scope||null,count:Number.isFinite(Number(fields.count))?Number(fields.count):null,
       notExpected: fields.not_expected === 'True' || fields.not_expected === 'true'
         ? true : fields.not_expected === 'False' || fields.not_expected === 'false' ? false : null,
       outlookDays: outlook && outlook !== 'None' && outlook !== 'null' ? Number(outlook) : null,
@@ -424,9 +421,10 @@
   }
 
   function parseGlassTropicalActive(text) {
-    const m = /^Glass tropical active: (.+); (.+); (.+); moving (.+); (.+); basin (.+);/.exec(String(text));
+    const m = /^Glass tropical active: ([^;]+); ([^;]+); ([^;]+); moving ([^;]+); ([^;]+); basin ([^;]+);/.exec(String(text));
+    const advisory=/; advisory ([^;]+); advisory_state=(current|stale);/.exec(String(text));
     return m ? { name: m[1].trim(), category: m[2].trim(), intensity: m[3].trim(),
-      movement: m[4].trim(), position: m[5].trim(), basin: m[6].trim() } : null;
+      movement: m[4].trim(), position: m[5].trim(), basin: m[6].trim(),advisory:advisory?.[1]||null,advisoryStale:!advisory||advisory[2]!=='current'||!Number.isFinite(Date.parse(advisory[1])) } : null;
   }
 
   function parseGlassTropicalFormation(text) {
@@ -449,11 +447,14 @@
     return false;
   }
 
-  function assembleWeatherOwnerView(factTexts, alertTexts) {
+  function assembleWeatherOwnerView(factTexts, alertTexts, localDate=null) {
     const texts = Array.isArray(factTexts) ? factTexts : [];
     const current = texts.map(parseGlassCurrentLine).find(Boolean);
     const location = texts.map(parseGlassLocationLine).find(Boolean);
-    const forecast = texts.map(parseGlassForecastLine).filter(Boolean).slice(0, 5);
+    const glassForecast=texts.map(parseGlassForecastLine).filter(Boolean).slice(0,5);
+    const periods=texts.map(parseForecastRow).filter(Boolean);
+    const sourceDate=localDate||periods.map(p=>chicagoDateOf(p.start)).filter(Boolean).sort()[0];
+    const forecast=glassForecast.length?glassForecast:selectDailyForecastCards(periods,sourceDate);
     const tropicalSummary = texts.map(parseGlassTropicalSummary).find(Boolean);
     const tropicalActive = texts.map(parseGlassTropicalActive).filter(Boolean);
     const tropicalFormation = texts.map(parseGlassTropicalFormation).filter(Boolean);
@@ -463,18 +464,33 @@
     return { current, location, forecast, tropicalSummary, tropicalActive, tropicalFormation, links, nwsAlerts, noNws };
   }
 
+  function mergeWeatherDisplay(saved,live,tropical=null) {
+    let result=Array.isArray(saved)?saved.slice():[];
+    if(live?.source==='weather'&&live.coverage?.scope==='hal_gui_weather_display_only'&&Array.isArray(live.rows)){
+      const prior=result.filter(s=>s?.source==='weather').flatMap(s=>s.rows||[]);
+      const summary=live.rows.map(r=>parseGlassTropicalSummary(r.text)).find(Boolean);
+      const fallback=!summary||!summary.qualified||summary.error;
+      const ids=new Set(live.rows.map(r=>r.source_id));
+      const extra=fallback?prior.filter(r=>/^glass:tropical:/.test(r.source_id||'')&&!ids.has(r.source_id)):[];
+      result=result.filter(s=>s?.source!=='weather').concat({...live,rows:live.rows.concat(extra)});
+    }
+    if(tropical?.schema==='pa.brief.nhc-display.v1'&&tropical.authority==='existing-public-nhc-display-only-not-Core-receipt'&&STATES.has(tropical.state)&&Array.isArray(tropical.rows)&&tropical.rows.length<=50){
+      result=result.map(s=>s?.source==='weather'?{...s,rows:(s.rows||[]).filter(r=>!/^glass:tropical:/.test(r.source_id||''))}:s);
+      result.push({source:'weather',state:tropical.state,coverage:tropical.coverage,observed_at:tropical.coverage?.nhc_fetched_at,rows:tropical.rows.filter(r=>r?.kind==='fact'&&/^glass:tropical:/.test(r.source_id||'')&&typeof r.text==='string')});
+    }
+    return result;
+  }
+
   function tropicalOwnerHeadline(view, sourceStates, now=Date.now()) {
     const summary=view.tropicalSummary;
-    if(!summary) return 'Tropical outlook not included in this snapshot.';
-    const clock=Date.parse(summary.clock);
-    if(!Number.isFinite(clock) || clock>now || (!Number.isFinite(summary.ttl) || summary.ttl<=0 || now-clock>Math.min(summary.ttl,900)*1000) ||
-      !(Array.isArray(sourceStates) && sourceStates.some(s=>s?.source==='weather' && s.state==='verified')))
-      return 'Tropical outlook is out of date or unavailable. Current storm status is unconfirmed.';
-    if(summary.error || !summary.qualified) return 'Tropical data incomplete. Current storm status is unconfirmed.';
-    if(view.tropicalActive.length) return null;
-    if(summary.status==='quiet' && summary.notExpected===true && Number.isInteger(summary.outlookDays) && summary.outlookDays>0)
-      return `At the recorded NHC check, no active named storms were reported; no Atlantic tropical development was expected during the ${summary.outlookDays}-day outlook.`;
-    if(summary.status==='watching') return 'NHC is monitoring tropical development in the Atlantic.';
+    if(!summary)return 'Storm information not included in this snapshot. Current status is unconfirmed.';
+    const clock=Date.parse(summary.clock),owner=sourceStates.find(s=>Array.isArray(s?.rows)&&s.rows.some(r=>/^Glass tropical summary:/.test(r.text||'')));
+    if(!Number.isFinite(clock)||clock>now||!Number.isFinite(summary.ttl)||summary.ttl<=0||now-clock>Math.min(summary.ttl,900)*1000||owner&&owner.state!=='verified'||view.tropicalActive.some(s=>s.advisoryStale||!Number.isFinite(Date.parse(s.advisory))||Date.parse(s.advisory)>now||now-Date.parse(s.advisory)>7*3600000))return 'Storm information is out of date or unavailable. Current status is unconfirmed.';
+    if(summary.error||!summary.qualified)return 'Storm information is incomplete. Current status is unconfirmed.';
+    if(view.tropicalActive.length)return null;
+    if(summary.status==='quiet'&&summary.notExpected===true&&Number.isInteger(summary.outlookDays)&&summary.outlookDays>0)return `At the recorded NHC check, no active named storms were reported; no Atlantic tropical development was expected during the ${summary.outlookDays}-day outlook.`;
+    if(summary.status==='quiet'&&summary.scope==='active_cyclones_only')return 'No active cyclones returned at the recorded NHC check. Formation outlook was not checked.';
+    if(summary.status==='watching')return 'NHC is monitoring tropical development in the Atlantic.';
     return 'Current storm status is unconfirmed.';
   }
 
@@ -495,20 +511,15 @@
     return clean.slice(0,2000);
   }
 
-  function selectDailyForecastCards(periods, localDate, limit = 5) {
-    const byDay = new Map();
-    for (const p of periods) {
-      const d = chicagoDateOf(p.start);
-      if (!d || d < localDate) continue;
-      if (!byDay.has(d)) byDay.set(d, { label: p.name.replace(/\s+Night$/i, ''), hi: p.temp, lo: null, pop: null, short: p.summary });
-      else {
-        const row = byDay.get(d);
-        if (/night/i.test(p.name)) row.lo = p.temp;
-        else { row.hi = p.temp; row.short = p.summary; }
-      }
+  function selectDailyForecastCards(periods, localDate, limit=5) {
+    const byDay=new Map();
+    for(const p of periods.filter(Boolean).slice().sort((a,b)=>a.start-b.start)){
+      const date=chicagoDateOf(p.start),temperature=Number(p.temp);
+      if(!date||date<localDate||!Number.isFinite(temperature)||temperature< -100||temperature>150||p.end<=p.start||/^overnight$/i.test(p.name))continue;
+      if(!byDay.has(date))byDay.set(date,{label:p.name.replace(/\s+Night$/i,''),hi:null,lo:null,pop:null,short:p.summary,date,provider:'NWS'});
+      const row=byDay.get(date);if(/night/i.test(p.name))row.lo=p.temp;else{row.hi=p.temp;row.short=p.summary;}
     }
-    return [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(0, limit)
-      .map(([, card]) => card);
+    return [...byDay.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(0,limit).map(([,row])=>row);
   }
 
   function parseFootballFact(text) {
@@ -572,7 +583,7 @@
     isHalSilverFact, hasAdmittedSilver, hasAdmittedOura, compactHalSilverLine, compactOuraLine, parseNewsDisplay, parseTaskDisplay,
     parseGlassForecastLine, parseGlassLocationLine, parseGlassCurrentLine, parseGlassTropicalSummary,
     parseGlassTropicalActive, parseGlassTropicalFormation, parseGlassWeatherLink, isTechnicalWeatherFactText,
-    assembleWeatherOwnerView, tropicalOwnerHeadline, selectDailyForecastCards, parseFootballFact,
+    assembleWeatherOwnerView, mergeWeatherDisplay, tropicalOwnerHeadline, selectDailyForecastCards, parseFootballFact,
     calendarFeedState, attentionActionFor, ownerFactText, fullConditionLabel, conditionIconKind, forecastDisplayDate, headerSilverSummary, headerOuraSummary, quarantinedProofTask, parseProjectDisplay, calendarRecord, calendarRecordOnDay, deliveryRecord
   };
 
@@ -913,6 +924,13 @@
         };
         if(!readOnlyProjection) collecting = !confirmedTerminal && (pendingRefreshId!==null || data.state !== 'not_collected');
         status.textContent = notStarted ? data.pre_admission_refusal==='native_entry_failed' ? (data.error_code==='privacy_gate_held' ? 'The previous collection was blocked by Security Gate. Collect now explicitly prepares a fresh idle conversation; nothing is replayed.' : 'Collection could not start'+(/^[a-z0-9_]{1,80}$/.test(data.error_code||'')?' ('+data.error_code+')':'')+'. Collect now explicitly prepares a fresh idle conversation; nothing is replayed.') : 'Collection could not start here. Open Brief in a different idle conversation to collect a new snapshot.' : confirmedTerminal ? 'Collection ended before the new Brief was saved. A new collection is available in a different idle conversation.' : messages[data.state]+(unresolvedSession ? ' For an independent collection, open a different idle Biggy conversation and reopen Brief.' : '');
+        if(data.auto_prepare?.today?.local_date===chicagoToday()
+          && (data.auto_prepare.blocked_reason
+            || ['collection_failed','collection_uncertain'].includes(data.auto_prepare.last_outcome))) {
+          status.textContent='Today’s automatic Brief was not saved ('
+            +String(data.auto_prepare.blocked_reason||data.auto_prepare.last_outcome).slice(0,80)
+            +'). Review the failed collection; nothing will be resent automatically.';
+        }
         if(data.state==='collection_uncertain' && data.native_readiness?.request_absent===true
           && data.native_readiness.reason==='history_reconciliation_required') {
           const current=currentScope();
@@ -999,7 +1017,7 @@
       const savedNewsClock=Math.max(0,...originalSources.filter(s=>s.source==='news').map(s=>Date.parse(s.coverage?.fetched_at||s.fetched_at||s.observed_at)||0));
       const supplementNewsCurrent=captureBound&&supplement.news?.source==='news'&&Date.parse(supplement.news.coverage?.fetched_at||supplement.news.fetched_at)>=savedNewsClock;
       const all = supplementNewsCurrent ? originalSources.filter(s=>s.source!=='news').concat(supplement.news) : originalSources;
-      const displaySources=halDisplay?.weather?.coverage?.scope==='hal_gui_weather_display_only'?all.filter(source=>source.source!=='weather').concat(halDisplay.weather):all;
+      const displaySources=mergeWeatherDisplay(all,halDisplay?.weather,halDisplay?.tropical);
       const sources = (...names) => displaySources.filter(s=>names.includes(String(s.source).toLowerCase()));
       const restricted = source => source.state === 'restricted';
       const deferred = source => source.state==='policy_deferred';
@@ -1259,14 +1277,18 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
       const weatherContent=()=>{
         const wrap=element('div');wrap.setAttribute('class','brief-weather-layout');
         const wx=weatherSources.filter(s=>String(s.source).toLowerCase()==='weather');
-        const view=assembleWeatherOwnerView(wx.flatMap(rows).map(r=>r.text),[]);
+        const view=assembleWeatherOwnerView(wx.flatMap(rows).map(r=>r.text),[],presentation.local_date);
         const weatherRow=element('div');weatherRow.setAttribute('class','brief-weather-row');
         const current=element('div');current.setAttribute('class','brief-weather-current');
         addText(current,view.location||'Local weather','brief-location');
         const legacy=wx.flatMap(rows).map(r=>/^(\S+) station temperature ([-\d.]+) F;/.exec(r.text)).find(Boolean);
         if(view.current?.temp!=null||legacy)addText(current,view.current?.temp!=null?view.current.temp+'°F':legacy[2]+'°F','brief-value');
+        if(!view.current&&!legacy)addText(current,'Current observation unavailable.','brief-muted');
         if(view.current){
-          if(view.current.condition){const condition=addText(current,view.current.condition,'brief-muted');condition.setAttribute('title','Condition supplied by HAL forecast.');}
+          const sample=Date.parse(view.current.observed),old=!Number.isFinite(sample)||sample>now()||now()-sample>900000;
+          addText(current,(old?'Last observation · ':'Observed · ')+stamp(view.current.observed),'brief-muted');
+          if(view.current.sourceLabel==='National Weather Service')addText(current,'National Weather Service','brief-muted');
+          if(view.current.condition){const condition=addText(current,view.current.condition,'brief-muted');condition.setAttribute('title','Source: '+view.current.sourceLabel);}
           if(view.current.wind)addText(current,'Wind '+view.current.wind);
           if(view.current.humidity)addText(current,'Humidity '+view.current.humidity);
           if(view.current.heatIndex)addText(current,'Heat index '+view.current.heatIndex.replace(' F','°F'));
@@ -1278,10 +1300,10 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
           const c=element('article');c.setAttribute('class','brief-forecast-card');c.appendChild(element('h4',card.label));
           const date=forecastDisplayDate(card,index);
           if(date){const d=element('time',new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'numeric',day:'numeric'}).format(new Date(date+'T12:00:00Z')));d.setAttribute('datetime',date);d.setAttribute('class','brief-forecast-date');c.appendChild(d);}
-          const temps=element('p');temps.setAttribute('class','brief-forecast-temperatures');temps.setAttribute('aria-label','High '+card.hi+'°F, low '+card.lo+'°F');
-          const high=element('span',card.hi+'°');high.setAttribute('class','brief-high');temps.appendChild(high);temps.appendChild(element('span',' / '));const low=element('span',card.lo+'°F');low.setAttribute('class','brief-low');temps.appendChild(low);c.appendChild(temps);
+          const temps=element('p');temps.setAttribute('class','brief-forecast-temperatures');temps.setAttribute('aria-label','High '+(card.hi==null?'unavailable':card.hi+'°F')+', low '+(card.lo==null?'unavailable':card.lo+'°F'));
+          const high=element('span',card.hi==null?'—':card.hi+'°');high.setAttribute('class','brief-high');temps.appendChild(high);temps.appendChild(element('span',' / '));const low=element('span',card.lo==null?'—':card.lo+'°F');low.setAttribute('class','brief-low');temps.appendChild(low);c.appendChild(temps);
           if(conditionIconKind(card.short)!=='unknown')appendConditionIcon(c,card.short);
-          addText(c,fullConditionLabel(card.short),'brief-forecast-condition');addText(c,'Rain chance '+card.pop+'%','brief-rain-chance');
+          addText(c,fullConditionLabel(card.short),'brief-forecast-condition');if(card.pop!=null)addText(c,'Rain chance '+card.pop+'%','brief-rain-chance');
           if(card.narrative||card.wind){const expanded=element('details');expanded.setAttribute('class','brief-forecast-extra');expanded.appendChild(element('summary','Details'));if(card.narrative)addText(expanded,card.narrative,'brief-forecast-narrative');if(card.wind)addText(expanded,'Wind '+card.wind,'brief-muted');c.appendChild(expanded);}
           cards.appendChild(c);
         }
@@ -1295,12 +1317,13 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
         }
         if(!accessLinks.some(item=>item.url==='https://www.nhc.noaa.gov/'))accessLinks.push({label:'National Hurricane Center',url:'https://www.nhc.noaa.gov/'});
         for(const item of accessLinks){const url=safeOwnerUrl(item.url);if(!url)continue;const target=['www.wunderground.com','wunderground.com'].includes(new URL(url).hostname)?forecastLinks:stormLinks;if(target.children.length)target.appendChild(element('span',' · '));const link=element('a',new URL(url).hostname.endsWith('wunderground.com')&&new URL(url).pathname==='/wundermap'?'Wunderground interactive map':item.label);link.setAttribute('href',item.url);link.setAttribute('target','_blank');link.setAttribute('rel','noopener noreferrer');target.appendChild(link);}
-        const forecastZone=element('div');forecastZone.setAttribute('class','brief-forecast-zone');forecastZone.appendChild(cards);forecastZone.appendChild(forecastLinks);
+        const forecastZone=element('div');forecastZone.setAttribute('class','brief-forecast-zone');forecastZone.appendChild(cards);if(!view.forecast.length)addText(forecastZone,'Forecast unavailable.','brief-muted');else if(view.forecast.some(c=>c.hi==null||c.lo==null))addText(forecastZone,'Some forecast periods are incomplete.','brief-muted');forecastZone.appendChild(forecastLinks);
         weatherRow.appendChild(current);weatherRow.appendChild(forecastZone);wrap.appendChild(weatherRow);
 
         const storms=element('section');storms.setAttribute('class','brief-storms');storms.appendChild(element('h4','Active Storms'));const stormBody=element('div');stormBody.setAttribute('class','brief-storm-body');stormBody.setAttribute('tabindex','0');stormBody.setAttribute('role','region');stormBody.setAttribute('aria-label','Active storm details');storms.appendChild(stormBody);
         const summary=view.tropicalSummary,clock=Date.parse(summary?.clock);
-        const stormDataConfirmed=!!summary&&summary.qualified&&!summary.error&&Number.isFinite(clock)&&clock<=now()&&Number.isFinite(summary.ttl)&&summary.ttl>0&&now()-clock<=Math.min(summary.ttl,900)*1000&&wx.some(source=>source.state==='verified');
+        const stormDataConfirmed=!!summary&&summary.qualified&&!summary.error&&Number.isFinite(clock)&&clock<=now()&&Number.isFinite(summary.ttl)&&summary.ttl>0&&now()-clock<=Math.min(summary.ttl,900)*1000&&wx.some(source=>source.state==='verified')&&!view.tropicalActive.some(s=>s.advisoryStale)&&!tropicalOwnerHeadline(view,wx,now())?.match(/unconfirmed|incomplete|unavailable|out of date/i);
+        if(!stormDataConfirmed)addText(stormBody,tropicalOwnerHeadline(view,wx,now())||'Storm information unavailable. Current status is unconfirmed.','brief-muted');
         if(stormDataConfirmed){
           const headline=tropicalOwnerHeadline(view,wx,now());if(headline&&!/unconfirmed|incomplete|unavailable|not included/i.test(headline))addText(stormBody,headline,'brief-muted');
           for(const storm of view.tropicalActive){addText(stormBody,[storm.name,storm.category].filter(v=>v&&!/unknown|unclassified/i.test(v)).join(' · '));const parts=[storm.intensity,storm.movement&&!/unknown/i.test(storm.movement)?'Moving '+storm.movement:null,storm.basin,storm.position].filter(v=>v&&!/unknown/i.test(v));if(parts.length)addText(stormBody,parts.join(' · '),'brief-muted');}
@@ -1308,7 +1331,7 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
           if(stormBody.children.length)stormBody.setAttribute('title','NHC source collected '+stamp(summary.clock));
         }
         if((options.isolatedBrowserCapturePreview===true||ownerCapture?.schema==='pa.brief.owner-browser-captures.v1') && (ownerCapture?.storms||options.publicStormCapture)?.schema==='daily-brief-nhc-preview-v1'){
-          if(!stormDataConfirmed)stormBody.replaceChildren();
+          // Keep any stale/unavailable warning beside historical captured advisories.
           addText(stormBody,'NHC advisories','brief-location');
           for(const item of (ownerCapture?.storms||options.publicStormCapture).items.slice(0,2)){
             if(!['https://www.nhc.noaa.gov/text/refresh/MIATWOAT+shtml/191152_MIATWOAT.shtml','https://www.nhc.noaa.gov/text/refresh/MIATCPEP1+shtml/190831.shtml'].includes(item.source_url)||!Number.isFinite(Date.parse(item.issued_at)))continue;
@@ -1318,6 +1341,7 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
         const alerts=weatherSources.filter(s=>String(s.source).toLowerCase()==='weather_alerts');
         const validAlerts=alerts.filter(s=>s.state==='verified' && Number.isFinite(Date.parse(s.observed_at)) && now()-Date.parse(s.observed_at)>=0 && now()-Date.parse(s.observed_at)<=900000);
         const alertView=assembleWeatherOwnerView([],validAlerts.flatMap(rows).map(r=>r.text));
+        if(!validAlerts.length)addText(stormBody,'Local alerts are not currently verified.','brief-muted');
         if(alertView.nwsAlerts.length || alertView.noNws){addText(stormBody,'Local weather alerts','brief-location');
           if(alertView.noNws){const clear=addText(stormBody,'No active NWS alerts for Lynn Haven.','brief-muted');clear.setAttribute('title','NWS check '+stamp(validAlerts[0].observed_at));}
           for(const alert of alertView.nwsAlerts)addText(stormBody,alert.title+' · expires '+stamp(alert.expires));

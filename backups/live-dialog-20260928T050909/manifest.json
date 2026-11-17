@@ -1,0 +1,27 @@
+{
+  "backup": "/Users/rick/hermes-webui/backups/live-dialog-20260928T050909",
+  "files": [
+    {
+      "path": "/Users/rick/hermes-webui/static/biggy-brand.js",
+      "existed": true,
+      "backup": "/Users/rick/hermes-webui/backups/live-dialog-20260928T050909/biggy-brand.js",
+      "before_sha256": "643b0f32434c98a172506fc4a733eca12040c067a1f79375a24591cfe84dd6a5",
+      "after_sha256": "e98f8cc018da64495dc03935d2b465ce33f13984003834b59f319dd678546256"
+    },
+    {
+      "path": "/Users/rick/hermes-webui/static/biggy-live-dialog.js",
+      "existed": false,
+      "after_sha256": "9804184b9a3a0d59aa4efce2b8793d504a512b42936fd5c55b39620f4a1d5b06"
+    },
+    {
+      "path": "/Users/rick/hermes-webui/static/biggy-live-dialog.css",
+      "existed": false,
+      "after_sha256": "1342381d03e6b096c9ef9b6d599369163d10676060bc7e851b075df26a8532f3"
+    },
+    {
+      "path": "/Users/rick/hermes-webui/static/biggy-dialogue-channel.json",
+      "existed": false,
+      "after_sha256": "b767cf6d0c1ad315b14c983c7633884b0781e32b3c78d17981656eff13e3a0f3"
+    }
+  ]
+}

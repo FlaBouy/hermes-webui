@@ -1,0 +1,49 @@
+{
+  "stamp": "20260921T123338",
+  "live_root": "/Users/rick/hermes-webui",
+  "pid_8790": 69674,
+  "static_root": "/Users/rick/hermes-webui/static",
+  "files": {
+    "static/td-camera/viewer-overlay.js": {
+      "path": "/Users/rick/hermes-webui/static/td-camera/viewer-overlay.js",
+      "existed": true,
+      "sha256": "b7c24277471041df2741fdb77c568efcc888e428d0cdb91be82cf129ca3c5387",
+      "bytes": 26965,
+      "mtime_ns": 1789376089880187666,
+      "backup": "/Users/rick/hermes-webui/backups/egs-camera-background-20260921T123338/static/td-camera/viewer-overlay.js",
+      "backup_sha256": "b7c24277471041df2741fdb77c568efcc888e428d0cdb91be82cf129ca3c5387"
+    },
+    "static/td-camera/viewer-overlay.css": {
+      "path": "/Users/rick/hermes-webui/static/td-camera/viewer-overlay.css",
+      "existed": true,
+      "sha256": "acaad7f2a40bfe8667a201d95b8bce2817dbd4ab6e954a138f5497b3c11e2689",
+      "bytes": 3974,
+      "mtime_ns": 1789241853326148425,
+      "backup": "/Users/rick/hermes-webui/backups/egs-camera-background-20260921T123338/static/td-camera/viewer-overlay.css",
+      "backup_sha256": "acaad7f2a40bfe8667a201d95b8bce2817dbd4ab6e954a138f5497b3c11e2689"
+    },
+    "static/td-camera/viewer-composite.js": {
+      "path": "/Users/rick/hermes-webui/static/td-camera/viewer-composite.js",
+      "existed": true,
+      "sha256": "8987965c51bf4d0e6b7e8dfe3dec22c653d17ca4e1bfbb0c148c2695e1ca8884",
+      "bytes": 6317,
+      "mtime_ns": 1789235559271578159,
+      "backup": "/Users/rick/hermes-webui/backups/egs-camera-background-20260921T123338/static/td-camera/viewer-composite.js",
+      "backup_sha256": "8987965c51bf4d0e6b7e8dfe3dec22c653d17ca4e1bfbb0c148c2695e1ca8884"
+    },
+    "static/biggy-brand.js": {
+      "path": "/Users/rick/hermes-webui/static/biggy-brand.js",
+      "existed": true,
+      "sha256": "6cb764bdd870e2063ed8f403be608df44d61408fa51254057cc3399dff93eeb4",
+      "bytes": 433655,
+      "mtime_ns": 1789995955142564750,
+      "backup": "/Users/rick/hermes-webui/backups/egs-camera-background-20260921T123338/static/biggy-brand.js",
+      "backup_sha256": "6cb764bdd870e2063ed8f403be608df44d61408fa51254057cc3399dff93eeb4"
+    },
+    "static/td-camera/backgrounds/egs.jpg": {
+      "path": "/Users/rick/hermes-webui/static/td-camera/backgrounds/egs.jpg",
+      "existed": false,
+      "sha256": null
+    }
+  }
+}

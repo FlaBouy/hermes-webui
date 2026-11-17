@@ -1,0 +1,236 @@
+{
+  "session_id": "cb79d3e4809a",
+  "title": "Read the attached text file and report the code shown in it.",
+  "workspace": "/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace",
+  "model": "openai/gpt-5.4-mini",
+  "model_provider": null,
+  "model_explicit_pick_signature": null,
+  "created_at": 1793112761.0532732,
+  "updated_at": 1793112811.027383,
+  "pinned": false,
+  "archived": false,
+  "project_id": null,
+  "profile": "default",
+  "input_tokens": 4325,
+  "output_tokens": 17,
+  "estimated_cost": null,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "personality": null,
+  "active_stream_id": null,
+  "agent_runtime": "opencode",
+  "harness_session_id": null,
+  "harness_effective_settings": null,
+  "opencode_session_id": "ses_e8225e7ecffeiiZDEZ22MTljC1",
+  "opencode_effective_settings": {
+    "model": "qwen/qwen3.5-35b-a3b",
+    "provider": "lmstudio",
+    "base_url": "http://127.0.0.1:1234/v1",
+    "context": 32768,
+    "profile_home": "/Users/rick/hermes-webui/work/opencode-live-harness/home"
+  },
+  "pending_user_message": null,
+  "pending_attachments": [],
+  "pending_started_at": null,
+  "pending_user_source": "webui",
+  "compression_anchor_visible_idx": null,
+  "compression_anchor_message_key": null,
+  "compression_anchor_summary": null,
+  "pre_compression_snapshot": false,
+  "context_engine": null,
+  "compression_anchor_engine": null,
+  "compression_anchor_mode": null,
+  "compression_anchor_details": {},
+  "context_engine_state": {},
+  "context_length": 32768,
+  "threshold_tokens": 0,
+  "last_prompt_tokens": 0,
+  "post_compression_context_tokens_estimate": null,
+  "compression_recovery": {},
+  "recommended_recovery_action": null,
+  "compression_recovery_source_session_id": null,
+  "compression_recovery_action": null,
+  "truncation_watermark": null,
+  "truncation_boundary": null,
+  "clear_generation": null,
+  "gateway_routing": null,
+  "gateway_routing_history": [],
+  "llm_title_generated": false,
+  "manual_title": false,
+  "parent_session_id": null,
+  "worktree_path": null,
+  "worktree_branch": null,
+  "worktree_repo_root": null,
+  "worktree_created_at": null,
+  "is_cli_session": false,
+  "source_tag": null,
+  "raw_source": null,
+  "session_source": null,
+  "source_label": null,
+  "read_only": false,
+  "enabled_toolsets": null,
+  "composer_draft": {
+    "text": "",
+    "files": []
+  },
+  "process_wakeup_pause": {},
+  "share_token": null,
+  "share_created_at": null,
+  "message_count": 2,
+  "anchor_scene_index": {
+    "60065b2543a0db81df5302936af80f86fb5a9803adc10418ca4898bd5a328c07": 1793112811.061344
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Read the attached text file and report the code shown in it.\n\n[Attached files: /Users/rick/hermes-webui/work/opencode-live-harness/state/attachments/cb79d3e4809a/recovery-proof-1.txt]",
+      "timestamp": 1793112807,
+      "attachments": [
+        {
+          "name": "recovery-proof-1.txt",
+          "path": "/Users/rick/hermes-webui/work/opencode-live-harness/state/attachments/cb79d3e4809a/recovery-proof-1.txt",
+          "mime": "text/plain",
+          "size": 73,
+          "is_image": false
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": "The code is: **cobalt lighthouse 731**",
+      "reasoning": "The user asked me to read a file and report the code shown in it, but they also attached text that appears to be part of their message rather than something I need to fetch with tools.\n",
+      "timestamp": 1793112811.025523
+    }
+  ],
+  "tool_calls": [],
+  "anchor_activity_scenes": {
+    "60065b2543a0db81df5302936af80f86fb5a9803adc10418ca4898bd5a328c07": {
+      "version": "anchor_activity_scene_record_v1",
+      "message_index": 1,
+      "message_ref": "60065b2543a0db81df5302936af80f86fb5a9803adc10418ca4898bd5a328c07",
+      "stream_id": "b923bf1716e64c089ff72d6909c301d9",
+      "scene": {
+        "version": "activity_scene_v1",
+        "mode": "compact_worklog",
+        "identity": {
+          "session_id": "cb79d3e4809a",
+          "turn_id": "local:cb79d3e4809a:b923bf1716e64c089ff72d6909c301d9:assistant",
+          "run_id": "b923bf1716e64c089ff72d6909c301d9",
+          "stream_id": "b923bf1716e64c089ff72d6909c301d9",
+          "source_message_refs": [
+            "{\"role\":\"assistant\",\"content\":\"The code is: **cobalt lighthouse 731**\",\"timestamp\":1793112811.025523}"
+          ]
+        },
+        "lifecycle": {
+          "status": "completed",
+          "terminal_state": "completed",
+          "started_at": 1793112811.029,
+          "completed_at": 1793112811.043
+        },
+        "final_answer": "The code is: **cobalt lighthouse 731**",
+        "final_message_ref": "{\"role\":\"assistant\",\"content\":\"The code is: **cobalt lighthouse 731**\",\"timestamp\":1793112811.025523}",
+        "terminal_state": "completed",
+        "activity_rows": [
+          {
+            "row_id": "settled:cb79d3e4809a:b923bf1716e64c089ff72d6909c301d9:thinking:1:0",
+            "order_index": 0,
+            "kind": "reasoning",
+            "role": "thinking",
+            "display_hint": "collapsed_thinking",
+            "display_hints": {
+              "compact_worklog": "collapsed_thinking",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "reasoning",
+            "event_id": null,
+            "local_id": null,
+            "run_id": null,
+            "stream_id": "b923bf1716e64c089ff72d6909c301d9",
+            "seq": 0,
+            "status": "completed",
+            "created_at": null,
+            "identity": {
+              "event_id": null,
+              "local_id": null,
+              "run_id": null,
+              "stream_id": "b923bf1716e64c089ff72d6909c301d9",
+              "seq": 0
+            },
+            "group": {
+              "group_key": "assistant:1",
+              "activity_burst_id": null,
+              "activity_segment_seq": null,
+              "assistant_msg_idx": 1
+            },
+            "text": "The user asked me to read a file and report the code shown in it, but they also attached text that appears to be part of their message rather than something I need to fetch with tools.\n",
+            "thinking": {
+              "text": "The user asked me to read a file and report the code shown in it, but they also attached text that appears to be part of their message rather than something I need to fetch with tools.\n",
+              "preview": "The user asked me to read a file and report the code shown in it, but they also attached text that appears to be part of their message rather than something I need to fetch with...",
+              "dedupe_key": "thinking:the user asked me to read a file and report the code shown in it, but they also attached text that appears to be part of their message rather than something i need to fetch with tools."
+            },
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "assistant_msg_idx": 1,
+              "text": "The user asked me to read a file and report the code shown in it, but they also attached text that appears to be part of their message rather than something I need to fetch with tools.\n"
+            }
+          },
+          {
+            "row_id": "b923bf1716e64c089ff72d6909c301d9:3",
+            "order_index": 1,
+            "kind": "terminal_status",
+            "role": "terminal",
+            "display_hint": "terminal_status_row",
+            "display_hints": {
+              "compact_worklog": "terminal_status_row",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "done",
+            "event_id": "b923bf1716e64c089ff72d6909c301d9:3",
+            "local_id": "cb79d3e4809a:local:cb79d3e4809a:b923bf1716e64c089ff72d6909c301d9:assistant:done:3",
+            "run_id": "b923bf1716e64c089ff72d6909c301d9",
+            "stream_id": "b923bf1716e64c089ff72d6909c301d9",
+            "seq": 1,
+            "status": "completed",
+            "created_at": 1793112811.043,
+            "identity": {
+              "event_id": "b923bf1716e64c089ff72d6909c301d9:3",
+              "local_id": "cb79d3e4809a:local:cb79d3e4809a:b923bf1716e64c089ff72d6909c301d9:assistant:done:3",
+              "run_id": "b923bf1716e64c089ff72d6909c301d9",
+              "stream_id": "b923bf1716e64c089ff72d6909c301d9",
+              "seq": 3
+            },
+            "group": {
+              "group_key": "segment:1",
+              "activity_burst_id": 0,
+              "activity_segment_seq": 1,
+              "assistant_msg_idx": null
+            },
+            "text": "",
+            "thinking": null,
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "activityBurstId": 0,
+              "activitySegmentSeq": 1,
+              "status": "completed",
+              "usage": {
+                "input_tokens": 4325,
+                "output_tokens": 17
+              }
+            }
+          }
+        ],
+        "artifacts": [],
+        "side_effects": []
+      },
+      "updated_at": 1793112811.061344
+    }
+  },
+  "context_messages": [],
+  "active_document": null,
+  "last_usage": {
+    "input_tokens": 4325,
+    "output_tokens": 17
+  }
+}

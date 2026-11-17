@@ -7,6 +7,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from api.native_journal_store import snapshot
 
 
 def _root(state_dir=None):
@@ -40,7 +41,7 @@ def _record_outcome(request_id, scope, status, *, evidence, state_dir=None):
     if status not in {'pending', 'failed', 'completed'} or not request_id or not scope or not evidence:
         raise ValueError('Exact identity, outcome and evidence required')
     root = _root(state_dir)
-    native = json.loads((root / 'conversation.json').read_text()).get('requests', {}).get(request_id, {})
+    native = snapshot(root / 'conversation.json',request_ids=[request_id]).get('requests', {}).get(request_id, {})
     scope_hash = hashlib.sha256(scope.encode()).hexdigest()
     if native.get('scope_hash') != scope_hash or not native.get('input_hash'):
         raise ValueError('Native request scope mismatch')
@@ -111,7 +112,7 @@ def restore_outcome_if_current(request_id, scope, expected, previous_bytes, *, s
         dest = _path(root, request_id)
         try:
             current = json.loads(dest.read_text())
-            native = json.loads((root / 'conversation.json').read_text()).get('requests', {}).get(request_id, {})
+            native = snapshot(root / 'conversation.json',request_ids=[request_id]).get('requests', {}).get(request_id, {})
         except (OSError, ValueError, TypeError):
             return False
         scope_hash = hashlib.sha256(scope.encode()).hexdigest()

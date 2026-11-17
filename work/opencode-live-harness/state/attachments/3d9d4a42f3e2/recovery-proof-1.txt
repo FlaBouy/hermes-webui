@@ -1,0 +1,2 @@
+Synthetic attachment recovery verification.
+Code: cobalt lighthouse 731.

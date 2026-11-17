@@ -1,0 +1,3 @@
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "Stop me mid sentence.", "pid": 85756, "t": 1793122684.7773829}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "Stop me mid sentence.", "pid": 85756, "t": 1793122684.7904902}
+{"event": "play_start", "head": "RIFF", "size": 2444, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full2-1793122660/test_stop_mid_playback_leaves_0/tmpdir/biggy-voicestudio-vsde8e1s/tmpvi8kb4os.wav", "pid": 85756, "t": 1793122684.791256}

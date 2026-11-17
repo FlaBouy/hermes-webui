@@ -181,6 +181,8 @@ class Ports:
     before_audio: object = lambda handler,target: True
     authorize_receipt: object = None  # existing owner/profile/session visibility, no old voice grant
     publish_terminal: object = None  # existing scoped session invalidation, never focus/input
+    publish_progress: object = None  # admitted metadata only, before blocking ASR/chat
+    prepare_text: object = lambda text:text  # same existing route normalization, before body digest
 
 
 class ExistingWebUiReuse:
@@ -204,7 +206,7 @@ class ExistingWebUiReuse:
         if row['state']=='cancelled':return {'state':'cancelled','retry_submit':False}
         if row['state']=='failed':
             diagnostic=self.journal.phase_row(target.owner,rid)
-            if diagnostic=={'phase':'terminal','reason':'opencode_prepare_omitted_no_dispatch'}:
+            if diagnostic in ({'phase':'terminal','reason':'opencode_prepare_omitted_no_dispatch'},{'phase':'terminal','reason':'ordinary_reply_identity_rejected'},{'phase':'terminal','reason':'owner_closed_outcome_unknown'}):
                 return {'state':'failed','retry_submit':False,'reason':diagnostic['reason']}
         if not binding['chat_digest']:
             diagnostic=self.journal.phase_row(target.owner,rid)
@@ -212,7 +214,7 @@ class ExistingWebUiReuse:
             return {'state':'uncertain','retry_submit':False,'reason':'asr_or_start_intent_unresolved'}
         try:
             snapshot=self.ports.observe(handler,target,rid,binding['chat_digest'])
-            if snapshot.get('runtime')=='opencode' and snapshot.get('input_hash')!=binding['chat_digest']:
+            if snapshot.get('runtime') in {'opencode','document_location'} and snapshot.get('input_hash')!=binding['chat_digest']:
                 raise Rejected('original_chat_body_digest')
             if snapshot.get('runtime')=='native_direct':
                 if not binding['native_input_hash']:
@@ -231,6 +233,8 @@ class ExistingWebUiReuse:
                 raise Rejected('native_turn_receipt_mismatch')
             result=project_scoped_reply(target,rid,snapshot)
             self.journal.settle(target.owner,rid,result['state'])
+            if result.get('reason')=='governed_read_no_verified_answer':
+                self.journal.phase(target.owner,rid,'terminal',result['reason'])
             self._publish_verified_terminal(target,rid,result['state'],row['state'])
             return result
         except Exception:
@@ -247,9 +251,15 @@ class ExistingWebUiReuse:
             original=Target(binding['owner'],binding['profile'],binding['conversation'],binding['peer'],binding['epoch'],datetime.fromtimestamp(0,timezone.utc))
             if authorization(handler,original) is not True:return None
             snapshot=self.ports.observe(handler,original,binding['rid'],binding['chat_digest'])
-            if snapshot.get('runtime')=='opencode':
+            if snapshot.get('runtime') in {'opencode','document_location'}:
                 if snapshot.get('input_hash')!=binding['chat_digest']:return None
             elif snapshot.get('runtime')=='native':
+                if binding['native_input_hash']:
+                    if snapshot.get('input_hash')!=binding['native_input_hash']:return None
+                    if any(snapshot.get('row',{}).get(k)!=binding[k] for k in ['native_thread_id','native_turn_id']):return None
+                from .terminal_noanswer import qualify
+                negative=qualify(original,binding['rid'],snapshot)
+                if negative is not None:return negative['state']
                 if not binding['native_input_hash'] or snapshot.get('input_hash')!=binding['native_input_hash']:return None
                 if any(snapshot.get('row',{}).get(k)!=binding[k] for k in ['native_thread_id','native_turn_id']):return None
             elif snapshot.get('runtime')=='native_direct':
@@ -271,6 +281,8 @@ class ExistingWebUiReuse:
             self.journal.bind(target,rid,m['sha256'])
             phase='preflight'
             try:
+                if self.ports.publish_progress is not None and self.ports.publish_progress(self.journal,target,rid) is False:
+                    return self._status(handler,target,rid,m['sha256'])
                 self.journal.phase(target.owner,rid,phase)
                 if self.ports.before_audio(handler,target) is not True:
                     self.journal.fail_before_chat(target.owner,rid,'existing_voice_or_session_busy')
@@ -293,7 +305,9 @@ class ExistingWebUiReuse:
                 if self.journal.status(target.owner,rid)['state']!='dispatch_intent':
                     return {'state':'cancel_requested','retry_submit':False,'reason':'cancel_overtook_asr'}
                 self._auth(handler,target,peer,envelope['epoch'],self.clock())
-                chat={'session_id':target.conversation,'request_id':rid,'message':text.strip()}
+                prepared=self.ports.prepare_text(text.strip())
+                if not isinstance(prepared,str)or not 1<=len(prepared.strip())<=8000:raise Rejected('chat_text_preparation')
+                chat={'session_id':target.conversation,'request_id':rid,'message':prepared.strip()}
                 # No browser/pedal speech flags, forced runtime/provider, attachments or caller owner fields.
                 self.journal.chat_digest(target.owner,rid,opencode_payload_digest(chat))
                 phase='chat_intent';self.journal.phase(target.owner,rid,phase)
@@ -303,6 +317,14 @@ class ExistingWebUiReuse:
                 code,packet=capture.json()
                 # HTTP acceptance/start/stream metadata never proves completed work.
                 if code not in {200,202}:
+                    from .terminal_noanswer import accepted_http
+                    if code==409 and accepted_http(packet,target,rid):
+                        # HTTP flags are a hint only. _status independently reads
+                        # exact saved native/Core/notice proof under current auth.
+                        self._auth(handler,target,peer,envelope['epoch'],self.clock())
+                        terminal=self._status(handler,target,rid,m['sha256'])
+                        if terminal.get('state')=='failed' and terminal.get('reason')=='governed_read_no_verified_answer':
+                            return terminal
                     safe=packet.get('error_code')
                     reason=safe if safe in {'cancelled_before_chat_start','opencode_reservation_refused'} else 'existing_start_http_'+str(code)
                     self.journal.phase(target.owner,rid,'chat_intent',reason)
@@ -344,8 +366,18 @@ def project_scoped_reply(target,rid,snapshot):
     if not isinstance(snapshot,dict):raise Rejected('internal_snapshot_required')
     runtime=snapshot.get('runtime');row=snapshot.get('row');input_hash=snapshot.get('input_hash')
     binding=Binding(target.owner,target.profile,target.conversation,rid,input_hash)
+    if runtime=='document_location':
+        proof=snapshot.get('document_location_receipt')
+        if (not isinstance(proof,dict) or proof.get('request_id')!=rid or proof.get('session_id')!=target.conversation
+                or proof.get('input_hash')!=input_hash or proof.get('completion_scope')!='verified_document_location_only'
+                or proof.get('core_admission_created') is not False):raise Rejected('document_location_proof_missing')
+        return {**proof,'text':bounded_text(proof.get('text')),'retry_submit':False}
     if runtime=='native':
         result=native_status(binding,target.owner,row,snapshot.get('admission'),snapshot.get('disposition'))
+        if result.get('submission_accepted'):
+            from .terminal_noanswer import qualify
+            negative=qualify(target,rid,snapshot)
+            if negative is not None:return negative
         if result.get('submission_accepted') and result['state']=='uncertain' and row.get('state')=='accepted':
             result=result | {'state':'processing'}
         # Ordinary discussion receipt is separate from completion of governed tools.
@@ -371,6 +403,29 @@ def project_scoped_reply(target,rid,snapshot):
 def bounded_text(text):
     if not isinstance(text,str) or not text.strip() or len(text.encode())>10000:raise Rejected('bounded_final_text_required')
     return text
+
+
+def publish_admitted_progress(journal,target,rid,*,publish):
+    """Expose only the already admitted fresh bound ingress, never a model answer."""
+    from . import presentation
+    presentation.ensure(journal.db)
+    journal.db.execute('BEGIN IMMEDIATE')
+    try:
+        row=journal.status(target.owner,rid);binding=journal.binding(target.owner,rid)
+        if (row is None or binding is None or row['device']!=target.peer or row['conversation']!=target.conversation
+                or any(binding[k]!=getattr(target,k)for k in ('profile','epoch','peer','conversation'))):
+            raise Rejected('progress_scope')
+        if row['state']!='dispatch_intent' or binding['chat_digest'] is not None:
+            journal.db.execute('COMMIT');return False
+        changed=presentation.record(journal.db,target,rid,0,'processing','request_processing')
+        journal.db.execute('COMMIT')
+    except BaseException:
+        if journal.db.in_transaction:journal.db.execute('ROLLBACK')
+        raise
+    if changed:
+        try:publish('watch_ptt:'+rid,profile=target.profile,session_id=target.conversation)
+        except Exception:pass  # Committed metadata remains pollable; notification never gates voice.
+    return True
 
 
 def start_with_existing_reservation(handler,body,*,session,handle_post,native_turn,chat_start,respond):
@@ -437,6 +492,12 @@ def bind_existing_routes(*,authorize_owner=None,local_asr_qualified=None,transcr
             if output.busy():
                 key=output.active['identity']
                 if key[:5]==(target.owner,target.profile,target.conversation,target.peer,target.epoch):biggy_realtime.OWNER.release_device_output(target,key[5],key[6])
+            # Same browser I/O fence native_turn applies before its start callback.
+            # Checked here, before ASR and before any chat digest, a busy refusal is the
+            # existing clean terminal failure instead of an uncertain request that holds the watch.
+            from api.voice_managed_authority import audio_unsettled
+            if ((biggy_realtime.OWNER.lease or {}).get('transport') in {'input_only','retained_output'}
+                    or audio_unsettled(biggy_realtime.OWNER)):return False
             return not (call_active()or getattr(session,'active_stream_id',None) or biggy_realtime.OWNER.owns(target.conversation)
                         or target.conversation in biggy_realtime.OWNER.native_pending or biggy_realtime.OWNER.device_output.busy())
     def publish_terminal(target,rid,state):
@@ -446,4 +507,4 @@ def bind_existing_routes(*,authorize_owner=None,local_asr_qualified=None,transcr
         try:presentation.record(journal.db,target,rid,0,{'complete':'ready','failed':'failed','cancelled':'paused'}[state],state)
         finally:journal.close()
         routes._publish_session_list_changed('watch_ptt_terminal',profile=target.profile,session_id=target.conversation)
-    return Ports(authorize,transcribe_override or upload.handle_transcribe,start,observe,cancel,request_unused,before_audio,authorize_receipt=authorize,publish_terminal=publish_terminal)
+    return Ports(authorize,transcribe_override or upload.handle_transcribe,start,observe,cancel,request_unused,before_audio,authorize_receipt=authorize,publish_terminal=publish_terminal,publish_progress=lambda journal,target,rid:publish_admitted_progress(journal,target,rid,publish=routes._publish_session_list_changed),prepare_text=lambda text:routes._normalize_biggy_wake_name(text).strip())

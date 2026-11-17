@@ -65,6 +65,9 @@
       'native_plan_provenance',
       'owner_request_verbatim',
       'direct_governed_read',
+      'capability_owners',
+      'route_display',
+      'olympus_receipt',
     ];
     for (const k of mergeKeys) {
       if (startData[k] != null && startData[k] !== '' && out[k] == null) out[k] = startData[k];
@@ -80,9 +83,10 @@
       out.voice_personality = 'argus';
     } else if (startData.direct_governed_read || startData.backend === 'governed_pa') {
       out.assistant_identity = out.assistant_identity || speaker || 'biggy';
-      out.voice_personality = out.assistant_identity;
+      out.voice_personality = speaker || out.voice_personality || out.assistant_identity;
       delete out.argus_response;
     }
+    if (out.capability_owners?.pa === 'biggy') out.assistant_identity = 'biggy';
     return out;
   };
 
@@ -101,7 +105,8 @@
     const pres = scopedAssistant.delivery_presentation;
     const radarVm = scopedAssistant.radar_view_model;
     const wantsMap = pres === 'gulf_storm_tracking_map' || (radarVm && radarVm.auto_open_in_gui_dialog);
-    return !!wantsMap;
+    const wantsTravel = scopedAssistant.route_display !== 'olympus' && scopedAssistant.map_view_model?.available === true;
+    return !!(wantsMap || wantsTravel);
   };
 
   api.runFastVoiceMapHandoff = function runFastVoiceMapHandoff(ctx, hooks) {
@@ -123,7 +128,8 @@
     if (typeof h.handoffTravelVisuals === 'function') {
       h.handoffTravelVisuals([scoped], correlation, { liveCompletion: true });
     }
-    if (typeof h.tryNowcoastAutoOpen === 'function') {
+    if (typeof h.tryNowcoastAutoOpen === 'function'
+        && (scoped.delivery_presentation === 'gulf_storm_tracking_map' || scoped.radar_view_model?.auto_open_in_gui_dialog)) {
       h.tryNowcoastAutoOpen(scoped.radar_view_model, correlation, true);
     }
     return { opened: true, reason: 'live', scoped: true };
@@ -139,6 +145,8 @@
 
   api.composeFastVoiceStatus = function composeFastVoiceStatus(startData) {
     const data = startData || {};
+    if (data.tts_final_queue_failed) return 'Audio could not be confirmed. The written answer is saved.';
+    if (data.capability_owners?.pa === 'biggy') return 'Biggy · governed read';
     if (data.voice_personality === 'argus' || data.delivery_presentation === 'gulf_storm_tracking_map') {
       return 'Biggy · GPT → A.R.G.U.S.';
     }
@@ -224,6 +232,8 @@
       if (
         !startData.duplicate_receipt
         && !(startData.tts_server_queued || startData.tts_final_queued)
+        && !startData.tts_final_queue_failed
+        && !startData.suppress_speech
         && typeof h.autoReadLastAssistant === 'function'
       ) {
         h.autoReadLastAssistant();

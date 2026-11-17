@@ -7073,6 +7073,10 @@ async function switchToProfile(name) {
   // doesn't pre-check) can't flash a skeleton→restore for a click that changes
   // nothing. (#4662 Opus gate)
   if (name && name === S.activeProfile) return true;
+  const _nativeSelectionChange=typeof window.__beginNativeSelectionChange==='function'?await window.__beginNativeSelectionChange():null;
+  if(_nativeSelectionChange===false)return false;
+  try{
+  window.__biggyLiveDialogue?.clearWatchPresentation?.();
   S._pendingSessionToolsets=null;
   // Profile switches are per-client cookie/TLS scoped, so a running stream in
   // the current session can safely continue while this tab moves to another
@@ -7381,6 +7385,7 @@ async function switchToProfile(name) {
       _setProfileSwitchListEmbargo(false);
     }
   }
+  }finally{if(_nativeSelectionChange)window.__endNativeSelectionChange?.(_nativeSelectionChange);}
 }
 
 function openProfileCreate(){

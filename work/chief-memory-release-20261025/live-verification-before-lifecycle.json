@@ -1,0 +1,119 @@
+{
+  "views": {
+    "semantic": {
+      "http": 200,
+      "release": "chief-memory-20261025.1",
+      "read_only": true,
+      "sources": [
+        {
+          "id": "readme",
+          "result": "OK",
+          "sha256": "725ff73d5be71f31e556b01040d426386c5e6318fe3a49b3721b894a0ee63487",
+          "lines": [
+            1,
+            17
+          ]
+        },
+        {
+          "id": "index",
+          "result": "OK",
+          "sha256": "53d2bdabfa03bc3967d671784fc151e97dd1ec135de61a92bc5fded50e6ae758",
+          "lines": [
+            1,
+            16
+          ]
+        },
+        {
+          "id": "protocol",
+          "result": "OK",
+          "sha256": "144d0c20caf81174a2e6368c51f1c64a9e419933701b144da3130bce1535d6a8",
+          "lines": [
+            1,
+            25
+          ]
+        },
+        {
+          "id": "workspace-rag",
+          "result": "OK",
+          "sha256": "85af5a790ef50d0902d43ea1b134617adfa73dad6a8b80a68a66c228f7a1998e",
+          "lines": [
+            1,
+            25
+          ]
+        }
+      ],
+      "working_status": null,
+      "working_reason": null
+    },
+    "decision": {
+      "http": 200,
+      "release": "chief-memory-20261025.1",
+      "read_only": true,
+      "sources": [
+        {
+          "id": "decisions",
+          "result": "OK",
+          "sha256": "0b5385625cd7aa86c484087bd2d72644f8675635ba20d6de2e7eb88c3971b495",
+          "lines": [
+            1,
+            25
+          ]
+        }
+      ],
+      "working_status": null,
+      "working_reason": null
+    },
+    "episodic": {
+      "http": 200,
+      "release": "chief-memory-20261025.1",
+      "read_only": true,
+      "sources": [
+        {
+          "id": "handoff",
+          "result": "OK",
+          "sha256": "ebc5a1a108c958714145692921075780b16cc0c57a6f31cd9f9667bdf2cbc11e",
+          "lines": [
+            1,
+            25
+          ]
+        }
+      ],
+      "working_status": null,
+      "working_reason": null
+    },
+    "procedural": {
+      "http": 200,
+      "release": "chief-memory-20261025.1",
+      "read_only": true,
+      "sources": [],
+      "working_status": null,
+      "working_reason": null
+    },
+    "working": {
+      "http": 200,
+      "release": "chief-memory-20261025.1",
+      "read_only": true,
+      "sources": [],
+      "working_status": "UNAVAILABLE",
+      "working_reason": "workspace_snapshot_http_404"
+    }
+  },
+  "files": {
+    "/chief-memory/": {
+      "status": 200,
+      "sha256": "f2e51effe79f1de0a1031aef177c3bfa7fa043f3a4f70372581a731286551bb2"
+    },
+    "/static/chief-memory.js?v=20261025-1": {
+      "status": 200,
+      "sha256": "90d8080588707f43b15feea3e137179bd0a9ecc87625190ed5220ddbb99ddeb5"
+    },
+    "/static/chief-memory.css?v=20261025-1": {
+      "status": 200,
+      "sha256": "6081419dd8164395e2023cdd85777ab766e5c44033fa3576d4fd3e6ce5d83b2f"
+    }
+  },
+  "source_hashes_match": true,
+  "write_probe": {
+    "status": 405
+  }
+}

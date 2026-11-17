@@ -1,0 +1,5 @@
+{"event": "start", "provider_env": "elevenlabs", "voicestudio_voice_env": null, "voice_id_env": null, "text": "Ticket reused much later.", "pid": 83833, "t": 1793122558.851211}
+{"event": "synth", "provider": "elevenlabs", "url": "https://api.elevenlabs.io/v1/text-to-speech/Bj9UqZbhQsanLzgalpEG", "text": "Ticket reused much later.", "pid": 83833, "t": 1793122558.856245}
+{"event": "play_start", "head": "ID3-", "size": 18, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-1793122549/test_cancel_ticket_outlives_re0/tmpdir/tmpczmpjzj8.mp3", "pid": 83833, "t": 1793122558.856885}
+{"event": "play_end", "pid": 83833, "t": 1793122558.856946}
+{"event": "exit", "pid": 83833, "t": 1793122558.857043}

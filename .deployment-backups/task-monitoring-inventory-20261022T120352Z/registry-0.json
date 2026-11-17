@@ -1,0 +1,72 @@
+{
+  "services": [
+    {
+      "id": "launchagent:com.rick.hermes-kanban-snapshot",
+      "label": "com.rick.hermes-kanban-snapshot",
+      "name": "HAL Kanban snapshot publisher (launchd)",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hermes-kanban-snapshot.plist",
+      "snapshot": "/Users/rick/Mounts/Z/DATA/n8n_share/Smedley-Agent-Bridge/kanban/fleet-coordination-current.db",
+      "log": "/Users/rick/Library/Application Support/Codex/kanban/kanban-snapshot.log",
+      "stale_after_seconds": 60
+    },
+    {
+      "label": "com.rick.hermes-operator-executor",
+      "name": "Operator-action executor",
+      "observer": "operator_executor",
+      "control_actions": [],
+      "execution_scope": "Default Hermes home; fleet-coordination board",
+      "log": "/Users/rick/Library/Application Support/Codex/kanban/hermes-operator-executor.log",
+      "queue_roots": [
+        "/Volumes/n8n_Share/Dashboard",
+        "/Users/rick/Mounts/HAL/Dashboard",
+        "/Users/rick/Mounts/HAL/n8n_Share/Dashboard"
+      ],
+      "board_db": "/Users/rick/.hermes/kanban/boards/fleet-coordination/kanban.db",
+      "stale_after_seconds": 180,
+      "id": "launchagent:com.rick.hermes-operator-executor",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hermes-operator-executor.plist"
+    },
+    {
+      "label": "com.openai.smedley-gpt-work-publisher",
+      "name": "Smedley GPT-work publisher",
+      "observer": "json_publisher",
+      "execution_scope": "Host-wide Codex observer; no Hermes execution profile",
+      "snapshot": "/Users/rick/.jarvis_rag_status/gpt_work_status.json",
+      "output_schema": "fleet_agent_projection_v1",
+      "log": "/private/tmp/smedley-gpt-work-publisher.log",
+      "error_log": "/private/tmp/smedley-gpt-work-publisher.err",
+      "stale_after_seconds": 90,
+      "id": "launchagent:com.openai.smedley-gpt-work-publisher",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.openai.smedley-gpt-work-publisher.plist"
+    },
+    {
+      "label": "com.rick.hermes-worker-pool",
+      "name": "Hermes worker-pool publisher",
+      "observer": "json_publisher",
+      "execution_scope": "Default Hermes board; reads eight worker profiles",
+      "snapshot": "/Users/rick/Mounts/Z/DATA/n8n_share/Smedley-Agent-Bridge/kanban/worker-pool-current.json",
+      "output_schema": "fleet_worker_pool_v1",
+      "log": "/Users/rick/Library/Application Support/Codex/kanban/hermes-worker-pool.log",
+      "stale_after_seconds": 180,
+      "id": "launchagent:com.rick.hermes-worker-pool",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hermes-worker-pool.plist"
+    },
+    {
+      "label": "com.rick.hermes-worker-registry",
+      "name": "Hermes worker-registry publisher",
+      "observer": "json_publisher",
+      "execution_scope": "Default Hermes board; reads worker profile metadata",
+      "snapshot": "/Users/rick/Mounts/Z/DATA/n8n_share/Smedley-Agent-Bridge/worker-registry/registry.json",
+      "output_schema": "fleet_worker_registry_v1",
+      "log": "/Users/rick/Library/Application Support/Codex/worker-registry/worker-registry.log",
+      "stale_after_seconds": 900,
+      "id": "launchagent:com.rick.hermes-worker-registry",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hermes-worker-registry.plist"
+    }
+  ]
+}

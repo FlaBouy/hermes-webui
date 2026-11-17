@@ -87,6 +87,49 @@ def _has_evidence(result: dict[str, Any]) -> bool:
     return any(_usable_evidence(value) for value in candidates)
 
 
+def _verified_runtime_clock(result, binding, admission, plan):
+    """A bound first-party clock receipt is not a public-web citation."""
+    clock = result.get('clock_evidence')
+    if plan.get('allowed_read_tools') != ['clock_read']:
+        if clock is not None:
+            raise ValueError('core_clock_unselected')
+        return False
+    if clock is None and result.get('status') in _NO_ANSWER_STATUSES and result.get('final_answer') is False:
+        return False
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    keys = {'schema','source','core_execution_id','admission_execution_id','operation_id','correlation_id',
+            'request_id','session_id','conversation_scope_hash','input_hash','observed_at_utc','timezone','local_date','spoken_text'}
+    if not isinstance(clock, dict) or set(clock) != keys:
+        raise ValueError('core_clock_shape')
+    expected = {k:binding[k] for k in ('request_id','session_id','conversation_scope_hash','input_hash')}
+    expected.update(schema='argus.runtime_clock.v1',source='pa_core_runtime_clock',
+        core_execution_id=result.get('core_execution_id'),admission_execution_id=admission.get('core_execution_id'),
+        operation_id=result.get('operation_id'),correlation_id=result.get('correlation_id'))
+    if (any(clock.get(k) != v for k,v in expected.items()) or result.get('requestedTools') != ['clock']
+            or clock.get('core_execution_id') == admission.get('core_execution_id')
+            or result.get('status') != 'COMPLETED' or result.get('final_answer') is not True
+            or clock.get('timezone') != (plan.get('clock_parameters') or {}).get('timezone')):
+        raise ValueError('core_clock_binding')
+    try:
+        stamp=clock['observed_at_utc']
+        if not isinstance(stamp,str) or len(stamp)>40 or not stamp.endswith('Z'):
+            raise ValueError()
+        instant=datetime.fromisoformat(stamp[:-1]+'+00:00')
+        zone=ZoneInfo(clock['timezone'])
+        if instant.astimezone(zone).date().isoformat() != clock['local_date']:
+            raise ValueError()
+    except (ValueError, TypeError, KeyError):
+        raise ValueError('core_clock_instant') from None
+    text=clock.get('spoken_text')
+    if (not isinstance(text,str) or not 1<=len(text)<=500 or text in {'AGENT_TURN',_PLANNING_TEXT}
+            or result.get('spokenText') != text or (result.get('answer') or {}).get('evidence') != {'clock':clock}
+            or result.get('citations') != [{'title':'PA Core runtime clock','source_kind':'runtime_clock',
+                'source':'pa_core_runtime_clock','observed_at':clock['observed_at_utc']}]):
+        raise ValueError('core_clock_evidence')
+    return True
+
+
 def adapt_core_governed_read_result(
     native_primary: dict[str, Any],
     core_result: dict[str, Any],
@@ -227,10 +270,11 @@ def adapt_core_governed_read_result(
     status = r.get("status")
     text = r.get("spokenText")
     source_text = text.strip() if isinstance(text, str) else ""
+    runtime_clock = _verified_runtime_clock(r, binding, a, plan)
     completed = (
         status == "COMPLETED"
         and r.get("final_answer") is True
-        and _valid_citations(r.get("citations"))
+        and (runtime_clock or _valid_citations(r.get("citations")))
         and _has_evidence(r)
         and bool(source_text)
         and source_text not in {"AGENT_TURN", _PLANNING_TEXT}
@@ -286,6 +330,7 @@ def adapt_core_governed_read_result(
             "evidence",
             "auditChain",
             "stageTimings",
+            "clock_evidence",
         ) + _VISUAL_FIELDS:
             if r.get(key) is not None:
                 out[key] = copy.deepcopy(r[key])
@@ -307,6 +352,18 @@ def adapt_core_governed_read_result(
             "provenance"
         ):
             presentation_payload["native_plan_provenance"] = plan["provenance"]
+        from api.governed_presentation import governed_delivery_personality_from_planning
+        performer = governed_delivery_personality_from_planning(plan)
+        from api.biggy_pa_ownership import result_ownership
+        ownership = result_ownership(plan.get("allowed_read_tools"))
+        presentation_payload.update(assistant_identity=performer, voice_personality=performer,
+                                    dialog_speaker=performer)
+        presentation_payload.update(ownership)
+        if r.get("rag_lane_status") in {"verified", "unavailable"}:
+            out["rag_lane_status"] = r["rag_lane_status"]
+            out["read_status"] = "completed" if r["rag_lane_status"] == "verified" else "partial"
+            if isinstance(r.get("rag_evidence"), dict):
+                out["rag_evidence"] = copy.deepcopy(r["rag_evidence"])
         attach_presentation_fields(out, presentation_payload)
         # Presentation attachment can carry speech fields; the source answer above
         # remains canonical rather than a model's plan or a presentation scaffold.

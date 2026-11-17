@@ -13,7 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from review_pdf import _native_profile
-from review_readiness import digest
+from review_readiness import digest, is_obsolete_source
 
 
 def atomic_json(path, value):
@@ -33,6 +33,7 @@ class ActiveReviewWatcher:
         self.stop = threading.Event()
         self.wake = threading.Event()
         self.paused = lambda: False
+        self.allowed = lambda path: True
         self.required_mount = None
         self.seen = {}
         self.pending = {}
@@ -46,6 +47,22 @@ class ActiveReviewWatcher:
         self.fault_path = self.state / 'root-health.json'
         self.reconcile()
 
+    def qualified_ready_binding(self, path, record):
+        """Reuse a READY generation only with current bytes and its active canary."""
+        manifest = record.get('manifest') or {}
+        source_hash = manifest.get('source_hash')
+        generation = record.get('active_generation')
+        if (record.get('state') != 'READY' or not isinstance(source_hash, str)
+                or len(source_hash) != 64 or manifest.get('source_version') != source_hash
+                or manifest.get('quality_state') != 'verified'
+                or not generation or record.get('candidate_generation') not in (None, generation)
+                or (record.get('canary') or {}).get('passed') is not True):
+            return None
+        try:
+            return {'ready_hash': source_hash, 'ready_generation': generation} if digest(path) == source_hash else None
+        except OSError:
+            return None
+
     def reconcile(self):
         for record in self.registry.reconcile(self.collection):
             self.event('reconciled', source=record.get('source'), reason=record.get('error'))
@@ -56,9 +73,35 @@ class ActiveReviewWatcher:
                 continue
             source = Path(path).relative_to(Path(os.environ.get('ARGUS_RAG_LIBRARY_ROOT', self.root.parent))).as_posix()
             record = self.registry.record(self.collection, source)
-            if old.get('state') != record.get('state'):
+            state_changed = old.get('state') != record.get('state')
+            manifest = record.get('manifest') or {}
+            ready_changed = (record.get('state') == 'READY' and
+                (old.get('ready_hash') != manifest.get('source_hash') or
+                 old.get('ready_generation') != record.get('active_generation') or
+                 (old.get('receipt') or {}).get('canary') != record.get('canary') or
+                 (old.get('ready_hash') and
+                  ((record.get('canary') or {}).get('passed') is not True or
+                   manifest.get('source_version') != manifest.get('source_hash') or
+                   manifest.get('quality_state') != 'verified' or
+                   not record.get('active_generation')))))
+            if state_changed or ready_changed:
                 old.update(state=record.get('state', 'DETECTED'), attempts=0)
                 old.pop('attempt_signature', None)
+                # An independently validated normal retry can publish READY
+                # without passing through this watcher's run_one(). Bind its
+                # completed bytes before reusing that terminal generation.
+                if record.get('state') == 'READY':
+                    binding = self.qualified_ready_binding(path, record)
+                    old.pop('ready_hash', None)
+                    old.pop('ready_generation', None)
+                    if binding:
+                        old.update(binding)
+                        old['receipt'] = record
+                    else:
+                        old.pop('receipt', None)
+                else:
+                    old.pop('ready_hash', None)
+                    old.pop('ready_generation', None)
                 self.event('receipt_reconciled', path=path, state=old['state'])
 
     def fault(self, code, reason):
@@ -80,6 +123,8 @@ class ActiveReviewWatcher:
                     if entry.name.startswith('.') or entry.is_symlink():
                         continue
                     if entry.is_dir(follow_symlinks=False):
+                        if is_obsolete_source(self.collection, entry.name + '/__candidate__.pdf'):
+                            continue
                         visit(entry.path)
                     elif entry.name.lower().endswith('.pdf'):
                         st = entry.stat(follow_symlinks=False)
@@ -126,7 +171,8 @@ class ActiveReviewWatcher:
         try:
             result = self.ingest(path, detected_at=item['detected_at'])
             receipt = {'state': result['state'], 'receipt': result,
-                       'ready_hash': result.get('manifest', {}).get('source_hash'), 'attempts': 0}
+                       'ready_hash': result.get('manifest', {}).get('source_hash'),
+                       'ready_generation': result.get('active_generation'), 'attempts': 0}
         except Exception as exc:
             old = self.receipts.get(path, {})
             receipt = dict(old, state=getattr(exc, 'state', 'FAILED'), error=str(exc), attempts=old.get('attempts', 0)+1)
@@ -152,12 +198,41 @@ class ActiveReviewWatcher:
                         self.seen.pop(path, None)
                         self.event('source_missing', path=path)
                     for path, sig in current.items():
+                        if not self.allowed(path):
+                            continue  # Explicit source-bound recovery scope; other sources are untouched.
                         old = self.seen.get(path)
                         if not old or old['signature'] != sig:
                             self.seen[path] = {'signature': sig, 'detected_at': now, 'stable': 0}
                             source=Path(path).relative_to(Path(os.environ.get('ARGUS_RAG_LIBRARY_ROOT',self.root.parent))).as_posix()
-                            self.registry.notice(self.collection,source,path,now)
-                            self.event('metadata_detected', path=path, signature=sig)
+                            # A restart must not replace an unchanged terminal receipt
+                            # with DETECTED and thereby request another ingestion.
+                            receipt = self.receipts.get(path, {})
+                            record = self.registry.record(self.collection, source)
+                            binding = self.qualified_ready_binding(path, record) if record.get('state') == 'READY' else None
+                            if binding:
+                                receipt.update(state='READY', receipt=record, attempts=0, **binding)
+                                receipt['attempt_signature'] = sig
+                                with self.lock:
+                                    self.receipts[path] = receipt
+                                    atomic_json(self.receipt_path, self.receipts)
+                                self.event('unchanged_ready_reused', path=path)
+                                continue
+                            receipt.pop('ready_hash', None)
+                            receipt.pop('ready_generation', None)
+                            if receipt.get('state') == 'READY':
+                                receipt.update(state='DETECTED', attempts=0)
+                                receipt.pop('attempt_signature', None)
+                                receipt.pop('receipt', None)
+                            terminal = (receipt.get('state') in {'NEEDS_REVIEW', 'FAILED'} and
+                                        record.get('state') == receipt.get('state'))
+                            bound_hash = receipt.get('terminal_hash')
+                            reusable = terminal and (receipt.get('attempt_signature') == sig or
+                                                     bool(bound_hash and digest(path) == bound_hash))
+                            if reusable:
+                                receipt['attempt_signature'] = sig
+                            else:
+                                self.registry.notice(self.collection,source,path,now)
+                                self.event('metadata_detected', path=path, signature=sig)
                             continue
                         old['stable'] += 1
                         if now - old['detected_at'] < .25:
@@ -170,8 +245,21 @@ class ActiveReviewWatcher:
                         if receipt.get('attempts', 0) >= 3 and receipt.get('attempt_signature') == sig:
                             continue
                         try:
-                            reusable_hash = receipt.get('ready_hash') if receipt.get('state') == 'READY' else receipt.get('terminal_hash')
-                            if reusable_hash and receipt.get('state') in {'READY','NEEDS_REVIEW'} and digest(path) == reusable_hash:
+                            source=Path(path).relative_to(Path(os.environ.get('ARGUS_RAG_LIBRARY_ROOT',self.root.parent))).as_posix()
+                            record = self.registry.record(self.collection, source)
+                            binding = self.qualified_ready_binding(path, record) if record.get('state') == 'READY' else None
+                            if binding:
+                                with self.lock:
+                                    receipt.update(state='READY', receipt=record, attempts=0, **binding)
+                                    receipt['attempt_signature'] = sig
+                                    self.receipts[path] = receipt
+                                    atomic_json(self.receipt_path, self.receipts)
+                                self.event('unchanged_ready_reused', path=path)
+                                continue
+                            receipt.pop('ready_hash', None)
+                            receipt.pop('ready_generation', None)
+                            reusable_hash = receipt.get('terminal_hash')
+                            if reusable_hash and receipt.get('state') == 'NEEDS_REVIEW' and digest(path) == reusable_hash:
                                 with self.lock:
                                     receipt['attempt_signature'] = sig
                                     atomic_json(self.receipt_path, self.receipts)
@@ -182,10 +270,9 @@ class ActiveReviewWatcher:
                                 complete = b'%%EOF' in stream.read()
                             if not complete:
                                 continue
-                            lane = self.classify(path)
                             if len(self.pending) >= 32:
-                                self.event('queue_capacity', path=path, limit=32)
-                                continue
+                                continue  # Do not parse/classify PDFs that cannot enter this bounded queue.
+                            lane = self.classify(path)
                             self.pending[path] = dict(old, lane=lane)
                         except (OSError, ValueError) as exc:
                             self.event('stable_gate_wait', path=path, reason=str(exc))

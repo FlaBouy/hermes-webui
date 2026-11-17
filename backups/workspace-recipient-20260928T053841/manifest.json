@@ -1,0 +1,17 @@
+{
+  "api/specialist_document.py": {
+    "backup": "/Users/rick/hermes-webui/backups/workspace-recipient-20260928T053841/specialist_document.py",
+    "before": "bb206e144a0b8aff316ea30b52f6547bd4239a68e644ba3636c48bf1483de321",
+    "after": "09ef74f8d7cc8267f4dadc4232e38fe3e209641750ff11e0fd8362cd0cb61e54"
+  },
+  "api/smedley_document_route.py": {
+    "backup": "/Users/rick/hermes-webui/backups/workspace-recipient-20260928T053841/smedley_document_route.py",
+    "before": "eb20a5fedb7b7c5e759db62c430f80cc7333b824afdfe31c1b3cd92d9a1cb756",
+    "after": "84e26563a575373f12c7e103a5c20ee7547b1ac120eb89b7193f8419477fe36f"
+  },
+  "api/biggy_voice_route.py": {
+    "backup": "/Users/rick/hermes-webui/backups/workspace-recipient-20260928T053841/biggy_voice_route.py",
+    "before": "16828ec5ae029611d7a42d0b4af3f05361c9eb596e37cd31f5dac504102ab6cf",
+    "after": "127b145a9a32d9711c738ef309eeab2c94699d71206dd3106b6ac81fe7e5980f"
+  }
+}

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>BIGGY_MEDIA_DUCK_STATE</key>
+		<string>/Users/rick/Library/Application Support/BiggyMediaControl/duck-state.json</string>
+		<key>BIGGY_MEDIA_TOKEN_FILE</key>
+		<string>/Users/rick/Library/Application Support/BiggyMediaControl/service.token</string>
+	</dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>com.rick.biggy-media-control</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/rick/hermes-webui/.venv/bin/python</string>
+		<string>-m</string>
+		<string>media_control</string>
+		<string>--host</string>
+		<string>192.168.0.3</string>
+		<string>--apply</string>
+		<string>--journal</string>
+		<string>/Users/rick/Documents/Codex/2026-09-26/media-control-start/control-audit.jsonl</string>
+		<string>serve</string>
+		<string>--port</string>
+		<string>8797</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/rick/Library/Logs/BiggyMediaControl/stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/rick/Library/Logs/BiggyMediaControl/stdout.log</string>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>WorkingDirectory</key>
+	<string>/Users/rick/Projects/BiggyMediaAudioControl/Service</string>
+</dict>
+</plist>

@@ -1,0 +1,6 @@
+flabouy	https://github.com/FlaBouy/hermes-webui.git (fetch)
+flabouy	https://github.com/FlaBouy/hermes-webui.git (push)
+origin	https://github.com/nesquena/hermes-webui.git (fetch)
+origin	https://github.com/nesquena/hermes-webui.git (push)
+private	https://github.com/FlaBouy/hermes-webui-smedley.git (fetch)
+private	https://github.com/FlaBouy/hermes-webui-smedley.git (push)

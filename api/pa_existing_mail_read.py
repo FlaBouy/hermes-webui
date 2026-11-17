@@ -126,6 +126,45 @@ def read_general_mail(config,source):
             'general_mail_read':{'state':'returned','failure':None,'message_failures':failures},
             'trash_coverage_qualified':False,'carrier_status_qualified':False}}
 
+def read_mail_watch(config, source):
+    """Bound private existing-intake evidence, called only inside Mail collection."""
+    if config.profile != 'biggy' or source._hermes_home().resolve() != config.profile_home.resolve():
+        raise PermissionError('Mail watch profile mismatch')
+    from .email_subscriptions import Runtime
+    from .email_usps import initial, brief_projection
+    runtime = Runtime(config.profile_home, source=source)
+    fence = source._daily_fence()
+    with runtime.lock():
+        state = runtime.read_state()
+        watch = state.get('usps', initial())
+        if watch['config']['enabled']:
+            if not state.get('account_id') or state['account_id'] != source._daily_account():
+                raise PermissionError('Mail watch account changed')
+        runtime.check()
+        if source._daily_fence() != fence: raise PermissionError('Mail watch authorization changed')
+        return brief_projection(watch)
+
+
+def read_mail_watch_display(config, source=None):
+    """Existing Brief display supplement; saved intake evidence, no recollection.
+
+    This is separate from the immutable saved Brief / retained Core receipt.
+    Account qualification is the existing Gmail identity check only.
+    """
+    config.validate()
+    if source is None:
+        from . import biggy_pa_sources
+        source = biggy_pa_sources
+    try:
+        value = read_mail_watch(config, source)
+    except Exception:
+        value = {'rows': [], 'coverage': {'state': 'unavailable', 'complete': False,
+                 'gaps': ['mail_watch_source_or_account_unavailable']}}
+    return {'schema': 'pa.brief.mail-watch-display.v1', 'profile': 'biggy',
+            'authority': 'current-mail-watch-saved-evidence-not-Core-receipt',
+            'read_at': datetime.now(timezone.utc).isoformat(), **value}
+
+
 def combined_mail_adapter(config,legacy_config,sources=None):
     from .pa_usps_ingestion import automatic_mail_adapter
     usps=automatic_mail_adapter(legacy_config)
@@ -156,7 +195,16 @@ def combined_mail_adapter(config,legacy_config,sources=None):
                 for row in digest.get('rows',[]):
                     rows.append(dict(row,text=row['text']+' Digest issued '+component_clock.isoformat()+f'; component state {component_state}; current carrier status unknown.'))
         else:rows.append({'kind':'fact','source_id':'usps:refresh-coverage','text':'USPS refresh '+str(digest.get('reason') or 'unavailable')+'. Empty recent query does not establish no outstanding orders; historical expectations remain dated evidence.'})
-        value={'rows':rows,'coverage':dict(general['coverage'],general_mail_observed_at=general['observed_at'].isoformat(),usps_refresh=component_state,usps_reason=digest.get('reason'),usps_digest_issued_at=component_clock.isoformat() if isinstance(component_clock,datetime) else None)}
+        try:
+            watch = await asyncio.to_thread(read_mail_watch, config, source)
+        except Exception:
+            watch = {'rows': [], 'coverage': {'state': 'unavailable', 'complete': False,
+                     'gaps': ['mail_watch_source_or_account_unavailable']}}
+        seen = {row.get('source_id') for row in rows}
+        for row in watch['rows']:
+            if row['source_id'] not in seen:
+                rows.append(row); seen.add(row['source_id'])
+        value={'rows':rows,'coverage':dict(general['coverage'],mail_watch=watch['coverage'],general_mail_observed_at=general['observed_at'].isoformat(),usps_refresh=component_state,usps_reason=digest.get('reason'),usps_digest_issued_at=component_clock.isoformat() if isinstance(component_clock,datetime) else None)}
         return {'state':'verified','observation_kind':'source','observed_at':datetime.now(timezone.utc),
                 'revision':hashlib.sha256(json.dumps(value,sort_keys=True,default=str).encode()).hexdigest(),**value}
     return PassiveAdapter('mail',config.profile,'existing-mail-history-v3',read,900)

@@ -1,0 +1,35 @@
+{
+  "at": 1792948480.39221,
+  "source_files_match_effective_release": true,
+  "effective_source_hashes": {
+    "api/routes.py": "5b46b8684cb5099a686d8c73e06714274753788c42c21289778a17f8371edf3a",
+    "static/fleet-nats-status.js": "42853cd118476c28ef0f3c70993846d741e005e48a3996a5b7c87d3d9b2d11cc",
+    "static/index.html": "9a326d26b418ebde3ee708df591d3ee8c295023b73ab896f90981f23a3ac0128",
+    "api/fleet_nats/adapter.py": "8712e56c1d00778433a01882e12fb72ca968977f59843c76666e1bbd1c31a723",
+    "api/fleet_nats/bridge.py": "d971f0cbff18744056cc89382da224c8b7a06176e07bf02b11e259f933cb31b9",
+    "api/fleet_nats/catalog.py": "9a1b80df4c61d70cdc0092e1c08278fbc1ef1f75573cce00e68114c4d4d52f1b",
+    "api/fleet_nats/helper.py": "b34e23267a16b1ef8abc696fa9ce77a3f33c936d46ea9e5da64d4badbabfa9e8",
+    "api/fleet_nats/http.py": "f2b0854b350af22caa4f0d6fb29dae1cdf2115833be380596bf334c37f87a1f7",
+    "api/fleet_nats/journal.py": "d6b1ae75ebd862d82ef5cc12af16be90bcf293d174b6940c09f54d7581aaf014",
+    "api/fleet_nats/runtime.py": "85e6a4959640e4e481c8318253e8dd872cbec6608208559c0636e8df4cf29634",
+    "api/fleet_nats/services.py": "c25cdd96835b1c06880ae228a88e8093e31169174d25d97b470a7b3e4fb6e8e4",
+    "api/fleet_nats/transport.py": "71d82936f07873286b7bc74561a8f64b4d5f7973a993a250ca8da65440ef7582",
+    "api/fleet_nats/__init__.py": "0821b97e6294bc8dc8397ce0fd506f09455d3f21959046602c63f3617f39a9fa"
+  },
+  "protected_sources_unchanged": true,
+  "chief_receipts_sha256": "91aef9c459594b1f2ab52adfc8e771496dab1469be24106175372b55e1e57a32",
+  "binding_enabled": true,
+  "format_only_patch": {
+    "state": "applied",
+    "at": 1792948417.762593,
+    "path": "static/fleet-nats-status.js",
+    "before_sha256": "2c157d66591b48fc207f4ac7500df9839921d026af9ad7732ed848e1b439105a",
+    "behavior_changed": false,
+    "after_sha256": "42853cd118476c28ef0f3c70993846d741e005e48a3996a5b7c87d3d9b2d11cc",
+    "restart": false
+  },
+  "shared_existing_files_have_preserved_preexisting_unrelated_changes": [
+    "api/routes.py",
+    "static/index.html"
+  ]
+}

@@ -90,9 +90,10 @@ def auburn(value,fetched):
             'coverage':{'complete':False,'collection_success':True,'observation_scope':'direct_schedule_read_not_event_change','provider_response_clock_raw':value.get('timestamp'),'underlying_schedule_change_time_qualified':False},'rows':rows}
 
 def public_adapters(profile,transport=None):
+    from .pa_brief_public_sections import auburn_schedule as auburn_schedule_project
     transport=transport or read_json
     result=[]
-    for name,url,normalize,max_age in [('weather',WEATHER_CACHE,weather,900),('weather_alerts',POINT_ALERTS,alerts,900),('football',AUBURN_SCHEDULE,auburn,900)]:
+    for name,url,normalize,max_age in [('weather',WEATHER_CACHE,weather,900),('weather_alerts',POINT_ALERTS,alerts,900),('football',AUBURN_SCHEDULE,auburn_schedule_project,900)]:
         async def reader(url=url,normalize=normalize):
             try:
                 value,fetched=await asyncio.to_thread(transport,url)

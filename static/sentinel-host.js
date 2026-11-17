@@ -1,6 +1,7 @@
 /* Optional Biggy extension. Existing cockpit controls retain their own handlers. */
 (() => {
  'use strict';
+ import('/static/sentinel-glass-viewer.js?v=20261110-owner-nav-1').catch(()=>{});
  if(window.__sentinelHost)return;window.__sentinelHost=true;
  let button,panel,frame,healthTimer=0;
  const HEALTH_PATH='/sentinel/health';
@@ -29,7 +30,8 @@
   }
  }
 
- function close(restore=true){
+ function close(restore=true,editorReleased=false){
+  if(panel&&!editorReleased&&document.body.classList.contains('argus-property-editing')){frame?.contentWindow?.postMessage({type:'argus-sentinel:request-close'},location.origin);return;}
   document.body.classList.remove('argus-sentinel-active','argus-property-editing');
   if(!panel)return;
   frame?.contentWindow?.postMessage({type:'argus-sentinel:dispose'},location.origin);
@@ -134,7 +136,7 @@
  window.addEventListener('message',event=>{
   if(event.origin!==location.origin||event.source!==frame?.contentWindow)return;
   if(event.data?.type==='argus-sentinel:property-edit')document.body.classList.toggle('argus-property-editing',event.data.active===true);
-  if(event.data?.type==='argus-sentinel:close')close();
+  if(event.data?.type==='argus-sentinel:close')close(true,true);
  });
  document.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&panel){event.preventDefault();if(document.body.classList.contains('argus-property-editing'))frame?.contentWindow?.postMessage({type:'argus-sentinel:request-close'},location.origin);else close();}

@@ -1,0 +1,36 @@
+ISOLATED_GUI_READY
+[webui] {"ts": "2026-10-27T13:58:49Z", "remote": "127.0.0.1", "method": "GET", "path": "/health?offline_probe=1793109529890", "status": 200, "ms": 73.6}
+[webui] {"ts": "2026-10-27T13:58:49Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session?session_id=d4a783248540", "status": 200, "ms": 9.8, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:49Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions/gateway/stream", "status": 200, "ms": 2.5, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:50Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/projects", "status": 200, "ms": 1.0, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:50Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions?sidebar_source=webui&exclude_hidden=1", "status": 200, "ms": 16.9, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:50Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions/events", "status": 200, "ms": 0.2, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:50Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/projects", "status": 200, "ms": 0.6, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:50Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/sessions?sidebar_source=webui&exclude_hidden=1", "status": 200, "ms": 2.9, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:50Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=d4a783248540&request_id=ff133f94-346d-4d4a-a16c-6b04c6cb606c", "status": 200, "ms": 2.2, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:51Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/session/stream?session_id=d4a783248540&known_count=2", "status": 200, "ms": 1.2, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:54Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=d4a783248540&request_id=ff133f94-346d-4d4a-a16c-6b04c6cb606c", "status": 200, "ms": 1.3, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:55Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/auth/login", "status": 200, "ms": 69.5}
+[webui] {"ts": "2026-10-27T13:58:55Z", "remote": "127.0.0.1", "method": "GET", "path": "/", "status": 200, "ms": 4.0, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:55Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/session/new", "status": 200, "ms": 1.3, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:55Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/session/update", "status": 200, "ms": 7.6, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:55Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/opencode/start-reservation", "status": 403, "ms": 0.2, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:55Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/opencode/start-reservation", "status": 403, "ms": 0.1, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:55Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/opencode/start-reservation", "status": 200, "ms": 2.8, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:55Z", "remote": "127.0.0.1", "method": "POST", "path": "/api/opencode/start-cancel", "status": 200, "ms": 2.2, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:56Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/health/agent", "status": 200, "ms": 0.4, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:56Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/crons/recent?since=1793109386.105", "status": 200, "ms": 1.4, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:58:58Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=d4a783248540&request_id=ff133f94-346d-4d4a-a16c-6b04c6cb606c", "status": 200, "ms": 1.7, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:59:02Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=d4a783248540&request_id=ff133f94-346d-4d4a-a16c-6b04c6cb606c", "status": 200, "ms": 2.7, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+[webui] {"ts": "2026-10-27T13:59:06Z", "remote": "127.0.0.1", "method": "GET", "path": "/api/opencode/start-reservation?session_id=d4a783248540&request_id=ff133f94-346d-4d4a-a16c-6b04c6cb606c", "status": 200, "ms": 1.3, "actor": "local-socket", "trust_peer": "127.0.0.1", "trust_reason": "loopback"}
+Traceback (most recent call last):
+  File "/Users/rick/hermes-webui/work/opencode-live-harness/app/run_isolated.py", line 94, in <module>
+    try:srv.serve_forever()
+        ^^^^^^^^^^^^^^^^^^^
+  File "/Users/rick/.local/share/uv/python/cpython-3.11.15-macos-aarch64-none/lib/python3.11/socketserver.py", line 233, in serve_forever
+    ready = selector.select(poll_interval)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/rick/.local/share/uv/python/cpython-3.11.15-macos-aarch64-none/lib/python3.11/selectors.py", line 415, in select
+    fd_event_list = self._selector.poll(timeout)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt

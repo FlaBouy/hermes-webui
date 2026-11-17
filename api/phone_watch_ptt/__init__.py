@@ -25,6 +25,20 @@ class ProfileJournal(ReuseJournal):
   self.db.execute('PRAGMA synchronous=FULL')
   self.db.execute('CREATE TABLE IF NOT EXISTS requests(owner TEXT,rid TEXT,device TEXT,conversation TEXT,fingerprint TEXT,state TEXT,sequence INTEGER,PRIMARY KEY(owner,rid))')
   self.db.execute('CREATE TABLE IF NOT EXISTS watch_binding(owner TEXT,rid TEXT,profile TEXT,epoch TEXT,audio_hash TEXT,chat_digest TEXT,peer TEXT,conversation TEXT,native_input_hash TEXT,native_thread_id TEXT,native_turn_id TEXT,http_start_seen INTEGER DEFAULT 0,PRIMARY KEY(owner,rid))')
+  from .output_selection import initialize
+  initialize(self.db)
+  self.output_capable=False
+ def bind(self,target,rid,audio_hash):
+  from . import output_selection as output
+  output.ensure(self.db);self.db.execute('BEGIN IMMEDIATE')
+  try:
+   super().bind(target,rid,audio_hash)
+   output.bind_fresh(self.db,target,rid,self.output_capable)
+   self.db.execute('COMMIT')
+  except BaseException:
+   if self.db.in_transaction:self.db.execute('ROLLBACK')
+   raise
+
 
 def _restore_binding(principal,epoch,now):
  from .link_leases import restore
@@ -61,7 +75,11 @@ def handle_http(handler,parsed,method):
   from .presentation import latest
   journal=ProfileJournal()
   try:
-   result=latest(journal.db,get_session=lambda sid:routes.get_session(sid),session_visible=lambda session:routes._session_visible_to_active_profile(session.profile,handler))
+   result=latest(journal.db,get_session=lambda sid:routes.get_session(sid),session_visible=lambda session:routes._session_visible_to_active_profile(session.profile,handler),controller=gui_principal)
+   if result is not None:
+    from .gui_output import preference_access,request_transport
+    result['output'].update(preference_access(handler,gui_principal,journal.db,result['request_id'],result['session_id']))
+    result['output']['gui_request_transport']=request_transport(handler,gui_principal,journal.db,result['request_id'],result['session_id'])
    return helpers.j(handler,{'turn':result})
   finally:journal.close()
  from api.fleet_nats.http import auth_context
@@ -75,13 +93,16 @@ def handle_http(handler,parsed,method):
   rows=[{'session_id':s.session_id,'title':str(getattr(s,'title',None) or s.session_id)[:180]} for s in reversed(cached)
         if getattr(s,'profile',None)=='biggy' and routes._session_visible_to_active_profile(s.profile,handler)][:20]
   return helpers.j(handler,{'conversations':rows})
- if method!='POST' or op not in {'bind','resume','renew','unbind','submit','status','cancel','conversation-state','conversation-recover','prior-status','reply-audio','playback'}:return helpers.j(handler,{'error':'Unknown PTT operation'},status=404)
+ if method!='POST' or op not in {'bind','resume','renew','unbind','submit','status','cancel','conversation-state','conversation-recover','prior-status','reply-audio','playback','output-preference','gui-play','gui-reply-audio','gui-playback','gui-retire','gui-authority'}:return helpers.j(handler,{'error':'Unknown PTT operation'},status=404)
  envelope=None
  try:
   size=int(handler.headers.get('Content-Length') or 0)
   if not 0<size<=976432:raise ValueError('bounded request required')
   body=handler.rfile.read(size)
   if len(body)!=size:raise ValueError('truncated request')
+  if op in {'output-preference','gui-play','gui-reply-audio','gui-playback','gui-retire','gui-authority'}:
+   from .gui_output import handle as handle_gui_output
+   return handle_gui_output(handler,op,body,controller=principal)
   if op in {'reply-audio','playback'}:
    d=json.loads(body)
    if not isinstance(d,dict):raise ValueError('audio fields')
@@ -98,6 +119,8 @@ def handle_http(handler,parsed,method):
     if current_authorized(target)is not True:return helpers.j(handler,{'error_code':'current_authorized_link_required'},status=403)
     from . import presentation
     if op=='playback':
+     from .output_selection import require_phone
+     if d.get('stage')!='ready':require_phone(journal.db,target,d.get('request_id'))
      expected={'request_id','current_epoch','sequence','stage','code','voice','playback_id'}
      if set(d)!=expected:raise ValueError('playback fields')
      from api import biggy_realtime
@@ -107,45 +130,10 @@ def handle_http(handler,parsed,method):
      changed=presentation.record(journal.db,target,d['request_id'],d['sequence'],d['stage'],d['code'],d['voice'])
      if changed:routes._publish_session_list_changed('watch_ptt:'+d['request_id'],profile=target.profile,session_id=target.conversation)
      return helpers.j(handler,{'recorded':True})
-    from .prior_status import read_prior_status
-    from .reply_audio import render_retained_reply,buffer_existing_voice,send_audio
-    from api import biggy_realtime
-    adapter=ExistingWebUiReuse(journal,ports)
-    selected={}
-    def read_reply(raw):
-     original={k:raw[k]for k in ['request_id','enrollment_epoch','audio_sha256','current_epoch']}
-     if raw['enrollment_epoch']==target.epoch:
-      result=adapter.status(handler,target,target.peer,raw['request_id'],target.epoch,raw['audio_sha256'],now=datetime.now(timezone.utc))
-     else:result=read_prior_status(handler,original,target,journal=journal,adapter=adapter,authorize=ports.authorize,now=datetime.now(timezone.utc))
-     session=routes.get_session(target.conversation)
-     matches=[row for row in session.messages if isinstance(row,dict)and row.get('role')=='assistant'and(row.get('voice_timing')or{}).get('request_id')==raw['request_id']]
-     if len(matches)!=1 or matches[0].get('content')!=result.get('text'):raise ValueError('canonical reply mismatch')
-     selected['row']=matches[0]
-     return result
-    def acquire_custody(rid,pid,digest):
-     owner=biggy_realtime.OWNER;session=routes.get_session(target.conversation)
-     identity=owner.device_output.identity(target,rid,pid,digest)
-     def blocked(*,chief_already_admitted=False):
-      from api.chief_gui.native_call import call_active
-      return bool((not chief_already_admitted and call_active())or(owner.lease and owner.clock()<owner.lease['expires']and not(owner.lease.get('transport')=='watch_reply'and owner.lease.get('device_identity')==identity))or(owner.physical_intent and owner.clock()<owner.physical_intent['expires'])or session.session_id in owner.native_pending or getattr(session,'active_stream_id',None)or getattr(session,'pending_user_message',None))
-     def authorized():
-      from api.security_gate.outbound import enrolled
-      return os.getenv('BIGGY_REALTIME_ENABLED')=='1'and current_authorized(target)and not enrolled('biggy')
-     from .device_output import reserve_intent
-     with owner.lock:
-      continuing=bool(owner.device_output.busy()and owner.device_output.active['identity']==identity)
-      owner.claim_device_output(identity,(target.expires_at-datetime.now(timezone.utc)).total_seconds(),blocked=lambda:blocked(chief_already_admitted=True),authorize=authorized)
-      try:reserve_intent(journal.db,identity,d['offset'],int(target.expires_at.timestamp()*1000),continuing=continuing,now_ms=int(datetime.now(timezone.utc).timestamp()*1000))
-      except Exception:
-       owner.release_device_output(target,rid,pid);raise
-     def check():
-      return owner.check_device_output(identity,blocked=blocked,authorize=authorized)
-     return check
-    result=render_retained_reply(d,target,acquire_custody=acquire_custody,read_status=read_reply,authorize=current_authorized,
-       speaker_for=lambda:biggy_realtime.result_speaker(selected.get('row')),voice_key_for=lambda:biggy_realtime.result_voice_id(selected.get('row')),
-       render_audio=lambda text,check:buffer_existing_voice(biggy_realtime.open_existing_speech_audio(text,selected.get('row'),assert_custody=check)))
-    send_audio(handler,result)
-    return True
+    from .audio_http import send_retained
+    from .output_selection import require_phone
+    require_phone(journal.db,target,d.get('request_id'))
+    return send_retained(handler,d,target,journal=journal,ports=ports,current_authorized=current_authorized)
    finally:journal.close()
   if op=='prior-status':
    d=json.loads(body)
@@ -158,7 +146,10 @@ def handle_http(handler,parsed,method):
     from .prior_status import read_prior_status
     from .wire_host import receipt_output
     result=read_prior_status(handler,d,target,journal=journal,adapter=ExistingWebUiReuse(journal,ports),authorize=ports.authorize,now=now)
-    return helpers.j(handler,receipt_output(d['request_id'],d['enrollment_epoch'],d['audio_sha256'],result))
+    packet=receipt_output(d['request_id'],d['enrollment_epoch'],d['audio_sha256'],result)
+    from .output_selection import metadata
+    packet['output_selection']=metadata(journal.db,target,d['request_id'])
+    return helpers.j(handler,packet)
    finally:journal.close()
   if op in {'conversation-state','conversation-recover'}:
    d=json.loads(body)
@@ -244,8 +235,11 @@ def handle_http(handler,parsed,method):
    ports=replace(ports,authorize=still_admitted)
   journal=ProfileJournal()
   try:
+   journal.output_capable=op=='submit'and handler.headers.get('X-Biggy-Watch-Output')=='v1'
    result=handle_candidate(handler,op,body,target=target,adapter=ExistingWebUiReuse(journal,ports),now=now)
    if op in {'submit','status','cancel'}:
+    from .output_selection import metadata
+    result['output_selection']=metadata(journal.db,target,envelope.get('request',envelope.get('request_id')))
     from . import presentation
     request_id=envelope.get('request',envelope.get('request_id'))
     state=result.get('state')if isinstance(result,dict)else None
@@ -260,8 +254,9 @@ def handle_http(handler,parsed,method):
   from .ptt_contract.admission import Rejected
   from .reply_audio import AudioRefused
   from .device_output import OutputRefused
+  from .output_selection import OutputSelectionRefused
   from api.biggy_realtime import Refused as VoiceRefused
-  reason=str(exc) if isinstance(exc,(AudioRefused,OutputRefused))and re.fullmatch('[a-z0-9_]{1,96}',str(exc))else exc.code if isinstance(exc,Rejected) and re.fullmatch('[a-z0-9_]{1,96}',exc.code) else 'internal_refusal'
+  reason=str(exc) if isinstance(exc,(AudioRefused,OutputRefused,OutputSelectionRefused))and re.fullmatch('[a-z0-9_]{1,96}',str(exc))else exc.code if isinstance(exc,Rejected) and re.fullmatch('[a-z0-9_]{1,96}',exc.code) else 'internal_refusal'
   rid=envelope.get('request',envelope.get('request_id')) if isinstance(envelope,dict) else None
   try:rid=str(uuid.UUID(rid))
   except (ValueError,TypeError,AttributeError):rid='unavailable'

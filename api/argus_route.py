@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
+import hmac
 import subprocess
 import time
 import urllib.error
@@ -27,8 +29,14 @@ from typing import Any
 from uuid import uuid4
 
 from api.argus_observability import record_event, terminal_event
+from api.biggy_explicit_argus import normalize_explicit_argus_aliases
 
 logger = logging.getLogger(__name__)
+
+class _CoordinatedNoRedirect(urllib.request.HTTPRedirectHandler):
+    """A fenced request is never replayed or redirected to another origin."""
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        return None
 
 _ASSISTANT_NAME = r"(?:argus)"
 _ASK_JARVIS_LEADING = re.compile(
@@ -156,6 +164,12 @@ def try_argus_pa_core(
     biggy_ingress_ts: float | None = None,
     correlation_id: str | None = None,
     session_id: str | None = None,
+    local_tool_handoff: bool = False,
+    realtime_read_plan: dict | None = None,
+    idempotency_key: str | None = None,
+    deadline_monotonic: float | None = None,
+    receipt_contract: str | None = None,
+    selected_policy_context: dict | None = None,
 ) -> dict[str, Any]:
     """Run Biggy's explicit Ask-Jarvis turn through the governed PA Core.
 
@@ -163,6 +177,16 @@ def try_argus_pa_core(
     This function only adapts its completed read-only response to Biggy's
     existing single-final-response/TTS contract.
     """
+    # Existing callers retain the original behavior. A coordinated turn must
+    # carry explicit, stable identities and a caller-owned monotonic deadline.
+    fenced = idempotency_key is not None or deadline_monotonic is not None or receipt_contract is not None
+    if fenced:
+        if (receipt_contract not in (None,'biggy.weather-receipt.v1')
+                or not isinstance(correlation_id,str) or not re.fullmatch(r"[-A-Za-z0-9_]{1,128}",correlation_id)
+                or not isinstance(idempotency_key,str) or not re.fullmatch(r"[-A-Za-z0-9_]{1,128}",idempotency_key)
+                or not isinstance(session_id,str) or not session_id.strip() or session_id!=session_id.strip()
+                or isinstance(deadline_monotonic,bool) or not isinstance(deadline_monotonic,(int,float)) or not math.isfinite(deadline_monotonic)):
+            raise ValueError('invalid_coordinated_core_identity')
     corr = str(correlation_id or "").strip() or mint_correlation_id()
     request_started = time.monotonic()
     record_event(
@@ -173,6 +197,7 @@ def try_argus_pa_core(
         session_present=bool(session_id),
         objective_length=len(str(objective or "")),
     )
+    gate_local_core=False
     # Owner storm prompts use the existing Core/native path. A native plan or
     # keyword match is not a scoped source disposition; no local advisory read
     # is qualified here. Fixed weather launch controls are handled separately.
@@ -195,6 +220,9 @@ def try_argus_pa_core(
         "objective": str(objective or "").strip(), "authority": "owner_local_biggy_chat",
         "source": "biggy", "requester": "biggy", "correlation_id": corr,
     }
+    if fenced:
+        payload['idempotency_key'] = idempotency_key
+        if receipt_contract is not None:payload['coordination_receipt_contract'] = receipt_contract
     if session:
         payload["session_id"] = session
         # This is a short-lived, process-local turn window. It does not store
@@ -203,6 +231,27 @@ def try_argus_pa_core(
         from api.jarvis_pa_conversation_memory import recent_context
 
         payload["conversation_context"] = recent_context(session)
+    if local_tool_handoff:
+        # Existing local 120B decision route; no claim of a native GPT plan.
+        payload.update(inference_tier="heavy", mode="realtime_public_tool_handoff")
+    if realtime_read_plan is not None:
+        from api.realtime_tool_plan import validate
+        payload['realtime_read_plan'] = validate(
+            {k:v for k,v in realtime_read_plan.items() if k not in {'schema_version','provenance'}},
+            str(objective).strip())
+        payload.update(inference_tier='ordinary', mode='realtime_read_plan')
+    if selected_policy_context is not None:
+        import hashlib
+        if (not fenced or realtime_read_plan is None or not isinstance(selected_policy_context,dict)
+                or set(selected_policy_context)!={'session_id','turn_id','request_id','plan_sha256'}
+                or selected_policy_context.get('session_id')!=session or selected_policy_context.get('request_id')!=idempotency_key
+                or not isinstance(selected_policy_context.get('turn_id'),str)
+                or not re.fullmatch(r'v_[a-z0-9]{28}',selected_policy_context['turn_id'])):
+            raise ValueError('selected_policy_context_invalid')
+        encoded=json.dumps(payload['realtime_read_plan'],sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()
+        if not hmac.compare_digest(hashlib.sha256(encoded).hexdigest(),str(selected_policy_context.get('plan_sha256') or '')):
+            raise ValueError('selected_policy_plan_changed')
+        payload['selected_policy_context']=dict(selected_policy_context)
     governed_native_active = False
     if session:
         try:
@@ -210,6 +259,10 @@ def try_argus_pa_core(
 
             sess = get_session(session)
             sess_obj = sess
+            from api.active_trip_context import active_trip_context
+            trip_context = active_trip_context(sess)
+            if trip_context is not None:
+                payload['trip_context'] = trip_context
             from api.biggy_gpt_governed_bridge import (
                 clear_pa_plan_envelope,
                 enrich_pa_core_payload,
@@ -266,7 +319,16 @@ def try_argus_pa_core(
                     "error": "native_governed_routing_failure",
                 }
             logger.debug("PA Core GPT plan envelope unavailable", exc_info=True)
+    if fenced:
+        # Context enrichment may not silently alter the exact authorized turn.
+        if (payload.get('objective')!=str(objective or '').strip() or payload.get('session_id')!=session_id
+                or payload.get('correlation_id')!=corr or payload.get('idempotency_key')!=idempotency_key
+                or (receipt_contract is not None and payload.get('coordination_receipt_contract')!=receipt_contract)):
+            raise ValueError('coordinated_core_identity_changed')
+        if deadline_monotonic <= time.monotonic():
+            return {'handled':True,'ok':False,'correlation_id':corr,'error':'deadline_expired_before_dispatch','dispatch_state':'not_dispatched'}
     result: Any = None
+    selected_core_raw_sha256: str | None = None
     last_error: Exception | None = None
     try:
         request = urllib.request.Request(
@@ -277,7 +339,15 @@ def try_argus_pa_core(
         )
         transport_started = time.monotonic()
         record_event(corr, component="n8n", stage="pa_webhook", status="started")
-        with urllib.request.urlopen(request, timeout=180) as response:
+        if gate_local_core:
+            from api.security_gate.core_attest import opener
+            open_request=opener()
+        elif fenced:open_request=urllib.request.build_opener(_CoordinatedNoRedirect()).open
+        else:open_request=urllib.request.urlopen
+        request_timeout = deadline_monotonic-time.monotonic() if fenced else 180
+        if request_timeout <= 0:
+            return {'handled':True,'ok':False,'correlation_id':corr,'error':'deadline_expired_before_dispatch','dispatch_state':'not_dispatched'}
+        with open_request(request, timeout=request_timeout) as response:
             raw = response.read()
         transport_ms = int((time.monotonic() - transport_started) * 1000)
         if not raw.strip():
@@ -303,8 +373,11 @@ def try_argus_pa_core(
                 execution_id=result.get("recovered_from_execution_id"),
             )
         else:
+            if fenced and realtime_read_plan is not None:
+                import hashlib
+                selected_core_raw_sha256 = hashlib.sha256(raw).hexdigest()
             result = json.loads(raw.decode("utf-8"))
-            if sess_obj is not None and handoff_rid_for_clear:
+            if sess_obj is not None and handoff_rid_for_clear and not fenced:
                 clear_pa_plan_envelope(sess_obj, handoff_request_id=handoff_rid_for_clear)
             record_event(
                 corr,
@@ -340,7 +413,19 @@ def try_argus_pa_core(
             "spoken_text": "Argus could not complete that request.",
             "spoken_reply": "Argus could not complete that request.", "citations": [],
             "correlation_id": corr, "transport": "jarvis_ii_pa_core", "error": type(last_error).__name__,
+            **({'dispatch_state':'unknown','replay_allowed':False} if fenced else {}),
         }
+    if fenced:
+        # A 200/COMPLETED alone does not prove it is this turn's result. The
+        # existing Core may not echo these fields; in that case hold unknown.
+        echoes = [result.get(key) for key in ('correlationId','correlation_id') if isinstance(result,dict) and key in result]
+        idem_echoes = [result.get(key) for key in ('idempotencyKey','idempotency_key') if isinstance(result,dict) and key in result]
+        if (time.monotonic() >= deadline_monotonic or not echoes or any(value!=corr for value in echoes)
+                or not idem_echoes or any(value!=idempotency_key for value in idem_echoes)):
+            return {'handled':True,'ok':False,'correlation_id':corr,'error':'core_receipt_unverified','dispatch_state':'unknown','replay_allowed':False}
+        if sess_obj is not None and handoff_rid_for_clear:
+            try:clear_pa_plan_envelope(sess_obj, handoff_request_id=handoff_rid_for_clear)
+            except Exception:return {'handled':True,'ok':False,'correlation_id':corr,'error':'core_receipt_save_unconfirmed','dispatch_state':'unknown','replay_allowed':False}
     if not isinstance(result, dict):
         result = {}
     try:
@@ -427,6 +512,9 @@ def try_argus_pa_core(
     from api.governed_presentation import governed_delivery_personality_from_planning, session_native_planning
 
     planning = session_native_planning(sess_obj) if sess_obj is not None else None
+    from api.biggy_pa_ownership import result_ownership
+    selected_tools = (realtime_read_plan or planning or {}).get("allowed_read_tools") or result.get("requestedTools")
+    ownership = result_ownership(selected_tools)
     delivery_personality = governed_delivery_personality_from_planning(planning, legacy_pa_core=True)
     calendar_evidence = result.get("calendar_evidence") if isinstance(result.get("calendar_evidence"), dict) else {}
     if calendar_evidence.get("agenda_text"):
@@ -435,7 +523,7 @@ def try_argus_pa_core(
     elif delivery_personality == "biggy" and calendar_evidence.get("spoken"):
         spoken = str(calendar_evidence["spoken"]).strip() or spoken
     if delivery_personality == "argus":
-        reply = f"**A.R.G.U.S.:** {spoken}"
+        reply = spoken if ownership.get("assistant_identity") == "biggy" else f"**A.R.G.U.S.:** {spoken}"
         tts_voice_id = _JARVIS_ELEVENLABS_VOICE_ID
         tts_voice_profile = "argus_alistar"
     else:
@@ -447,11 +535,21 @@ def try_argus_pa_core(
         if url:
             reply += f"\n\n[Open verified source]({url})"
     response_payload = {
+        **ownership,
         "handled": True, "ok": completed, "pending": pending, "response_status": result.get("status"),
         "read_status": "completed" if completed else ("pending" if pending else "failed"),
         "reply": reply, "spoken_text": spoken,
-        "spoken_reply": spoken, "citations": citations, "rag_evidence": (result.get("answer") or {}).get("evidence"),
+        "spoken_reply": spoken, "citations": citations,
+        "rag_evidence": (result.get("rag_evidence") if "rag_lane_status" in result else (result.get("answer") or {}).get("evidence")),
+        **({"rag_lane_status": result["rag_lane_status"],
+            "read_status": "partial" if completed and result["rag_lane_status"] == "unavailable" else ("completed" if completed else "failed")}
+           if result.get("rag_lane_status") in {"verified", "unavailable"} else {}),
+        **({"clock_evidence":result["clock_evidence"]} if isinstance(result.get("clock_evidence"),dict) else {}),
         "tools_selected": result.get("requestedTools") or [], "correlation_id": str(result.get("correlationId") or corr),
+        # Preserve the actual Core-returned value separately. The display
+        # correlation above intentionally has a legacy local fallback and is
+        # not by itself evidence that Core echoed this exact execution.
+        "core_return_correlation": result.get("correlationId") if isinstance(result.get("correlationId"), str) else None,
         "receipt": result.get("operationId"), "tts_engine": _JARVIS_TTS_ENGINE,
         "tts_voice_id": tts_voice_id, "tts_voice_profile": tts_voice_profile,
         "voice_personality": delivery_personality, "dialog_speaker": delivery_personality,
@@ -482,6 +580,8 @@ def try_argus_pa_core(
         if isinstance(result.get("calendar_evidence"), dict)
         else None,
         "error": None if completed or pending else str(result.get("status") or "pa_core_unverified"),
+        **({'_selected_core_raw_sha256':selected_core_raw_sha256} if selected_core_raw_sha256 is not None else {}),
+        **({'idempotency_key':idempotency_key,'dispatch_state':'correlated_response','replay_allowed':False} if fenced else {}),
     }
     terminal_event(
         corr,
@@ -656,6 +756,9 @@ def _queue_smedley_speak(
     spoken = str(spoken_text or "").strip()
     if not spoken:
         return {"queued": False, "reason": "empty_spoken_text", "role": role}
+    from api.security_gate.outbound import enrolled
+    if enrolled('biggy') and not (role == 'ack' and spoken == _ACK_SPOKEN_TEXT):
+        return {"queued": False, "reason": "privacy_gate_held", "role": role, "external_export": False}
     corr = str(correlation_id or "").strip() or None
     if role == "ack" and corr:
         _ack_event(corr)  # ensure waiters can block before thread starts
@@ -890,7 +993,7 @@ def queue_argus_smedley_tts(
 
 
 def is_argus_command(message: str) -> bool:
-    msg = str(message or "")
+    msg = normalize_explicit_argus_aliases(str(message or ""))
     if _ARGUS_OWNER_CORRECTION.search(msg):
         from api.biggy_voice_route import is_governed_weather_or_storm_request
 
@@ -1753,6 +1856,21 @@ def try_argus(message: str, *, biggy_ingress_ts: float | None = None, correlatio
         return failed("unknown", "ask_jarvis_result_not_verified")
     speak = speak.strip()
 
+    # Preserve source/page navigation as a typed visual result. No TTS is queued
+    # here; the normal composer location handler owns the silent delivery.
+    if payload.get("transport") == "argus_rag" and payload.get("answer_mode") == "document_location":
+        from api.rag_document_location_route import validated_location_reply
+        try:
+            visual, citations = validated_location_reply(payload, text)
+        except ValueError:
+            return failed("unknown", "argus_location_provenance_invalid")
+        return {"handled": True, "ok": True, "reply": "**A.R.G.U.S.:** " + visual,
+                "spoken_text": "", "spoken_reply": "", "suppress_speech": True,
+                "answer_mode": "document_location", "model_used": None,
+                "status": payload.get("status"), "links": payload.get("links") or [],
+                "citations": citations, "correlation_id": corr,
+                "receipt": payload.get("receipt"), "transport": "argus_rag"}
+
     citations = payload.get("citations") or []
     correlation_id = str(payload.get("correlation_id") or corr)
     receipt = payload.get("receipt") or payload.get("execution_id") or correlation_id
@@ -1944,7 +2062,7 @@ def exchange_native_core_phase(
     Dependencies are mandatory to prevent offline fixtures accidentally using live auth
     or transport. No source reader, native RPC, executor, fallback or replay runs here.
     """
-    if phase not in {"admission", "disposition", "source_result", "final_disposition"} or not isinstance(payload, dict):
+    if phase not in {"admission", "disposition", "source_result", "final_disposition", "action_result"} or not isinstance(payload, dict):
         raise ValueError("core_phase_invalid")
     if not callable(opener) or not callable(token_provider):
         raise ValueError("core_phase_transport_unconfigured")

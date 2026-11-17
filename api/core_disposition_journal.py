@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import uuid
+from api.native_journal_store import load as load_journal
 from datetime import datetime, timezone
 
 from api.biggy_gpt import QUALIFIED_RECEIVER, _save, _state_dir_path
@@ -168,6 +169,28 @@ def _validate_source_requested(decision, binding, admission, output):
         from api.core_original_armory import validate_original_request
         validate_original_request(request,caps,plan=output['gpt_planning'],binding=binding,operation_id=admission['operation_id'])
         return
+    if isinstance(request, dict) and request.get('namespace') == 'profile_lessons':
+        if (not isinstance(caps, list) or decision.get('source_capabilities_hash') != _hash(caps)
+                or admission.get('source_capabilities') != caps
+                or admission.get('source_capabilities_hash') != decision['source_capabilities_hash']
+                or decision.get('owner_approval_coverage') != 'not_an_approval_queue'
+                or not isinstance(output.get('gpt_planning'), dict)):
+            raise ValueError('Retained request admission/capability mismatch')
+        from api.profile_lesson_source import validate_request
+        validate_request(request, caps, plan=output['gpt_planning'], binding=binding,
+                                 operation_id=admission['operation_id'])
+        return
+    if isinstance(request, dict) and request.get('namespace') == 'paperclip_retained':
+        if (not isinstance(caps, list) or decision.get('source_capabilities_hash') != _hash(caps)
+                or admission.get('source_capabilities') != caps
+                or admission.get('source_capabilities_hash') != decision['source_capabilities_hash']
+                or decision.get('owner_approval_coverage') != 'not_an_approval_queue'
+                or not isinstance(output.get('gpt_planning'), dict)):
+            raise ValueError('Retained request admission/capability mismatch')
+        from api.core_retained_source import validate_request
+        validate_request(request, caps, plan=output['gpt_planning'], binding=binding,
+                                 operation_id=admission['operation_id'])
+        return
     if isinstance(request, dict) and request.get('namespace') == 'tool_catalog':
         if (not isinstance(caps, list) or decision.get('source_capabilities_hash') != _hash(caps)
                 or admission.get('source_capabilities') != caps
@@ -247,6 +270,12 @@ def _validate_packet(payload, request, *, admitted_capabilities=None):
     if request.get('namespace')=='original_armory':
         from api.core_original_armory import validate_original_envelope
         return validate_original_envelope(payload,request,admitted_capabilities)
+    if request.get('namespace') == 'profile_lessons':
+        from api.profile_lesson_source import validate_envelope
+        return validate_envelope(payload, request, admitted_capabilities)
+    if request.get('namespace') == 'paperclip_retained':
+        from api.core_retained_source import validate_envelope
+        return validate_envelope(payload, request, admitted_capabilities)
     if request.get('namespace') == 'tool_catalog':
         from api.core_tool_catalog import validate_catalog_envelope
         return validate_catalog_envelope(payload, request, admitted_capabilities)
@@ -385,7 +414,7 @@ def _validate_source_phase_inputs(store, native, binding, admission, output, pha
                         or row['provenance']['title']!=selected['provenance']['title']
                         or selected['content_sha256'] is not None and row['content_sha256']!=selected['content_sha256']):
                     raise ValueError('Document source packet changed admitted revision')
-    if (source['source_request']['namespace'] in {'task_sources', 'tool_catalog', 'original_armory', 'original_armory_registry'}
+    if (source['source_request']['namespace'] in {'task_sources', 'profile_lessons', 'paperclip_retained', 'tool_catalog', 'original_armory', 'original_armory_registry'}
             or (source['source_request']['namespace'] in {'office_planner', 'workspace_task','biggy_notes'} and 'record_source_read' in native)):
         # Existing retained source-result receipts remain readable. Newly reserved
         # captures must match their exact completed read before any Core return.
@@ -474,7 +503,8 @@ def get_scoped_source_request(request, *, conversation_scope, state_dir=None, re
     root = _state_dir_path(state_dir)
     with (root / 'conversation.lock').open('r') as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
-        store = json.loads((root / 'conversation.json').read_text())
+        from api.native_journal_read_scope import read_scoped_journal
+        store = read_scoped_journal(root / 'conversation.json', conversation_scope)
         native = store.get('requests', {}).get(request.get('request_id'), {})
         row = native.get('core_disposition', {})
         decision = row.get('receipt')
@@ -495,7 +525,7 @@ def get_scoped_source_request(request, *, conversation_scope, state_dir=None, re
             slot = native.get('record_source_read', {})
             expected_identity = _hash({'binding': binding, 'admission': admission,
                                        'output': output, 'request': request})
-            if (request.get('namespace') not in {'tool_catalog','original_armory', 'original_armory_registry'}
+            if (request.get('namespace') not in {'profile_lessons','paperclip_retained','tool_catalog','original_armory', 'original_armory_registry'}
                     or not isinstance(read_reservation, dict)
                     or set(read_reservation) != {'attempt_id', 'identity_hash'}
                     or slot.get('state') != 'submitting' or slot.get('request') != request
@@ -514,7 +544,8 @@ def get_scoped_core_phase(request_id, *, conversation_scope, phase, state_dir=No
     root = _state_dir_path(state_dir)
     with (root / 'conversation.lock').open('r') as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
-        store = json.loads((root / 'conversation.json').read_text())
+        from api.native_journal_read_scope import read_scoped_journal
+        store = read_scoped_journal(root / 'conversation.json', conversation_scope)
         native = store.get('requests', {}).get(request_id, {})
         if native.get('scope_hash') != hashlib.sha256(conversation_scope.encode()).hexdigest():
             raise ValueError('Core phase lookup scope mismatch')
@@ -571,7 +602,7 @@ def resolve_core_phase(binding, admission, native_output, *, phase="disposition"
     def transaction(change):
         with (root / 'conversation.lock').open('a+') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            store = json.loads(path.read_text())
+            store = load_journal(path)
             native = _validate_native(store, binding, admission, output)
             if phase != 'disposition':
                 _validate_source_phase_inputs(store, native, binding, admission, output, phase, payload)
@@ -632,6 +663,8 @@ def resolve_core_phase(binding, admission, native_output, *, phase="disposition"
                         else submit(copy.deepcopy(binding), copy.deepcopy(admission), copy.deepcopy(output), copy.deepcopy(payload)))
             transaction(lambda native, store: (_validate_phase_decision(store, native, decision, binding, admission, output, phase, payload), False))
         except Exception:
+            # Diagnostic only: the outcome stays 'uncertain' exactly as before, but the cause is no longer silent.
+            import logging;logging.getLogger(__name__).exception('core phase %s submit or validation failed request_id=%s', phase, rid)
             return _view(commit(), cached=False)
         return _view(commit(decision), cached=False)
 
@@ -682,7 +715,7 @@ def resolve_brief_source_read(binding, admission, output, request, *, read, stat
 
 
 def resolve_record_source_read(binding, admission, output, request, *, read, state_dir=None):
-    if not isinstance(request, dict) or request.get('namespace') not in {'office_planner', 'workspace_task', 'task_sources', 'tool_catalog', 'original_armory', 'original_armory_registry','biggy_notes'}:
+    if not isinstance(request, dict) or request.get('namespace') not in {'office_planner', 'workspace_task', 'task_sources', 'profile_lessons', 'paperclip_retained', 'tool_catalog', 'original_armory', 'original_armory_registry','biggy_notes'}:
         raise ValueError('Record source namespace invalid')
     return _resolve_reserved_source_read(binding, admission, output, request, read=read,
                                          state_dir=state_dir, namespace=request['namespace'])
@@ -710,7 +743,7 @@ def _resolve_reserved_source_read(binding, admission, output, request, *, read, 
     def transaction(change):
         with (root/'conversation.lock').open('a+') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
-            store=json.loads(path.read_text())
+            store=load_journal(path)
             native=_validate_native(store,binding,admission,output)
             disposition=native.get('core_disposition',{})
             decision=disposition.get('receipt')
@@ -745,7 +778,7 @@ def _resolve_reserved_source_read(binding, admission, output, request, *, read, 
         raise DocumentSourceUncertain('Document source read outcome unknown; no second retrieval')
     try:
         packet=(read({'attempt_id': reserved['attempt_id'], 'identity_hash': reserved['identity_hash']})
-                if namespace in {'tool_catalog','original_armory', 'original_armory_registry'} else read())
+                if namespace in {'profile_lessons','paperclip_retained','tool_catalog','original_armory', 'original_armory_registry'} else read())
         validate_document_packet(packet,request)
         source_packet_envelope(packet)
     except Exception as exc:

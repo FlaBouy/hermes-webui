@@ -1,0 +1,1 @@
+{"action":"get_system_status","correlation_id":"BIGGY-STATUS-531ed917-26a7-4c4e-9cc5-068c1ecca7b4","issued_at":1792946983.581119,"message_id":"fd0bfaf2-253d-491b-9081-01fe7f5f1038","recipient":"SMEDLEY","role":"SMEDLEY","schema":"biggy.fleet-nats.intent.v1","sender":"SMEDLEY"}

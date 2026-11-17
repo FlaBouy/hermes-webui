@@ -1981,7 +1981,7 @@ def _invalidate_list_profiles_cache() -> None:
         _LIST_PROFILES_CACHE = None
 
 
-def _build_profile_rows_fast() -> list | None:
+def _build_profile_rows_fast(*, names_only=False) -> list | None:
     """Build the profile list WITHOUT the upstream alias scan.
 
     ``hermes_cli.profiles.list_profiles()`` calls ``find_alias_for_profile()``
@@ -2013,6 +2013,8 @@ def _build_profile_rows_fast() -> list | None:
         return None
 
     def _row(home: Path, name: str, is_default: bool) -> dict:
+        if names_only:
+            return {'name': name, 'visible': _profile_visible_from_meta(home, strict=True)}
         try:
             model, provider = _read_config_model(home)
         except Exception:
@@ -2056,7 +2058,7 @@ def _build_profile_rows_fast() -> list | None:
     return rows
 
 
-def list_profiles_api() -> list:
+def list_profiles_api(*, names_only=False) -> list:
     """List all profiles with metadata, serialized for JSON response.
 
     In isolated profile mode (HERMES_HOME points to ~/.hermes/profiles/<name>),
@@ -2069,6 +2071,18 @@ def list_profiles_api() -> list:
     profile create/delete. Falls back to upstream ``list_profiles()`` if the
     cheap helpers are unavailable.
     """
+    if names_only:
+        # The agent needs names, so avoid liveness probes, full inventory caches
+        # and slow fallbacks that inspect gateway locks and private settings.
+        active = get_active_profile_name()
+        if _is_isolated_profile_mode():
+            return [{'name': active, 'is_active': True, 'visible': _profile_visible_from_meta(
+                Path(_INITIAL_HERMES_HOME).expanduser(), strict=True)}]
+        rows = _build_profile_rows_fast(names_only=True)
+        if rows is None:
+            raise ValueError('rail_read_profile_inventory_unavailable')
+        return [{**row, 'is_active': row['name'] == active} for row in rows]
+
     import time
     global _LIST_PROFILES_CACHE
     now = time.time()
@@ -2175,16 +2189,20 @@ def list_profiles_api() -> list:
     return [{**p, 'is_active': p['name'] == active} for p in rows]
 
 
-def _profile_visible_from_meta(profile_path: Path) -> bool:
+def _profile_visible_from_meta(profile_path: Path, *, strict=False) -> bool:
     """Return False only for an explicit boolean ``visible: false`` in profile.yaml."""
     try:
         meta_path = Path(profile_path) / 'profile.yaml'
-        if not meta_path.exists():
-            return True
         data = yaml.safe_load(meta_path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return True
     except Exception:
+        if strict:
+            raise
         return True
     if not isinstance(data, dict):
+        if strict and data is not None:
+            raise ValueError('rail_read_profile_visibility_unavailable')
         return True
     visible = data.get('visible')
     return visible is not False

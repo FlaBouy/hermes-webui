@@ -1,0 +1,68 @@
+--- /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/preimage/speak_on_smedley.py	2026-10-27 11:19:12
++++ /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/bin/speak_on_smedley.py	2026-10-27 11:26:25
+@@ -421,10 +421,65 @@
+     return True
+ 
+ 
++def _load_tts_provider_module():
++    provider_dir = os.environ.get(
++        "BIGGY_SMEDLEY_TTS_PROVIDER_DIR",
++        os.path.join(
++            os.environ.get("JARVIS_VOICE_RUNTIME_DIR", "/Users/rick/jarvis-pedal"),
++            "biggy_tts",
++        ),
++    )
++    if provider_dir not in sys.path:
++        sys.path.insert(0, provider_dir)
++    import biggy_smedley_tts_provider as mod
++
++    return mod
++
++
++def speak_voicestudio(text, output_path=None, profile_id=None):
++    mod = _load_tts_provider_module()
++    voice = mod.normalize_voicestudio_voice(
++        profile_id or os.environ.get("VOICESTUDIO_VOICE") or mod.DEFAULT_VOICESTUDIO_VOICE
++    )
++    model = mod.normalize_voicestudio_model(os.environ.get("VOICESTUDIO_TTS_MODEL"))
++    base_url = mod.resolve_voicestudio_base_url(os.environ.get("VOICESTUDIO_BASE_URL"))
++    volume = get_volume()
++    jarvis = False
++    try:
++        wav_chunks = mod.synthesize_voicestudio_wav_sequence(
++            text,
++            voice=voice,
++            model=model,
++            base_url=base_url,
++        )
++    except mod.VoiceStudioError as exc:
++        sys.stderr.write("speak_on_smedley error: %s\n" % exc.code)
++        raise RuntimeError(exc.code) from exc
++    for audio in wav_chunks:
++        if output_path and len(wav_chunks) == 1:
++            with open(output_path, "wb") as handle:
++                handle.write(audio)
++            play_routed_maybe_jarvis(output_path, volume, jarvis=jarvis)
++            return
++        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
++            handle.write(audio)
++            tmp = handle.name
++        try:
++            play_routed_maybe_jarvis(tmp, volume, jarvis=jarvis)
++        finally:
++            os.unlink(tmp)
++
++
+ def speak(text, output_path=None, voice_id=None):
+     text = strip_markdown(text)
+     if not text:
+         return
++
++    provider = str(os.environ.get("SPEAK_TTS_PROVIDER") or "elevenlabs").strip().lower()
++    if provider == "voicestudio":
++        speak_voicestudio(text, output_path=output_path, profile_id=voice_id)
++        return
++
+     if len(text) > MAX_CHARS:
+         text = text[:MAX_CHARS].rsplit(' ', 1)[0] + '...'
+ 

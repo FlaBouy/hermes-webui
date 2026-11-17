@@ -88,12 +88,19 @@ function installContent(comms, trigger) {
   const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
   const group=el('section');group.id='biggy-workspace-content-entry';group.setAttribute('role','group');group.setAttribute('aria-label','Content');
   const heading=el('h3','Content');heading.className='tb-group-head';const open=el('button','Open content toolbox');open.type='button';open.className='small';open.setAttribute('aria-controls','biggy-workspace-content-dialog');open.setAttribute('aria-expanded','false');group.append(heading,open);comms.append(group);
+  // The existing central host validates the exact Workspace frame before opening.
+  fetch('/api/biggy/workshop/capabilities',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(c=>{
+    if(!c?.enabled||!group.isConnected||window.parent===window)return;
+    const workshop=el('button','3D Workshop');workshop.id='biggy-workshop-open';workshop.type='button';workshop.className='small';
+    workshop.setAttribute('aria-expanded','false');group.append(workshop);
+    workshop.addEventListener('click',()=>{if(trigger.getAttribute('aria-expanded')==='true')trigger.click();window.parent.postMessage({type:'biggy.workshop.open.v1'},location.origin);});
+  }).catch(()=>{});
   const style=el('link');style.rel='stylesheet';style.href='/static/biggy-workspace-content-host.css?v=content-host-v1';document.head.append(style);
   const dialog=el('dialog');dialog.id='biggy-workspace-content-dialog';dialog.setAttribute('aria-labelledby','biggy-workspace-content-title');
   const head=el('header'),title=el('h2','Content toolbox'),close=el('button','Close');title.id='biggy-workspace-content-title';close.type='button';head.append(title,close);
   const frame=el('iframe');frame.title='Daily Bones content toolbox';frame.setAttribute('referrerpolicy','same-origin');dialog.append(head,frame);document.body.append(dialog);
   let loaded=false;
-  open.addEventListener('click',()=>{if(trigger.getAttribute('aria-expanded')==='true')trigger.click();if(!loaded){frame.src='/api/biggy/pa/content/view';loaded=true;}if(!dialog.open)dialog.showModal();open.setAttribute('aria-expanded','true');});
+  open.addEventListener('click',()=>{if(trigger.getAttribute('aria-expanded')==='true')trigger.click();if(!loaded){frame.src='/api/biggy/pa/content/view';loaded=true;}if(!dialog.open)dialog.showModal();open.setAttribute('aria-expanded','true');if(loaded)frame.contentWindow?.postMessage({type:'biggy.content.resume.v1'},window.location.origin);});
   close.addEventListener('click',()=>dialog.close());
   dialog.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation();});
   dialog.addEventListener('close',()=>{open.setAttribute('aria-expanded','false');trigger.focus({preventScroll:true});});

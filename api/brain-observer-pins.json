@@ -1,0 +1,50 @@
+{
+  "BIGGY-TRAINING-TRANSPORT-20261115-SOL-03": {
+    "spec_sha256": "2e1c50ee1144ecc217c11b2782d83c4492c1e57ba684734badd92249a84b1ec1",
+    "assignment_sha256": "58b610e45be80ac60bdc141dba294ca1fd35f220ed28b933b7406e74e88684f9",
+    "host_work_binding": "5da3d4ca-e18a-486a-9545-e3b2d3f6125d",
+    "result_message_id": "msg_0fa0368f730d6665016af99f1508b087d289b2eb94c5b8c7ee",
+    "native_turn_id": "01a1df0a-6fb6-71d0-b25f-95ea16ec8d2d",
+    "destination_message_id": "artifact:6b6219ddece6a174b644ab89e6c4df25cda54381e7bfadbeeaef8aa309b30135",
+    "result_sha256": "9f68ea886ab2f0e4ab549332694542e7b53d231fc9422efc943e2f6c098a70d7",
+    "report_path": "/Users/rick/Mounts/Z/DATA/Build Docs/Paperclip/Biggy-Coordinator-2026-11-09/Temporal-Results/BIGGY-TRAINING-TRANSPORT-20261115-SOL-03.md",
+    "report_sha256": "a1af9015505cee4c639d37dbf0b4e86e9cc11bbdc1966bc64f2da9ffe2110874",
+    "manifest_sha256": "1b07fed7eb212ea1ce85d68c7c7eb56ca91a168017774ddbc725e3684af8311a",
+    "source_docs": {
+      "Paperclip/Biggy-Coordinator-2026-11-09/BIGGY-TRAINING-TRANSPORT-20261115-SOL-03.md": "ec88eb54eb4a78280da9e5d3e9cc10ab3161c7d173b2350743554c8cd2a51435",
+      "Paperclip/Biggy-Coordinator-2026-11-09/WORKER-COORDINATION-POLICY.md": "0645d6bced673bcaa66281783cda2d104b97c61aafd199f1f3bda175cd4a268b"
+    },
+    "artifact_inventory_verified": true,
+    "source_docs_verified": true,
+    "artifact_count": 50,
+    "completion_limitations": [
+      "Not installed in voice/native transport; no production or model-learning acceptance.",
+      "Real principal and spoken selector mapping, lesson READ policy and voice form remain owning seams.",
+      "Only the owned socket is qualified; arbitrary urllib and hostile-thread termination are unqualified."
+    ]
+  },
+  "BIGGY-BRAIN-AUTHORITY-20261115-SOL-04": {
+    "spec_sha256": "3a5ae08cee47e262ba078570de8a73d5aeb0ea5533eef93e2e80605171a02c6c",
+    "assignment_sha256": "aec80bf565cfacc7c85a1d1f97df6dddec585ba75daa5bfd0638398c5821c717",
+    "host_work_binding": "2f7970ea-ef77-4d7c-95bd-844704acb6f5",
+    "result_message_id": "msg_018e75fc7a7310bf016af9a070e17887d29cf0cfc652888592",
+    "native_turn_id": "01a1df0a-91e0-7530-bbc1-c231be956338",
+    "destination_message_id": "artifact:310610928a7118747b2cc1771f341c50ff217451f61c88588d8672a1eb48f631",
+    "result_sha256": "2b597d11ad129d5dd44079d6a4ed06feb905af3bf4e5f514ed309a62599594d6",
+    "report_path": "/Users/rick/Mounts/Z/DATA/Build Docs/Paperclip/Biggy-Coordinator-2026-11-09/Temporal-Results/BIGGY-BRAIN-AUTHORITY-20261115-SOL-04.md",
+    "report_sha256": "37e65e8ad6d414c6c0fe9b250f9ab18aeea022744f534fc0e95448964e0dfbd8",
+    "manifest_sha256": "6b11aed239254652a465cf20318a6394609980c91c2511f729a80364baae727f",
+    "source_docs": {
+      "Paperclip/Biggy-Coordinator-2026-11-09/BIGGY-BRAIN-AUTHORITY-20261115-SOL-04.md": "611ffe88e3f04ada1b425cc68f9280ed8fd5f458ec3c693b7be5b26dd3c56e52",
+      "Paperclip/Biggy-Coordinator-2026-11-09/WORKER-COORDINATION-POLICY.md": "0645d6bced673bcaa66281783cda2d104b97c61aafd199f1f3bda175cd4a268b"
+    },
+    "artifact_inventory_verified": true,
+    "source_docs_verified": true,
+    "artifact_count": 95,
+    "completion_limitations": [
+      "Synthetic authority reference only; no production identity, deployment or model-learning acceptance.",
+      "Cooperative Web Locks and existing validation clear pixels; instantaneous revocation is unqualified.",
+      "Local rollback, distributed authority, NAS and power-loss remain unqualified; copied SQLite warnings retained."
+    ]
+  }
+}

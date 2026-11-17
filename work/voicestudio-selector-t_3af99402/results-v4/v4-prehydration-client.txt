@@ -1,0 +1,38 @@
+Running 25 items in this shard
+..................FFFFFF.                                                [100%]
+=================================== FAILURES ===================================
+E   AssertionError: assert 'voicestudio' == 'elevenlabs'
+      
+      - elevenlabs
+      + voicestudio
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:180: AssertionError: assert 'voicestudio' == 'elevenlabs'
+E   AssertionError: assert 'elevenlabs' == 'voicestudio'
+      
+      - voicestudio
+      + elevenlabs
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:186: AssertionError: assert 'elevenlabs' == 'voicestudio'
+E   AssertionError: assert 'elevenlabs' == 'voicestudio'
+      
+      - voicestudio
+      + elevenlabs
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:194: AssertionError: assert 'elevenlabs' == 'voicestudio'
+E   assert True is False
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:201: assert True is False
+E   AssertionError: assert ([{'kind': 'fe...y.test', ...}] == []
+      
+      Left contains one more item: {'kind': 'fetch', 'seq': 2, 'path': '/api/extensions/biggy-brand/sidecar/speak', 'origin': 'http://biggy.test', ...}
+      Use -v to get more diff)
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:209: AssertionError: assert ([{'kind': 'fe...y.test', ...}] == []
+E   AssertionError: assert 'voicestudio' == 'elevenlabs'
+      
+      - elevenlabs
+      + voicestudio
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:216: AssertionError: assert 'voicestudio' == 'elevenlabs'
+=========================== short test summary info ============================
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_root_hydration_reproduction_visible_matches_dispatch
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_late_server_hydration_updates_open_control_both_directions
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_other_tab_change_updates_open_control_and_dispatch
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_failed_boot_mirror_write_pauses_biggy_speech_visibly
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_failed_mirror_write_after_server_save_is_not_reported_as_saved
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_visible_value_matches_dispatch_while_save_in_flight
+6 failed, 19 passed in 5.26s

@@ -1,0 +1,16 @@
+{
+  "devices": [
+    {
+      "host": "192.168.0.74",
+      "certfile": "/Users/rick/Library/Application Support/BiggyMediaControl/shield-living-room/client.crt",
+      "keyfile": "/Users/rick/Library/Application Support/BiggyMediaControl/shield-living-room/client.key",
+      "id": "living-room"
+    },
+    {
+      "id": "bedroom",
+      "host": "192.168.0.100",
+      "certfile": "/Users/rick/Library/Application Support/BiggyMediaControl/shield-bedroom/client.crt",
+      "keyfile": "/Users/rick/Library/Application Support/BiggyMediaControl/shield-bedroom/client.key"
+    }
+  ]
+}

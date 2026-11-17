@@ -1,0 +1,112 @@
+model:
+  provider: lmstudio
+  default: qwen/qwen3.8-27b
+  base_url: http://127.0.0.1:1234/v1
+agent:
+  coding_context: 'off'
+  reasoning_effort: medium
+display:
+  show_reasoning: false
+terminal:
+  cwd: /Users/rick
+skills:
+  disabled:
+    - airtable
+    - apple-notes
+    - apple-reminders
+    - architecture-diagram
+    - arxiv
+    - ascii-art
+    - ascii-video
+    - audiocraft-audio-generation
+    - baoyu-infographic
+    - blogwatcher
+    - claude-code
+    - claude-design
+    - codebase-inspection
+    - codex
+    - comfyui
+    - computer-use
+    - design-md
+    - dogfood
+    - evaluating-llms-harness
+    - excalidraw
+    - findmy
+    - gif-search
+    - github-auth
+    - github-code-review
+    - github-issues
+    - github-pr-workflow
+    - github-repo-management
+    - google-workspace
+    - governance-context
+    - governance-poc-validation
+    - heartmula
+    - hermes-agent
+    - hermes-agent-skill-authoring
+    - hermes-desktop-plugins
+    - himalaya
+    - huggingface-hub
+    - humanizer
+    - imessage
+    - jupyter-live-kernel
+    - llama-cpp
+    - llm-wiki
+    - manim-video
+    - maps
+    - nano-pdf
+    - node-inspect-debugger
+    - notion
+    - ocr-and-documents
+    - opencode
+    - openhue
+    - p5js
+    - petdex
+    - plan
+    - polymarket
+    - popular-web-designs
+    - powerpoint
+    - pretext
+    - python-debugpy
+    - requesting-code-review
+    - research-paper-writing
+    - segment-anything-model
+    - serving-llms-vllm
+    - simplify-code
+    - sketch
+    - songsee
+    - songwriting-and-ai-music
+    - spike
+    - systematic-debugging
+    - teams-meeting-pipeline
+    - test-driven-development
+    - touchdesigner-mcp
+    - weights-and-biases
+    - xurl
+    - youtube-content
+    - yuanbao
+command_allowlist:
+  - script execution via -e/-c flag
+  - stop/restart hermes gateway (kills running agents)
+  - tirith:schemeless_to_sink
+  - tirith:raw_ip_url
+_config_version: 33
+platform_toolsets:
+  cli:
+    - delegation
+    - file
+    - kanban
+    - memory
+    - session_search
+    - skills
+    - terminal
+context_file: /Users/rick/.hermes/profiles/biggy/AGENTS.md
+known_plugin_toolsets:
+  cli:
+    - spotify
+auxiliary:
+  title_generation:
+    model_upgrade_enabled: false
+onboarding:
+  seen:
+    tool_progress_prompt: true

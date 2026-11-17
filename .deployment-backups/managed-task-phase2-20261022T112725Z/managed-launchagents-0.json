@@ -1,0 +1,14 @@
+{
+  "services": [
+    {
+      "id": "launchagent:com.rick.hermes-kanban-snapshot",
+      "label": "com.rick.hermes-kanban-snapshot",
+      "name": "HAL Kanban snapshot publisher (launchd)",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hermes-kanban-snapshot.plist",
+      "snapshot": "/Users/rick/Mounts/Z/DATA/n8n_share/Smedley-Agent-Bridge/kanban/fleet-coordination-current.db",
+      "log": "/Users/rick/Library/Application Support/Codex/kanban/kanban-snapshot.log",
+      "stale_after_seconds": 60
+    }
+  ]
+}

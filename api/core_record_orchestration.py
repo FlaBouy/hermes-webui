@@ -19,7 +19,7 @@ def retained_receipt(view):
 
 
 def complete_record_read(primary, binding, admission, output, disposition, *,
-                         conversation_scope, sources, transport, child_native_call, state_dir=None):
+                         conversation_scope, sources, transport, child_native_call, state_dir=None, lesson_turn=None):
     """Only a retained Core selection can read, then a distinct native turn interprets."""
     from api.biggy_gpt import begin_governed_handoff, consume_governed_handoff, get_scoped_gpt_request_row
     from api.core_read_result import adapt_core_governed_read_result
@@ -27,8 +27,21 @@ def complete_record_read(primary, binding, admission, output, disposition, *,
     from api.core_source_contract import canonical_hash
 
     if disposition.get('status') != 'SOURCE_REQUESTED':
-        return adapt_core_governed_read_result(primary, disposition, binding=binding,
-                                               admission_receipt=admission, native_output=output)
+        result = adapt_core_governed_read_result(primary, disposition, binding=binding,
+                                                admission_receipt=admission, native_output=output)
+        if (disposition.get('status') == 'TOOL_PENDING'
+                and result.get('core_terminal_reason') == 'nonterminal_core_read'
+                and not disposition.get('unsupported_capabilities')
+                and disposition.get('requestedTools')):
+            # Core has admitted an existing PA tool route, not a record-source
+            # read or a final answer. Preserve its validated native plan so the
+            # ordinary governed continuation consumes it once and runs that route.
+            continued = copy.deepcopy(primary)
+            continued['core_admission_receipt'] = copy.deepcopy(admission)
+            continued['core_disposition_receipt'] = copy.deepcopy(disposition)
+            continued['agent_handoff'] = True
+            return continued
+        return result
     rid=binding['request_id']
     selection=disposition['source_request']
     def verify(request):
@@ -53,7 +66,7 @@ def complete_record_read(primary, binding, admission, output, disposition, *,
             packet=resolve_record_source_read(binding,admission,output,selection,
                 read=lambda reservation:sources.read(selection,verify_disposition=verify,
                     admitted_core_capabilities=copy.deepcopy(admission['source_capabilities']),read_reservation=reservation),state_dir=state_dir)
-        elif selection['namespace'] == 'tool_catalog':
+        elif selection['namespace'] in {'profile_lessons','tool_catalog','paperclip_retained'}:
             from api.core_disposition_journal import resolve_record_source_read
             packet=resolve_record_source_read(binding,admission,output,selection,
                 read=lambda reservation:sources.read(selection,verify_disposition=verify,
@@ -63,6 +76,11 @@ def complete_record_read(primary, binding, admission, output, disposition, *,
             packet=resolve_record_source_read(binding,admission,output,selection,
                 read=lambda:sources.read(selection,verify_disposition=verify),state_dir=state_dir)
         payload=source_packet_envelope(packet)
+    if lesson_turn is not None and selection['namespace'] == 'profile_lessons':
+        # Includes retained source-result recovery: never use an old packet as
+        # current context without the same authenticated lifetime/source checks.
+        lesson_turn.capture(payload['source_packet'])
+        lesson_turn.check_evidence()
     evidence=retained_receipt(resolve_core_phase(
         binding, admission, output, phase='source_result', phase_payload=payload, state_dir=state_dir,
         submit=lambda b,a,o,p:transport['source_result'](b,a,disposition,p['source_packet'])))

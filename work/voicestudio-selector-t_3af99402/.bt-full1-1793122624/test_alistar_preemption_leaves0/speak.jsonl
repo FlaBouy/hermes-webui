@@ -1,0 +1,8 @@
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "Biggy long words.", "pid": 85301, "t": 1793122651.058739}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "Biggy long words.", "pid": 85301, "t": 1793122651.080517}
+{"event": "play_start", "head": "RIFF", "size": 2444, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full1-1793122624/test_alistar_preemption_leaves0/tmpdir/biggy-voicestudio-qy9e89j3/tmpjhgi3vqd.wav", "pid": 85301, "t": 1793122651.0811799}
+{"event": "start", "provider_env": "elevenlabs", "voicestudio_voice_env": null, "voice_id_env": "rvugSNzdY0NcpG2PKe4B", "text": "Alistar interrupts.", "pid": 85304, "t": 1793122651.141865}
+{"event": "synth", "provider": "elevenlabs", "url": "https://api.elevenlabs.io/v1/text-to-speech/rvugSNzdY0NcpG2PKe4B", "text": "Alistar interrupts.", "pid": 85304, "t": 1793122651.1443899}
+{"event": "play_start", "head": "ID3-", "size": 18, "jarvis": true, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full1-1793122624/test_alistar_preemption_leaves0/tmpdir/tmp81_0626p.mp3", "pid": 85304, "t": 1793122651.145128}
+{"event": "play_end", "pid": 85304, "t": 1793122651.145196}
+{"event": "exit", "pid": 85304, "t": 1793122651.145312}

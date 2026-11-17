@@ -1,0 +1,16 @@
+[
+  {
+    "repo": "hermes-webui",
+    "ref": "refs/heads/recovery/chief-five-workstreams-20261025",
+    "sha": "d914854d12cd9b0aec623a6c227972aa4600dadd",
+    "checkout_and_index_unchanged": true,
+    "bundle_sha256": "c0d7445c56bed017c1144654012fd454381e6bc1c039330753bc8a1366b59414"
+  },
+  {
+    "repo": "biggy-workspace",
+    "ref": "refs/heads/recovery/chief-five-workstreams-20261025",
+    "sha": "fb845fbefd10d0e162b5cdfa362316ceb694f113",
+    "checkout_and_index_unchanged": true,
+    "bundle_sha256": "f1c6083f3b3a84de3d318214368e8b1b67331a691c3db147d09e8ea1b6f44bfa"
+  }
+]

@@ -119,7 +119,7 @@ def choose_model(models, requested=None):
         if requested not in loaded:
             raise ValueError('The configured planning model is not loaded. Load it locally or remove the override.')
         return requested
-    for preferred in ('qwen/qwen3.5-35b-a3b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'):
+    for preferred in ('openai/gpt-oss-20b', 'qwen/qwen3.5-35b-a3b'):
         if preferred in loaded:
             return preferred
     if loaded:

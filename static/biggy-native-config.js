@@ -1,0 +1,1 @@
+window.BIGGY_NATIVE_CONFIG=Object.freeze({"schemaVersion": 1, "enabled": true, "hostOrigin": "https://smedley.tail061f03.ts.net:8790", "nativeOrigin": "https://smedley.tail061f03.ts.net:8790", "sourceRevision": "52187c91d188504188ea9e9ae33e5b6e24cab7f2", "mountPath": "/biggy-native/"});

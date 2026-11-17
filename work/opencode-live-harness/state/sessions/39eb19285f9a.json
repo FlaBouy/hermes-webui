@@ -1,0 +1,227 @@
+{
+  "session_id": "39eb19285f9a",
+  "title": "Without tools, describe a quiet river in two sentences.",
+  "workspace": "/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace",
+  "model": "openai/gpt-5.4-mini",
+  "model_provider": null,
+  "model_explicit_pick_signature": null,
+  "created_at": 1793108853.592001,
+  "updated_at": 1793108868.998658,
+  "pinned": false,
+  "archived": false,
+  "project_id": null,
+  "profile": "default",
+  "input_tokens": 3593,
+  "output_tokens": 40,
+  "estimated_cost": null,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "personality": null,
+  "active_stream_id": null,
+  "agent_runtime": "opencode",
+  "harness_session_id": null,
+  "harness_effective_settings": null,
+  "opencode_session_id": "ses_e82620f27ffegyivoiFcBGpJ6q",
+  "opencode_effective_settings": {
+    "model": "qwen/qwen3.5-35b-a3b",
+    "provider": "lmstudio",
+    "base_url": "http://127.0.0.1:1234/v1",
+    "context": 32768,
+    "profile_home": "/Users/rick/hermes-webui/work/opencode-live-harness/home"
+  },
+  "pending_user_message": null,
+  "pending_attachments": [],
+  "pending_started_at": null,
+  "pending_user_source": "webui",
+  "compression_anchor_visible_idx": null,
+  "compression_anchor_message_key": null,
+  "compression_anchor_summary": null,
+  "pre_compression_snapshot": false,
+  "context_engine": null,
+  "compression_anchor_engine": null,
+  "compression_anchor_mode": null,
+  "compression_anchor_details": {},
+  "context_engine_state": {},
+  "context_length": 32768,
+  "threshold_tokens": null,
+  "last_prompt_tokens": null,
+  "post_compression_context_tokens_estimate": null,
+  "compression_recovery": {},
+  "recommended_recovery_action": null,
+  "compression_recovery_source_session_id": null,
+  "compression_recovery_action": null,
+  "truncation_watermark": null,
+  "truncation_boundary": null,
+  "clear_generation": null,
+  "gateway_routing": null,
+  "gateway_routing_history": [],
+  "llm_title_generated": false,
+  "manual_title": false,
+  "parent_session_id": null,
+  "worktree_path": null,
+  "worktree_branch": null,
+  "worktree_repo_root": null,
+  "worktree_created_at": null,
+  "is_cli_session": false,
+  "source_tag": null,
+  "raw_source": null,
+  "session_source": null,
+  "source_label": null,
+  "read_only": false,
+  "enabled_toolsets": null,
+  "composer_draft": {
+    "text": "",
+    "files": []
+  },
+  "process_wakeup_pause": {},
+  "share_token": null,
+  "share_created_at": null,
+  "message_count": 2,
+  "anchor_scene_index": {
+    "3370d9fc2481e1ee4435f7a78331aacc5006559a67f8ac0414066ee004b3d0c2": 1793108869.21963
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Without tools, describe a quiet river in two sentences.",
+      "timestamp": 1793108865
+    },
+    {
+      "role": "assistant",
+      "content": "The water flows like liquid glass over smooth stones, carrying fallen leaves on its silent journey downstream. Dawn mist clings to the surface where willow branches dip gently into the still current.",
+      "reasoning": "The user is asking me to describe a quiet river without using any tools. This is a creative writing request that doesn't require any of my available tools - just a simple descriptive response.\n\nI should respond concisely with exactly two sentences as requested, describing a quiet river in a poetic but natural way.\n",
+      "timestamp": 1793108868.995709
+    }
+  ],
+  "tool_calls": [],
+  "anchor_activity_scenes": {
+    "3370d9fc2481e1ee4435f7a78331aacc5006559a67f8ac0414066ee004b3d0c2": {
+      "version": "anchor_activity_scene_record_v1",
+      "message_index": 1,
+      "message_ref": "3370d9fc2481e1ee4435f7a78331aacc5006559a67f8ac0414066ee004b3d0c2",
+      "stream_id": "f4b1bd7f670043fab115149812d976ed",
+      "scene": {
+        "version": "activity_scene_v1",
+        "mode": "compact_worklog",
+        "identity": {
+          "session_id": "39eb19285f9a",
+          "turn_id": "local:39eb19285f9a:f4b1bd7f670043fab115149812d976ed:assistant",
+          "run_id": "f4b1bd7f670043fab115149812d976ed",
+          "stream_id": "f4b1bd7f670043fab115149812d976ed",
+          "source_message_refs": [
+            "{\"role\":\"assistant\",\"content\":\"The water flows like liquid glass over smooth stones, carrying fallen leaves on its silent journey downstream. Dawn mist clings to the surface where willow branches dip gently into the still current.\",\"timestamp\":1793108868.995709}"
+          ]
+        },
+        "lifecycle": {
+          "status": "completed",
+          "terminal_state": "completed",
+          "started_at": 1793108869.051,
+          "completed_at": 1793108869.117
+        },
+        "final_answer": "The water flows like liquid glass over smooth stones, carrying fallen leaves on its silent journey downstream. Dawn mist clings to the surface where willow branches dip gently into the still current.",
+        "final_message_ref": "{\"role\":\"assistant\",\"content\":\"The water flows like liquid glass over smooth stones, carrying fallen leaves on its silent journey downstream. Dawn mist clings to the surface where willow branches dip gently into the still current.\",\"timestamp\":1793108868.995709}",
+        "terminal_state": "completed",
+        "activity_rows": [
+          {
+            "row_id": "settled:39eb19285f9a:f4b1bd7f670043fab115149812d976ed:thinking:1:0",
+            "order_index": 0,
+            "kind": "reasoning",
+            "role": "thinking",
+            "display_hint": "collapsed_thinking",
+            "display_hints": {
+              "compact_worklog": "collapsed_thinking",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "reasoning",
+            "event_id": null,
+            "local_id": null,
+            "run_id": null,
+            "stream_id": "f4b1bd7f670043fab115149812d976ed",
+            "seq": 0,
+            "status": "completed",
+            "created_at": null,
+            "identity": {
+              "event_id": null,
+              "local_id": null,
+              "run_id": null,
+              "stream_id": "f4b1bd7f670043fab115149812d976ed",
+              "seq": 0
+            },
+            "group": {
+              "group_key": "assistant:1",
+              "activity_burst_id": null,
+              "activity_segment_seq": null,
+              "assistant_msg_idx": 1
+            },
+            "text": "The user is asking me to describe a quiet river without using any tools. This is a creative writing request that doesn't require any of my available tools - just a simple descriptive response.\n\nI should respond concisely with exactly two sentences as requested, describing a quiet river in a poetic but natural way.\n",
+            "thinking": {
+              "text": "The user is asking me to describe a quiet river without using any tools. This is a creative writing request that doesn't require any of my available tools - just a simple descriptive response.\n\nI should respond concisely with exactly two sentences as requested, describing a quiet river in a poetic but natural way.\n",
+              "preview": "The user is asking me to describe a quiet river without using any tools. This is a creative writing request that doesn't require any of my available tools - just a simple descri...",
+              "dedupe_key": "thinking:the user is asking me to describe a quiet river without using any tools. this is a creative writing request that doesn't require any of my available tools - just a simple descriptive response. i should respond concisely with exactly two sentences as requested, describing a quiet river in a poetic but natural way."
+            },
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "assistant_msg_idx": 1,
+              "text": "The user is asking me to describe a quiet river without using any tools. This is a creative writing request that doesn't require any of my available tools - just a simple descriptive response.\n\nI should respond concisely with exactly two sentences as requested, describing a quiet river in a poetic but natural way.\n"
+            }
+          },
+          {
+            "row_id": "f4b1bd7f670043fab115149812d976ed:3",
+            "order_index": 1,
+            "kind": "terminal_status",
+            "role": "terminal",
+            "display_hint": "terminal_status_row",
+            "display_hints": {
+              "compact_worklog": "terminal_status_row",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "done",
+            "event_id": "f4b1bd7f670043fab115149812d976ed:3",
+            "local_id": "39eb19285f9a:local:39eb19285f9a:f4b1bd7f670043fab115149812d976ed:assistant:done:3",
+            "run_id": "f4b1bd7f670043fab115149812d976ed",
+            "stream_id": "f4b1bd7f670043fab115149812d976ed",
+            "seq": 1,
+            "status": "completed",
+            "created_at": 1793108869.117,
+            "identity": {
+              "event_id": "f4b1bd7f670043fab115149812d976ed:3",
+              "local_id": "39eb19285f9a:local:39eb19285f9a:f4b1bd7f670043fab115149812d976ed:assistant:done:3",
+              "run_id": "f4b1bd7f670043fab115149812d976ed",
+              "stream_id": "f4b1bd7f670043fab115149812d976ed",
+              "seq": 3
+            },
+            "group": {
+              "group_key": "segment:1",
+              "activity_burst_id": 0,
+              "activity_segment_seq": 1,
+              "assistant_msg_idx": null
+            },
+            "text": "",
+            "thinking": null,
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "activityBurstId": 0,
+              "activitySegmentSeq": 1,
+              "status": "completed",
+              "usage": {
+                "input_tokens": 3593,
+                "output_tokens": 40
+              }
+            }
+          }
+        ],
+        "artifacts": [],
+        "side_effects": []
+      },
+      "updated_at": 1793108869.21963
+    }
+  },
+  "context_messages": [],
+  "active_document": null,
+  "last_usage": {
+    "input_tokens": 3593,
+    "output_tokens": 40
+  }
+}

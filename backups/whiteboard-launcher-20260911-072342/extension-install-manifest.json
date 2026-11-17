@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "installed": {
+    "biggy-brand": {
+      "version": "1.4.5",
+      "files": [
+        "biggy-brand/manifest.json"
+      ]
+    }
+  }
+}

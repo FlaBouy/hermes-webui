@@ -29,7 +29,8 @@ class Jobs:
         with (self.root / "conversation.lock").open("a+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             path = self.root / "conversation.json"
-            store = json.loads(path.read_text())
+            from api.native_journal_store import load
+            store = load(path)
             if store.get("receiver") != QUALIFIED_RECEIVER:
                 raise ValueError("rea_journal_receiver")
             result, modified = change(store)

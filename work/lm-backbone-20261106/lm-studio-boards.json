@@ -1,0 +1,236 @@
+{
+  "schema": "biggy-lm-reference-install-v1",
+  "origin": "chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61",
+  "boards": [
+    {
+      "id": "fa882c373ea25de4a284d7151a9992bf",
+      "version": 0,
+      "plan": {
+        "title": "LM Studio · Local Inference Backbone",
+        "start": "2026-11-06",
+        "review_project_id": "",
+        "assumptions": [
+          "Living engineering reference, not execution permission. Source: chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61",
+          "Linked commissioning board: dc71df801b6d5808b2079751df6b754b · LM Studio · Commissioning A–E.",
+          "All durations are zero-day reference milestones. 2026-11-06 is a document anchor, not a promised schedule or task due date.",
+          "Existing native Visual Planner stores immutable revisions and lists saved boards. Adding content does not modify GUI code or controls.",
+          "Evidence detail uses existing office-evidence-node-v1 metadata. Select a node to inspect purpose, remaining work and provenance.",
+          "Vendor references: https://lmstudio.ai/docs/developer ; https://lmstudio.ai/docs/lmlink ; https://lmstudio.ai/docs/app/advanced/parallel-requests . Documentation support is not installed fleet qualification.",
+          "Model placement and routing are proposed. Paperclip/ECC, worker adapters, voice integration, memory interfaces and Computer Use require runtime qualification.",
+          "Maintenance sequence: discovery → operation → diagnostics → authorized maintenance → controlled enhancement. Owner grants each expansion."
+        ],
+        "tasks": [
+          {
+            "id": "coordination",
+            "title": "Coordination and three GUI rails",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"overview\",\"state\":\"pending_review\",\"purpose\":\"One Biggy identity; Hermes is the existing execution/coordinating environment. LM Studio supplies inference, not authority.\",\"remaining\":\"Qualify the actual invocation path without changing the Voice Coordinator rebuild.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          },
+          {
+            "id": "voice",
+            "title": "Voice Coordinator ingress",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Voice, text and GUI requests reach Biggy through their authorized ingress. Return verified results through the originating conversation.\",\"remaining\":\"Map current voice dependencies read-only; no routing or model-lifecycle changes during rebuild.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"coordination\"}"
+          },
+          {
+            "id": "top",
+            "title": "Top rail · Biggy home",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Presence, conversation and operational awareness: where Biggy lives.\",\"remaining\":\"Tour and verify existing controls; preserve approved layout.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"coordination\"}"
+          },
+          {
+            "id": "left",
+            "title": "Left rail · tools and REA",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Internal tools, REA modules, execution resources and coordination.\",\"remaining\":\"Map actual module interfaces and allowed operations; do not infer tools from labels.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"coordination\"}"
+          },
+          {
+            "id": "right",
+            "title": "Right rail · discovery",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Observe and explore the external world and connect context to Biggy operational knowledge.\",\"remaining\":\"Inspect existing modules and explain what is observed versus inferred.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"coordination\"}"
+          },
+          {
+            "id": "inference",
+            "title": "LM Studio and LM Link",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"overview\",\"state\":\"pending_review\",\"purpose\":\"Model hosting, inference, tool-call generation and model lifecycle. Existing routing policy retains operational control.\",\"remaining\":\"Phase A inventories installed versions, endpoints, models, backend and actual dependencies.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          },
+          {
+            "id": "routing",
+            "title": "Model routing and protected capacity",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Route by capability, health, memory, load and priority; protect interactive Biggy capacity and queue workers.\",\"remaining\":\"Proposed policy, not proven scheduler. Measure first; never evict Biggy model just to start a worker.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"inference\"}"
+          },
+          {
+            "id": "placement",
+            "title": "Fleet model placement · proposed",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Smedley: primary reasoning; Guardian: workers; ThunderDome: development/secondary workers; HAL: monitoring/light inference; Prometheus: mobile/overflow.\",\"remaining\":\"Assignments are proposals subject to measured capacity and compatibility, not installed configuration.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"inference\"}"
+          },
+          {
+            "id": "compat",
+            "title": "API and backend qualification",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"LM Studio documents native REST, compatible APIs, tools/MCP and cross-device LM Link. API compatibility alone does not prove worker compatibility.\",\"remaining\":\"Test Codex and Cursor separately. Measure backend concurrency; do not assume MLX matches llama.cpp.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"inference\"}"
+          },
+          {
+            "id": "execution",
+            "title": "Tools, knowledge and observation",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"overview\",\"state\":\"pending_review\",\"purpose\":\"Biggy selects capabilities, governed execution runs them, evidence returns to the originating conversation.\",\"remaining\":\"First prove one existing safe read-only module operation.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          },
+          {
+            "id": "tools",
+            "title": "Tool calling and MCP",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"A model tool call is a request. Validate schema, scope, permission and arguments before invoking an observed registered tool.\",\"remaining\":\"Allowlist task-relevant tools; record failures and receipts. Example tool names in prior chat are not verified APIs.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"execution\"}"
+          },
+          {
+            "id": "memory",
+            "title": "Existing memory / RAG",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Retrieve relevant knowledge, live state and task history into context; write verified outcomes through existing governed memory mechanisms.\",\"remaining\":\"Inspect current stores and write policy. No new memory database; model context is not persistent knowledge.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"execution\"}"
+          },
+          {
+            "id": "computer",
+            "title": "Computer Use · guided GUI tour",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Recognize modules, navigate, perform authorized operations, verify effects and retain learned relationships. Prefer direct existing APIs when suitable.\",\"remaining\":\"Prove screenshot/observation and safe navigation separately. No redesign or new control authority.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"execution\"}"
+          },
+          {
+            "id": "workers",
+            "title": "Workers and domain boundaries",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"overview\",\"state\":\"pending_review\",\"purpose\":\"Biggy coordinates his workers; HAL remains an independent construction and oversight domain.\",\"remaining\":\"No worker dispatch is authorized merely by saving this reference.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          },
+          {
+            "id": "paperclip",
+            "title": "Paperclip / ECC / concurrent workers",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Intended chain: owner request → Biggy → titled Paperclip assignment → ECC-controlled isolated Codex/Cursor work → evidence → acceptance.\",\"remaining\":\"Inspect actual adapters and enforcement before claiming support. Phase D proves two isolated workers without interactive degradation.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"workers\"}"
+          },
+          {
+            "id": "nats",
+            "title": "NATS · correlated transport",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Use existing authenticated NATS for requests, acknowledgments, completion receipts and task tracing. Transport does not grant authority.\",\"remaining\":\"On uncertain submission trace the existing ID; do not resend. Fresh HAL and Smedley status receipts succeeded on 2026-11-06.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"workers\"}"
+          },
+          {
+            "id": "domains",
+            "title": "Biggy workers ≠ HAL workers",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Biggy worker assignments belong in his Paperclip environment; do not place them on HAL Operator Glass. HAL oversight remains independent.\",\"remaining\":\"Verify domain ownership for each future assignment; no cross-domain dispatch by implication.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"workers\"}"
+          },
+          {
+            "id": "authority",
+            "title": "Authority and promotion gates",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"overview\",\"state\":\"pending_review\",\"purpose\":\"Owner controls scope, permissions, approval, emergency override and promotion; Biggy cannot expand his own authority or edit its governing rules.\",\"remaining\":\"Isolated changes, tests, audit evidence and tested rollback precede approved deployment.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          },
+          {
+            "id": "guardrails",
+            "title": "Approved GUI and production guardrails",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"Preserve the established rails, layout and controls. Explicit owner approval is required before changing approved GUI elements.\",\"remaining\":\"This installation adds saved reference data only. No production code, voice service, model policy or worker configuration changes.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"authority\"}"
+          },
+          {
+            "id": "phases",
+            "title": "Phases A–E · linked commissioning board",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"architecture_reference\",\"state\":\"pending_review\",\"purpose\":\"A baseline → B direct tools → C GUI tour → D concurrent workers → E earned maintenance/enhancement authority.\",\"remaining\":\"Open “LM Studio · Commissioning A–E” in Visual Planning. Board ID dc71df801b6d5808b2079751df6b754b. All phase acceptance remains open.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"],\"parent\":\"authority\"}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dc71df801b6d5808b2079751df6b754b",
+      "version": 0,
+      "plan": {
+        "title": "LM Studio · Commissioning A–E",
+        "start": "2026-11-06",
+        "review_project_id": "",
+        "assumptions": [
+          "Architecture companion: fa882c373ea25de4a284d7151a9992bf · LM Studio · Local Inference Backbone.",
+          "Phases are gated in order, not scheduled. Zero durations and anchor date are placeholders; no calendar events or operational worker tasks are created.",
+          "Each phase remains unaccepted until named evidence is reviewed. Installation of the reference is not commissioning.",
+          "Acceptance thresholds (especially latency, resource budget and reliability) must be agreed from Phase A measurements; none are invented here.",
+          "Before any worker dispatch: properly titled card in the correct existing domain, explicit scope and owner, evidence requirements and report destination chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61",
+          "Preserve Voice Coordinator rebuild; no changes to approved GUI controls without explicit owner approval."
+        ],
+        "tasks": [
+          {
+            "id": "A",
+            "title": "Phase A · Inference baseline",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"commissioning_gate\",\"state\":\"pending_review\",\"purpose\":\"Read-only inventory of versions, loaded models, backend, endpoints, auth mode, LM Link visibility, memory/context and client dependencies.\",\"remaining\":\"Accept: evidence identifies actual Biggy/Hermes/voice clients; measured latency, throughput and memory baseline; owner agrees capacity budget before changes.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          },
+          {
+            "id": "B",
+            "title": "Phase B · Direct tool execution",
+            "days": 0,
+            "depends": [
+              "A"
+            ],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"commissioning_gate\",\"state\":\"pending_review\",\"purpose\":\"Use one observed safe read-only module tool through LM Studio inference and the current execution layer.\",\"remaining\":\"Accept: correct selection/arguments, permission check, actual execution receipt, observed result and truthful response; malformed, denied and failed calls do not execute.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          },
+          {
+            "id": "C",
+            "title": "Phase C · Guided GUI tour",
+            "days": 0,
+            "depends": [
+              "B"
+            ],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"commissioning_gate\",\"state\":\"pending_review\",\"purpose\":\"Recognize the three rails; correlate visible controls with actual modules; navigate and retain verified procedures in existing memory.\",\"remaining\":\"Accept: Biggy explains each toured module, operates approved controls, verifies state and retrieves retained knowledge in a fresh context; approved GUI remains intact.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          },
+          {
+            "id": "D",
+            "title": "Phase D · Concurrent local workers",
+            "days": 0,
+            "depends": [
+              "C"
+            ],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"commissioning_gate\",\"state\":\"pending_review\",\"purpose\":\"Qualify Codex and Cursor separately, then run two isolated workers through actual Paperclip/ECC mechanisms with titled cards and originating-chat reports.\",\"remaining\":\"Accept: distinct IDs/workspaces, scoped enforcement, verified results and cancellation; measured interactive latency stays within owner-approved Phase A budget; no HAL-domain leakage.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          },
+          {
+            "id": "E",
+            "title": "Phase E · Earned operational authority",
+            "days": 0,
+            "depends": [
+              "D"
+            ],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"commissioning_gate\",\"state\":\"pending_review\",\"purpose\":\"Progress from diagnostics to owner-approved maintenance and enhancements in isolation; promote only demonstrated capabilities.\",\"remaining\":\"Accept: identify need, check authority, test change, obtain required approval, verify deployment and demonstrate rollback. Permission escalation and governing-rule edits are denied.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          },
+          {
+            "id": "install",
+            "title": "Codex · Install LM Studio reference and commissioning boards",
+            "days": 0,
+            "depends": [],
+            "source": "{\"schema\":\"office-evidence-node-v1\",\"kind\":\"installation_record\",\"state\":\"pending_review\",\"purpose\":\"Content-only installation requested in originating conversation. No autonomous or external worker dispatched.\",\"remaining\":\"Verify both durable revisions, native picker and evidence details; report installation to originating conversation. This record is not a Paperclip worker assignment.\",\"reason\":\"Design reference from owner discussion; operational capability not certified.\",\"owner\":\"Biggy / owner-controlled authority\",\"verified\":\"2026-11-06: discussion and planner source inspected; not a runtime acceptance test\",\"evidence\":[\"chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61\"]}"
+          }
+        ]
+      }
+    }
+  ]
+}

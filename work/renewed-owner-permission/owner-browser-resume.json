@@ -1,0 +1,16 @@
+{
+  "scope": "one_coordinated_draft_acceptance_no_post",
+  "source_reference": "Rick/parent-01a190dc-5a92-758f-86a4-675774d070f4/2026-11-01/disclosed-dedicated-relaunch-approved",
+  "supersedes_hold_reference": "Sentinel_7eedf0f712c881918463016b5b2d78c2",
+  "profile": "/Users/rick/.hermes/profiles/biggy/webui-state/content/publisher-browser",
+  "approved_at": 1793533601.945361,
+  "expires_at": 1793534501.9453619,
+  "purpose": "one_dedicated_session_recovery_nonposting_verification",
+  "allowed_actions": [
+    "close_disconnected_actor",
+    "startup_dedicated_actor_once",
+    "status",
+    "verify_account"
+  ],
+  "content_actions_authorized_by_this_record": false
+}

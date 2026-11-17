@@ -1,0 +1,3 @@
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "Long words.", "pid": 85117, "t": 1793122638.00337}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "Long words.", "pid": 85117, "t": 1793122638.0145211}
+{"event": "play_start", "head": "RIFF", "size": 2444, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full1-1793122624/test_stop_while_playing_kills_0/tmpdir/biggy-voicestudio-c1gdjh1x/tmpuwqceq8e.wav", "pid": 85117, "t": 1793122638.015326}

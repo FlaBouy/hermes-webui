@@ -26,16 +26,23 @@ def project_coverage(projects, tasks, *, profile, observed_at, qualified):
         linked = [t for t in tasks if isinstance(t, dict) and t.get('review_project_id') == ident]
         counts = {status: 0 for status in ('open', 'waiting', 'done', 'archived')}
         task_ids = set()
+        active_titles = []
         for task in linked:
             tid = text(task['id'], 128)
             if tid in task_ids or task.get('status') not in counts:
                 raise ValueError('invalid or duplicate linked task')
             task_ids.add(tid)
             counts[task['status']] += 1
+            title = task.get('title')
+            if (task['status'] in ('open', 'waiting') and isinstance(title, str)
+                    and title.strip() and len(title) <= 240 and not any(ord(c) < 32 for c in title)):
+                active_titles.append(title.strip() + ' (' + task['status'] + ')')
         coverage = {'linked_task_count': len(linked), 'task_status_counts': counts,
                     'project_progress': 'unqualified', 'accepted_milestones': 'unqualified'}
+        detail = (' Active linked work: ' + '; '.join(active_titles[:3]) + '.' if active_titles else '')
+        status_detail = ', '.join(f'{counts[status]} {status}' for status in ('open', 'waiting', 'done'))
         rows.append({'kind': 'fact', 'source_id': 'project:' + profile + ':' + ident,
-                     'text': f"Saved project: {name}. {len(linked)} explicitly linked Planner tasks. Project progress and accepted milestones unqualified.",
+                     'text': f"Saved project: {name}. {len(linked)} explicitly linked Planner tasks ({status_detail}).{detail} Project progress and accepted milestones unqualified.",
                      'coverage': coverage})
     known = seen
     orphan_count = sum(isinstance(t, dict) and bool(t.get('review_project_id')) and t['review_project_id'] not in known for t in tasks)

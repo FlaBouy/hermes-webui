@@ -40,16 +40,15 @@ class ExistingReceiptSources:
         from api.biggy_gpt import enabled
         if enabled():return 'native'
         raise Rejected('actual_runtime_not_supported')
-    def _native_store(self):
+    def _native_store(self,request_id=None):
         from api.biggy_gpt import _state_dir_path
         root=_state_dir_path(None)
         # Existing lock only, shared/nonblocking; no mkdir/create/write/recovery.
         with (root/'conversation.lock').open('rb') as lock:
             fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
             try:
-                with (root/'conversation.json').open('rb') as src:raw=src.read(128*1024**2+1)
-                if len(raw)>128*1024**2:raise Rejected('scoped_native_source_too_large')
-                store=json.loads(raw)
+                from api.native_journal_store import snapshot_unlocked
+                store=snapshot_unlocked(root/'conversation.json',request_ids=[request_id] if request_id is not None else None,max_bytes=128*1024**2)
                 if not isinstance(store.get('requests'),dict) or not isinstance(store.get('admissions'),dict):raise Rejected('native_source_schema')
                 return store
             finally:fcntl.flock(lock,fcntl.LOCK_UN)
@@ -70,11 +69,11 @@ class ExistingReceiptSources:
         if not uuid_ok:return False
         runtime=self._runtime(self._session(handler,target))
         if runtime=='opencode':return self._opencode_row(target,rid) is None
-        return rid not in self._native_store()['requests']
+        return rid not in self._native_store(rid)['requests']
     def observe(self,handler,target,rid,chat_digest):
         runtime=self._runtime(self._session(handler,target))
         if runtime=='native':
-            store=self._native_store();row=store['requests'].get(rid)
+            store=self._native_store(rid);row=store['requests'].get(rid)
             scope=hashlib.sha256((target.profile+':'+target.conversation).encode()).hexdigest()
             if not isinstance(row,dict) or row.get('scope_hash')!=scope or row.get('request_id')!=rid:raise Rejected('native_scope')
             if isinstance(row,dict)and row.get('conversation_direct')is True:
@@ -93,6 +92,34 @@ class ExistingReceiptSources:
             disposition=workspace_discussion_receipt(rid,target.profile+':'+target.conversation)
             result={'runtime':runtime,'input_hash':row.get('input_hash'),'row':row,
                     'admission':store['admissions'].get(rid),'disposition':disposition}
+            if ((row.get('core_disposition') or {}).get('receipt') or {}).get('clock_evidence') is not None:
+                from api import routes
+                from .clock_reply import saved_clock_reply
+                original=routes.get_session(target.conversation,metadata_only=False)
+                if original.profile!=target.profile:raise Rejected('clock_reply_profile')
+                with routes.LOCK:messages=list(getattr(original,'messages',[]))
+                reply=saved_clock_reply(target,rid,result,messages)
+                if reply is not None:
+                    result['reply']=reply
+                    result['disposition']={'request_id':rid,'status':'discussion_completed',
+                                           'submission_accepted':True,'final_answer_recorded':True}
+            phase=row.get('core_disposition')
+            if isinstance(phase,dict) and (phase.get('receipt') or {}).get('status') in {'NO_VERIFIED_EVIDENCE','UNSUPPORTED_SOURCE'}:
+                from api import routes
+                original=routes.get_session(target.conversation,metadata_only=False)
+                if original.profile!=target.profile:raise Rejected('negative_read_profile')
+                with routes.LOCK:messages=list(getattr(original,'messages',[]))
+                if len(messages)>10000:raise Rejected('bounded_negative_history')
+                notices=[item for item in messages if isinstance(item,dict) and item.get('request_id')==rid
+                         and item.get('role')=='assistant' and item.get('_governed_read_notice') is True]
+                if len(notices)==1:
+                    result['negative_read_notice']={key:notices[0].get(key) for key in
+                        ('request_id','role','_governed_read_notice','final_answer')}
+                result['has_final_reply']=any(isinstance(item,dict) and item.get('role')=='assistant'
+                    and (item.get('request_id')==rid or (isinstance(item.get('voice_timing'),dict)
+                         and item['voice_timing'].get('request_id')==rid))
+                    and (item.get('final_answer') is True or (item.get('_governed_read_notice') is not True
+                         and bool(item.get('content')))) for item in messages)
             if disposition.get('final_answer_recorded') is True and isinstance(disposition.get('reply'),str):
                 result['reply']={'request_id':rid,'session_id':target.conversation,'input_hash':row.get('input_hash'),
                                  'final_answer_recorded':True,'text':disposition['reply']}
@@ -101,6 +128,16 @@ class ExistingReceiptSources:
         if row is None:return {'runtime':'opencode','row':None,'input_hash':chat_digest}
         if row.get('payload_digest')!=chat_digest:raise Rejected('immutable_chat_digest_conflict')
         stream=row.get('stream_id');result={'runtime':runtime,'row':row,'input_hash':chat_digest}
+        if stream=='argus-location-'+rid:
+            from api import routes
+            from .document_location_receipt import qualify
+            original=routes.get_session(target.conversation,metadata_only=False)
+            if original.profile!=target.profile:raise Rejected('document_location_profile')
+            with routes.LOCK:messages=list(getattr(original,'messages',[]))
+            if len(messages)>10000:raise Rejected('bounded_document_history')
+            proof=qualify(target,rid,chat_digest,row,messages)
+            return {**result,'runtime':'document_location','document_location_receipt':proof}
+
         if not stream:return result
         from api.run_journal import latest_run_summary,read_run_events
         summary=latest_run_summary(target.conversation,stream);result['journal']=summary

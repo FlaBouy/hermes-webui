@@ -1,0 +1,71 @@
+{
+  "updated": "2026-09-02T09:00:30Z",
+  "generated_at": "2026-09-02T09:00:30Z",
+  "heartbeat": "2026-09-02T09:00:30Z",
+  "heartbeat_at": "2026-09-02T09:00:30Z",
+  "schema": "fleet_agent_projection_v1",
+  "source": "universal-glass-projection-publisher",
+  "observed": true,
+  "host": "Smedley",
+  "source_host": "Smedley",
+  "source_system": "worker",
+  "sources": [
+    {
+      "host": "Smedley",
+      "state": "live",
+      "age_s": 0
+    }
+  ],
+  "faults": [],
+  "tasks": [
+    {
+      "id": "argus-v11-latency-pass-2-20260902",
+      "title": "Argus V1.1 — Latency Pass 2",
+      "description": "Measured latency repair: immediate response rendering, compact Argus travel speech, first-audio startup, and streamed story playback.",
+      "description_observed": true,
+      "source_status": "running",
+      "lifecycle_status": "active",
+      "external_status": "start",
+      "assignee": "Codex",
+      "worker_id": "Smedley",
+      "worker_name": "Codex",
+      "agent_name": "Codex",
+      "agent_kind": "coordinator",
+      "source_system": "worker",
+      "source_host": "Smedley",
+      "activity": "Awaiting physical-glass confirmation before Cursor implementation.",
+      "active_run": true,
+      "current_run_id": "argus-v11-latency-pass-2-20260902",
+      "released": false,
+      "archive_eligible": false,
+      "validation": false,
+      "owner_acceptance": "pending",
+      "read_only": true,
+      "assigned_at": "2026-09-02T09:00:30Z",
+      "started_at": 1788339630,
+      "completed_at": null,
+      "verified_at": null,
+      "owner_accepted_at": null,
+      "archived_at": null,
+      "heartbeat_at": "2026-09-02T09:00:30Z",
+      "heartbeat_stale": false,
+      "heartbeat_age_s": 0,
+      "attention_reason": null,
+      "result_summary": null,
+      "workspace": {
+        "kind": "not_observed"
+      },
+      "observed": true,
+      "updated": "2026-09-02T09:00:30Z"
+    }
+  ],
+  "totals": {
+    "agents": 1,
+    "active": 1,
+    "attention": 0,
+    "complete": 0,
+    "archived": 0,
+    "sources_live": 1,
+    "sources_expected": 1
+  }
+}

@@ -248,8 +248,19 @@ def reject_detached_audit(state_dir,new_id,sid):
             if isinstance(audit,dict) and audit.get('new_request_id')==new_id:
                 raise RecoveryRefused('recovery_consumed_without_live_dispatch_claim')
         return None,False
-    # Only checks journal descriptors; it never selects/reads a source or qualifies repair.
-    try:return transaction(state_dir,check,lambda:None)
+    # Ordinary chat checks audit descriptors only. Reading every historical native
+    # message through the rare recovery adapter imposed its whole-image size cap
+    # on unrelated new requests. Reuse the installed locked snapshot API and omit
+    # request/admission rows; recovery review/consume retain their full transaction.
+    from api.native_journal_store import snapshot
+    from api.biggy_gpt import QUALIFIED_RECEIVER
+    try:
+        store=snapshot(Path(state_dir)/'conversation.json',request_ids=[],
+                       max_bytes=64*1024*1024,nonblocking=True)
+        if store.get('receiver')!=QUALIFIED_RECEIVER:
+            raise RecoveryRefused('recovery_journal_receiver')
+        result,_=check(store)
+        return copy.deepcopy(result)
     except FileNotFoundError:return None  # No existing journal/audit; ordinary first-turn behavior.
 
 

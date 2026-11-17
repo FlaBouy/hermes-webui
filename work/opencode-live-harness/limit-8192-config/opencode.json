@@ -1,0 +1,1 @@
+{"$schema": "https://opencode.ai/config.json", "provider": {"lmstudio": {"npm": "@ai-sdk/openai-compatible", "name": "LM Studio (Smedley)", "options": {"baseURL": "http://127.0.0.1:1234/v1"}, "models": {"qwen/qwen3.5-35b-a3b": {"name": "Qwen 3.5 35B A3B", "limit": {"context": 16384, "output": 8192}}}}}, "permission": "deny"}

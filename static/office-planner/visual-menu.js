@@ -1,5 +1,5 @@
 // Compact Planner whiteboard listing. Full editing and diagrams live in the whiteboard.
-import {openPhoneScreen} from './phone-screen.js?v=phone-rotation-20260927';
+import {openPhoneScreen} from './phone-screen.js?v=phone-dock-20261112';
 import {dayKey} from './model.js';
 import {LINE_H, layoutFlowchart, pickLatestPlan, wrapTitleLines} from './visual-chart.js?v=whiteboard-20260911';
 const el=(tag,text='')=>{const n=document.createElement(tag);n.textContent=text;return n;};

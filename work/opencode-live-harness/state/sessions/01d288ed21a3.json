@@ -1,0 +1,227 @@
+{
+  "session_id": "01d288ed21a3",
+  "title": "Without tools, write two sentences about a pine forest.",
+  "workspace": "/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace",
+  "model": "openai/gpt-5.4-mini",
+  "model_provider": null,
+  "model_explicit_pick_signature": null,
+  "created_at": 1793109600.7755551,
+  "updated_at": 1793109621.596262,
+  "pinned": false,
+  "archived": false,
+  "project_id": null,
+  "profile": "default",
+  "input_tokens": 3593,
+  "output_tokens": 49,
+  "estimated_cost": null,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "personality": null,
+  "active_stream_id": null,
+  "agent_runtime": "opencode",
+  "harness_session_id": null,
+  "harness_effective_settings": null,
+  "opencode_session_id": "ses_e82569592ffeG22Haslu26t5WK",
+  "opencode_effective_settings": {
+    "model": "qwen/qwen3.5-35b-a3b",
+    "provider": "lmstudio",
+    "base_url": "http://127.0.0.1:1234/v1",
+    "context": 32768,
+    "profile_home": "/Users/rick/hermes-webui/work/opencode-live-harness/home"
+  },
+  "pending_user_message": null,
+  "pending_attachments": [],
+  "pending_started_at": null,
+  "pending_user_source": "webui",
+  "compression_anchor_visible_idx": null,
+  "compression_anchor_message_key": null,
+  "compression_anchor_summary": null,
+  "pre_compression_snapshot": false,
+  "context_engine": null,
+  "compression_anchor_engine": null,
+  "compression_anchor_mode": null,
+  "compression_anchor_details": {},
+  "context_engine_state": {},
+  "context_length": 32768,
+  "threshold_tokens": null,
+  "last_prompt_tokens": null,
+  "post_compression_context_tokens_estimate": null,
+  "compression_recovery": {},
+  "recommended_recovery_action": null,
+  "compression_recovery_source_session_id": null,
+  "compression_recovery_action": null,
+  "truncation_watermark": null,
+  "truncation_boundary": null,
+  "clear_generation": null,
+  "gateway_routing": null,
+  "gateway_routing_history": [],
+  "llm_title_generated": false,
+  "manual_title": false,
+  "parent_session_id": null,
+  "worktree_path": null,
+  "worktree_branch": null,
+  "worktree_repo_root": null,
+  "worktree_created_at": null,
+  "is_cli_session": false,
+  "source_tag": null,
+  "raw_source": null,
+  "session_source": null,
+  "source_label": null,
+  "read_only": false,
+  "enabled_toolsets": null,
+  "composer_draft": {
+    "text": "",
+    "files": []
+  },
+  "process_wakeup_pause": {},
+  "share_token": null,
+  "share_created_at": null,
+  "message_count": 2,
+  "anchor_scene_index": {
+    "40469438f98075aa26ea9ea5f938f2639f39768e06a9bc06120e6dad4820a569": 1793109621.674345
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Without tools, write two sentences about a pine forest.",
+      "timestamp": 1793109617
+    },
+    {
+      "role": "assistant",
+      "content": "Tall pines stand sentinel through shifting seasons, their needles carpeting the forest floor in amber and gold. Sunlight filters through the dense canopy in dappled patterns while the air carries the sharp, clean scent of resin.",
+      "reasoning": "The user is asking me to write two sentences about a pine forest without using any tools. This is a simple creative writing request that doesn't require any tool use. I should just provide the response directly.\n",
+      "timestamp": 1793109621.589217
+    }
+  ],
+  "tool_calls": [],
+  "anchor_activity_scenes": {
+    "40469438f98075aa26ea9ea5f938f2639f39768e06a9bc06120e6dad4820a569": {
+      "version": "anchor_activity_scene_record_v1",
+      "message_index": 1,
+      "message_ref": "40469438f98075aa26ea9ea5f938f2639f39768e06a9bc06120e6dad4820a569",
+      "stream_id": "d73160e69bc245e2841c466e06d6ef08",
+      "scene": {
+        "version": "activity_scene_v1",
+        "mode": "compact_worklog",
+        "identity": {
+          "session_id": "01d288ed21a3",
+          "turn_id": "local:01d288ed21a3:d73160e69bc245e2841c466e06d6ef08:assistant",
+          "run_id": "d73160e69bc245e2841c466e06d6ef08",
+          "stream_id": "d73160e69bc245e2841c466e06d6ef08",
+          "source_message_refs": [
+            "{\"role\":\"assistant\",\"content\":\"Tall pines stand sentinel through shifting seasons, their needles carpeting the forest floor in amber and gold. Sunlight filters through the dense canopy in dappled patterns while the air carries the sharp, clean scent of resin.\",\"timestamp\":1793109621.589217}"
+          ]
+        },
+        "lifecycle": {
+          "status": "completed",
+          "terminal_state": "completed",
+          "started_at": 1793109621.612,
+          "completed_at": 1793109621.637
+        },
+        "final_answer": "Tall pines stand sentinel through shifting seasons, their needles carpeting the forest floor in amber and gold. Sunlight filters through the dense canopy in dappled patterns while the air carries the sharp, clean scent of resin.",
+        "final_message_ref": "{\"role\":\"assistant\",\"content\":\"Tall pines stand sentinel through shifting seasons, their needles carpeting the forest floor in amber and gold. Sunlight filters through the dense canopy in dappled patterns while the air carries the sharp, clean scent of resin.\",\"timestamp\":1793109621.589217}",
+        "terminal_state": "completed",
+        "activity_rows": [
+          {
+            "row_id": "settled:01d288ed21a3:d73160e69bc245e2841c466e06d6ef08:thinking:1:0",
+            "order_index": 0,
+            "kind": "reasoning",
+            "role": "thinking",
+            "display_hint": "collapsed_thinking",
+            "display_hints": {
+              "compact_worklog": "collapsed_thinking",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "reasoning",
+            "event_id": null,
+            "local_id": null,
+            "run_id": null,
+            "stream_id": "d73160e69bc245e2841c466e06d6ef08",
+            "seq": 0,
+            "status": "completed",
+            "created_at": null,
+            "identity": {
+              "event_id": null,
+              "local_id": null,
+              "run_id": null,
+              "stream_id": "d73160e69bc245e2841c466e06d6ef08",
+              "seq": 0
+            },
+            "group": {
+              "group_key": "assistant:1",
+              "activity_burst_id": null,
+              "activity_segment_seq": null,
+              "assistant_msg_idx": 1
+            },
+            "text": "The user is asking me to write two sentences about a pine forest without using any tools. This is a simple creative writing request that doesn't require any tool use. I should just provide the response directly.\n",
+            "thinking": {
+              "text": "The user is asking me to write two sentences about a pine forest without using any tools. This is a simple creative writing request that doesn't require any tool use. I should just provide the response directly.\n",
+              "preview": "The user is asking me to write two sentences about a pine forest without using any tools. This is a simple creative writing request that doesn't require any tool use. I should j...",
+              "dedupe_key": "thinking:the user is asking me to write two sentences about a pine forest without using any tools. this is a simple creative writing request that doesn't require any tool use. i should just provide the response directly."
+            },
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "assistant_msg_idx": 1,
+              "text": "The user is asking me to write two sentences about a pine forest without using any tools. This is a simple creative writing request that doesn't require any tool use. I should just provide the response directly.\n"
+            }
+          },
+          {
+            "row_id": "d73160e69bc245e2841c466e06d6ef08:3",
+            "order_index": 1,
+            "kind": "terminal_status",
+            "role": "terminal",
+            "display_hint": "terminal_status_row",
+            "display_hints": {
+              "compact_worklog": "terminal_status_row",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "done",
+            "event_id": "d73160e69bc245e2841c466e06d6ef08:3",
+            "local_id": "01d288ed21a3:local:01d288ed21a3:d73160e69bc245e2841c466e06d6ef08:assistant:done:3",
+            "run_id": "d73160e69bc245e2841c466e06d6ef08",
+            "stream_id": "d73160e69bc245e2841c466e06d6ef08",
+            "seq": 1,
+            "status": "completed",
+            "created_at": 1793109621.637,
+            "identity": {
+              "event_id": "d73160e69bc245e2841c466e06d6ef08:3",
+              "local_id": "01d288ed21a3:local:01d288ed21a3:d73160e69bc245e2841c466e06d6ef08:assistant:done:3",
+              "run_id": "d73160e69bc245e2841c466e06d6ef08",
+              "stream_id": "d73160e69bc245e2841c466e06d6ef08",
+              "seq": 3
+            },
+            "group": {
+              "group_key": "segment:1",
+              "activity_burst_id": 0,
+              "activity_segment_seq": 1,
+              "assistant_msg_idx": null
+            },
+            "text": "",
+            "thinking": null,
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "activityBurstId": 0,
+              "activitySegmentSeq": 1,
+              "status": "completed",
+              "usage": {
+                "input_tokens": 3593,
+                "output_tokens": 49
+              }
+            }
+          }
+        ],
+        "artifacts": [],
+        "side_effects": []
+      },
+      "updated_at": 1793109621.674345
+    }
+  },
+  "context_messages": [],
+  "active_document": null,
+  "last_usage": {
+    "input_tokens": 3593,
+    "output_tokens": 49
+  }
+}

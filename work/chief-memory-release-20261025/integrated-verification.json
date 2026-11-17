@@ -1,0 +1,98 @@
+{
+  "release_expected": "chief-memory-20261025.2",
+  "source_hashes_match": true,
+  "views": {
+    "semantic": {
+      "release": "chief-memory-20261025.2",
+      "rows": 4,
+      "read_only": true,
+      "result": null,
+      "reason": null
+    },
+    "working": {
+      "release": "chief-memory-20261025.2",
+      "rows": 0,
+      "read_only": true,
+      "result": "OK",
+      "reason": null,
+      "freshness": "STALE_OR_FUTURE",
+      "age_seconds": -0.163565,
+      "task_count": 1,
+      "source_observed_at": "2026-10-25T12:48:53.208000+00:00",
+      "coverage": "Latest coordination records only; not the complete Chief desk or worker fleet."
+    },
+    "episodic": {
+      "release": "chief-memory-20261025.2",
+      "rows": 1,
+      "read_only": true,
+      "result": null,
+      "reason": null,
+      "retained_checkpoint_found": true
+    },
+    "procedural": {
+      "release": "chief-memory-20261025.2",
+      "rows": 6,
+      "read_only": true,
+      "result": null,
+      "reason": "No adopted procedures are inferred. Installed Armory content remains PROPOSED."
+    },
+    "decision": {
+      "release": "chief-memory-20261025.2",
+      "rows": 1,
+      "read_only": true,
+      "result": null,
+      "reason": null
+    },
+    "index": {
+      "release": "chief-memory-20261025.2",
+      "rows": 0,
+      "read_only": true,
+      "result": null,
+      "reason": null
+    },
+    "library": {
+      "release": "chief-memory-20261025.2",
+      "rows": 0,
+      "read_only": true,
+      "result": null,
+      "reason": "Library questions use the existing Biggy conversation and Core admission. The retired direct reader is not enabled by Memory Inspector."
+    }
+  },
+  "html_correction_chain": {
+    "file": "static/chief-memory.html",
+    "before": "84c509550e962e185265cb1c867434d26e2084155ec460f88e218d5bd5f87d48",
+    "sha256": "91c16b4d9f9053d5c71f12cf66f5fd03ecbecfa5fd1c927761d0be169206331c",
+    "content_fingerprinted": true
+  },
+  "canonical_search": {
+    "release": "chief-memory-20261025.2",
+    "backend": "canonical lexical search; no ingestion or model call",
+    "handoff_hit": [
+      {
+        "sha256": "ebc5a1a108c958714145692921075780b16cc0c57a6f31cd9f9667bdf2cbc11e",
+        "lines": [
+          3,
+          18
+        ]
+      }
+    ],
+    "source_errors": [],
+    "read_only": true
+  },
+  "served_assets": {
+    "/static/chief-memory.css?v=fef2af71e8394b7b": {
+      "sha256": "fef2af71e8394b7b836ccaf5884c75e4d8f1d8ffe1032d9de66bd473f6eeec60",
+      "matches_publication": true
+    },
+    "/static/chief-memory.js?v=e15c7f821ab7aa40": {
+      "sha256": "e15c7f821ab7aa40e5ff6df2686cd5565202c9b131418d610ec94f2136ad749b",
+      "matches_publication": true
+    }
+  },
+  "health": {
+    "status": "ok",
+    "active_runs": 0,
+    "active_streams": 0,
+    "server_started_at": 1792932221.474036
+  }
+}

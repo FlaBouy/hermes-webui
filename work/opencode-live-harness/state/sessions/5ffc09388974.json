@@ -1,0 +1,227 @@
+{
+  "session_id": "5ffc09388974",
+  "title": "Without tools, write two short sentences about a calm morning.",
+  "workspace": "/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace",
+  "model": "openai/gpt-5.4-mini",
+  "model_provider": null,
+  "model_explicit_pick_signature": null,
+  "created_at": 1793108631.3364139,
+  "updated_at": 1793108660.961365,
+  "pinned": false,
+  "archived": false,
+  "project_id": null,
+  "profile": "default",
+  "input_tokens": 3594,
+  "output_tokens": 31,
+  "estimated_cost": null,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "personality": null,
+  "active_stream_id": null,
+  "agent_runtime": "opencode",
+  "harness_session_id": null,
+  "harness_effective_settings": null,
+  "opencode_session_id": "ses_e826555b6ffeTj5lEKUpzREOng",
+  "opencode_effective_settings": {
+    "model": "qwen/qwen3.5-35b-a3b",
+    "provider": "lmstudio",
+    "base_url": "http://127.0.0.1:1234/v1",
+    "context": 32768,
+    "profile_home": "/Users/rick/hermes-webui/work/opencode-live-harness/home"
+  },
+  "pending_user_message": null,
+  "pending_attachments": [],
+  "pending_started_at": null,
+  "pending_user_source": "webui",
+  "compression_anchor_visible_idx": null,
+  "compression_anchor_message_key": null,
+  "compression_anchor_summary": null,
+  "pre_compression_snapshot": false,
+  "context_engine": null,
+  "compression_anchor_engine": null,
+  "compression_anchor_mode": null,
+  "compression_anchor_details": {},
+  "context_engine_state": {},
+  "context_length": 32768,
+  "threshold_tokens": null,
+  "last_prompt_tokens": null,
+  "post_compression_context_tokens_estimate": null,
+  "compression_recovery": {},
+  "recommended_recovery_action": null,
+  "compression_recovery_source_session_id": null,
+  "compression_recovery_action": null,
+  "truncation_watermark": null,
+  "truncation_boundary": null,
+  "clear_generation": null,
+  "gateway_routing": null,
+  "gateway_routing_history": [],
+  "llm_title_generated": false,
+  "manual_title": false,
+  "parent_session_id": null,
+  "worktree_path": null,
+  "worktree_branch": null,
+  "worktree_repo_root": null,
+  "worktree_created_at": null,
+  "is_cli_session": false,
+  "source_tag": null,
+  "raw_source": null,
+  "session_source": null,
+  "source_label": null,
+  "read_only": false,
+  "enabled_toolsets": null,
+  "composer_draft": {
+    "text": "",
+    "files": []
+  },
+  "process_wakeup_pause": {},
+  "share_token": null,
+  "share_created_at": null,
+  "message_count": 2,
+  "anchor_scene_index": {
+    "beb8da5e597b54f09762c05713eb397bf4615bf1c48cc568815576f0a0428072": 1793108661.3673
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Without tools, write two short sentences about a calm morning.",
+      "timestamp": 1793108650
+    },
+    {
+      "role": "assistant",
+      "content": "Sunlight filters gently through the trees as dew settles on the grass. Birds begin their soft chorus, signaling the start of a peaceful day.",
+      "reasoning": "The user wants me to write two short sentences about a calm morning without using any tools. This is a simple creative writing task that doesn't require any tool calls.\n",
+      "timestamp": 1793108660.9587252
+    }
+  ],
+  "tool_calls": [],
+  "anchor_activity_scenes": {
+    "beb8da5e597b54f09762c05713eb397bf4615bf1c48cc568815576f0a0428072": {
+      "version": "anchor_activity_scene_record_v1",
+      "message_index": 1,
+      "message_ref": "beb8da5e597b54f09762c05713eb397bf4615bf1c48cc568815576f0a0428072",
+      "stream_id": "1c69d22b3d2d4c1d8de99708d7041741",
+      "scene": {
+        "version": "activity_scene_v1",
+        "mode": "compact_worklog",
+        "identity": {
+          "session_id": "5ffc09388974",
+          "turn_id": "local:5ffc09388974:1c69d22b3d2d4c1d8de99708d7041741:assistant",
+          "run_id": "1c69d22b3d2d4c1d8de99708d7041741",
+          "stream_id": "1c69d22b3d2d4c1d8de99708d7041741",
+          "source_message_refs": [
+            "{\"role\":\"assistant\",\"content\":\"Sunlight filters gently through the trees as dew settles on the grass. Birds begin their soft chorus, signaling the start of a peaceful day.\",\"timestamp\":1793108660.9587252}"
+          ]
+        },
+        "lifecycle": {
+          "status": "completed",
+          "terminal_state": "completed",
+          "started_at": 1793108661.022,
+          "completed_at": 1793108661.132
+        },
+        "final_answer": "Sunlight filters gently through the trees as dew settles on the grass. Birds begin their soft chorus, signaling the start of a peaceful day.",
+        "final_message_ref": "{\"role\":\"assistant\",\"content\":\"Sunlight filters gently through the trees as dew settles on the grass. Birds begin their soft chorus, signaling the start of a peaceful day.\",\"timestamp\":1793108660.9587252}",
+        "terminal_state": "completed",
+        "activity_rows": [
+          {
+            "row_id": "settled:5ffc09388974:1c69d22b3d2d4c1d8de99708d7041741:thinking:1:0",
+            "order_index": 0,
+            "kind": "reasoning",
+            "role": "thinking",
+            "display_hint": "collapsed_thinking",
+            "display_hints": {
+              "compact_worklog": "collapsed_thinking",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "reasoning",
+            "event_id": null,
+            "local_id": null,
+            "run_id": null,
+            "stream_id": "1c69d22b3d2d4c1d8de99708d7041741",
+            "seq": 0,
+            "status": "completed",
+            "created_at": null,
+            "identity": {
+              "event_id": null,
+              "local_id": null,
+              "run_id": null,
+              "stream_id": "1c69d22b3d2d4c1d8de99708d7041741",
+              "seq": 0
+            },
+            "group": {
+              "group_key": "assistant:1",
+              "activity_burst_id": null,
+              "activity_segment_seq": null,
+              "assistant_msg_idx": 1
+            },
+            "text": "The user wants me to write two short sentences about a calm morning without using any tools. This is a simple creative writing task that doesn't require any tool calls.\n",
+            "thinking": {
+              "text": "The user wants me to write two short sentences about a calm morning without using any tools. This is a simple creative writing task that doesn't require any tool calls.\n",
+              "preview": "The user wants me to write two short sentences about a calm morning without using any tools. This is a simple creative writing task that doesn't require any tool calls.",
+              "dedupe_key": "thinking:the user wants me to write two short sentences about a calm morning without using any tools. this is a simple creative writing task that doesn't require any tool calls."
+            },
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "assistant_msg_idx": 1,
+              "text": "The user wants me to write two short sentences about a calm morning without using any tools. This is a simple creative writing task that doesn't require any tool calls.\n"
+            }
+          },
+          {
+            "row_id": "1c69d22b3d2d4c1d8de99708d7041741:3",
+            "order_index": 1,
+            "kind": "terminal_status",
+            "role": "terminal",
+            "display_hint": "terminal_status_row",
+            "display_hints": {
+              "compact_worklog": "terminal_status_row",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "done",
+            "event_id": "1c69d22b3d2d4c1d8de99708d7041741:3",
+            "local_id": "5ffc09388974:local:5ffc09388974:1c69d22b3d2d4c1d8de99708d7041741:assistant:done:3",
+            "run_id": "1c69d22b3d2d4c1d8de99708d7041741",
+            "stream_id": "1c69d22b3d2d4c1d8de99708d7041741",
+            "seq": 1,
+            "status": "completed",
+            "created_at": 1793108661.132,
+            "identity": {
+              "event_id": "1c69d22b3d2d4c1d8de99708d7041741:3",
+              "local_id": "5ffc09388974:local:5ffc09388974:1c69d22b3d2d4c1d8de99708d7041741:assistant:done:3",
+              "run_id": "1c69d22b3d2d4c1d8de99708d7041741",
+              "stream_id": "1c69d22b3d2d4c1d8de99708d7041741",
+              "seq": 3
+            },
+            "group": {
+              "group_key": "segment:1",
+              "activity_burst_id": 0,
+              "activity_segment_seq": 1,
+              "assistant_msg_idx": null
+            },
+            "text": "",
+            "thinking": null,
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "activityBurstId": 0,
+              "activitySegmentSeq": 1,
+              "status": "completed",
+              "usage": {
+                "input_tokens": 3594,
+                "output_tokens": 31
+              }
+            }
+          }
+        ],
+        "artifacts": [],
+        "side_effects": []
+      },
+      "updated_at": 1793108661.3673
+    }
+  },
+  "context_messages": [],
+  "active_document": null,
+  "last_usage": {
+    "input_tokens": 3594,
+    "output_tokens": 31
+  }
+}

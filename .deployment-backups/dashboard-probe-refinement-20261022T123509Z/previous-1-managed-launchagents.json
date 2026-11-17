@@ -1,0 +1,1376 @@
+{
+  "services": [
+    {
+      "id": "launchagent:com.rick.hermes-kanban-snapshot",
+      "label": "com.rick.hermes-kanban-snapshot",
+      "name": "HAL Kanban snapshot publisher (launchd)",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hermes-kanban-snapshot.plist",
+      "snapshot": "/Users/rick/Mounts/Z/DATA/n8n_share/Smedley-Agent-Bridge/kanban/fleet-coordination-current.db",
+      "log": "/Users/rick/Library/Application Support/Codex/kanban/kanban-snapshot.log",
+      "stale_after_seconds": 60,
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "HAL Kanban snapshot publisher (launchd)",
+        "dependencies": null,
+        "classification": "healthy",
+        "finding": "Dedicated existing application observer; current outputs/pass results verified",
+        "limitation": "No new real work or pending actions triggered"
+      }
+    },
+    {
+      "label": "com.rick.hermes-operator-executor",
+      "name": "Operator-action executor",
+      "observer": "operator_executor",
+      "control_actions": [],
+      "execution_scope": "Default Hermes home; fleet-coordination board",
+      "log": "/Users/rick/Library/Application Support/Codex/kanban/hermes-operator-executor.log",
+      "queue_roots": [
+        "/Volumes/n8n_Share/Dashboard",
+        "/Users/rick/Mounts/HAL/Dashboard",
+        "/Users/rick/Mounts/HAL/n8n_Share/Dashboard"
+      ],
+      "board_db": "/Users/rick/.hermes/kanban/boards/fleet-coordination/kanban.db",
+      "stale_after_seconds": 180,
+      "id": "launchagent:com.rick.hermes-operator-executor",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hermes-operator-executor.plist",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Operator-action executor",
+        "dependencies": "Default Hermes home; fleet-coordination board",
+        "classification": "healthy",
+        "finding": "Dedicated existing application observer; current outputs/pass results verified",
+        "limitation": "No new real work or pending actions triggered"
+      }
+    },
+    {
+      "label": "com.openai.smedley-gpt-work-publisher",
+      "name": "Smedley GPT-work publisher",
+      "observer": "json_publisher",
+      "execution_scope": "Host-wide Codex observer; no Hermes execution profile",
+      "snapshot": "/Users/rick/.jarvis_rag_status/gpt_work_status.json",
+      "output_schema": "fleet_agent_projection_v1",
+      "log": "/private/tmp/smedley-gpt-work-publisher.log",
+      "error_log": "/private/tmp/smedley-gpt-work-publisher.err",
+      "stale_after_seconds": 90,
+      "id": "launchagent:com.openai.smedley-gpt-work-publisher",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.openai.smedley-gpt-work-publisher.plist",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Publish local Codex work projection and optional explicit host feeds",
+        "dependencies": "Local Codex sessions; explicit-feed directory",
+        "classification": "degraded",
+        "finding": "Fresh Smedley output; 1/5 expected hosts observed",
+        "blocker": "Other four computers/feeds outside authorized host; no synthetic remote coverage",
+        "expected_cadence": "every 15 seconds"
+      }
+    },
+    {
+      "label": "com.rick.hermes-worker-pool",
+      "name": "Hermes worker-pool publisher",
+      "observer": "json_publisher",
+      "execution_scope": "Default Hermes board; reads eight worker profiles",
+      "snapshot": "/Users/rick/Mounts/Z/DATA/n8n_share/Smedley-Agent-Bridge/kanban/worker-pool-current.json",
+      "output_schema": "fleet_worker_pool_v1",
+      "log": "/Users/rick/Library/Application Support/Codex/kanban/hermes-worker-pool.log",
+      "stale_after_seconds": 180,
+      "id": "launchagent:com.rick.hermes-worker-pool",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hermes-worker-pool.plist",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Hermes worker-pool publisher",
+        "dependencies": "Default Hermes board; reads eight worker profiles",
+        "classification": "healthy",
+        "finding": "Dedicated existing application observer; current outputs/pass results verified",
+        "limitation": "No new real work or pending actions triggered"
+      }
+    },
+    {
+      "label": "com.rick.hermes-worker-registry",
+      "name": "Hermes worker-registry publisher",
+      "observer": "json_publisher",
+      "execution_scope": "Default Hermes board; reads worker profile metadata",
+      "snapshot": "/Users/rick/Mounts/Z/DATA/n8n_share/Smedley-Agent-Bridge/worker-registry/registry.json",
+      "output_schema": "fleet_worker_registry_v1",
+      "log": "/Users/rick/Library/Application Support/Codex/worker-registry/worker-registry.log",
+      "stale_after_seconds": 900,
+      "id": "launchagent:com.rick.hermes-worker-registry",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hermes-worker-registry.plist",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Hermes worker-registry publisher",
+        "dependencies": "Default Hermes board; reads worker profile metadata",
+        "classification": "healthy",
+        "finding": "Dedicated existing application observer; current outputs/pass results verified",
+        "limitation": "No new real work or pending actions triggered"
+      }
+    },
+    {
+      "id": "launchagent:ai.argus.observability",
+      "label": "ai.argus.observability",
+      "name": "Observability",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/ai.argus.observability.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Observability and maintenance",
+      "log": "/Users/rick/.argus-v1/observability/phoenix-exporter.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Export existing flight-recorder events to local Phoenix",
+        "dependencies": "Flight recorder files; local Phoenix OTLP",
+        "classification": "intentionally_idle",
+        "finding": "All 20 recorder offsets are at EOF; no new input for about 4.7 days",
+        "blocker": "Receiver acceptance is not recorded locally; owner must authorize a local trace-delivery validation before claiming export delivery",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:ai.argus.webui-deploy-guard",
+      "label": "ai.argus.webui-deploy-guard",
+      "name": "Webui deploy guard",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/ai.argus.webui-deploy-guard.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Workspace and messaging",
+      "log": "/Users/rick/.hermes/logs/argus-webui-restart.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Reload the two local WebUIs only when idle",
+        "dependencies": "Both local /health endpoints; launchd",
+        "classification": "intentionally_idle",
+        "finding": "On-demand helper completed at 12:04:22 UTC; both WebUIs healthy",
+        "blocker": "No restart test during this sweep; invoking it would interrupt services",
+        "expected_cadence": "startup or on demand"
+      }
+    },
+    {
+      "id": "launchagent:ai.biggy.google-messages",
+      "label": "ai.biggy.google-messages",
+      "name": "Google messages",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/ai.biggy.google-messages.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Workspace and messaging",
+      "log": "/Users/rick/.hermes/profiles/biggy/logs/google-messages-cockpit.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Open the existing Google Messages browser cockpit at login",
+        "dependencies": "Local Chrome app; existing signed-in Messages session",
+        "classification": "intentionally_idle",
+        "finding": "One-shot browser launcher exited; it is not a continuously running daemon",
+        "blocker": "Paired-phone/SMS delivery requires owner interaction; no message was sent",
+        "expected_cadence": "startup or on demand"
+      }
+    },
+    {
+      "id": "launchagent:ai.biggy.messaging-site",
+      "label": "ai.biggy.messaging-site",
+      "name": "Messaging site",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/ai.biggy.messaging-site.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Workspace and messaging",
+      "log": "/Users/rick/Documents/Codex/2026-09-10/referenced-chatgpt-conversation-this-is-an/work/biggy-messaging-runtime/service.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve Biggy messaging consent and site pages",
+        "dependencies": "Local gunicorn app; SMS intentionally disabled",
+        "classification": "healthy",
+        "finding": "Messaging health reports ok and sms_enabled=false",
+        "blocker": "SMS intentionally disabled; no external delivery test",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:8796/health",
+        "expect": {
+          "status": "ok",
+          "sms_enabled": false
+        },
+        "summary": "Messaging health reports ok and sms_enabled=false"
+      }
+    },
+    {
+      "id": "launchagent:ai.biggy.webui",
+      "label": "ai.biggy.webui",
+      "name": "Biggy WebUI",
+      "owner_profile": "biggy",
+      "plist": "/Users/rick/Library/LaunchAgents/ai.biggy.webui.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Explicit Hermes profile: biggy",
+      "category": "Workspace and messaging",
+      "log": "/Users/rick/.hermes/profiles/biggy/logs/webui.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve Biggy isolated-profile WebUI",
+        "dependencies": "Biggy home; local backend",
+        "classification": "healthy",
+        "finding": "Biggy health endpoint ok; profile remains biggy",
+        "blocker": "No new agent conversations or mailbox changes",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:8790/health",
+        "expect": {
+          "status": "ok"
+        },
+        "summary": "Biggy health endpoint ok; profile remains biggy"
+      }
+    },
+    {
+      "id": "launchagent:ai.hermes.gateway",
+      "label": "ai.hermes.gateway",
+      "name": "Gateway",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/ai.hermes.gateway.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Explicit Hermes profile: default",
+      "category": "Workspace and messaging",
+      "log": "/Users/rick/.hermes/logs/gateway.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Run default Hermes messaging gateway and cron ticker",
+        "dependencies": "Default Hermes profile; configured messaging providers",
+        "classification": "unverified",
+        "finding": "Gateway loaded; latest gateway log activity 19 October",
+        "blocker": "External transport delivery has no fresh local receipt; live message tests are excluded",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:ai.jarvis.rag-core.vnext",
+      "label": "ai.jarvis.rag-core.vnext",
+      "name": "JARVIS RAG core vNext",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/ai.jarvis.rag-core.vnext.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "RAG and dashboard",
+      "log": "/Users/rick/.jarvis_rag_status/jarvis-ii-rag-core-vnext.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve current JARVIS RAG core service",
+        "dependencies": "Local RAG runtime/imports; collection",
+        "classification": "healthy",
+        "finding": "Current /health ok; old import exception is historical",
+        "blocker": "Readiness endpoint does not test a new retrieval/index operation",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:5014/health",
+        "expect": {
+          "ok": true
+        },
+        "summary": "Current /health ok; old import exception is historical"
+      }
+    },
+    {
+      "id": "launchagent:com.claude.smedley.fleet-worker",
+      "label": "com.claude.smedley.fleet-worker",
+      "name": "Fleet worker",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.claude.smedley.fleet-worker.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/Users/rick/fleet-worker/launchd.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Poll Smedley Cursor work queue",
+        "dependencies": "Mounted fleet-coordination; Cursor worker",
+        "classification": "intentionally_idle",
+        "finding": "Fresh Smedley worker checkpoint (receipt state shown separately)",
+        "blocker": "No queued real task executed for validation",
+        "expected_cadence": "every 120 seconds"
+      },
+      "health_probe": {
+        "kind": "json_file",
+        "path": "/Users/rick/Mounts/Z/DATA/n8n_share/fleet-coordination/registry/SMEDLEY-worker-status.json",
+        "timestamp": "updated_at",
+        "max_age_seconds": 300,
+        "expect": {
+          "machine": "SMEDLEY"
+        },
+        "summary": "Fresh Smedley worker checkpoint (receipt state shown separately)",
+        "success_state": "intentionally_idle"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.board-server",
+      "label": "com.flabo.smedley.board-server",
+      "name": "Board server",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.board-server.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/tmp/board-server.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve mailbox action/read-state board",
+        "dependencies": "Mounted mailbox; consumer heartbeat; local :8090",
+        "classification": "unverified",
+        "finding": "Historical nonzero exit; configured localhost board port requires read-only endpoint validation",
+        "blocker": "Board data may include other nodes; no remote bus or transaction probe",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_text",
+        "url": "http://127.0.0.1:8090/healthz",
+        "expect_text": "ok",
+        "summary": "Board server healthz responds ok; action semantics untested"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.colima",
+      "label": "com.flabo.smedley.colima",
+      "name": "Colima",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.colima.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Startup and host maintenance",
+      "log": "/tmp/smedley-colima-start.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Start local Colima container engine at login",
+        "dependencies": "Colima VM; Docker containers",
+        "classification": "failing",
+        "finding": "Read-only colima status reports not running",
+        "blocker": "Starting VM can activate dependent containers; owner approval required before service startup",
+        "expected_cadence": "startup or on demand"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.corpus-serve",
+      "label": "com.flabo.smedley.corpus-serve",
+      "name": "Corpus serve",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.corpus-serve.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "RAG and dashboard",
+      "log": "/Users/rick/Library/Logs/jarvis-corpus-serve.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve approved RAG corpus files",
+        "dependencies": "Mounted RAG_Pool/Library; local :8789",
+        "classification": "unverified",
+        "finding": "Server correctly refuses root directory listing (403)",
+        "blocker": "Actual corpus download returned 503/EPERM. Listener-only watchdog cannot detect share read failure. Security/mount-context change or coordinated server reload requires owner review; no permission changes performed",
+        "expected_cadence": "startup or on demand"
+      },
+      "health_probe": {
+        "kind": "http_file_prefix",
+        "url": "http://127.0.0.1:8789/AI%20Workshop/Biggy%20Workspace/Documents/read-only-records-view-plan.md",
+        "compare_path": "/Users/rick/Mounts/RAG_Pool/Library/AI Workshop/Biggy Workspace/Documents/read-only-records-view-plan.md",
+        "summary": "Existing corpus file served; first 1024 bytes match mounted source"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.corpus-watchdog",
+      "label": "com.flabo.smedley.corpus-watchdog",
+      "name": "Corpus watchdog",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.corpus-watchdog.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "RAG and dashboard",
+      "log": "/Users/rick/Library/Logs/jarvis-corpus-watchdog.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Check corpus listener every minute and recover if absent",
+        "dependencies": "Corpus server :8789; launcher",
+        "classification": "unverified",
+        "finding": "Listener answers its expected directory-listing denial; watchdog log only records transitions",
+        "blocker": "Actual corpus download returned 503/EPERM. Listener-only watchdog cannot detect share read failure. Security/mount-context change or coordinated server reload requires owner review; no permission changes performed",
+        "expected_cadence": "every 60 seconds"
+      },
+      "health_probe": {
+        "kind": "http_file_prefix",
+        "url": "http://127.0.0.1:8789/AI%20Workshop/Biggy%20Workspace/Documents/read-only-records-view-plan.md",
+        "compare_path": "/Users/rick/Mounts/RAG_Pool/Library/AI Workshop/Biggy Workspace/Documents/read-only-records-view-plan.md",
+        "summary": "Existing corpus file served; first 1024 bytes match mounted source"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.dash-publish",
+      "label": "com.flabo.smedley.dash-publish",
+      "name": "Dash publish",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.dash-publish.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "RAG and dashboard",
+      "log": "/Users/rick/Library/Logs/jarvis-dash-publish.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Publish local dashboard RAG/model health feed",
+        "dependencies": "Library heartbeat; project-review evidence; local WebUI",
+        "classification": "degraded",
+        "finding": "Fresh feed still references superseded project.json and raises stale alarm",
+        "blocker": "Telemetry source correction staged; unresolved project-review receipts remain visible",
+        "expected_cadence": "every 60 seconds"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.feed-serve",
+      "label": "com.flabo.smedley.feed-serve",
+      "name": "Feed serve",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.feed-serve.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "RAG and dashboard",
+      "log": "/Users/rick/Library/Logs/smedley-feed-serve.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve the local Smedley dashboard feed",
+        "dependencies": "Fresh smedley_feeds.json; :8788",
+        "classification": "healthy",
+        "finding": "Health endpoint ok and feed JSON served",
+        "blocker": "Feed contains degraded RAG evidence; transport success does not imply RAG success",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:8788/health",
+        "expect": {
+          "status": "ok"
+        },
+        "summary": "Health endpoint ok and feed JSON served"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.hermes-webui",
+      "label": "com.flabo.smedley.hermes-webui",
+      "name": "Smedley WebUI",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.hermes-webui.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Workspace and messaging",
+      "log": "/Users/rick/.hermes/logs/webui-direct.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve Smedley default-profile WebUI",
+        "dependencies": "Default Hermes home; local backend",
+        "classification": "healthy",
+        "finding": "Smedley health endpoint ok; profile remains default",
+        "blocker": "No new agent conversation or external work triggered",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:8787/health",
+        "expect": {
+          "status": "ok"
+        },
+        "summary": "Smedley health endpoint ok; profile remains default"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.jarvis-pedal",
+      "label": "com.flabo.smedley.jarvis-pedal",
+      "name": "Jarvis pedal",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.jarvis-pedal.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Audio and interface",
+      "log": "/tmp/jarvis-pedal.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Bridge physical foot pedal, capture and audio routing",
+        "dependencies": "PTT hardware; local RAG API; microphone",
+        "classification": "unverified",
+        "finding": "Most recent local pedal/callback log is 05:51 CDT",
+        "blocker": "Physical capture/transcription requires owner action; no audio recording or route change",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.jarvis-tools-api",
+      "label": "com.flabo.smedley.jarvis-tools-api",
+      "name": "Jarvis tools api",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.jarvis-tools-api.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/Users/rick/Library/Logs/jarvis-tools-api.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve local deterministic engineering tools",
+        "dependencies": "Mounted tool code; local :8801",
+        "classification": "healthy",
+        "finding": "Tool registry health ok",
+        "blocker": "No tool execution or engineering transaction invoked",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:8801/health",
+        "expect": {
+          "status": "ok"
+        },
+        "summary": "Tool registry health ok"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.jarvisoverlay",
+      "label": "com.flabo.smedley.jarvisoverlay",
+      "name": "JARVIS overlay",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.jarvisoverlay.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Audio and interface",
+      "log": "/tmp/jarvis-overlay.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Launch legacy JARVIS desktop overlay",
+        "dependencies": "Jarvis.app; voice-pipeline workspace",
+        "classification": "unverified",
+        "finding": "LaunchAgent is not loaded; application launcher exists",
+        "blocker": "Owner must confirm whether legacy overlay is retired; no launch/removal authorized",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.lmstudio",
+      "label": "com.flabo.smedley.lmstudio",
+      "name": "Lmstudio",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.lmstudio.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Startup and host maintenance",
+      "log": "/tmp/smedley-lmstudio-launchd.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Start local model server at login",
+        "dependencies": "LM Studio; local :1234",
+        "classification": "healthy",
+        "finding": "Models endpoint lists three models",
+        "blocker": "No model load or inference test",
+        "expected_cadence": "startup or on demand"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:1234/v1/models",
+        "nonempty_lists": [
+          "data"
+        ],
+        "summary": "Models endpoint lists three models"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.mailbox-consumer",
+      "label": "com.flabo.smedley.mailbox-consumer",
+      "name": "Mailbox consumer",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.mailbox-consumer.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/tmp/smedley-consumer.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Track Smedley mailbox and escalation work",
+        "dependencies": "Mounted mailbox; bus; 180-second fallback poll",
+        "classification": "healthy",
+        "finding": "Fresh node-owned heartbeat; current log says no owed actions",
+        "blocker": "No new mail/message or escalation test",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "json_file",
+        "path": "/Users/rick/Mounts/Z/DATA/n8n_share/Claude Instructions/Machines/Troubleshooting/_heartbeat_SMEDLEY.json",
+        "timestamp": "ts",
+        "max_age_seconds": 240,
+        "expect": {},
+        "summary": "Fresh node-owned heartbeat; current log says no owed actions",
+        "success_state": "healthy"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.mk2-panel",
+      "label": "com.flabo.smedley.mk2-panel",
+      "name": "Mk2 panel",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.mk2-panel.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Audio and interface",
+      "log": "/tmp/smedley-mk2-panel.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Drive physical MK.2 HID status board",
+        "dependencies": "Physical HID panel; existing RAG/mailbox state",
+        "classification": "unverified",
+        "finding": "Source identifies a physical HID status board, not a web server",
+        "blocker": "Owner must confirm live panel LEDs/buttons; no physical sweep/button command invoked",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.rag-api",
+      "label": "com.flabo.smedley.rag-api",
+      "name": "Rag api",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.rag-api.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "RAG and dashboard",
+      "log": "/Users/rick/Library/Logs/jarvis-rag-api.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve RAG, PTT and ingest status APIs",
+        "dependencies": "LM Studio; Qdrant; collection",
+        "classification": "healthy",
+        "finding": "Health reports local API and configured dependencies ready",
+        "blocker": "No new ingestion/retrieval or microphone capture performed",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:5004/health",
+        "expect": {
+          "status": "ok",
+          "lmstudio_reachable": true,
+          "qdrant_reachable": true
+        },
+        "summary": "Health reports local API and configured dependencies ready"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.rag-library-watch",
+      "label": "com.flabo.smedley.rag-library-watch",
+      "name": "Rag library watch",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.rag-library-watch.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "RAG and dashboard",
+      "log": "/Users/rick/Library/Logs/jarvis-rag-library-watch.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Watch library changes and publish ingest heartbeat",
+        "dependencies": "Mounted library; embedding/Qdrant dependencies",
+        "classification": "healthy",
+        "finding": "Fresh idle library heartbeat; zero quarantine reported",
+        "blocker": "No new source document injected",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "json_file",
+        "path": "/Users/rick/.jarvis_rag_status/library.json",
+        "timestamp": "heartbeat",
+        "max_age_seconds": 120,
+        "expect": {},
+        "summary": "Fresh idle library heartbeat; zero quarantine reported",
+        "success_state": "healthy"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.rag-project-watch",
+      "label": "com.flabo.smedley.rag-project-watch",
+      "name": "Rag project watch",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.rag-project-watch.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "RAG and dashboard",
+      "log": "/Users/rick/Library/Logs/jarvis-rag-project-watch.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Watch production project-review root and retain ingestion receipts",
+        "dependencies": "Cache-disabled review mount; registry; extractor lanes",
+        "classification": "degraded",
+        "finding": "Fresh root READY; stored receipts: 216 NEEDS_REVIEW, 5 FAILED, 1 READY",
+        "blocker": "Owner/document review needed for failed/unsupported inputs; root readiness alone is not indexing success",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "project_review",
+        "path": "/Users/rick/.jarvis_rag_status/project-review/root-health.json",
+        "timestamp": "at",
+        "max_age_seconds": 120,
+        "expect": {
+          "state": "READY",
+          "fault": null
+        },
+        "receipts": "/Users/rick/.jarvis_rag_status/project-review/watcher.json",
+        "summary": "Fresh root READY; stored receipts: 216 NEEDS_REVIEW, 5 FAILED, 1 READY"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.smbmount",
+      "label": "com.flabo.smedley.smbmount",
+      "name": "Smbmount",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.smbmount.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Startup and host maintenance",
+      "log": "/tmp/smedley-smb-mount.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Maintain configured Smedley share mounts",
+        "dependencies": "Existing mount configuration; keychain",
+        "classification": "healthy",
+        "finding": "Required fleet and RAG paths readable locally",
+        "blocker": "No remount, keychain read or network-setting changes",
+        "expected_cadence": "every 30 seconds"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.sweep-collector",
+      "label": "com.flabo.smedley.sweep-collector",
+      "name": "Sweep collector",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.sweep-collector.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "RAG and dashboard",
+      "log": "/tmp/sweep-collector.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Collect existing fleet mailbox ACK/sweep state",
+        "dependencies": "Mounted mailbox; existing event bus",
+        "classification": "healthy",
+        "finding": "Current collector log receives Smedley ACK; no new message sent",
+        "blocker": "Only existing local receipts observed; remote-node delivery not tested",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.flabo.smedley.whisperd",
+      "label": "com.flabo.smedley.whisperd",
+      "name": "Whisperd",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.flabo.smedley.whisperd.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Audio and interface",
+      "log": "/tmp/smedley-whisperd.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve local loaded speech-to-text model",
+        "dependencies": "Local model and audio input via callers",
+        "classification": "healthy",
+        "finding": "Healthz ok; model loaded",
+        "blocker": "No microphone capture/transcription request",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:5001/healthz",
+        "expect": {
+          "status": "ok"
+        },
+        "summary": "Healthz ok; model loaded"
+      }
+    },
+    {
+      "id": "launchagent:com.fleetcomms.agent",
+      "label": "com.fleetcomms.agent",
+      "name": "Fleet Comms agent",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.fleetcomms.agent.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/Users/rick/Library/Logs/fleet-comms-agent.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Consume durable Fleet tasks and publish liveness",
+        "dependencies": "Remote NATS broker; durable worker",
+        "classification": "unverified",
+        "finding": "Historical reconnect failures; no local delivery heartbeat file",
+        "blocker": "Broker is another computer and direct inspection is excluded; owner must authorize broker-side heartbeat verification",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.jarvis.tailscale-up",
+      "label": "com.jarvis.tailscale-up",
+      "name": "Tailscale up",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.jarvis.tailscale-up.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Startup and host maintenance",
+      "log": "/Users/rick/Library/Logs/tailscale-up.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Start existing Tailscale at login",
+        "dependencies": "Existing local Tailscale daemon",
+        "classification": "healthy",
+        "finding": "Read-only local daemon reports Running and SelfOnline=true",
+        "blocker": "No remote peer contacted or network setting changed",
+        "expected_cadence": "startup or on demand"
+      }
+    },
+    {
+      "id": "launchagent:com.jarvis.v6poc",
+      "label": "com.jarvis.v6poc",
+      "name": "JARVIS v6 proof of concept",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.jarvis.v6poc.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/tmp/jarvis-v6-poc.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Run legacy JARVIS v6 brain and optional integrations",
+        "dependencies": "Legacy voice stack; providers; local UI",
+        "classification": "unverified",
+        "finding": "Legacy process still loaded; current purpose/dependency ownership unclear",
+        "blocker": "Owner must confirm supersession before shutdown; external integrations/transactions not tested",
+        "expected_cadence": "startup or on demand"
+      }
+    },
+    {
+      "id": "launchagent:com.openai.smedley-request-consumer",
+      "label": "com.openai.smedley-request-consumer",
+      "name": "Smedley request consumer",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.openai.smedley-request-consumer.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/Users/rick/Documents/Codex/fleet-tools/logs/smedley-request-consumer.out.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Claim fleet GPT requests and launch local Codex review",
+        "dependencies": "Mounted coordinator; local Codex inbox",
+        "classification": "unverified",
+        "finding": "Current launcher uses local .codex copy; old Documents TCC errors are historical",
+        "blocker": "No recurring heartbeat; live validation would claim queued work and launch agents",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.argus-sentinel-weather",
+      "label": "com.rick.argus-sentinel-weather",
+      "name": "Argus sentinel weather",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.argus-sentinel-weather.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Observability and maintenance",
+      "log": "/Users/rick/Library/Application Support/Argus SENTINEL/weather-runtime.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve/cache existing weather imagery",
+        "dependencies": "Existing provider cache; local :8798",
+        "classification": "healthy",
+        "finding": "Local weather health ok; current worker uptime reported",
+        "blocker": "Provider data accuracy not independently tested; no forced external fetch",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:8798/health",
+        "expect": {
+          "status": "ok"
+        },
+        "summary": "Local weather health ok; current worker uptime reported"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.argus-sentinel",
+      "label": "com.rick.argus-sentinel",
+      "name": "Argus sentinel",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.argus-sentinel.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Observability and maintenance",
+      "log": "/Users/rick/Library/Application Support/Argus SENTINEL/runtime.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve pinned local Sentinel UI release",
+        "dependencies": "Pinned local release; existing weather service",
+        "classification": "healthy",
+        "finding": "Release health endpoint returns production marker",
+        "blocker": "Sensor/provider accuracy not tested",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:8795/health",
+        "expect": {
+          "production": true
+        },
+        "summary": "Release health endpoint returns production marker"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.biggy-media-control",
+      "label": "com.rick.biggy-media-control",
+      "name": "Biggy media control",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.biggy-media-control.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Audio and interface",
+      "log": "/Users/rick/Library/Logs/BiggyMediaControl/stdout.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve existing receiver/media controls",
+        "dependencies": "Local service; receiver and media devices",
+        "classification": "healthy",
+        "finding": "Local /health ok",
+        "blocker": "Physical playback/control not tested; no device or route commands",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:8797/health",
+        "expect": {
+          "ok": true
+        },
+        "summary": "Local /health ok"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.biggy-navidrome",
+      "label": "com.rick.biggy-navidrome",
+      "name": "Biggy navidrome",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.biggy-navidrome.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Audio and interface",
+      "log": "/Users/rick/Library/Logs/BiggyNavidrome/stdout.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve local music library and scheduled scans",
+        "dependencies": "Local Navidrome DB; music library; :4533",
+        "classification": "unverified",
+        "finding": "UI responds and latest hourly library scan completed",
+        "blocker": "Authenticated playback requires owner action; no media transaction",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.cursor-mailbox-share-wake-consumer",
+      "label": "com.rick.cursor-mailbox-share-wake-consumer",
+      "name": "Cursor mailbox share wake consumer",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.cursor-mailbox-share-wake-consumer.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/Users/rick/.local/fleet-coms/cursor_wake_consumer.launchd.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Consume local mailbox wake receipts and invoke local duty",
+        "dependencies": "Mounted wake directory; local duty helper",
+        "classification": "stale",
+        "finding": "Nested consumer log last changed 21 October; last records show local duty timeouts",
+        "blocker": "Fresh independent duty receipts do not prove this redundant path works; review dependency and ownership before reload/retirement",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.cursor-status-bridge",
+      "label": "com.rick.cursor-status-bridge",
+      "name": "Cursor status bridge",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.cursor-status-bridge.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/Users/rick/Library/Application Support/Codex/kanban/cursor-status-bridge.launchd.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Project existing Cursor queue/report state to Hermes",
+        "dependencies": "Mounted queue; local Hermes board; bridge state",
+        "classification": "degraded",
+        "finding": "Fresh bridge checkpoint; two old malformed work-order files repeatedly skipped",
+        "blocker": "Parsing repair could activate previously ignored records; review those legacy records before enabling",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "cursor_bridge",
+        "path": "/Users/rick/Mounts/Z/DATA/n8n_share/fleet-coordination/adapter-state/cursor-status-bridge.json",
+        "timestamp": "updated",
+        "max_age_seconds": 120,
+        "log": "/Users/rick/Library/Application Support/Codex/kanban/cursor-status-bridge.log",
+        "summary": "Fresh bridge checkpoint; no malformed inputs in bounded current sample"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.cursor-wake-keeper",
+      "label": "com.rick.cursor-wake-keeper",
+      "name": "Cursor wake keeper",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.cursor-wake-keeper.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/tmp/cursor-wake-keeper.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Keep existing Cursor wake bridge session available",
+        "dependencies": "Native local helper; wake delivery",
+        "classification": "unverified",
+        "finding": "Native helper running; no current receipt in configured logs",
+        "blocker": "Native binary exposes no safe liveness contract; owner wake test needed without consuming queued work",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.disable-mac-studio-speakers",
+      "label": "com.rick.disable-mac-studio-speakers",
+      "name": "Disable mac studio speakers",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.disable-mac-studio-speakers.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Audio and interface",
+      "log": "/tmp/disable-mac-studio-speakers.launchd.out",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Enforce existing built-in speaker mute policy every five minutes",
+        "dependencies": "CoreAudio device properties",
+        "classification": "unverified",
+        "finding": "Configured recurring enforcement; empty launchd logs are not proof of device state",
+        "blocker": "Physical mute verification needed; no audio routing or policy changes performed",
+        "expected_cadence": "every 300 seconds"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.gpt-biggy-propose-edge",
+      "label": "com.rick.gpt-biggy-propose-edge",
+      "name": "Gpt biggy propose edge",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.gpt-biggy-propose-edge.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/tmp/gpt-biggy-propose-edge.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Restrict public proposal forwarding to allowed POST route",
+        "dependencies": "Local proposal server; deny-by-default edge",
+        "classification": "unverified",
+        "finding": "GET /health correctly denied 404 by source policy",
+        "blocker": "Forwarding test would submit a real proposal; safe fixture needed before end-to-end verification",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.gpt-biggy-propose-tunnel",
+      "label": "com.rick.gpt-biggy-propose-tunnel",
+      "name": "Gpt biggy propose tunnel",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.gpt-biggy-propose-tunnel.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/tmp/gpt-biggy-propose-tunnel.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Expose existing proposal edge through tunnel",
+        "dependencies": "Existing cloud tunnel; local edge",
+        "classification": "failing",
+        "finding": "Fresh tunnel log repeatedly reports control-stream failure and backoff",
+        "blocker": "Network/tunnel/security changes excluded; owner/network operator action required",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.gpt-biggy-propose",
+      "label": "com.rick.gpt-biggy-propose",
+      "name": "Gpt biggy propose",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.gpt-biggy-propose.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/tmp/gpt-biggy-propose.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve propose-only task API",
+        "dependencies": "Local coordinator; owner-ack upstream",
+        "classification": "healthy",
+        "finding": "Read-only health ok and propose-only marker",
+        "blocker": "No real proposal submitted",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:8792/v1/health",
+        "expect": {
+          "ok": true,
+          "propose_only": true
+        },
+        "summary": "Read-only health ok and propose-only marker"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.hal-smb-keychain-import",
+      "label": "com.rick.hal-smb-keychain-import",
+      "name": "Hal smb keychain import",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hal-smb-keychain-import.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Startup and host maintenance",
+      "log": "/tmp/hal-smb-keychain-import.out",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Import existing HAL share credential at login",
+        "dependencies": "Security-sensitive local keychain configuration",
+        "classification": "unverified",
+        "finding": "One-shot security helper; configured tmp logs absent",
+        "blocker": "Credential/security inspection or rerun excluded; owner must verify existing mount access",
+        "expected_cadence": "startup or on demand"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.hermes-cursor-dispatch",
+      "label": "com.rick.hermes-cursor-dispatch",
+      "name": "Hermes cursor dispatch",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.hermes-cursor-dispatch.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/Users/rick/Library/Application Support/Codex/kanban/hermes-cursor-dispatch.launchd.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Dispatch eligible ready Cursor tasks every 30 seconds",
+        "dependencies": "Canonical board and mounted queue",
+        "classification": "unverified",
+        "finding": "Canonical read-only count: zero unclaimed ready Cursor records; old task log is consistent with silent idle",
+        "blocker": "No loop heartbeat; safe heartbeat instrumentation/reload requires review of future dispatch behavior",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.owner-ack-bridge",
+      "label": "com.rick.owner-ack-bridge",
+      "name": "Owner ack bridge",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.owner-ack-bridge.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/tmp/owner-ack-bridge.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Expose local owner acknowledgement API",
+        "dependencies": "Local coordinator; mounted fleet root",
+        "classification": "healthy",
+        "finding": "Read-only health ok",
+        "blocker": "No acknowledgements submitted",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "http_json",
+        "url": "http://127.0.0.1:8791/health",
+        "expect": {
+          "ok": true
+        },
+        "summary": "Read-only health ok"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.prism-office",
+      "label": "com.rick.prism-office",
+      "name": "Prism office",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.prism-office.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/Users/rick/Library/Application Support/PRISM/office-service.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Serve pinned PRISM office UI",
+        "dependencies": "Pinned production release; existing office state",
+        "classification": "unverified",
+        "finding": "Current UI responds; old release-pin errors historical",
+        "blocker": "Document/office transactions excluded; owner must verify one existing non-mutating view",
+        "expected_cadence": "persistent loop / keep-alive"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.smedley-cursor-mailbox-duty",
+      "label": "com.rick.smedley-cursor-mailbox-duty",
+      "name": "Smedley cursor mailbox duty",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.smedley-cursor-mailbox-duty.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/Users/rick/.local/fleet-coms/cursor_mailbox_duty.launchd.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Digest Smedley mail into hooks and escalate owed actions",
+        "dependencies": "Mounted mailbox; local Cursor hooks; five-second loop",
+        "classification": "intentionally_idle",
+        "finding": "Fresh pending-hooks receipt reports open_actions=0",
+        "blocker": "No real wake/escalation or Cursor task executed",
+        "expected_cadence": "persistent loop / keep-alive"
+      },
+      "health_probe": {
+        "kind": "json_file",
+        "path": "/Users/rick/.local/fleet-coms/cursor-mailbox-trigger/pending_for_hooks.json",
+        "timestamp": "updated_at",
+        "max_age_seconds": 60,
+        "expect": {
+          "open_actions": 0
+        },
+        "summary": "Fresh pending-hooks receipt reports open_actions=0",
+        "success_state": "intentionally_idle"
+      }
+    },
+    {
+      "id": "launchagent:com.rick.td-codex-coordinator-bridge",
+      "label": "com.rick.td-codex-coordinator-bridge",
+      "name": "Td codex coordinator bridge",
+      "owner_profile": "default",
+      "plist": "/Users/rick/Library/LaunchAgents/com.rick.td-codex-coordinator-bridge.plist",
+      "observer": "service_only",
+      "control_actions": [],
+      "show_log_tail": false,
+      "execution_scope": "Host service; no explicit Hermes execution-profile binding in LaunchAgent",
+      "category": "Fleet and workspace automation",
+      "log": "/Users/rick/.local/fleet-coms/codex-coordinator-bridge/launchd.stdout.log",
+      "verification": {
+        "reviewed_at": "2026-10-22T12:29:33.330542+00:00",
+        "purpose": "Queue existing local Codex coordinator follow-ups idempotently",
+        "dependencies": "Local enrollment/delivery state; mounted inbox",
+        "classification": "healthy",
+        "finding": "Fresh health ok; pending_submitting=0, pending_unknown=0, conflicts=0",
+        "blocker": "Execution success is separate from queue acceptance; no new follow-up submitted",
+        "expected_cadence": "every 5 seconds"
+      },
+      "health_probe": {
+        "kind": "json_file",
+        "path": "/Users/rick/.local/fleet-coms/codex-coordinator-bridge/health.json",
+        "timestamp": "at",
+        "max_age_seconds": 60,
+        "expect": {
+          "status": "ok",
+          "pending_unknown": 0,
+          "open_conflicts": 0
+        },
+        "summary": "Fresh health ok; pending_submitting=0, pending_unknown=0, conflicts=0",
+        "success_state": "healthy"
+      }
+    }
+  ]
+}

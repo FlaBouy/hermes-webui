@@ -185,9 +185,12 @@ def preflight_collect_route(
 
         governance_factory = existing_transport_core_governance
     probe_rid = "00000000-0000-4000-8000-000000000000"
-    gov = governance_factory(session, request_id=probe_rid, conversation_scope=scope)
+    gov = governance_factory(session, request_id=probe_rid, conversation_scope=scope, brief_only=True)
     if not isinstance(gov, dict) or not callable(gov.get("admission")):
         raise ValueError("brief_auto_prepare_governance_callbacks_missing")
+    from api.core_brief_source import describe_brief_capability
+    if gov.get("source_capabilities") != [describe_brief_capability("biggy", sid)]:
+        raise ValueError("brief_auto_prepare_governance_scope_invalid")
     return {
         "schema": "pa.brief.auto_prepare.collect_preflight.v1",
         "session_id": sid,

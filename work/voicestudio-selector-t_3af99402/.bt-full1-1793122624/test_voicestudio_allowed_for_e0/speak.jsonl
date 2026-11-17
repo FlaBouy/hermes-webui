@@ -1,0 +1,5 @@
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": "Bj9UqZbhQsanLzgalpEG", "text": "Austin slot.", "pid": 85242, "t": 1793122646.0750961}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "Austin slot.", "pid": 85242, "t": 1793122646.087841}
+{"event": "play_start", "head": "RIFF", "size": 2444, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full1-1793122624/test_voicestudio_allowed_for_e0/tmpdir/biggy-voicestudio-4kdz9io6/tmpf6fkqrzd.wav", "pid": 85242, "t": 1793122646.0884402}
+{"event": "play_end", "pid": 85242, "t": 1793122646.088507}
+{"event": "exit", "pid": 85242, "t": 1793122646.0886478}

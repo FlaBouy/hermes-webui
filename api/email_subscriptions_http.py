@@ -1,5 +1,4 @@
 """Existing authenticated/CSRF-protected router integration for Email rules."""
-from urllib.parse import parse_qs
 
 def handle(handler, parsed, *, post=False):
     from api.routes import j, _read_json_request_body
@@ -12,6 +11,12 @@ def handle(handler, parsed, *, post=False):
             return j(handler, service.snapshot())
         body = _read_json_request_body(handler, max_bytes=16384)
         if not isinstance(body, dict): raise ValueError('Object required')
+        if parsed.path == '/api/biggy/pa/email-automations/usps-configure':
+            if set(body) != {'config', 'revision'}: raise ValueError('Exact USPS configuration required')
+            return j(handler, service.configure_usps(**body))
+        if parsed.path == '/api/biggy/pa/email-automations/usps-review':
+            if set(body) != {'id', 'revision', 'correction'}: raise ValueError('Exact USPS correction required')
+            return j(handler, service.review_usps(body['id'], body['revision'], body['correction']))
         if parsed.path == '/api/biggy/pa/email-automations/configure':
             if set(body) != {'enabled', 'revision'}: raise ValueError('Exact rule configuration required')
             return j(handler, service.configure(**body))

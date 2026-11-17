@@ -1,0 +1,15 @@
+{
+  "preimage": {
+    "api/routes.py": "31f68695ed5937497246d523923a61f41564f2f3801520de0114900e63ccf3a5",
+    "static/panels.js": "8c971876dcfa8db484258a08a1e3fb1d31635a70cbb388c11dc6b1af33c95ccf"
+  },
+  "added_files": [
+    "api/managed_launchagents.py",
+    "tests/test_managed_launchagents.py",
+    "docs/managed-launchagents.md"
+  ],
+  "registries": [
+    "/Users/rick/.hermes/webui/managed-launchagents.json",
+    "/Users/rick/.hermes/profiles/biggy/webui-state/managed-launchagents.json"
+  ]
+}

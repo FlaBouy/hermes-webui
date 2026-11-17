@@ -13,6 +13,7 @@ import json
 import os
 import re
 import time
+import threading
 from datetime import datetime, timezone
 from typing import Any
 
@@ -161,13 +162,43 @@ def ocr_sidecar_path(path: str) -> str | None:
     return root + ".ocr.txt"
 
 
-def _hashed_paths(meta: dict[str, Any] | None = None) -> set[str]:
+# Read-only status snapshots share one canonical index briefly. Keying by every
+# stored path invalidates immediately when producer metadata changes; the short
+# lifetime also rechecks filesystem aliases without redoing NAS lookups per poll.
+_HASHED_PATHS_LOCK = threading.Lock()
+_HASHED_PATHS_CACHE = None
+
+
+def _indexed_path_snapshot(meta: dict[str, Any] | None = None):
+    global _HASHED_PATHS_CACHE
     payload = meta if isinstance(meta, dict) else _load(WATCH_META, {})
-    out: set[str] = set()
-    for stored in (payload.get("hashes") or {}).values():
-        if stored:
-            out.add(os.path.realpath(str(stored)))
-    return out
+    key = tuple((str(digest), str(value)) for digest, value in (payload.get("hashes") or {}).items() if value)
+    with _HASHED_PATHS_LOCK:
+        now = time.monotonic()
+        cached = _HASHED_PATHS_CACHE
+        if cached is not None and cached[0] == key and now - cached[1] < 5.0:
+            return cached[2], cached[3]
+        # Resolve each shared directory once. realpath(file) otherwise repeats
+        # every NAS ancestor lookup for every indexed file. Still follow leaf
+        # symlinks, preserving the producer's alias matching semantics.
+        directories = {}
+        digests = {}
+        for digest, value in key:
+            parent, leaf = os.path.split(value)
+            if leaf in {"", ".", ".."} or os.path.islink(value):
+                canonical = os.path.realpath(value)
+            else:
+                if parent not in directories:
+                    directories[parent] = os.path.realpath(parent or ".")
+                canonical = os.path.join(directories[parent], leaf)
+            digests[canonical] = digest
+        paths = set(digests)
+        _HASHED_PATHS_CACHE = (key, time.monotonic(), paths, digests)
+        return paths, digests
+
+
+def _hashed_paths(meta: dict[str, Any] | None = None) -> set[str]:
+    return _indexed_path_snapshot(meta)[0]
 
 
 def file_sha256(path: str) -> str | None:
@@ -181,29 +212,30 @@ def file_sha256(path: str) -> str | None:
         return None
 
 
-def is_indexed_via_sidecar(path: str, meta: dict[str, Any] | None = None) -> bool:
+def is_indexed_via_sidecar(path: str, meta: dict[str, Any] | None = None, *, hashed_paths: set[str] | None = None) -> bool:
     sidecar = ocr_sidecar_path(path)
     if not sidecar:
         return False
-    return os.path.realpath(sidecar) in _hashed_paths(meta)
+    return os.path.realpath(sidecar) in (hashed_paths if hashed_paths is not None else _hashed_paths(meta))
 
 
-def is_successfully_indexed(path: str, meta: dict[str, Any] | None = None) -> bool:
+def is_successfully_indexed(path: str, meta: dict[str, Any] | None = None, *, hashed_paths: set[str] | None = None) -> bool:
     if not path:
         return False
     payload = meta if isinstance(meta, dict) else _load(WATCH_META, {})
     real = os.path.realpath(path)
-    if real in _hashed_paths(payload):
+    indexed = hashed_paths if hashed_paths is not None else _hashed_paths(payload)
+    if real in indexed:
         return True
-    return is_indexed_via_sidecar(real, payload)
+    return is_indexed_via_sidecar(real, payload, hashed_paths=indexed)
 
 
-def is_actionable_ingest_card(row: dict[str, Any], meta: dict[str, Any] | None = None) -> bool:
+def is_actionable_ingest_card(row: dict[str, Any], meta: dict[str, Any] | None = None, *, hashed_paths: set[str] | None = None) -> bool:
     phase = str(row.get("phase") or "")
     if phase in HIDDEN_CARD_PHASES or phase not in ACTIONABLE_PHASES:
         return False
     path = str(row.get("path") or "")
-    if is_indexed_via_sidecar(path, meta) or is_successfully_indexed(path, meta):
+    if is_successfully_indexed(path, meta, hashed_paths=hashed_paths):
         return False
     return True
 
@@ -357,10 +389,8 @@ def quarantine_rows(meta: dict[str, Any] | None = None) -> list[dict[str, Any]]:
 
 def focus_rows(ledger: dict[str, Any]) -> list[dict[str, Any]]:
     files = ledger.get("files") or {}
-    hashed = {}
     meta = _load(WATCH_META, {})
-    for digest, path in (meta.get("hashes") or {}).items():
-        hashed[os.path.realpath(str(path))] = digest
+    _, hashed = _indexed_path_snapshot(meta)
     rows = []
     folder = os.path.join(LIBRARY_ROOT, "Vendor Data/Allen Bradley/1756")
     for name in FOCUS_FILES:
@@ -408,7 +438,8 @@ def build_queue(limit: int = 24) -> list[dict[str, Any]]:
         path = str(row.get("path") or "")
         if path and path not in by_path:
             by_path[path] = row
-    rows = [row for row in by_path.values() if is_actionable_ingest_card(row, meta)]
+    indexed = _hashed_paths(meta)
+    rows = [row for row in by_path.values() if is_actionable_ingest_card(row, meta, hashed_paths=indexed)]
 
     def sort_key(row: dict[str, Any]) -> tuple:
         return (str(row.get("updated_at") or ""), str(row.get("basename") or ""))
@@ -427,6 +458,12 @@ def build_ingest_status() -> dict[str, Any]:
     status["quarantined"] = q_count
     status["quarantine_count"] = q_count
     queue = build_queue()
+    try:
+        from api import rag_problem_actions as rpa
+
+        queue = rpa.enrich_ingest_watcher_queue(queue)
+    except ImportError:
+        pass
     status["queue"] = queue
     status["focus"] = focus_rows(load_ledger())
     status["quarantine"] = q_rows
@@ -465,13 +502,20 @@ def folder_ingest_readiness(folder: str) -> dict[str, Any]:
     if not os.path.isdir(target):
         return {"ready": False, "state": "failed", "reason": "RAG folder is missing or inaccessible", "counts": {}}
     ledger_files = load_ledger().get("files") or {}
+    from api.rag_review_projection import review_snapshot, source_exclusion
+    review = review_snapshot()
     rows = []
+    excluded = []
     for dirpath, _, filenames in os.walk(target):
         for name in sorted(filenames):
             if name.startswith((".", "~")) or os.path.splitext(name)[1].lower() not in SUPPORTED_EXTENSIONS:
                 continue
             path = os.path.realpath(os.path.join(dirpath, name))
             if name.lower().endswith('.ocr.txt') and os.path.isfile(path[:-8] + '.pdf'):
+                continue
+            exclusion = source_exclusion(_rel_from_path(path), review, os.environ.get("ARGUS_REVIEW_COLLECTION", "jarvis_kb"))
+            if exclusion:
+                excluded.append({"path":path,"source":_rel_from_path(path),"state":"excluded",**exclusion})
                 continue
             entry = ledger_files.get(path) if isinstance(ledger_files.get(path), dict) else {}
             phase = str(entry.get("phase") or "untracked").lower()
@@ -539,6 +583,10 @@ def folder_ingest_readiness(folder: str) -> dict[str, Any]:
 
     from api.argus_review_contract import missing_documents
     for record in missing_documents(target):
+        exclusion = source_exclusion(record.get("source", ""), review, os.environ.get("ARGUS_REVIEW_COLLECTION", "jarvis_kb"))
+        if exclusion:
+            excluded.append({"path":record["path"],"source":record.get("source"),"state":"excluded",**exclusion})
+            continue
         rows.append({'readiness':'FAILED', 'state':'failed', 'source':record.get('source'),
                      'basename':os.path.basename(record['path']), 'path':record['path'],
                      'reason':'Validated source is missing or inaccessible', 'history':record.get('history', []),
@@ -546,6 +594,7 @@ def folder_ingest_readiness(folder: str) -> dict[str, Any]:
                      'published_at':record.get('published_at')})
     counts = {key: sum(1 for row in rows if row["state"] == key)
               for key in ("verified", "processing", "needs_review", "failed", "unverified")}
+    counts["excluded"] = len(excluded)
     if not rows:
         state, reason = "empty", "No review documents found in the RAG folder."
     elif counts["failed"]:
@@ -562,7 +611,7 @@ def folder_ingest_readiness(folder: str) -> dict[str, Any]:
         "schema": "smedley.project_review_readiness.v1",
         "folder": rel, "path": target, "ready": state == "verified",
         "state": state, "reason": reason, "counts": counts,
-        "documents": rows,
+        "documents": rows, "excluded_documents": excluded,
     }
 
 

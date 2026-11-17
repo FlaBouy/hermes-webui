@@ -1,0 +1,227 @@
+{
+  "session_id": "d25382bc3bf2",
+  "title": "Without tools, write two sentences about a sandy beach.",
+  "workspace": "/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace",
+  "model": "openai/gpt-5.4-mini",
+  "model_provider": null,
+  "model_explicit_pick_signature": null,
+  "created_at": 1793109600.790635,
+  "updated_at": 1793109623.6877482,
+  "pinned": false,
+  "archived": false,
+  "project_id": null,
+  "profile": "default",
+  "input_tokens": 3593,
+  "output_tokens": 39,
+  "estimated_cost": null,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "personality": null,
+  "active_stream_id": null,
+  "agent_runtime": "opencode",
+  "harness_session_id": null,
+  "harness_effective_settings": null,
+  "opencode_session_id": "ses_e82569562ffeNGJrG4QYsRt8O7",
+  "opencode_effective_settings": {
+    "model": "qwen/qwen3.5-35b-a3b",
+    "provider": "lmstudio",
+    "base_url": "http://127.0.0.1:1234/v1",
+    "context": 32768,
+    "profile_home": "/Users/rick/hermes-webui/work/opencode-live-harness/home"
+  },
+  "pending_user_message": null,
+  "pending_attachments": [],
+  "pending_started_at": null,
+  "pending_user_source": "webui",
+  "compression_anchor_visible_idx": null,
+  "compression_anchor_message_key": null,
+  "compression_anchor_summary": null,
+  "pre_compression_snapshot": false,
+  "context_engine": null,
+  "compression_anchor_engine": null,
+  "compression_anchor_mode": null,
+  "compression_anchor_details": {},
+  "context_engine_state": {},
+  "context_length": 32768,
+  "threshold_tokens": null,
+  "last_prompt_tokens": null,
+  "post_compression_context_tokens_estimate": null,
+  "compression_recovery": {},
+  "recommended_recovery_action": null,
+  "compression_recovery_source_session_id": null,
+  "compression_recovery_action": null,
+  "truncation_watermark": null,
+  "truncation_boundary": null,
+  "clear_generation": null,
+  "gateway_routing": null,
+  "gateway_routing_history": [],
+  "llm_title_generated": false,
+  "manual_title": false,
+  "parent_session_id": null,
+  "worktree_path": null,
+  "worktree_branch": null,
+  "worktree_repo_root": null,
+  "worktree_created_at": null,
+  "is_cli_session": false,
+  "source_tag": null,
+  "raw_source": null,
+  "session_source": null,
+  "source_label": null,
+  "read_only": false,
+  "enabled_toolsets": null,
+  "composer_draft": {
+    "text": "",
+    "files": []
+  },
+  "process_wakeup_pause": {},
+  "share_token": null,
+  "share_created_at": null,
+  "message_count": 2,
+  "anchor_scene_index": {
+    "7b09e2c6273505c5ff928b8c475097b49a42b954f5fd8c21d42f7c7ad43f3a22": 1793109623.8127759
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Without tools, write two sentences about a sandy beach.",
+      "timestamp": 1793109617
+    },
+    {
+      "role": "assistant",
+      "content": "Golden sand stretches along the shoreline, where gentle waves lap at the warm grains. Seagulls cry overhead as footprints mark the path of beachgoers enjoying the sea breeze.",
+      "reasoning": "The user is asking me to write two sentences about a sandy beach without using any tools. This is a simple creative writing request that doesn't require any external tools or commands. I should just provide the response directly in markdown format.\n",
+      "timestamp": 1793109623.6855528
+    }
+  ],
+  "tool_calls": [],
+  "anchor_activity_scenes": {
+    "7b09e2c6273505c5ff928b8c475097b49a42b954f5fd8c21d42f7c7ad43f3a22": {
+      "version": "anchor_activity_scene_record_v1",
+      "message_index": 1,
+      "message_ref": "7b09e2c6273505c5ff928b8c475097b49a42b954f5fd8c21d42f7c7ad43f3a22",
+      "stream_id": "eb8a4f92e6b04ae1a7147f66342c151c",
+      "scene": {
+        "version": "activity_scene_v1",
+        "mode": "compact_worklog",
+        "identity": {
+          "session_id": "d25382bc3bf2",
+          "turn_id": "local:d25382bc3bf2:eb8a4f92e6b04ae1a7147f66342c151c:assistant",
+          "run_id": "eb8a4f92e6b04ae1a7147f66342c151c",
+          "stream_id": "eb8a4f92e6b04ae1a7147f66342c151c",
+          "source_message_refs": [
+            "{\"role\":\"assistant\",\"content\":\"Golden sand stretches along the shoreline, where gentle waves lap at the warm grains. Seagulls cry overhead as footprints mark the path of beachgoers enjoying the sea breeze.\",\"timestamp\":1793109623.6855528}"
+          ]
+        },
+        "lifecycle": {
+          "status": "completed",
+          "terminal_state": "completed",
+          "started_at": 1793109623.693,
+          "completed_at": 1793109623.739
+        },
+        "final_answer": "Golden sand stretches along the shoreline, where gentle waves lap at the warm grains. Seagulls cry overhead as footprints mark the path of beachgoers enjoying the sea breeze.",
+        "final_message_ref": "{\"role\":\"assistant\",\"content\":\"Golden sand stretches along the shoreline, where gentle waves lap at the warm grains. Seagulls cry overhead as footprints mark the path of beachgoers enjoying the sea breeze.\",\"timestamp\":1793109623.6855528}",
+        "terminal_state": "completed",
+        "activity_rows": [
+          {
+            "row_id": "settled:d25382bc3bf2:eb8a4f92e6b04ae1a7147f66342c151c:thinking:1:0",
+            "order_index": 0,
+            "kind": "reasoning",
+            "role": "thinking",
+            "display_hint": "collapsed_thinking",
+            "display_hints": {
+              "compact_worklog": "collapsed_thinking",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "reasoning",
+            "event_id": null,
+            "local_id": null,
+            "run_id": null,
+            "stream_id": "eb8a4f92e6b04ae1a7147f66342c151c",
+            "seq": 0,
+            "status": "completed",
+            "created_at": null,
+            "identity": {
+              "event_id": null,
+              "local_id": null,
+              "run_id": null,
+              "stream_id": "eb8a4f92e6b04ae1a7147f66342c151c",
+              "seq": 0
+            },
+            "group": {
+              "group_key": "assistant:1",
+              "activity_burst_id": null,
+              "activity_segment_seq": null,
+              "assistant_msg_idx": 1
+            },
+            "text": "The user is asking me to write two sentences about a sandy beach without using any tools. This is a simple creative writing request that doesn't require any external tools or commands. I should just provide the response directly in markdown format.\n",
+            "thinking": {
+              "text": "The user is asking me to write two sentences about a sandy beach without using any tools. This is a simple creative writing request that doesn't require any external tools or commands. I should just provide the response directly in markdown format.\n",
+              "preview": "The user is asking me to write two sentences about a sandy beach without using any tools. This is a simple creative writing request that doesn't require any external tools or co...",
+              "dedupe_key": "thinking:the user is asking me to write two sentences about a sandy beach without using any tools. this is a simple creative writing request that doesn't require any external tools or commands. i should just provide the response directly in markdown format."
+            },
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "assistant_msg_idx": 1,
+              "text": "The user is asking me to write two sentences about a sandy beach without using any tools. This is a simple creative writing request that doesn't require any external tools or commands. I should just provide the response directly in markdown format.\n"
+            }
+          },
+          {
+            "row_id": "eb8a4f92e6b04ae1a7147f66342c151c:3",
+            "order_index": 1,
+            "kind": "terminal_status",
+            "role": "terminal",
+            "display_hint": "terminal_status_row",
+            "display_hints": {
+              "compact_worklog": "terminal_status_row",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "done",
+            "event_id": "eb8a4f92e6b04ae1a7147f66342c151c:3",
+            "local_id": "d25382bc3bf2:local:d25382bc3bf2:eb8a4f92e6b04ae1a7147f66342c151c:assistant:done:3",
+            "run_id": "eb8a4f92e6b04ae1a7147f66342c151c",
+            "stream_id": "eb8a4f92e6b04ae1a7147f66342c151c",
+            "seq": 1,
+            "status": "completed",
+            "created_at": 1793109623.739,
+            "identity": {
+              "event_id": "eb8a4f92e6b04ae1a7147f66342c151c:3",
+              "local_id": "d25382bc3bf2:local:d25382bc3bf2:eb8a4f92e6b04ae1a7147f66342c151c:assistant:done:3",
+              "run_id": "eb8a4f92e6b04ae1a7147f66342c151c",
+              "stream_id": "eb8a4f92e6b04ae1a7147f66342c151c",
+              "seq": 3
+            },
+            "group": {
+              "group_key": "segment:1",
+              "activity_burst_id": 0,
+              "activity_segment_seq": 1,
+              "assistant_msg_idx": null
+            },
+            "text": "",
+            "thinking": null,
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "activityBurstId": 0,
+              "activitySegmentSeq": 1,
+              "status": "completed",
+              "usage": {
+                "input_tokens": 3593,
+                "output_tokens": 39
+              }
+            }
+          }
+        ],
+        "artifacts": [],
+        "side_effects": []
+      },
+      "updated_at": 1793109623.8127759
+    }
+  },
+  "context_messages": [],
+  "active_document": null,
+  "last_usage": {
+    "input_tokens": 3593,
+    "output_tokens": 39
+  }
+}

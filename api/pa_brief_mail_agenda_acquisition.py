@@ -32,8 +32,8 @@ def _guard(config, request, binding, verify_disposition):
             or not isinstance(request.get('operation_id'), str) or not request['operation_id']
             or not callable(verify_disposition)):
         raise ValueError('mail_agenda_source_binding_invalid')
-    from .core_brief_source import SOURCE_CONTRACTS, REQUEST_KEYS, valid_uuid, valid_day
-    if (set(request) != REQUEST_KEYS or request.get('source_contracts') != SOURCE_CONTRACTS
+    from .core_brief_source import SOURCE_CONTRACTS, LEGACY_SOURCE_CONTRACTS, ACCEPTED_SOURCE_CONTRACTS, REQUEST_KEYS, valid_uuid, valid_day
+    if (set(request) != REQUEST_KEYS or request.get('source_contracts') not in ACCEPTED_SOURCE_CONTRACTS
             or request.get('timezone') != 'America/Chicago'
             or not valid_uuid(request.get('request_id'))
             or request.get('refresh_id') != request['request_id']

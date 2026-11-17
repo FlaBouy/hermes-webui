@@ -1,0 +1,68 @@
+{
+  "model_sha256": "a5fc0c80ae6ca45deba78d6a497b677768bc004b19c2bab5560aedfa3a7c7aee",
+  "model_bytes": 5114444,
+  "layer_sha256": "62d79798bcdf462ea919dc6af0bc2834521ba39d3fe4b17ce71ca8aaf2b7c05b",
+  "source_html_sha256": "10fa69b70e962ca89045b57332de8e5e1d2a6fd8e846f36d0729fda1ba719586",
+  "layers": {
+    "Base_ground_and_floors": 26,
+    "Walls_and_openings": 67,
+    "Roof_and_gutters": 15,
+    "Site_yard_and_structures": 173,
+    "Septic": 3,
+    "Fence_and_gates": 10,
+    "Furniture": 55,
+    "Fixtures_counters_appliances": 29,
+    "Computers_and_network": 32
+  },
+  "nodes": 420,
+  "meshes": 410,
+  "triangles": 201490,
+  "root": {
+    "matrix": [
+      0.3048,
+      0,
+      0,
+      0,
+      0,
+      0.3048,
+      0,
+      0,
+      0,
+      0,
+      0.3048,
+      0,
+      0,
+      0,
+      0,
+      1
+    ],
+    "name": "2239_Sewanee",
+    "children": [
+      26,
+      94,
+      110,
+      284,
+      288,
+      299,
+      355,
+      385,
+      418
+    ]
+  },
+  "units": "m",
+  "axes": {
+    "glb": "Y up; +X = east; +Z = south (toward Sewanee Street); -Z = north (rear fence)",
+    "data": "x = feet east of the house's north-west outer corner (Bed 1 corner); y = feet south of it"
+  },
+  "knownEstimates": [
+    "roof pitch 5/12",
+    "master suite wall positions +/- 6 in",
+    "interior furniture, fixtures and computer equipment are block shapes placed by eye",
+    "plants, beds, steps, troughs, panels placed by eye",
+    "porch roof modelled hip-ended"
+  ],
+  "text_labels": "not exported",
+  "dependencies": "three0.186.0 MIT; GLTFLoader and BufferGeometryUtils imports made relative",
+  "at": "2026-11-11T16:52:51.424766+00:00",
+  "line_strip_primitives": 1
+}

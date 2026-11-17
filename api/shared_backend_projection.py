@@ -2,7 +2,7 @@ import base64,hashlib,json
 from urllib.parse import quote
 from api.shared_backend_contract import canonical
 
-def bounded_result(tool,args,result):
+def bounded_result(tool,args,result,*,workspace_view=False):
     """Field-aware native projection. GUI/backend bytes remain complete and untouched."""
     remaining=[10000];omitted=[False]
     def project(value,depth=0,key=''):
@@ -28,7 +28,12 @@ def bounded_result(tool,args,result):
             return out
         return value
     view='/api/biggy/shared/content/view' if tool.startswith('pa_content_') else '/'
-    projected=project(result)
+    if tool == "pa_workspace_catalog" and workspace_view:
+        from api.workspace_catalog_projection import project_catalog
+        projected = project_catalog(result)
+        omitted[0] = not projected["source_complete"]
+    else:
+        projected=project(result)
     if len(json.dumps(projected,ensure_ascii=False).encode())>14000:
         omitted[0]=True
         keys={'schema','operation_id','payload_hash','binding','account_id','actor','id','record_id','record_version','revision','version','approval_id','job_id','state','status','error','qualification','resend','kind','ref'}
@@ -46,10 +51,12 @@ def bounded_result(tool,args,result):
             return out
         projected={'summary':identities(result),'omitted_fields':True}
     owner_api='/api/biggy/shared/records/export' if tool=='pa_records_export' else '/api/biggy/shared/records/catalog'
-    if tool=='pa_records_attachment':owner_api='/api/biggy/shared/records/attachment/'+quote(str(args.get('id','')),safe='')+'/'+quote(str(args.get('attachment_id','')),safe='')
+    if tool=='pa_rolodex_lookup':owner_api='/api/biggy/pa/planner?rolodex='+quote(str(args.get('name','')),safe='')
+    elif tool=='pa_gui_control':owner_api='/api/biggy/gui/browser'
+    elif tool=='pa_records_attachment':owner_api='/api/biggy/shared/records/attachment/'+quote(str(args.get('id','')),safe='')+'/'+quote(str(args.get('attachment_id','')),safe='')
     elif tool=='pa_records_get':owner_api='/api/biggy/shared/records/item/'+quote(str(args.get('id','')),safe='')
     elif tool.startswith('pa_workspace_'):owner_api='/api/biggy/shared/tasks/catalog'
     elif tool.startswith('pa_content_'):owner_api='/api/biggy/shared/content/view'
     return {'qualification':'bounded_native_projection','complete':not omitted[0],
             'result':projected,'original_result_sha256':hashlib.sha256(canonical(result).encode()).hexdigest(),
-            'owner_view':view,'owner_api':owner_api,'instruction':'Inspect full data through authenticated owner GUI; omitted fields do not change saved source records.'}
+            'owner_view':view,'owner_api':owner_api,'instruction':('Completeness covers the selected Workspace identity/title/status/revision fields only, not every field or the Office namespace. Follow next_call for additional rows.' if tool=='pa_workspace_catalog' and workspace_view else 'Inspect full data through authenticated owner GUI; omitted fields do not change saved source records.')}

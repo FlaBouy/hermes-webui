@@ -32,9 +32,23 @@
     const connect=receipt?.connect_status;
     const ready=!!fresh&&value.ready===true&&value.phase==='idle'&&(!connect||connect.phase==='connected');
     const phase=fresh?value.phase:'unavailable';
-    const connectionReason=connect&&connect.phase!=='connected'?(connect.phase==='connecting'?'Chief connecting — wait':'Chief unavailable: '+connect.reason):null;
-    const label=connectionReason|| (ready?'Chief ready — LEFT starts':fresh&&phase==='active'?'Chief on call — RIGHT hangs up':fresh&&['starting','ending','restoring'].includes(phase)?'Chief '+phase+' — wait':value?.reason||'Chief readiness not recently verified');
-    return {connected:ready,expiresAt:fresh?value.expires_at_ms:null,localExpiresAt:fresh?monotonicNow()+Math.max(0,value.expires_at_ms-now):null,label,delivery:'call-readiness',phase,readiness:value||null};
+    const connectionReason=connect&&connect.phase!=='connected'?connectStatusText(connect):null;
+    const callLabel=connectionReason|| (ready?'Chief ready — LEFT starts':fresh&&phase==='active'?'Chief on call — RIGHT hangs up':fresh&&['starting','ending','restoring'].includes(phase)?'Chief '+phase+' — wait':value?.reason||'Chief readiness not recently verified');
+    const elapsed=now-receipt?.observed_at_ms;
+    const observerAge=receipt?.snapshot_age_ms+elapsed;
+    const observerAttached=receipt?.connection_verified===true&&receipt.snapshot_fresh===true
+      &&(!connect||connect.phase==='connected')&&Number.isFinite(elapsed)&&elapsed>=-1000
+      &&Number.isFinite(observerAge)&&observerAge>=0&&observerAge<5000;
+    const sendReady=observerAttached&&receipt.connection==='ready'&&receipt.capabilities?.normal_submit===true;
+    const label=observerAttached?'Chief Observer connected. '+callLabel+' '+(sendReady?'Send ready.':'Send unavailable; draft and delivery restrictions remain in effect.'):callLabel;
+    return {observerAttached,sendReady,connected:ready,observerExpiresAt:observerAttached?monotonicNow()+5000-observerAge:null,expiresAt:fresh?value.expires_at_ms:null,localExpiresAt:fresh?monotonicNow()+Math.max(0,value.expires_at_ms-now):null,label,delivery:'observer-and-call-readiness',phase,readiness:value||null};
+  }
+  function connectStatusText(state){
+    if(state?.phase==='connected')return 'Chief Observer connected. Reconnect did not send a message or start a call; Call and Send have separate readiness checks.';
+    if(state?.qualification_diagnostic?.draft_present===true)return 'Chief reconnect cannot attach while its unsent draft is present. The draft is preserved; reconnect does not clear or send it.';
+    if(state?.phase==='connecting')return 'Connecting Chief Observer. No call or message is being sent.';
+    const reasons={native_or_text_custody_held:'A Chief call or text delivery still holds this connection. Reconnect cannot clear that restriction.',target_ambiguous:'More than one Chief target is open. Keep the intended Chief page; reconnect cannot choose for you.',target_unqualified:'The existing Chief page does not qualify. Check its ordinary sign-in and exact Chief profile.',observer_owned:'The Chief observer is already owned. No observer was replaced.',attach_unavailable:'The installed Chief extension could not attach. Check that it is enabled in the existing browser profile.',paired_extension_or_login_unavailable:'The paired Chief extension or ordinary sign-in did not respond before the connection deadline.',observer_stale:'Chief Observer updates are stale. Reconnect checks the existing paired page.',connect_request_failed:'The reconnect request failed. Connection is unconfirmed; no message or call was sent.'};
+    return reasons[state?.reason]||'Chief Observer connection is unavailable. Reconnect checks the existing paired page without sending or calling.';
   }
   function deliveredJob(job,messages) {
     const proof=job?.delivery_receipt;
@@ -45,10 +59,10 @@
   function createController({provider,dialog,uuid,restoreFocus,parentSessionId=()=>null,prepareParent=()=>Promise.resolve(parentSessionId()),onConnectionStatus=()=>{}}) {
     const owner={};let opening=null,parentError=''; let boundSession=null,callState=null,callBusy=false,recoveryState=null,recoveryBusy=false,recoveryError='',callVersion=0,recoveryVersion=0;
     let resetNotice='',resetBusy=false;
-    let connecting=null,connectState=null,connectBootDone=false,connectId=null,connectRetryAt=0,connectVersion=0,rearmedLossGeneration=null;
+    let connecting=null,connectState=null,connectBootDone=false,connectId=null,connectRetryAt=0,connectVersion=0,rearmedLossGeneration=null,explicitReconnect=false;
     const recoveryPending=()=>recoveryState?.pending===true;
-    const connectNotice=()=>connectState&&connectState.phase!=='connected'?(connectState.phase==='connecting'?'Connecting Chief. No call or message is being sent.':'Chief connection unavailable: '+connectState.reason):'';
-    const recoveryNotice=()=>recoveryError || connectNotice();
+    const connectNotice=()=>connectState&&(explicitReconnect||connectState.phase!=='connected')?connectStatusText(connectState):'';
+    const recoveryNotice=()=>recoveryError || [connectNotice(),explicitReconnect&&connectState?.phase==='connected'?callNotice():''].filter(Boolean).join(' ');
     const audioHeld=()=>callState&&!['idle','refused'].includes(callState.phase);
     const callNotice=()=>callState?.readiness?.reason||'';
     function acceptCall(value){if(!value||value.schema!=='biggy.chief-call-handoff.v1'||typeof value.phase!=='string')throw Error('Unqualified audio handoff');callState=value;}
@@ -70,13 +84,14 @@
       if (receipt.messages.length) return 'Chief writer is not ready. This transcript is read-only; nothing will be sent.';
       return 'No Chief transcript has arrived. Sending is disabled.';
     }
+    const copyReceipt=(receipt,changes)=>receipt.schema===SCHEMA?timedCopy(typeof provider==='function'?provider():provider,receipt,changes):({...receipt,...changes});
     function paint(receipt) {
       onConnectionStatus(callBusy||connecting?null:receipt);
       if (!shown || closed) return;
       clearTimeout(readinessTimer);readinessTimer=null;
       lastReceipt=receipt;lastMessages = receipt.messages;
       const status=connectionStatus(receipt);
-      if(status.expiresAt)readinessTimer=setTimeout(()=>{if(!closed&&lastReceipt===receipt)paint({...receipt,call_readiness:null});},Math.max(1,status.localExpiresAt-monotonicNow()+1));
+      if(status.expiresAt)readinessTimer=setTimeout(()=>{if(!closed&&lastReceipt===receipt)paint(copyReceipt(receipt,{call_readiness:null}));},Math.max(1,status.localExpiresAt-monotonicNow()+1));
       lastJob = receipt.job || null;
       dialog.showChiefConversation({room:ROOM,contextBinding:'biggy:'+(boundSession||'no-session'),messages:receipt.messages,canReconnect:!callBusy&&!connecting,canReloadExtension:false,canCall:!connecting&&!recoveryBusy&&!recoveryPending()&&!callBusy&&connectionStatus(receipt).connected,canEndCall:!callBusy&&!!connectionStatus(receipt).expiresAt&&receipt.call_readiness?.request_id===callState?.request_id&&['starting','active','ending'].includes(connectionStatus(receipt).phase),callPhase:receipt.call_readiness?.phase,canResetAudio:!resetBusy&&!callBusy&&!connecting,canReturnAudio:!callBusy&&callState?.phase==='uncertain',notice:resetNotice || recoveryNotice() || callNotice() || parentError || (!bound() ? 'This dialog belongs to its original Biggy conversation. Reopen Chief from the intended conversation before sending.' : deliveredJob(receipt.job,receipt.messages) ? readOnlyNotice(receipt) : receipt.capabilities?.normal_submit!==true ? readOnlyNotice(receipt) : notice[receipt.connection]+(receipt.capabilities?.native_call_reason?' '+receipt.capabilities.native_call_reason:'')),canSubmit:!parentError&&!recoveryBusy&&!recoveryPending()&&!callBusy && !audioHeld() &&bound() && receipt.connection==='ready' && !pending && receipt.capabilities?.normal_submit===true}, {owner,reveal,submit,reconnect:()=>connect('reconnect'),call:()=>nativeCall(false),endCall:()=>nativeEnd(),returnAudio:()=>nativeCall(true),resetAudio,restoreFocus,close(){clearTimeout(readinessTimer);readinessTimer=null;closed=true;epoch++;}}); reveal=false;
     }
@@ -142,6 +157,7 @@
       if(typeof transport?.connect!=='function')return Promise.resolve();
       if(!connectId||trigger==='reconnect')connectId=uuid();
       const ownConnect=++connectVersion;
+      if(trigger==='reconnect')explicitReconnect=true;
       connectState={schema:'chief.connect-status.v1',phase:'connecting',reason:'waiting_for_paired_extension',pending:true};
       recoveryError='';onConnectionStatus(null);
       const task=(async()=>{
@@ -150,10 +166,10 @@
           if(value?.schema!=='chief.connect-status.v1'||!['connecting','connected','unavailable'].includes(value.phase))throw Error('Invalid connection status');
           if(ownConnect!==connectVersion)return;
           connectState=value;connectBootDone=true;return value;
-        }catch(_){if(trigger==='boot')connectBootDone=true;connectRetryAt=monotonicNow()+10000;recoveryError='Chief connection could not be confirmed. Select Reconnect; nothing was called or resent.';}
+        }catch(_){if(ownConnect!==connectVersion)return;if(trigger==='boot')connectBootDone=true;connectRetryAt=monotonicNow()+10000;connectState={schema:'chief.connect-status.v1',phase:'unavailable',pending:false,reason:'connect_request_failed'};recoveryError=connectStatusText(connectState);return connectState;}
       })();
       connecting=task;
-      const clear=()=>{if(connecting===task)connecting=null;if(lastReceipt&&!closed)paint({...lastReceipt,connect_status:connectState});};
+      const clear=()=>{if(connecting===task)connecting=null;if(lastReceipt&&!closed)paint(copyReceipt(lastReceipt,{connect_status:connectState}));};
       task.then(clear,clear);return task;
     }
     async function resetAudio(){
@@ -210,7 +226,7 @@
       const receipt=await read();
       if (!receipt || receipt.connection!=='ready' || receipt.capabilities?.normal_submit!==true || parentError || recoveryBusy || recoveryPending() || callBusy || audioHeld() || !bound() || pending || closed) return {accepted:false};
       pending=uuid(); const own=epoch, id=pending;
-      paint({...receipt,connection:'busy'});
+      paint(copyReceipt(receipt,{connection:'busy'}));
       try {
         const transport = typeof provider === 'function' ? provider() : provider;
         const result=await transport.submit({schema:SCHEMA,room:ROOM,request_id:id,text,session_id:boundSession});
@@ -219,7 +235,7 @@
         if (result.accepted===false && result.outcome==='rejected_before_queue') {pending=null;await read();return {accepted:false};}
         if (result.accepted!==true || result.outcome!=='accepted') throw Error('Unknown acceptance');
         return {accepted:true,request_id:id};
-      } catch (_) {if (own===epoch && !closed) paint({...receipt,connection:'unknown'}); return {accepted:false,unknown:true};}
+      } catch (_) {if (own===epoch && !closed) paint(copyReceipt(receipt,{connection:'unknown'})); return {accepted:false,unknown:true};}
     }
     return {read,submit,connect,open(){
       if(opening)return opening;
@@ -237,12 +253,12 @@
       opening=task;const clear=()=>{if(opening===task)opening=null;};task.then(clear,clear);return task;
     },async active(){await connect('boot');return shown&&!closed?read(false):readConnection();},suspend(){paint(unavailableReceipt());closed=true;epoch++;},resume(){if (shown && dialog.isChiefConversation?.()) {closed=false;epoch++;reveal=false;return read(false);}return this.active();},close(){clearTimeout(readinessTimer);readinessTimer=null;closed=true;epoch++;},pending(){return pending;}};
   }
-  if (typeof module!=='undefined') module.exports={ROOM,SCHEMA,validate,connectionStatus,deliveredJob,createController};
+  if (typeof module!=='undefined') module.exports={ROOM,SCHEMA,validate,connectionStatus,connectStatusText,deliveredJob,createController};
   if (typeof document==='undefined') return;
-  let controller,connectionTimer,lastConnection=connectionStatus(null),latestReadiness=null;
+  let controller,connectionTimer,lastConnection=connectionStatus(null),latestReadiness=null,indicatorReceipt=null;
   function applyConnectionIndicator(button=document.getElementById('biggyFleetChief')) {
-    const state=lastConnection.localExpiresAt&&monotonicNow()<lastConnection.localExpiresAt?lastConnection:connectionStatus(null);
-    if(button){button.classList.toggle('is-online',state.connected);button.dataset.chiefConnection=state.connected?'verified':'unverified';button.dataset.chiefDelivery=state.delivery;button.dataset.chiefCallPhase=state.phase;button.title=state.label;button.setAttribute('aria-label',state.label);}
+    const state=connectionStatus(indicatorReceipt);
+    if(button){button.classList.toggle('is-online',state.observerAttached);button.dataset.chiefConnection=state.observerAttached?'verified':'unverified';button.dataset.chiefCallReady=String(state.connected);button.dataset.chiefSendReady=String(state.sendReady);button.dataset.chiefDelivery=state.delivery;button.dataset.chiefCallPhase=state.phase;button.title=state.label;button.setAttribute('aria-label',state.label);}
   }
   window.biggyApplyChiefConnectionIndicator=applyConnectionIndicator;
   function updateConnectionIndicator(receipt) {
@@ -250,8 +266,10 @@
     if(receipt&&latestReadiness&&next.readiness&&(next.readiness.observed_at_ms<latestReadiness.observed_at_ms||next.readiness.revision<latestReadiness.revision))return;
     if(next.readiness)latestReadiness=next.readiness;
     clearTimeout(connectionTimer);connectionTimer=null;
-    const state=lastConnection=next;applyConnectionIndicator();
-    if(state.expiresAt)connectionTimer=setTimeout(()=>updateConnectionIndicator(null),Math.max(1,state.localExpiresAt-monotonicNow()+1));
+    indicatorReceipt=receipt;lastConnection=next;applyConnectionIndicator();
+    if(next.expiresAt&&running&&!polling)schedulePoll();
+    const deadlines=[next.localExpiresAt,next.observerExpiresAt].filter(value=>value&&value>monotonicNow());
+    if(deadlines.length)connectionTimer=setTimeout(()=>updateConnectionIndicator(receipt),Math.max(1,Math.min(...deadlines)-monotonicNow()+1));
   }
   const get=()=>controller || (controller=createController({provider:()=>window.__chiefGuiRelayProvider,dialog:window.__biggyLiveDialogue,uuid:()=>crypto.randomUUID(),parentSessionId:()=>window.biggyWorkspaceParentSessionId?.(),prepareParent:()=>{if(typeof window.biggyPrepareChiefParent!=='function')throw Error('Biggy conversation preparation is unavailable.');return window.biggyPrepareChiefParent();},onConnectionStatus:updateConnectionIndicator,restoreFocus:()=>document.getElementById('biggyFleetChief')?.focus()}));
   document.addEventListener('click',event=>{
@@ -260,8 +278,29 @@
     event.preventDefault();get().open();
   });
   // Provider owns platform launch/duplicate suppression; no navigation or credentials here.
-  const active=()=>{if (!document.hidden && document.body.dataset.biggyShellReady==='true' && window.__chiefGuiRelayProvider) get().active();};
-  let timer; const start=()=>{if (!timer) timer=setInterval(active,750);active();}; start();
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateConnectionIndicator(null);active();});window.addEventListener('pageshow',()=>{start();controller?.resume();});
-  window.addEventListener('pagehide',()=>{updateConnectionIndicator(null);clearInterval(timer);timer=null;controller?.suspend();});
+  // Renew from the qualified receipt's remaining lease, not a fixed cadence.
+  // Expiry still clears green independently, including during a stalled read.
+  let pollTimer=null,polling=null,running=false,resumePending=false;
+  function schedulePoll(){
+    clearTimeout(pollTimer);pollTimer=null;
+    if(!running||document.hidden||polling)return;
+    const remaining=lastConnection.localExpiresAt-monotonicNow();
+    const delay=remaining>0?Math.max(50,Math.min(750,remaining/2)):750;
+    pollTimer=setTimeout(()=>active(),delay);
+  }
+  function active(resume=false){
+    if(resume)resumePending=true;
+    if(polling)return polling;
+    if(!running||document.hidden)return;
+    if(document.body.dataset.biggyShellReady!=='true'||!window.__chiefGuiRelayProvider){schedulePoll();return;}
+    const resumeThisPoll=resumePending;resumePending=false;
+    const task=Promise.resolve().then(()=>resumeThisPoll&&controller?controller.resume():get().active());
+    polling=task;
+    const done=()=>{if(polling===task)polling=null;if(running&&!document.hidden&&resumePending)active();else schedulePoll();};
+    task.then(done,done);return task;
+  }
+  const start=(resume=false)=>{running=true;clearTimeout(pollTimer);pollTimer=null;return active(resume);}; start();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateConnectionIndicator(null);start();}else{clearTimeout(pollTimer);pollTimer=null;}});
+  window.addEventListener('pageshow',()=>start(true));
+  window.addEventListener('pagehide',()=>{running=false;resumePending=false;clearTimeout(pollTimer);pollTimer=null;updateConnectionIndicator(null);controller?.suspend();});
 })();

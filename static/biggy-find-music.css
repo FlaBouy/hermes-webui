@@ -1,0 +1,52 @@
+#biggyMediaDialog .biggy-find-music{flex:1;min-height:0;overflow:auto;padding:12px 16px;color:#d7e4ec;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:normal}
+#biggyMediaDialog [hidden]{display:none!important}
+#biggyMediaDialog .biggy-find-heading,#biggyMediaDialog .biggy-find-footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+#biggyMediaDialog .biggy-find-heading strong{font-size:14px}
+#biggyMediaDialog .biggy-find-form{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:14px 0}
+#biggyMediaDialog .biggy-find-form label{display:flex;flex-direction:column;gap:5px;flex:1;min-width:130px}
+#biggyMediaDialog .biggy-find-form input,#biggyMediaDialog .biggy-find-form select{font:inherit;color:inherit;background:#09161f;border:1px solid rgba(78,204,163,.34);border-radius:5px;padding:8px;max-width:100%;min-width:0;width:100%;box-sizing:border-box}
+#biggyMediaDialog .biggy-find-note,#biggyMediaDialog .biggy-find-status{color:#aab8c4}
+#biggyMediaDialog .biggy-find-row{display:flex;gap:12px;padding:12px 0;border-top:1px solid rgba(78,204,163,.28);overflow-wrap:anywhere}
+#biggyMediaDialog .biggy-find-row>div{flex:1;min-width:0}
+#biggyMediaDialog .biggy-find-select{display:flex;align-items:start;gap:5px;min-width:75px}
+#biggyMediaDialog .biggy-find-select input{accent-color:#75f0b5}
+#biggyMediaDialog .biggy-find-row dl{display:grid;grid-template-columns:90px 1fr;gap:3px 10px;margin:7px 0}
+#biggyMediaDialog .biggy-find-row dt{color:#aab8c4}
+#biggyMediaDialog .biggy-find-row dd{margin:0}
+#biggyMediaDialog .biggy-find-row p{margin:6px 0}
+#biggyMediaDialog .biggy-find-evidence{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}
+#biggyMediaDialog .biggy-find-evidence a{color:#75f0b5}
+#biggyMediaDialog .biggy-find-row summary{cursor:pointer;color:#aab8c4}
+#biggyMediaDialog .biggy-find-row pre{white-space:pre-wrap;font:inherit}
+#biggyMediaDialog .biggy-find-footer{border-top:1px solid rgba(78,204,163,.28);padding:12px 0}
+#biggyMediaDialog .biggy-find-music button{font-family:inherit}
+#biggyMediaDialog .biggy-find-music button:disabled{opacity:.5;cursor:default}
+@media(max-width:620px){#biggyMediaDialog .biggy-vision-surface-bar{flex-wrap:wrap}#biggyMediaDialog .biggy-vision-surface-bar nav{order:2;flex-basis:100%}#biggyMediaDialog .biggy-find-music{padding:10px}#biggyMediaDialog .biggy-find-form label:last-of-type{flex-basis:100%}#biggyMediaDialog .biggy-find-row{gap:6px}#biggyMediaDialog .biggy-find-select{min-width:60px}}
+
+/* Touch targets and selected-import progress share the existing Audio palette. */
+#biggyMediaDialog .biggy-find-music .biggy-vision-function{min-height:44px;padding:10px 12px}
+#biggyMediaDialog .biggy-find-select{min-height:44px;align-items:center;cursor:pointer}
+#biggyMediaDialog .biggy-find-select input{width:22px;height:22px;margin:10px 6px 10px 0}
+#biggyMediaDialog .biggy-find-footer{position:sticky;bottom:0;background:#04050a;z-index:1}
+#biggyMediaDialog .biggy-import-status{padding:10px 0;overflow-wrap:anywhere}
+#biggyMediaDialog .biggy-import-item{padding:8px 0;border-top:1px solid rgba(78,204,163,.28)}
+#biggyMediaDialog .biggy-import-item progress{display:block;width:100%;margin-top:8px;accent-color:#75f0b5}
+@media(max-width:900px){#biggyMediaDialog .biggy-find-footer button{flex:1;min-width:130px}}
+
+#biggyMediaDialog .biggy-find-toggle{min-height:44px}
+
+#biggyMediaDialog .biggy-find-preview{padding:10px 0;border-top:1px solid rgba(78,204,163,.28)}
+#biggyMediaDialog .biggy-find-preview iframe{display:block;width:100%;height:235px;border:1px solid rgba(78,204,163,.34);border-radius:5px;margin-top:8px;background:#09161f}
+#biggyMediaDialog .biggy-find-preview button{margin-left:12px}
+#biggyMediaDialog .biggy-find-source-notes{color:#aab8c4}
+
+#biggyMediaDialog .biggy-album-artwork{padding:12px 0;border-top:1px solid rgba(78,204,163,.28)}
+#biggyMediaDialog .biggy-album-artwork img{display:block;width:100px;height:100px;object-fit:contain;margin:8px 0}
+#biggyMediaDialog .biggy-album-artwork button{margin:4px 8px 4px 0}
+#biggyMediaDialog .biggy-find-held{color:#e7d4ad}
+
+#biggyMediaDialog .biggy-vision-surface-bar nav{flex-wrap:wrap}
+#biggyMediaDialog .biggy-vision-surface-bar nav .biggy-vision-function{min-height:44px}
+.biggy-album-artwork label {display:block; margin:8px 0;}
+.biggy-album-artwork textarea {display:block; box-sizing:border-box; width:100%; min-height:60px; padding:8px; border:1px solid #30414d; border-radius:5px; background:#091018; color:inherit; font:inherit; resize:vertical;}
+.biggy-import-status .biggy-album-artwork {margin-top:12px;}

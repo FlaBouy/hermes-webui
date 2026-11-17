@@ -4238,7 +4238,20 @@ def get_reasoning_status(
     zai_thinking = _zai_glm_thinking_toggle_supported(
         resolve_model, resolve_provider
     )
-    supports_thinking_toggle = bool(supported_efforts) or (zai_thinking is True)
+    lmstudio_binary_toggle = False
+    if str(resolve_provider or "").strip().lower() == "lmstudio":
+        configured_base = _get_provider_base_url("lmstudio")
+        probe_base = resolve_base_url or configured_base
+        probe_key = None
+        if not resolve_base_url or (configured_base and
+                _normalize_base_url_for_match(probe_base) ==
+                _normalize_base_url_for_match(configured_base)):
+            probe_key = _get_lmstudio_reasoning_probe_api_key()
+        options = _lmstudio_model_reasoning_options(
+            resolve_model, probe_base, api_key=probe_key)
+        binary = {str(option).strip().lower() for option in options}
+        lmstudio_binary_toggle = "on" in binary and binary.issubset({"off", "on"})
+    supports_thinking_toggle = bool(supported_efforts) or (zai_thinking is True) or lmstudio_binary_toggle
     return {
         # Match CLI default (True if unset in config.yaml)
         "show_reasoning": bool(show_raw) if isinstance(show_raw, bool) else True,
@@ -8057,7 +8070,7 @@ def get_available_models(*, prefer_cache: bool = False, force_refresh: bool = Fa
     with _available_models_cache_lock:
         # If another thread is already building, wait for its result instead
         # of re-entering the cold path (avoids duplicate 10s zai load_pool calls).
-        if should_wait:
+        if should_wait and (not prefer_cache or force_refresh):
             wait_timeout = 60.0
             if force_refresh and force_refresh_started_at is not None:
                 if _LIVE_REBUILD_BUDGET_SECONDS <= 0:

@@ -1,0 +1,407 @@
+ M api/argus_route.py
+ M api/argus_travel.py
+ M api/argus_world.py
+ M api/auth.py
+ M api/biggy_gpt.py
+ M api/biggy_media.py
+ M api/biggy_music.py
+ M api/biggy_operator_settings.py
+ M api/biggy_pa_tools.py
+ M api/biggy_rea_software_worker.py
+ M api/biggy_rea_web.py
+ M api/biggy_realtime.py
+ M api/biggy_voice_route.py
+ M api/biggy_workspace_embed.py
+ M api/chief_gui/bridge.py
+ M api/chief_gui/http_gateway.py
+ M api/chief_gui/local_runtime.py
+ M api/chief_gui/native_call.py
+ M api/chief_gui/prequeue_reconciliation.py
+ M api/chief_gui/recovery_control.py
+ M api/chief_gui/writer_readiness.py
+ M api/content_artifacts.py
+ M api/content_poc.py
+ M api/content_runtime.py
+ M api/core_brief_source.py
+ M api/core_read_result.py
+ M api/core_record_orchestration.py
+ M api/core_record_runtime.py
+ M api/core_record_sources.py
+ M api/core_source_contract.py
+ M api/core_trip_tools.py
+ M api/email_subscriptions.py
+ M api/email_subscriptions_http.py
+ M api/governed_presentation.py
+ M api/jarvis_rag_ingest_events.py
+ M api/native_owner_delivery_context.py
+ M api/office_planner.py
+ M api/pa_brief_auto_prepare.py
+ M api/pa_brief_current_refresh.py
+ M api/pa_brief_current_sources.py
+ M api/pa_brief_hal_display.py
+ M api/pa_brief_http.py
+ M api/pa_brief_mail_agenda_acquisition.py
+ M api/pa_brief_preview.py
+ M api/pa_brief_public_readers.py
+ M api/pa_brief_public_sections.py
+ M api/pa_core_gpt_plan_adapter.py
+ M api/pa_daily_brief.py
+ M api/pa_existing_mail_read.py
+ M api/pa_project_progress_projection.py
+ M api/pa_project_progress_read.py
+ M api/pa_public_source_reads.py
+ M api/pa_rail_context.py
+ M api/pa_visual.py
+ M api/routes.py
+ M api/streaming.py
+ M api/workspace_discussion.py
+ M docs/CONTRACTS.md
+ M integrations/smedley-chief/README.md
+ M integrations/smedley-chief/SOURCE-SNAPSHOT.json
+ M integrations/smedley-chief/extension/background.js
+ M integrations/smedley-chief/extension/manifest.json
+ M integrations/smedley-chief/extension/observer-only.js
+ M integrations/smedley-chief/pedal/chief_call_handoff.py
+ M releases/2026-10-21-production/workspace/biggy_workspace/static/app.js
+ M releases/2026-10-21-production/workspace/biggy_workspace/static/index.html
+ M runtime/argus-rag/rag_config.py
+ M runtime/argus-rag/review_extract_worker.py
+ M runtime/argus-rag/review_readiness.py
+ M runtime/argus-rag/review_watch.py
+ M scripts/email_subscriptions_tick.py
+ M static/biggy-armory.js
+ M static/biggy-brand.css
+ M static/biggy-brand.js
+ M static/biggy-email-subscriptions.js
+ M static/biggy-live-dialog.js
+ M static/biggy-pa-mail.js
+ M static/biggy-planner-briefing.css
+ M static/biggy-planner-briefing.js
+ M static/biggy-realtime.js
+ M static/biggy-workspace-content-host.css
+ M static/biggy-workspace-notes.js
+ M static/chief-live-dialog-adapter.js
+ M static/cockpit-rail-status.css
+ M static/cockpit-rail-status.js
+ M static/index.html
+ M static/messages.js
+ M static/office-planner/app.js
+ M static/office-planner/index.html
+ M static/office-planner/style.css
+ M static/pa_daily_brief_preview.css
+ M static/pa_daily_brief_preview.js
+ M static/panels.js
+ M static/planner-whimsical.html
+ M static/td-camera/viewer-overlay.js
+ M tests/fixtures/run_nowcoast_delivery_vm.mjs
+ M tests/test_email_subscriptions.py
+ M tests/test_tracking_delivery_semantic.py
+?? .deployment-backups/
+?? .owned_by_biggy_audio_candidate_t_e8b9c09b
+?? .owned_by_biggy_audio_candidate_t_e8b9c09b.backup_map
+?? .owned_by_biggy_whiteboard_candidate_t_0c089032
+?? .owned_by_biggy_whiteboard_candidate_t_0c089032.backup_map
+?? :memory:.ses
+?? "P:\\DATA\\n8n_share\\Dashboard\\agent-feeds/"
+?? api/.backup-daily-hal-source-integration-20261018T144650Z/
+?? api/agent_operations_http.py
+?? api/agent_operations_pkg/
+?? api/argus_continuity.py.bak-20260926T060220-0500
+?? api/argus_continuity.py.bak-20260926T103843-0500-pre-rollback
+?? api/argus_continuity.py.bak-20260926T111024-0500-s6-parail
+?? api/argus_continuity.py.bak-20260926T113609-0500-s6d-continuity
+?? api/argus_continuity.py.bak-20260926T113857-0500-s6d-continuity-r2
+?? api/argus_route.py.bak-20260926T062257-0500
+?? api/argus_route.py.bak-20260926T103843-0500-pre-rollback
+?? api/argus_route.py.bak-20260926T111024-0500-s6-parail
+?? api/argus_route.py.bak-20260926T113354-0500-s6b-paworkcards
+?? api/auth.py.bak-20260925T113052-0500
+?? api/biggy_audio_receivers.py
+?? api/biggy_cursor_link.py.bak-20260926T084046-0500-cursor-route
+?? api/biggy_cursor_link.py.bak-20260926T110012-0500-s4-cursorlink
+?? api/biggy_explicit_argus.py
+?? api/biggy_library_source.py
+?? api/biggy_media_actor.py
+?? api/biggy_music_artwork.py
+?? api/biggy_music_discovery.py
+?? api/biggy_music_import.py
+?? api/biggy_music_preview.py
+?? api/biggy_pa_tools.py.bak-20260926T083444-0500-cursor-link
+?? api/biggy_pa_tools.py.bak-20260926T105522-0500-s3-patools
+?? api/biggy_pa_tools.py.bak-20260926T110012-0500-s4-cursorlink
+?? api/biggy_pa_tools.py.bak-20260926T111842-0500-s9-agenttrim
+?? api/biggy_pa_tools.py.bak-20260926T114607-0500-s9r-agenttrim
+?? api/biggy_voice_route.py.bak-20260926T061205-0500
+?? api/biggy_voice_route.py.bak-20260926T062257-0500
+?? api/biggy_voice_route.py.bak-20260926T063455-0500
+?? api/biggy_voice_route.py.bak-20260926T070225-0500
+?? api/biggy_voice_route.py.bak-20260926T081152-0500-argus-escalation
+?? api/biggy_voice_route.py.bak-20260926T083444-0500-cursor-link
+?? api/biggy_voice_route.py.bak-20260926T084046-0500-cursor-route
+?? api/biggy_voice_route.py.bak-20260926T084516-0500-agent-handoff
+?? api/biggy_voice_route.py.bak-20260926T091511-0500-route-first
+?? api/biggy_voice_route.py.bak-20260926T092046-0500-pa-lane
+?? api/biggy_voice_route.py.bak-20260926T092239-0500-ack
+?? api/biggy_voice_route.py.bak-20260926T092600-0500-research-plan
+?? api/biggy_voice_route.py.bak-20260926T103843-0500-pre-rollback
+?? api/biggy_voice_route.py.bak-20260926T110012-0500-s4-cursorlink
+?? api/biggy_voice_route.py.bak-20260926T111024-0500-s6-parail
+?? api/biggy_voice_route.py.bak-20260926T111340-0500-s7-argusweb
+?? api/biggy_voice_route.py.bak-20260926T113354-0500-s6b-paworkcards
+?? api/biggy_voice_route.py.bak-20260926T113503-0500-s6c-persona
+?? api/biggy_voice_route.py.bak-20260926T120411-0500-s11-webowner
+?? api/biggy_voice_route.py.bak-20260926T131909-0500-a7-s3-routing
+?? api/chief_agent_operations/
+?? api/chief_gui/lifecycle_command.py
+?? api/chief_gui/reference_reply.py
+?? api/chief_gui/startup_connect.py
+?? api/chief_memory_broker.py
+?? api/chief_memory_inspector.py
+?? api/content_bones_export.py
+?? api/content_briefs.py
+?? api/content_image.py
+?? api/content_owner_publish.py
+?? api/content_publication.py
+?? api/content_simple.py
+?? api/content_simple_engine.py
+?? api/coordinator_armory.py
+?? api/coordinator_armory_binding/
+?? api/coordinator_armory_observed.py
+?? api/coordinator_armory_pkg/
+?? api/coordinator_armory_skills/
+?? api/daily_goal.py
+?? api/daily_goal_http.py
+?? api/email_usps.py
+?? api/jarvis_pa_conversation_memory.py.bak-20260926T062257-0500
+?? api/jarvis_pa_conversation_memory.py.bak-20260926T103843-0500-pre-rollback
+?? api/jarvis_pa_conversation_memory.py.bak-20260926T111024-0500-s6-parail
+?? api/jarvis_pa_conversation_memory.py.bak-20260926T113354-0500-s6b-paworkcards
+?? api/managed_health.py
+?? api/managed_launchagents.py
+?? api/pa_brief_auto_bootstrap.py
+?? api/pa_brief_auto_prepare_provision.py
+?? api/pa_brief_tropical.py
+?? api/pa_rail_context.py.bak-20260926T061205-0500
+?? api/pa_rail_context.py.bak-20260926T062257-0500
+?? api/pa_rail_context.py.bak-20260926T063455-0500
+?? api/pa_rail_context.py.bak-20260926T063850-0500
+?? api/pa_rail_context.py.bak-20260926T083444-0500-cursor-link
+?? api/pa_rail_context.py.bak-20260926T091511-0500-route-first
+?? api/pa_rail_context.py.bak-20260926T111024-0500-s6-parail
+?? api/pa_rail_context.py.bak-20260926T113124-0500-s6a-rail
+?? api/rag_radar_disposition.py
+?? api/rag_review_projection.py
+?? api/rea_catalog.json
+?? api/realtime_rag_read.py
+?? api/realtime_rea.py
+?? api/routes.py.bak-20260925T113052-0500
+?? api/routes.py.bak-20260926T054737-0500
+?? api/routes.py.bak-20260926T060220-0500
+?? api/routes.py.bak-20260926T062257-0500
+?? api/routes.py.bak-20260926T063455-0500
+?? api/routes.py.bak-20260926T070225-0500
+?? api/routes.py.bak-20260926T071525-0500
+?? api/routes.py.bak-20260926T081152-0500-argus-escalation
+?? api/routes.py.bak-20260926T083444-0500-cursor-link
+?? api/routes.py.bak-20260926T084516-0500-agent-handoff
+?? api/routes.py.bak-20260926T091511-0500-route-first
+?? api/routes.py.bak-20260926T092046-0500-pa-lane
+?? api/routes.py.bak-20260926T092239-0500-ack
+?? api/routes.py.bak-20260926T103843-0500-pre-rollback
+?? api/routes.py.bak-20260926T105346-0500-s2-working
+?? api/routes.py.bak-20260926T105522-0500-s3-patools
+?? api/routes.py.bak-20260926T110012-0500-s4-cursorlink
+?? api/routes.py.bak-20260926T111024-0500-s6-parail
+?? api/routes.py.bak-20260926T111340-0500-s7-argusweb
+?? api/routes.py.bak-20260926T111842-0500-s9-agenttrim
+?? api/routes.py.bak-20260926T113124-0500-s6a-rail
+?? api/routes.py.bak-20260926T114607-0500-s9r-agenttrim
+?? api/routes.py.orig
+?? api/security_gate/
+?? api/security_gate_monitor.py
+?? api/smedley_brief_display.py
+?? api/streaming.py.bak-20260926T060220-0500
+?? api/streaming.py.bak-20260926T063455-0500
+?? api/streaming.py.bak-20260926T092239-0500-ack
+?? api/streaming.py.bak-20260926T103843-0500-pre-rollback
+?? api/streaming.py.bak-20260926T105522-0500-s3-patools
+?? api/streaming.py.bak-20260926T110012-0500-s4-cursorlink
+?? api/streaming.py.bak-20260926T111024-0500-s6-parail
+?? api/streaming.py.bak-20260926T111842-0500-s9-agenttrim
+?? api/streaming.py.bak-20260926T113124-0500-s6a-rail
+?? api/streaming.py.bak-20260926T114607-0500-s9r-agenttrim
+?? api/streaming.py.bak-20260926T123453-0500-a6-s1-sessiondb
+?? api/streaming.py.bak-20260926T124206-0500-a6-s1b-sessiondb
+?? api/streaming.py.bak-20260926T125233-0500-a6-s2a-turnnotes
+?? api/streaming.py.bak-20260926T130935-0500-a7-s2-warm
+?? api/workspace_open_performance.py
+?? api/workspace_realtime_context.py
+?? backup-manifest.txt
+?? backups/
+?? biggy_workspace/
+?? chief-gui-session-state/
+?? chief-product-code-backup-1791226909221941000/
+?? chief-product-state/
+?? chief-rail-asset-backup-1791227851602581000/
+?? chief-roundtrip-assets-backup-1791229106888663000/
+?? chief-text-state/
+?? docs/biggy-active-trip-context.md
+?? docs/biggy-notes-planner.md
+?? docs/biggy-photometrics.md
+?? docs/biggycalc-layout.md
+?? docs/camera-startup-lifecycle.md
+?? docs/chief-memory-inspector.md
+?? docs/daily-brief-storm-recovery.md
+?? docs/email-usps.md
+?? docs/find-music-discovery.md
+?? docs/managed-launchagents.md
+?? docs/security-gate-local-review.md
+?? docs/security-gate-local-routing.md
+?? docs/security-gate-monitor.md
+?? docs/security-gate-public-search.md
+?? integrations/smedley-chief/extension/native-controls.js
+?? integrations/smedley-chief/tests/test_startup_connect.py
+?? integrations/smedley-chief/tests/test_startup_ui.cjs
+?? pdf_audit.py
+?? pdf_deep_audit.py
+?? product_bridge.py
+?? remote_spool.py
+?? rpc.py
+?? runtime/argus-rag/INDEPENDENT_REVIEW.md
+?? runtime/argus-rag/rag_config.py.before-27b-20260928
+?? runtime/argus-rag/review_adjudication.py
+?? runtime/argus-rag/staging/jarvis_rag_poc.py.base-20260902
+?? runtime/argus-rag/staging/jarvis_rag_poc.py.patched-20260902
+?? runtime/argus-rag/staging/jarvis_rag_projects.py.base-20260902
+?? runtime/argus-rag/staging/jarvis_rag_projects.py.patched-20260902
+?? runtime/argus-rag/staging/jarvis_rag_watch.py.base-20260902
+?? runtime/argus-rag/staging/jarvis_rag_watch.py.patched-20260902
+?? runtime/argus-rag/staging/patchtest/
+?? runtime/argus-rag/staging/patchtest_jarvis_rag_projects.py/
+?? runtime/argus-rag/staging/patchtest_jarvis_rag_watch.py/
+?? runtime/argus-rag/staging/patchtest_watch/
+?? scripts/_load_staged_api.py
+?? scripts/daily_brief_prepare_tick.py
+?? scripts/install_staged_helper.py
+?? scripts/preflight_daily_brief_collect_route.py
+?? scripts/provision_daily_brief_auto_prepare.py
+?? scripts/remove_stray_daily_brief_cron.py
+?? scripts/security_gate_warm_tick.py
+?? scripts/smedley_contribution.py
+?? scripts/verify_daily_brief_session_lookup.py
+?? server.py.bak-20260926T130935-0500-a7-s2-warm
+?? smedley-glass.png
+?? smedley-voltage-drop.png
+?? static/.backup-daily-hal-source-integration-20261018T144650Z/
+?? static/agent_operations.css
+?? static/agent_operations.html
+?? static/agent_operations_live.js
+?? static/biggy-audio-outputs.css
+?? static/biggy-audio-outputs.html
+?? static/biggy-audio-outputs.js
+?? static/biggy-brand.css.bak-20260929-pre-cursor
+?? static/biggy-brand.js.bak-20260925T082453-0500
+?? static/biggy-brand.js.bak-20260925T093820-0500
+?? static/biggy-brand.js.bak-20260925T094527-0500
+?? static/biggy-brand.js.bak-20260925T095439-0500
+?? static/biggy-brand.js.bak-20260925T102358-0500
+?? static/biggy-brand.js.bak-20260926T070225-0500
+?? static/biggy-brand.js.bak-20260926T071525-0500
+?? static/biggy-brand.js.bak-20260926T071916-0500
+?? static/biggy-brand.js.bak-20260926T072727-0500
+?? static/biggy-brand.js.bak-20260926T103843-0500-pre-rollback
+?? static/biggy-brand.js.bak-20260926T105231-0500-s1-orb
+?? static/biggy-brand.js.bak-20260926T105346-0500-s2-working
+?? static/biggy-brand.js.bak-20260929-pre-cursor
+?? static/biggy-brand.js.bak-20260929T055317-dialog-toggle
+?? static/biggy-brand.js.orig
+?? static/biggy-brief-task-navigation.js
+?? static/biggy-content-poc.css
+?? static/biggy-content-poc.js
+?? static/biggy-dialogue-channel.before-044f7bca5e4d.json
+?? static/biggy-dialogue-channel.json
+?? static/biggy-find-music.css
+?? static/biggy-find-music.js
+?? static/biggy-live-dialog.js.bak-20260929-pre-cursor
+?? static/biggy-live-dialog.js.bak-20260929T055317-dialog-toggle
+?? static/biggy-local-gate.css
+?? static/biggy-local-gate.js
+?? static/biggy-public-search.js
+?? static/biggy-security-gate-monitor.js
+?? static/brief-gulf-radar-e5e448b9de10866306dc058b606fcb90f2630dc111e8fd50a683310e37b6bd83.png
+?? static/brief-youtube-channel-261d1d9f34b4ce7fac15aed135c1805292455009b0ac032298cec7740e3e3183.jpg
+?? static/brief-youtube-channel-51241b20170bdbe04020e97d93cadc8425cbea06463cab7f036b2e8c211609a5.jpg
+?? static/brief-youtube-channel-5756164040f8ab32ac589c83d31729fb68e42e6a7057a9d71125109f656dd2b9.jpg
+?? static/brief-youtube-channel-c806d4092b8ec4dd4cbf27fdbb2739c26499998e58c161c23e786c895bbc3bed.jpg
+?? static/chief-memory.css
+?? static/chief-memory.html
+?? static/chief-memory.js
+?? static/content-poc.html
+?? static/content-simple.css
+?? static/content-simple.html
+?? static/content-simple.js
+?? static/coordinator-armory-ui.js
+?? static/coordinator-armory.css
+?? static/core-monitor.js.bak-20260925T080325-0500
+?? static/core-monitor.js.bak-20260925T094527-0500
+?? static/core-monitor.js.bak-20260925T095439-0500
+?? static/core-monitor.js.bak-20260925T102358-0500
+?? static/daily-goal.js
+?? static/daily-work-actions.js
+?? static/daily-work-parent.js
+?? static/daily-work-review.js
+?? static/daily-work.js
+?? static/security-gate-review-entry.js
+?? static/security-gate-review.html
+?? static/sentinel-host.js.bak-20260924-pre-workspace-green
+?? static/sentinel-host.js.bak-20260924-pre-workspace-rail
+?? tests/fixtures/music_commons_live_20261023.json
+?? tests/fixtures/run_email_usps_ui.mjs
+?? tests/fixtures/run_mail_watch_brief.mjs
+?? tests/fixtures/run_mail_watch_singleflight.mjs
+?? tests/fixtures/run_workspace_optional_health.mjs
+?? tests/fixtures/workspace_optional_health_input.js
+?? tests/hal-weather-before.json
+?? tests/security_gate_support.py
+?? tests/test_active_trip_context.py
+?? tests/test_brief_failure_ui.cjs
+?? tests/test_brief_projection.cjs
+?? tests/test_brief_repair.py
+?? tests/test_chief_memory_inspector.py
+?? tests/test_conversation_first.py
+?? tests/test_core_mail_read.py
+?? tests/test_core_saved_history.py
+?? tests/test_email_usps.py
+?? tests/test_local_model_state.py
+?? tests/test_managed_health.py
+?? tests/test_managed_launchagents.py
+?? tests/test_music_artwork.py
+?? tests/test_music_artwork_completion.py
+?? tests/test_music_discovery.py
+?? tests/test_music_live_normalization.py
+?? tests/test_music_preview.py
+?? tests/test_pa_parallel_live_trial.py
+?? tests/test_pa_parallel_router_trial.py
+?? tests/test_realtime_tool_handoff.py
+?? tests/test_realtime_tool_plan.py
+?? tests/test_security_gate_core_attest.py
+?? tests/test_security_gate_core_research.py
+?? tests/test_security_gate_http_local.py
+?? tests/test_security_gate_local_reply.py
+?? tests/test_security_gate_local_runtime.py
+?? tests/test_security_gate_mail_formats.py
+?? tests/test_security_gate_monitor.py
+?? tests/test_security_gate_outbound.py
+?? tests/test_security_gate_presentation.py
+?? tests/test_security_gate_projection.py
+?? tests/test_security_gate_public_search.py
+?? tests/test_security_gate_secure_clients.py
+?? tests/test_security_gate_supervisor.py
+?? tests/test_security_gate_tool_guard.py
+?? tests/test_security_gate_warm.py
+?? tests/test_selected_imports.py
+?? tests/test_td_camera_lifecycle.cjs
+?? tests/test_trip_handoff_presentation.py
+?? tests/test_workspace_open_performance.py
+?? tools/
+?? work/

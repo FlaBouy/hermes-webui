@@ -844,8 +844,17 @@ def _embed_security_headers(handler) -> None:
     handler._skip_default_csp_report_only_once = True
 
 
-_BRIEFING_SHELL_SCRIPT = b'<script type="module" src="/static/biggy-planner-briefing.js?v=workspace-email-subscriptions-v2"></script>'
-_NOTES_SHELL_SCRIPT = b'<script type="module" src="/static/biggy-workspace-notes.js?v=notes-content-v1"></script>'
+_BRIEFING_SHELL_SCRIPT = b'<script type="module" src="/static/biggy-planner-briefing.js?v=planner-goal-usability-v3&gate=public-search-1"></script>'
+def _briefing_shell_script() -> bytes:
+    # Versioned static assets are immutable for one year. Derive this URL from
+    # the served renderer bytes on each shell request, including static-only fixes.
+    from hashlib import sha256
+    asset = Path(__file__).resolve().parent.parent / "static" / "biggy-planner-briefing.js"
+    version = sha256(asset.read_bytes()).hexdigest()[:20].encode("ascii")
+    return b'<script type="module" src="/static/biggy-planner-briefing.js?v=' + version + b'&gate=public-search-1"></script>'
+
+
+_NOTES_SHELL_SCRIPT = b'<script type="module" src="/static/biggy-workspace-notes.js?v=workshop-20261111-1"></script>'
 
 
 class _NotesShellAnchors(HTMLParser):
@@ -872,7 +881,8 @@ def _extend_notes_shell(handler, status: int, body: bytes, content_type: str) ->
             or content_type.split(";", 1)[0].strip().lower() != "text/html"
             or path not in {EMBED_PREFIX, EMBED_PREFIX + "/", EMBED_PREFIX + "/index.html"}):
         return body
-    if _NOTES_SHELL_SCRIPT in body and _BRIEFING_SHELL_SCRIPT in body:
+    briefing_script = _briefing_shell_script()
+    if _NOTES_SHELL_SCRIPT in body and briefing_script in body:
         return body
     anchors = _NotesShellAnchors()
     try:
@@ -887,8 +897,83 @@ def _extend_notes_shell(handler, status: int, body: bytes, content_type: str) ->
     colors_script=b'<script src="/static/biggy-workspace-calendar-colors.js?v=workspace-calendar-color-fill-v3"></script>'
     if body.count(colors_anchor)!=1:return body
     if colors_script not in body:body=body.replace(colors_anchor,colors_script+colors_anchor,1)
-    scripts = (b'' if _NOTES_SHELL_SCRIPT in body else _NOTES_SHELL_SCRIPT) + (b'' if _BRIEFING_SHELL_SCRIPT in body else _BRIEFING_SHELL_SCRIPT)
+    if body.count(_BRIEFING_SHELL_SCRIPT) == 1:
+        body = body.replace(_BRIEFING_SHELL_SCRIPT, briefing_script, 1)
+    scripts = (b'' if _NOTES_SHELL_SCRIPT in body else _NOTES_SHELL_SCRIPT) + (b'' if briefing_script in body else briefing_script)
     return body.replace(b"</body>", scripts + b"</body>", 1)
+
+
+def _extend_workspace_cold_ask(handler, status: int, body: bytes, content_type: str) -> bytes:
+    """Apply the reviewed caller correction only to its exact retained upstream preimage."""
+    from hashlib import sha256
+    if (getattr(handler, 'command', None) != 'GET' or status != 200
+            or urlsplit(getattr(handler, 'path', '')).path != '/biggy-workspace/static/app.js'
+            or content_type.split(';', 1)[0].lower() not in ('text/javascript', 'application/javascript')
+            or sha256(body).hexdigest() != 'b527816c3d665598196b116be8365e869425bfef2355e6dcc1d6d3109ae88256'):
+        return body
+    text = body.decode('utf-8')
+    anchor = '  async function runTopChiefAsk(prompt, options = {}) {'
+    wrapper = r'''  function showWorkspaceAskError(message) {
+    showError(message);
+    let inline = document.getElementById('workspace-ask-error');
+    if (!inline) {
+      inline = document.createElement('div');
+      inline.id = 'workspace-ask-error';
+      inline.setAttribute('role', 'alert');
+      inline.style.cssText = 'color:#f87171;padding:6px 0;white-space:pre-wrap';
+      document.getElementById('command-form')?.after(inline);
+    }
+    inline.hidden = !message;
+    inline.textContent = message || '';
+  }
+
+  let workspaceAskPreparing = false;
+  async function runTopChiefAsk(prompt, options = {}) {
+    if (workspaceAskPreparing || ideaUi.topChiefBusy || ideaUi.outboxBusy) return;
+    const question = String(prompt || '').trim();
+    const input = document.getElementById(options.followup ? 'chief-top-followup' : 'command-input');
+    const draft = input?.value;
+    const epoch = Number(ideaUi.uiGeneration) || 0;
+    const scope = workspaceDiscussionScopeKey();
+    let sourceFingerprint;
+    try { sourceFingerprint = JSON.stringify(captureTaskSourcesContext()); }
+    catch (err) { showWorkspaceAskError(err?.message || String(err)); return; }
+    if (!question || question.length > (options.followup ? 2000 : 400)) {
+      showWorkspaceAskError('Enter a question within the input limit.'); return;
+    }
+    workspaceAskPreparing = true;
+    const button = document.getElementById('ai-command-btn');
+    if (button) button.disabled = true;
+    showWorkspaceAskError('');
+    try {
+      if (!parentBiggyConversationSessionId()) {
+        if (!EMBED_ROOT || typeof window.parent.biggyPrepareWorkspaceParent !== 'function')
+          throw new Error('Biggy conversation preparation is unavailable. Your draft is retained.');
+        await window.parent.biggyPrepareWorkspaceParent();
+      }
+      if (!window.frameElement?.isConnected || !window.frameElement.getBoundingClientRect().width || epoch !== (Number(ideaUi.uiGeneration) || 0)
+          || scope !== workspaceDiscussionScopeKey() || input?.value !== draft
+          || sourceFingerprint !== JSON.stringify(captureTaskSourcesContext()))
+        throw new Error('Workspace or your draft changed while preparing. Review your question and Ask again. Nothing was sent.');
+      return await runPreparedTopChiefAsk(question, options);
+    } catch (err) {
+      showWorkspaceAskError(err?.message || String(err));
+    } finally {
+      workspaceAskPreparing = false;
+      if (button) button.disabled = !!(ideaUi.topChiefBusy || ideaUi.outboxBusy);
+    }
+  }
+
+  async function runPreparedTopChiefAsk(prompt, options = {}) {'''
+    text = text.replace(anchor, wrapper, 1)
+    start = text.index('  async function runPreparedTopChiefAsk(')
+    end = text.index('  async function refreshBiggyDiscussion()', start)
+    text = text[:start] + text[start:end].replace('showError(', 'showWorkspaceAskError(') + text[end:]
+    updated = text.encode('utf-8')
+    # Exact approved result; unknown source or unexpected transform is unchanged.
+    if sha256(updated).hexdigest() != '544fea059da092243728bbc39b287347666fdfeab68acde758bd901228f27e3a':
+        return body
+    return updated
 
 
 def _extend_calendar_read_refresh(handler, status: int, body: bytes, content_type: str) -> bytes:
@@ -907,7 +992,7 @@ def _extend_calendar_read_refresh(handler, status: int, body: bytes, content_typ
     items_anchor=b"      if (!items.length) continue;\n      col.classList.add(\"has-cal\");"
     geometry=b"        const width = 50 / item.lanes;\n        el.style.left = `calc(${50 + width * item.lane}% + 1px)`;"
     # Qualify every original anchor before applying refresh and lane transforms together.
-    if (sha256(body).hexdigest() not in {"e00857df6ae6ab431164d0f63255202c3ccd81ff1665376fcad5633983e327a9", "b527816c3d665598196b116be8365e869425bfef2355e6dcc1d6d3109ae88256"}
+    if (sha256(body).hexdigest() not in {"e00857df6ae6ab431164d0f63255202c3ccd81ff1665376fcad5633983e327a9", "b527816c3d665598196b116be8365e869425bfef2355e6dcc1d6d3109ae88256", "544fea059da092243728bbc39b287347666fdfeab68acde758bd901228f27e3a"}
             or any(body.count(value)!=1 for value in (anchor,lane_anchor,items_anchor,geometry))
             or any(body.count(old)!=1 for old,_ in color_pairs)
             or b"BiggyWorkspaceCalendarRefresh" in body or b"calendarLaneBands" in body):return body
@@ -930,7 +1015,10 @@ def _extend_calendar_visual_overlay(handler,status,body,content_type):
 
 def _send_bytes(handler, status: int, body: bytes, *, content_type: str) -> bool:
     body = _extend_calendar_visual_overlay(handler,status,body,content_type)
+    body = _extend_workspace_cold_ask(handler, status, body, content_type)
     body = _extend_calendar_read_refresh(handler, status, body, content_type)
+    from .workspace_open_performance import extend_workspace_open
+    body = extend_workspace_open(handler, status, body, content_type)
     body = _extend_notes_shell(handler, status, body, content_type)
     if content_type.lower().startswith("text/html") and b"</body>" in body:
         script = b'<script src="/static/biggy-document-viewer.js?v=20260912"></script>'

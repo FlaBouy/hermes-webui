@@ -33,7 +33,7 @@
   document.body.appendChild(box);
   const current = row => rows.get(row.sid) === row;
   const releaseOverlaySpace = () => {
-    ['biggyArgusConversationLane', 'biggyArgusRagOverview'].forEach(id => {
+    ['biggyArgusRagOverview'].forEach(id => {
       const panel = document.getElementById(id);
       if (panel?.style?.removeProperty) panel.style.removeProperty('top');
     });
@@ -42,13 +42,6 @@
   function paint() {
     if (overlayVisible) box.hidden = false;
     const rail = document.getElementById('biggyTopRailGroup');
-    const lane = document.getElementById('biggyArgusConversationLane');
-    const dialog = lane?.querySelector('.biggy-argus-dialog');
-    if (lane && lane.getBoundingClientRect().width > 0) {
-      const inset = dialog ? dialog.getBoundingClientRect().left - lane.getBoundingClientRect().left : 2;
-      lane.style.left = `${8 - (lane.offsetParent?.getBoundingClientRect().left || 0) - inset}px`;
-    }
-    const laneRect = (dialog || lane)?.getBoundingClientRect();
     // Fixed responsive right-side width; unrelated left dialog does not size this monitor.
     // Use the corner when there is room beside the rail; avoid covering controls on small windows.
     const railRect = rail?.getBoundingClientRect();
@@ -56,7 +49,7 @@
     box.style.top = `${railRect && railRect.left < boxRect.right + 8 && railRect.right > boxRect.left ? Math.max(8, railRect.bottom + 4) : 8}px`;
     const row = rows.get(chiefSelected || selected);
     const tools = row?.core?.tools || {};
-    const state = !row ? 'ready' : row.cancelled ? 'cancelled' : row.failed ? 'failed' : row.done ? 'response received' : 'running';
+    const state = !row ? 'ready' : row.physicalOutcome || (row.cancelled ? 'cancelled' : row.failed ? 'failed' : row.done ? 'response received' : 'running');
     const useful = row?.useful ? `${ms(row.useful.elapsed)} · ${row.useful.kind}` : (row ? 'pending' : 'not measured');
     const presented = !row ? 'not measured' : row.presentation ? `${ms(row.presentation.elapsed)} · ${row.presentation.state}` : (row.done ? 'pending' : 'pending');
     line1.textContent = row ? `Ack ${row.approx ? '≈ ' : ''}${ms(row.ackMs)} · ${row.ackKind || 'not measured'}` : 'Ack · ready';
@@ -72,7 +65,7 @@
     const residual = row?.done && Number.isFinite(row.core?.round_trip_ms) && Number.isFinite(row.elapsed) && row.elapsed >= row.core.round_trip_ms ? row.elapsed - row.core.round_trip_ms : undefined;
     const voiceLimit = row?.playback?.first_playback_ms != null ? 'player launch, not acoustic output' : (row?.approx ? 'not measured in this tab' : 'not run');
     detailBody.textContent = [
-      `Input · ${row?.origin || 'none'} · ${row?.approx ? 'processing observed → ack/response; includes possible transcription; not server acceptance' : 'typed submit'}`,
+      `Input · ${row?.origin || 'none'} · ${row?.physicalPress ? 'released-audio acknowledgment → rendered result; browser clock' : row?.approx ? 'processing observed → ack/response; includes possible transcription; not server acceptance' : 'typed submit'}`,
       `STT ${ms(row?.playback?.transcription_ms)} · ${row?.playback?.transcription_ms != null ? 'pedal clock' : 'not measured'}`,
       `Dispatch wait ${ms(row?.ackMs)} · first payload observed by this tab`,
       `Tools · cal ${ms(tools.calendar_ms)} · dest ${ms(tools.destination_ms)} · travel ${ms(tools.travel_ms)} · overlap, do not add`,
@@ -89,7 +82,7 @@
     box.hidden = !overlayVisible;
     if (!overlayVisible) { releaseOverlaySpace(); return; }
     const bottom = box.getBoundingClientRect().bottom + 8;
-    ['biggyArgusConversationLane', 'biggyArgusRagOverview'].forEach(id => {
+    ['biggyArgusRagOverview'].forEach(id => {
       const panel = document.getElementById(id);
       if(panel){const r=panel.getBoundingClientRect(),b=box.getBoundingClientRect();if(r.right>b.left&&r.left<b.right)panel.style.top = `${bottom - (panel.offsetParent?.getBoundingClientRect().top || 0)}px`;else panel.style.removeProperty('top');}
     });
@@ -206,6 +199,12 @@
       if (owner && owner !== sid) return;
       const phase = String(status.phase || '');
       const row = rows.get(sid);
+      if (row?.physicalPress && !row.sealed && !row.done) {
+        // A status poll has no exact press identity. It cannot replace or
+        // settle the row from the selecting controller's release receipt.
+        pedalPhase = phase;
+        return;
+      }
       const corrOf = message => String(message && (message._correlation_id || message.correlation_id) || '');
       const latestUser = [...(existing || [])].reverse().find(message => message && message.role === 'user');
       const sameRequest = !!(row?.corr && (
@@ -222,13 +221,53 @@
       if (phase === 'error' && rows.get(sid)?.approx) monitor.finish(sid, {error: true});
       pedalPhase = phase;
     },
+    physicalReleased(receipt) {
+      const {session_id: sid, press_id: press, selection_epoch: epoch} = receipt || {};
+      if (!sid || !/^press_[a-f0-9]{32}$/.test(press || '') || !/^[a-f0-9]{32}$/.test(epoch || '')) return;
+      const row = rows.get(sid);
+      if (row?.physicalPress === press && row.physicalEpoch === epoch) return;
+      monitor.start(sid, 'pedal observed', true);
+      const currentRow = rows.get(sid);
+      Object.assign(currentRow, {physicalPress: press, physicalEpoch: epoch});
+      // Mirror the physical client's outer decision and output budgets.
+      // Missing terminal evidence settles only this display as unconfirmed.
+      currentRow.physicalDeadline = setTimeout(() => {
+        if (!current(currentRow) || currentRow.sealed || currentRow.done) return;
+        currentRow.physicalOutcome = 'unconfirmed';
+        monitor.finish(sid, {error: true}, currentRow.id);
+      }, (190 + 5500 + 30) * 1000);
+    },
+    physicalPresented(sid, user, answer) {
+      const row = rows.get(sid);
+      const input = user?.biggy_realtime, result = answer?.biggy_realtime;
+      if (!row?.physicalPress || row.sealed || row.done || user?.role !== 'user' || answer?.role !== 'assistant'
+          || !['completed', 'interrupted', 'uncertain', 'transferred'].includes(result?.state)
+          || (result.state === 'completed' && result.evidence !== 'physical_playback_process_completed_only')
+          || (result.state === 'transferred' && result.evidence !== 'provider_tool_call_only')
+          || !/^h_[a-f0-9]{28}$/.test(result.request_id || '') || !/^v_[a-f0-9]{28}$/.test(result.turn_id || '')
+          || ![input, result].every(meta => meta?.transport === 'physical_pedal' && meta.physical_press_id === row.physicalPress
+              && meta.selection_epoch === row.physicalEpoch && meta.turn_id === result.turn_id && meta.request_id === result.request_id)) return;
+      clearTimeout(row.physicalDeadline);
+      const uncertain = result.state === 'uncertain';
+      if (uncertain) row.physicalOutcome = 'unconfirmed';
+      if (result.state === 'transferred') row.physicalOutcome = 'handed off';
+      monitor.finish(sid, {...answer, correlation_id: result.request_id, _physical_terminal: true,
+        error: uncertain, cancelled: result.state === 'interrupted'}, row.id);
+      monitor.presented(sid, result.request_id, 'dialog', {id: row.id, outcome: uncertain ? 'unavailable' : 'ready'});
+    },
     start(sid, origin = 'typed', approx = false) {
       if (!sid) return;
       chiefSelected = '';selected = sid;
-      clearPresentationTimer(rows.get(sid));
+      const previous = rows.get(sid);
+      clearPresentationTimer(previous);
+      clearTimeout(previous?.physicalDeadline);
       const row = {sid, origin, approx, id: ++serial, start: performance.now(), wallStart: Date.now() / 1000, polls: 0, done: false, sealed: false, expected: new Set(['dialog'])};
       rows.set(sid, row);
-      while (rows.size > 20) rows.delete(rows.keys().next().value);
+      while (rows.size > 20) {
+        const oldest = rows.keys().next().value;
+        clearTimeout(rows.get(oldest)?.physicalDeadline);
+        rows.delete(oldest);
+      }
       paint();
       return row.id;
     },
@@ -257,7 +296,8 @@
         row.ackKind = (data._live || data.ask_argus_pending || data.ask_jarvis_pending || data.stream_id) ? 'acknowledgement' : 'first payload';
       }
       const mapPending = !!(data.biggy_fast_voice_route && responseExpectsMap(data));
-      const pending = data._live || data.ask_argus_pending || data.ask_jarvis_pending || data.stream_id || mapPending;
+      const pending = !(row.physicalPress && data._physical_terminal === true)
+        && (data._live || data.ask_argus_pending || data.ask_jarvis_pending || data.stream_id || mapPending);
       row.expected = row.expected || new Set(['dialog']);
       if (responseExpectsMap(data)) row.expected.add('map');
       if (data.recommendation_view_model || data.lodging_view_model || data.trip_plan_view_model) row.expected.add('card');
@@ -275,6 +315,7 @@
     seal(sid) {
       const row = rows.get(sid);
       clearPresentationTimer(row);
+      clearTimeout(row?.physicalDeadline);
       if (row) row.sealed = true;
       if (selected === sid) selected = '';
       paint();
@@ -345,7 +386,7 @@
         const measured = [...(messages || [])].reverse().find(m => m.role === 'assistant' && m.voice_timing?.request_id === row.voiceTiming.request_id);
         if (measured?.voice_playback) row.playback = measured.voice_playback;
       }
-      if (row?.approx && !row.done) {
+      if (row?.approx && !row.done && !row.physicalPress) {
         const turn = (messages || []).filter(m => {
           if (row.baseline?.has(JSON.stringify([m.timestamp, m.role, m.content]))) return false;
           if (Number(m.timestamp) >= row.wallStart - 2) return true;

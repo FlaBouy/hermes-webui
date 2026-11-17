@@ -1,5 +1,6 @@
 """Read-only GUI display of existing HAL cache files. Never Core evidence/collection."""
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
+from zoneinfo import ZoneInfo
 import math,re,json,time,hashlib
 from urllib.parse import urlsplit
 from urllib.request import build_opener,HTTPRedirectHandler
@@ -22,7 +23,13 @@ def envelope(raw,schema,now):
  if not isinstance(p,dict)or p.get('demo')is not False or not 0<=(now-built).total_seconds()<=ttl:raise ValueError('fresh real HAL payload required')
  return p,built
 
-def weather(raw,now):
+def _weather_links(p):
+ rows=[]
+ for key,label,url in [('wunderground_10day','Wunderground 10-day forecast','https://www.wunderground.com/forecast/us/fl/lynn-haven/32444'),('wunderground_radar','Wunderground radar map','https://www.wunderground.com/wundermap?lat=30.2461&lon=-85.6477&zoom=8'),('wunderground_pws','Wunderground PWS dashboard','https://www.wunderground.com/dashboard/pws/KFLLYNNH60')]:
+  if isinstance(p.get('links'),dict)and p['links'].get(key)==url:rows.append({'kind':'fact','source_id':'glass:link:'+key,'text':f'Glass weather link: {label}; {url}.'})
+ return rows
+
+def _pws_weather(raw,now):
  p,built=envelope(raw,'glass_weather_v1',now);c=p['current']
  if raw.get('source')!='wu+nhc' or not isinstance(c,dict)or c.get('source')!='Weather Underground PWS':raise ValueError('exact HAL weather provider required')
  if not isinstance(c,dict)or c.get('station_id')!='KFLLYNNH60' or p.get('location')!='Lynn Haven, FL':raise ValueError('exact local station required')
@@ -39,9 +46,56 @@ def weather(raw,now):
  for row in forecast[:5]:
   day=text(row['day'],20);hi=number(row['hi'],-100,150);lo=number(row['lo'],-100,150);pop=number(row['pop'],0,100);short=text(row['short'],80)
   rows.append({'kind':'fact','source_id':'glass:forecast:'+day,'text':f'Glass daily forecast {day}: hi {hi:g} F, lo {lo:g} F, {pop:g}% precip, {short}; HAL glass_weather_v1 cache build {built.isoformat()}.'})
- for key,label,url in [('wunderground_10day','Wunderground 10-day forecast','https://www.wunderground.com/forecast/us/fl/lynn-haven/32444'),('wunderground_radar','Wunderground radar map','https://www.wunderground.com/wundermap?lat=30.2461&lon=-85.6477&zoom=8'),('wunderground_pws','Wunderground PWS dashboard','https://www.wunderground.com/dashboard/pws/KFLLYNNH60')]:
-  if isinstance(p.get('links'),dict)and p['links'].get(key)==url:rows.append({'kind':'fact','source_id':'glass:link:'+key,'text':f'Glass weather link: {label}; {url}.'})
- return {'source':'weather','state':'verified','observation_kind':'source','observed_at':observed.isoformat(),'fetched_at':now.isoformat(),'coverage':{'scope':'hal_gui_weather_display_only','display_only':True,'cache_updated':built.isoformat(),'station_id':'KFLLYNNH60','ttl_seconds':raw['stale_after_s']},'rows':rows}
+ rows.extend(_weather_links(p))
+ from api.pa_brief_tropical import project_cache
+ tropical=project_cache(raw,now);rows.extend(tropical['rows'])
+ return {'source':'weather','state':'verified','observation_kind':'source','observed_at':observed.isoformat(),'fetched_at':now.isoformat(),'coverage':{'scope':'hal_gui_weather_display_only','tropical_covered':tropical['coverage']['tropical_covered'],'tropical':tropical['coverage'],'display_only':True,'cache_updated':built.isoformat(),'station_id':'KFLLYNNH60','ttl_seconds':raw['stale_after_s']},'rows':rows}
+def _nws_weather(raw,now):
+ p,built=envelope(raw,'glass_weather_v1',now)
+ if raw.get('source')!='nws+nhc' or p.get('sources',{}).get('local')!='NWS api.weather.gov':raise ValueError('exact HAL NWS provider required')
+ if p.get('location')!='Lynn Haven, FL' or p.get('lat')!=30.2461 or p.get('lon')!=-85.6477:raise ValueError('exact local NWS point required')
+ if p.get('partial',{}).get('local_error')not in(None,'')or p.get('refresh',{}).get('status')!='ok':raise ValueError('healthy local cache required')
+ rows=[{'kind':'fact','source_id':'glass:location','text':f'Glass weather location: Lynn Haven, FL; HAL glass_weather_v1 cache build {built.isoformat()}.'}]
+ current_state='unavailable';observed=None;c=p.get('current')
+ try:
+  if not isinstance(c,dict):raise ValueError('observation missing')
+  observed=stamp(c['observed_at'])
+  if observed>built:raise ValueError('observation exceeds cache clock')
+  bits=[f"{number(c['temp'],-100,150):g} F"]
+  if c.get('cond'):bits.append(text(c['cond']))
+  for key,low,high,prefix,suffix in [('wind_mph',0,200,'wind ',' mph'),('humidity',0,100,'humidity ','%'),('heat_index',-100,150,'heat index ',' F')]:
+   if c.get(key)is not None:bits.append(prefix+f'{number(c[key],low,high):g}'+suffix+(' '+text(c['wind_dir'],3)if key=='wind_mph'and c.get('wind_dir')else''))
+  current_state='verified'if 0<=(now-observed).total_seconds()<=900 else'stale'
+  rows.append({'kind':'fact','source_id':'glass:current','text':f'Glass current observation: {", ".join(bits)}; station NWS local observation (station not supplied); observed {observed.isoformat()}; source National Weather Service; HAL glass_weather_v1 cache build {built.isoformat()}.'})
+ except (ValueError,TypeError,KeyError,AttributeError):observed=None
+ forecast=p.get('forecast');count=0;partial=0;seen=set();base=built.astimezone(ZoneInfo('America/Chicago')).date();weekdays=['mon','tue','wed','thu','fri','sat','sun']
+ if isinstance(forecast,list)and len(forecast)<=16:
+  for entry in forecast:
+   try:
+    day=text(entry['day'],20);short=text(entry['short'],80)
+    if day.lower()=='today':date=base
+    elif day[:3].lower()in weekdays:date=base+timedelta(days=(weekdays.index(day[:3].lower())-base.weekday())%7)
+    else:partial+=1;continue # Overnight/partial periods are not complete daily cards.
+    if date in seen:raise ValueError('duplicate forecast day')
+    def value(key,low,high):return 'unknown'if entry.get(key)is None else f'{number(entry[key],low,high):g}'
+    hi=value('hi',-100,150);lo=value('lo',-100,150);pop=value('pop',0,100)
+    seen.add(date);detail=json.dumps({'date':date.isoformat(),'provider':'NWS'},separators=(',',':'))
+    rows.append({'kind':'fact','source_id':'glass:forecast:'+date.isoformat(),'text':f'Glass daily forecast {day}: hi {hi} F, lo {lo} F, {pop}% precip, {short}; detail {detail}; HAL glass_weather_v1 cache build {built.isoformat()}.'});count+=1
+    if count==5:break
+   except (ValueError,TypeError,KeyError,AttributeError):partial+=1
+ rows.extend(_weather_links(p))
+ from api.pa_brief_tropical import project_cache
+ tropical=project_cache(raw,now);rows.extend(tropical['rows'])
+ coverage={'complete':False,'scope':'hal_gui_weather_display_only','provider':'NWS','current_state':current_state,'forecast_count':count,'partial_periods':partial,'forecast_issue_time_known':False,'display_only':True,'cache_updated':built.isoformat(),'ttl_seconds':raw['stale_after_s'],'tropical_covered':tropical['coverage']['tropical_covered'],'tropical':tropical['coverage']}
+ return {'source':'weather','state':'verified','observation_kind':'source','observed_at':(observed or built).isoformat(),'fetched_at':now.isoformat(),'coverage':coverage,'rows':rows}
+
+def weather(raw,now):
+ if isinstance(raw,dict)and raw.get('source')=='nws+nhc':return _nws_weather(raw,now)
+ result=_pws_weather(raw,now)
+ result['coverage']['provider']='Weather Underground PWS'
+ result['coverage']['current_state']='verified'if 0<=(now-stamp(result['observed_at'])).total_seconds()<=900 else'stale'
+ return result
+
 def oura(raw,now):
  p,built=envelope(raw,'glass_oura_v1',now)
  if raw.get('source')!='oura' or p.get('source')!='oura':raise ValueError('exact Oura source required')
@@ -131,6 +185,8 @@ def cursor_usage(main,now):
 def read_hal_display(now=None):
  explicit_now=now;now=now or datetime.now(timezone.utc);deadline=time.monotonic()+2.5;pool=ThreadPoolExecutor(max_workers=4)
  jobs={pool.submit(fetch_cache,name,deadline):name for name in('weather','oura')}
+ from api.pa_brief_tropical import current_display
+ jobs[pool.submit(lambda:(current_display(),None))]='tropical'
  for name in('usage_meters','codex_extras'):jobs[pool.submit(fetch_path,'json/usage/'+name+'.json',deadline)]=name
  result={'schema':'pa.brief.hal-gui-display.v1','authority':'passive-HAL-display-only-not-Core-receipt','read_at':now.isoformat()};usage={}
  try:
@@ -140,6 +196,7 @@ def read_hal_display(now=None):
    try:
     raw,sha=job.result();checked=explicit_now or datetime.now(timezone.utc)
     if name in('usage_meters','codex_extras'):usage[name]=(raw,sha);continue
+    if name=='tropical':result['tropical']=raw;continue
     result[name]=(weather if name=='weather'else oura)(raw,checked);result[name+'_cache_sha256']=sha
    except Exception:pass
   checked=explicit_now or datetime.now(timezone.utc)
@@ -153,5 +210,8 @@ def read_hal_display(now=None):
     except Exception:pass
   for job in pending:job.cancel()
  finally:pool.shutdown(wait=False,cancel_futures=True)
+ if 'tropical' not in result:
+  from api.pa_brief_tropical import unavailable
+  result['tropical']={'schema':'pa.brief.nhc-display.v1','authority':'existing-public-nhc-display-only-not-Core-receipt',**unavailable('nhc_display_deadline_exceeded')}
  result['read_at']=(explicit_now or datetime.now(timezone.utc)).isoformat()
  return result

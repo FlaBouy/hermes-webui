@@ -34,6 +34,7 @@ class PassiveAdapter:
     contract_revision: str
     reader: Callable[[], Awaitable[dict]] | None = None
     max_age_seconds: int = 3600
+    owner_summary_admitted: bool = False
 
     def validate(self,profile):
         if self.source_id not in SOURCE_SECTIONS or self.profile!=profile:
@@ -43,8 +44,6 @@ class PassiveAdapter:
             raise ValueError('source freshness policy required')
 
     def source_spec(self):
-        if self.source_id=='oura':
-            return SourceSpec('OURA',SOURCE_SECTIONS['oura'],None,restricted=True)
         async def read():
             if self.reader is None:return {'state':'unavailable'}
             raw=await self.reader()
@@ -53,7 +52,19 @@ class PassiveAdapter:
             if raw.get('state') in ('verified','stale') and raw.get('observation_kind')!='source':
                 return {'state':'unavailable'}
             return raw
-        return SourceSpec(self.source_id,SOURCE_SECTIONS[self.source_id],read,self.max_age_seconds)
+        admitted = (
+            self.owner_summary_admitted
+            and self.profile == "biggy"
+            and self.contract_revision == "hal-dashboard-oura-v1"
+            and self.source_id == "oura"
+        )
+        return SourceSpec(
+            self.source_id,
+            SOURCE_SECTIONS[self.source_id],
+            read,
+            self.max_age_seconds,
+            owner_summary_admitted=admitted,
+        )
 
 class PassiveBriefStore:
     """One explicit profile/routine-bound local file. No automatic retention purge.
@@ -117,9 +128,26 @@ class PassiveBriefStore:
         snapshot=json.loads(body)
         if snapshot['local_date']!=day or hashlib.sha256(snapshot['presentation_json'].encode()).hexdigest()!=snapshot['presentation_revision']:
             raise ValueError('presentation integrity rejected')
-        for source in snapshot['sources']:
-            if source['name'].casefold()=='oura' and (source['rows_json']!='[]' or source['state']!='restricted'):
-                raise ValueError('private evidence rejected')
+        for source in snapshot.get('sources', []):
+            if not isinstance(source, dict):
+                raise ValueError('source shape rejected')
+            name = str(source.get('name', '')).casefold()
+            if name != 'oura':
+                continue
+            state = source.get('state')
+            rows_json = source.get('rows_json', '[]')
+            if state in ('verified', 'stale'):
+                rows = json.loads(rows_json) if isinstance(rows_json, str) else []
+                if not rows or not all(
+                    isinstance(row, dict)
+                    and isinstance(row.get('source_id'), str)
+                    and row['source_id'].startswith('hal:oura:')
+                    for row in rows
+                ):
+                    raise ValueError('oura evidence qualification rejected')
+            elif state == 'restricted':
+                if rows_json != '[]':
+                    raise ValueError('oura evidence qualification rejected')
         return provenance | {'schema':'pa.brief.preview.v1','state':'ready','accepted':True,'execution':'complete',
                 'delivery':'not_started','functional_verification':'unverified','local_date':day,'snapshot':snapshot}
 

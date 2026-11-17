@@ -1,0 +1,4 @@
+[2m2026-10-08T13:44:37.888481Z[0m [31mERROR[0m [2mcodex_core::session::session[0m[2m:[0m failed to initialize thread persistence: thread-store conflict: thread 01a10d13-9b95-7e70-800d-7e59274002de already has an active writer
+[2m2026-10-08T13:44:37.888650Z[0m [31mERROR[0m [2mcodex_core::session[0m[2m:[0m Failed to create session: thread-store conflict: thread 01a10d13-9b95-7e70-800d-7e59274002de already has an active writer
+[2m2026-10-08T13:50:25.150614Z[0m [31mERROR[0m [2mcodex_core::session::session[0m[2m:[0m failed to initialize thread persistence: thread-store conflict: thread 01a10d13-9b95-7e70-800d-7e59274002de already has an active writer
+[2m2026-10-08T13:50:25.150920Z[0m [31mERROR[0m [2mcodex_core::session[0m[2m:[0m Failed to create session: thread-store conflict: thread 01a10d13-9b95-7e70-800d-7e59274002de already has an active writer

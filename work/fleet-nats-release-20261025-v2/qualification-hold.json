@@ -1,0 +1,257 @@
+{
+  "binding_disabled": true,
+  "at": 1792947856.046452,
+  "config_before_sha256": "48892bccadd7b840baf2f2ba04e33fd9fd69ce88961d162fbe4cba25be860452",
+  "config_after_sha256": "7f5758f8c33763cb7f0656bca58c993c47891e4aeee5cb05f96dc0fe69ad3e28",
+  "recent_batches": [
+    {
+      "intent": {
+        "correlations": {
+          "HAL9000": "BIGGY-STATUS-56e012f9-e96b-4b0b-9f95-1ed5cb936dcd",
+          "SMEDLEY": "BIGGY-STATUS-53540ed2-fefd-456d-b86f-5fe0a2b6cb76"
+        },
+        "issued_at": 1792947767.376362,
+        "key": "batch:af3648cba5da520abb2b832f048555f9044b4a023ba075d424aa9677ed5cdc3a:8a28412b-4430-43d7-8833-c14476885eb3",
+        "principal": "af3648cba5da520abb2b832f048555f9044b4a023ba075d424aa9677ed5cdc3a",
+        "request_id": "8a28412b-4430-43d7-8833-c14476885eb3",
+        "schema": "biggy.fleet-nats.batch-intent.v1"
+      },
+      "outcome": {
+        "helper_result_sha256": "ec7ba60b8c31a3b46620dd98702c2fe9c97033a62b299a9778ef128cbebf3fa3",
+        "observations": [
+          {
+            "correlation_id": "BIGGY-STATUS-56e012f9-e96b-4b0b-9f95-1ed5cb936dcd",
+            "elapsed_ms": 633.367042,
+            "observed_at": 1792947767.765187,
+            "queried_at": 1792947768.9535549,
+            "receipt_created_at": "2026-10-25T17:02:47.765187Z",
+            "receipt_message_id": "a4b06d7e-2c93-4aeb-970c-b643a2ef03e6",
+            "recipient": "HAL",
+            "role": "HAL9000",
+            "sender": "SMEDLEY",
+            "source_sha256": "a7128edad902c72b8d540e2003018fdcafd0586e468c265ff7ff5e1ab62c678b",
+            "state": "completed"
+          },
+          {
+            "correlation_id": "BIGGY-STATUS-53540ed2-fefd-456d-b86f-5fe0a2b6cb76",
+            "elapsed_ms": 708.291333,
+            "observed_at": 1792947768.352045,
+            "queried_at": 1792947768.953592,
+            "receipt_created_at": "2026-10-25T17:02:48.352045Z",
+            "receipt_message_id": "8828ba7d-0dc0-4acf-a0e3-5e1361c1ffe8",
+            "recipient": "SMEDLEY",
+            "role": "SMEDLEY",
+            "sender": "SMEDLEY",
+            "source_sha256": "9dda423698f1d79e4189d5afb28c4d84fade369571e8121b43595686cb2c9580",
+            "state": "completed"
+          }
+        ],
+        "observed_at": 1792947767.378402,
+        "state": "completed"
+      }
+    },
+    {
+      "intent": {
+        "correlations": {
+          "HAL9000": "BIGGY-STATUS-d952a1f4-68b8-466e-ac09-bcbe5ee20b1a",
+          "SMEDLEY": "BIGGY-STATUS-e86d4a1e-d77d-4f02-b2e4-d9b04e995ae5"
+        },
+        "issued_at": 1792947769.976249,
+        "key": "batch:af3648cba5da520abb2b832f048555f9044b4a023ba075d424aa9677ed5cdc3a:b3b48a76-88b2-4fe8-8c94-b6f9bed24f35",
+        "principal": "af3648cba5da520abb2b832f048555f9044b4a023ba075d424aa9677ed5cdc3a",
+        "request_id": "b3b48a76-88b2-4fe8-8c94-b6f9bed24f35",
+        "schema": "biggy.fleet-nats.batch-intent.v1"
+      },
+      "outcome": {
+        "helper_result_sha256": "2149655c36aa6cd94623c0a28082a9af515c8f5ac3ac3dbc2db89ffabffe8765",
+        "observations": [
+          {
+            "correlation_id": "BIGGY-STATUS-d952a1f4-68b8-466e-ac09-bcbe5ee20b1a",
+            "elapsed_ms": 873.184208,
+            "observed_at": 1792947770.498238,
+            "queried_at": 1792947771.935748,
+            "receipt_created_at": "2026-10-25T17:02:50.498238Z",
+            "receipt_message_id": "56bf1331-bd08-43da-8041-d6758327c13b",
+            "recipient": "HAL",
+            "role": "HAL9000",
+            "sender": "SMEDLEY",
+            "source_sha256": "ec6eed89948beccaee8580b20f402fd66022927ccbaa31dea6e2c9049a06f8ad",
+            "state": "completed"
+          },
+          {
+            "correlation_id": "BIGGY-STATUS-e86d4a1e-d77d-4f02-b2e4-d9b04e995ae5",
+            "elapsed_ms": 808.684917,
+            "observed_at": 1792947771.324062,
+            "queried_at": 1792947771.935789,
+            "receipt_created_at": "2026-10-25T17:02:51.324062Z",
+            "receipt_message_id": "2e69fd9a-4c24-444a-8dff-db4acc810696",
+            "recipient": "SMEDLEY",
+            "role": "SMEDLEY",
+            "sender": "SMEDLEY",
+            "source_sha256": "76751d0d01afe183e7f963a2ac6b7435d9ac918e52aea9e3ed7f7e3b95e265e2",
+            "state": "completed"
+          }
+        ],
+        "observed_at": 1792947769.977924,
+        "state": "completed"
+      }
+    },
+    {
+      "intent": {
+        "correlations": {
+          "HAL9000": "BIGGY-STATUS-a122ced9-f1fb-4902-8667-8b30afdcf2cc",
+          "SMEDLEY": "BIGGY-STATUS-43c8e607-7f79-44be-b378-7e3c4258c4cd"
+        },
+        "issued_at": 1792947772.935921,
+        "key": "batch:af3648cba5da520abb2b832f048555f9044b4a023ba075d424aa9677ed5cdc3a:86e5c993-b787-426a-a8c9-fa8e47bb60a8",
+        "principal": "af3648cba5da520abb2b832f048555f9044b4a023ba075d424aa9677ed5cdc3a",
+        "request_id": "86e5c993-b787-426a-a8c9-fa8e47bb60a8",
+        "schema": "biggy.fleet-nats.batch-intent.v1"
+      },
+      "outcome": {
+        "helper_result_sha256": "ff49330aa0040c1ca4d6cbbf47271ba9955dc0636f635d36a88e0f9c960255f9",
+        "observations": [
+          {
+            "correlation_id": "BIGGY-STATUS-a122ced9-f1fb-4902-8667-8b30afdcf2cc",
+            "elapsed_ms": 702.312125,
+            "observed_at": 1792947773.391973,
+            "queried_at": 1792947774.700474,
+            "receipt_created_at": "2026-10-25T17:02:53.391973Z",
+            "receipt_message_id": "dee9e1db-a979-4593-8b6b-092b8ca4bdff",
+            "recipient": "HAL",
+            "role": "HAL9000",
+            "sender": "SMEDLEY",
+            "source_sha256": "db7ed01bcdb8a5ffc50481e1b38e8172710334a0236665e91fde21da198ebecc",
+            "state": "completed"
+          },
+          {
+            "correlation_id": "BIGGY-STATUS-43c8e607-7f79-44be-b378-7e3c4258c4cd",
+            "elapsed_ms": 757.046041,
+            "observed_at": 1792947774.05306,
+            "queried_at": 1792947774.7005088,
+            "receipt_created_at": "2026-10-25T17:02:54.053060Z",
+            "receipt_message_id": "551bbd6c-796f-4dc2-b553-057975b99f2e",
+            "recipient": "SMEDLEY",
+            "role": "SMEDLEY",
+            "sender": "SMEDLEY",
+            "source_sha256": "e6e4c75cce5996adc4319ebe918f5d8c416634919fb959bc8e10c84830f28000",
+            "state": "completed"
+          }
+        ],
+        "observed_at": 1792947772.937372,
+        "state": "completed"
+      }
+    },
+    {
+      "intent": {
+        "correlations": {
+          "HAL9000": "BIGGY-STATUS-89e6e664-e91f-453b-8159-0e577f0df3eb",
+          "SMEDLEY": "BIGGY-STATUS-b6437635-e011-49f0-8214-23e096221bd0"
+        },
+        "issued_at": 1792947775.110763,
+        "key": "batch:af3648cba5da520abb2b832f048555f9044b4a023ba075d424aa9677ed5cdc3a:29e29993-ab2f-490f-a33c-e768a72da1b0",
+        "principal": "af3648cba5da520abb2b832f048555f9044b4a023ba075d424aa9677ed5cdc3a",
+        "request_id": "29e29993-ab2f-490f-a33c-e768a72da1b0",
+        "schema": "biggy.fleet-nats.batch-intent.v1"
+      },
+      "outcome": {
+        "helper_result_sha256": "ef1dc8739101b6ae046b94b1eb9abb1936e20b66c78b42a512ad7889ef279193",
+        "observations": [
+          {
+            "correlation_id": "BIGGY-STATUS-89e6e664-e91f-453b-8159-0e577f0df3eb",
+            "elapsed_ms": 8001.31925,
+            "observed_at": null,
+            "queried_at": 1792947783.942508,
+            "receipt_created_at": null,
+            "receipt_message_id": null,
+            "recipient": "HAL",
+            "role": "HAL9000",
+            "sender": "SMEDLEY",
+            "source_sha256": "aa7f4031d4bb41c70a9480ca93db3c0eb58b237406612087f3ab51b6dde9976f",
+            "state": "unknown"
+          },
+          {
+            "correlation_id": "BIGGY-STATUS-b6437635-e011-49f0-8214-23e096221bd0",
+            "elapsed_ms": 594.773417,
+            "observed_at": 1792947783.367022,
+            "queried_at": 1792947783.94255,
+            "receipt_created_at": "2026-10-25T17:03:03.367022Z",
+            "receipt_message_id": "3ccf3ac8-2582-40da-baf5-930a6a6707e5",
+            "recipient": "SMEDLEY",
+            "role": "SMEDLEY",
+            "sender": "SMEDLEY",
+            "source_sha256": "cfac447ae47dae12d41fed256a72c0f9db03c17efbff7fccc131f71e47a2dd5e",
+            "state": "completed"
+          }
+        ],
+        "observed_at": 1792947775.1117399,
+        "state": "unknown"
+      }
+    }
+  ],
+  "unknown_role_records": [
+    {
+      "intent": {
+        "action": "get_system_status",
+        "correlation_id": "BIGGY-STATUS-89e6e664-e91f-453b-8159-0e577f0df3eb",
+        "issued_at": 1792947775.273492,
+        "message_id": "85f79fe0-6095-4ebc-8f2c-64f164b59221",
+        "recipient": "HAL",
+        "role": "HAL9000",
+        "schema": "biggy.fleet-nats.intent.v1",
+        "sender": "SMEDLEY"
+      },
+      "outcome": {
+        "acknowledged": false,
+        "authority": "transport_observation_only",
+        "auto_retry": false,
+        "correlation_id": "BIGGY-STATUS-89e6e664-e91f-453b-8159-0e577f0df3eb",
+        "elapsed_ms": 8001.31925,
+        "reason": "TimeoutError",
+        "recipient": "HAL",
+        "role": "HAL9000",
+        "sender": "SMEDLEY",
+        "state": "unknown"
+      }
+    },
+    {
+      "intent": {
+        "action": "get_system_status",
+        "correlation_id": "BIGGY-STATUS-b6437635-e011-49f0-8214-23e096221bd0",
+        "issued_at": 1792947783.274633,
+        "message_id": "b3e18087-2c42-4ca5-a4d8-b9609bbcf72d",
+        "recipient": "SMEDLEY",
+        "role": "SMEDLEY",
+        "schema": "biggy.fleet-nats.intent.v1",
+        "sender": "SMEDLEY"
+      },
+      "outcome": {
+        "acknowledged": true,
+        "authority": "transport_observation_only",
+        "auto_retry": false,
+        "correlation_id": "BIGGY-STATUS-b6437635-e011-49f0-8214-23e096221bd0",
+        "elapsed_ms": 594.773417,
+        "receipt": {
+          "completed_at": "2026-10-25T17:03:03.367022Z",
+          "created_at": "2026-10-25T17:03:03.367022Z",
+          "error": null,
+          "message_id": "3ccf3ac8-2582-40da-baf5-930a6a6707e5",
+          "recipient": "SMEDLEY",
+          "result": {
+            "hostname": "Smedley",
+            "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+            "worker_status": "healthy",
+            "worker_uptime_seconds": 281209.222
+          },
+          "sender": "SMEDLEY",
+          "status": "COMPLETED",
+          "task_id": "BIGGY-STATUS-b6437635-e011-49f0-8214-23e096221bd0"
+        },
+        "recipient": "SMEDLEY",
+        "role": "SMEDLEY",
+        "sender": "SMEDLEY",
+        "state": "completed"
+      }
+    }
+  ]
+}

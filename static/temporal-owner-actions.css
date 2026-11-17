@@ -1,0 +1,6 @@
+.biggy-temporal-owner-decisions { box-sizing: border-box; max-width: 52rem; margin: 0 auto; padding: 1rem; }
+.biggy-temporal-owner-decisions h1, .biggy-temporal-owner-decisions h2 { margin: 0 0 .65rem; }
+.temporal-decision-card { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); padding: 1rem; margin-block: .75rem; overflow-wrap: anywhere; }
+.temporal-decision-card p { margin: .35rem 0; }
+.temporal-decision-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.temporal-owner-surface { display: block; overflow: auto; min-height: 100dvh; }

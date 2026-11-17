@@ -1,0 +1,8 @@
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "Done cleanly.", "pid": 85757, "t": 1793122685.36654}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "Done cleanly.", "pid": 85757, "t": 1793122685.3785129}
+{"event": "play_start", "head": "RIFF", "size": 2444, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full2-1793122660/test_completed_and_failed_voic0/tmpdir/biggy-voicestudio-4y6_oatp/tmpg_fzpkc2.wav", "pid": 85757, "t": 1793122685.379264}
+{"event": "play_end", "pid": 85757, "t": 1793122685.37944}
+{"event": "exit", "pid": 85757, "t": 1793122685.3796349}
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "Fails cleanly.", "pid": 85758, "t": 1793122685.431542}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "Fails cleanly.", "pid": 85758, "t": 1793122685.4393501}
+{"event": "child_error", "error": "RuntimeError", "detail": "VOICESTUDIO_UNAVAILABLE", "pid": 85758, "t": 1793122685.439609}

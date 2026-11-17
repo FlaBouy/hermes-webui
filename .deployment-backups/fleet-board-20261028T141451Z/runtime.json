@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "helper_python": "/Users/rick/FleetCommsPOC/.venv/bin/python",
+  "fleet_config": "/Users/rick/FleetCommsPOC/config/fleet.toml",
+  "expected_node": "SMEDLEY",
+  "source_sha256": "65ad70f21f999b61db5e27aace812826592c91e4841bfdabe1c9a4c6c89c2933"
+}

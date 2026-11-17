@@ -1,0 +1,26 @@
+{
+  "_schema_version": 3,
+  "_source_fingerprint": {
+    "config_yaml": {
+      "path": "/Users/rick/hermes-webui/work/opencode-live-harness/home/config.yaml",
+      "missing": true
+    },
+    "auth_json": {
+      "path": "/Users/rick/hermes-webui/work/opencode-live-harness/home/auth.json",
+      "semantic_sha256": "5d556fdc7ec70056d094b183d7df885c6c6759ff3d6d20b18cc44a480ee90ac6"
+    },
+    "catalog": {
+      "provider_catalog_sha256": "75a729604f1a11cf15523bd021b5e324b746952d47b6f004817ef18866fcbd1a",
+      "codex_models_cache": {
+        "path": "/Users/rick/.codex/models_cache.json",
+        "mtime_ns": 1793112903159336030,
+        "size": 464855
+      }
+    }
+  },
+  "active_provider": null,
+  "default_model": "",
+  "configured_model_badges": {},
+  "groups": [],
+  "_webui_version": "argus-v1.0-139-g90bc9c0ca-dirty-4ee726ec"
+}

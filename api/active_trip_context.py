@@ -134,5 +134,5 @@ def trip_followup_objective(session, message):
     context = active_trip_context(session)
     if not context:
         return None
-    return ('Ask ARGUS: Continue the active trip using the saved trip context. '
+    return ('Continue the active trip using the saved trip context. '
             'Apply the current owner corrections before earlier details. Owner request: '+text)

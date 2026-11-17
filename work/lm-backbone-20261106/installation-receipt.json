@@ -1,0 +1,28 @@
+{
+  "origin": "chatgpt-conversation://6aedf427-ec80-83ea-99e4-15103853cc61",
+  "scope": "Two content-only saved boards; no code/configuration/worker changes",
+  "at": "2026-11-06T16:37:19.827074+00:00",
+  "backup": "/Users/rick/hermes-webui/work/lm-backbone-20261106/visual-plans-before.sqlite",
+  "boards": [
+    {
+      "id": "fa882c373ea25de4a284d7151a9992bf",
+      "version": 1,
+      "title": "LM Studio \u00b7 Local Inference Backbone",
+      "nodes": 20,
+      "sha256": "428a677a82ee5efe7d6d57114da4e92507ee35ff52d9460b8295d147f4e3bb34"
+    },
+    {
+      "id": "dc71df801b6d5808b2079751df6b754b",
+      "version": 1,
+      "title": "LM Studio \u00b7 Commissioning A\u2013E",
+      "nodes": 6,
+      "sha256": "2e34be77f1ea2bd68d3507d82159b47ea278db7a37e9a891b868c236e0df129a"
+    }
+  ],
+  "verification": {
+    "preexisting_revisions_unchanged": 12,
+    "new_revisions": 2,
+    "native_store_list_contains_both": true,
+    "browser_render": "not yet checked"
+  }
+}

@@ -16,8 +16,40 @@ import urllib.request
 
 # ---------- models ----------
 CHAT_MODEL_FAST = "qwen/qwen3.5-35b-a3b"      # fast lookups: part numbers, simple specs, voice
-CHAT_MODEL_DEEP = "qwen/qwen3.8-27b"    # project docs, Brewton specs, NEC, design review
+CHAT_MODEL_DEEP = "gpt-oss-20b"    # project docs, Brewton specs, NEC, design review
 DEFAULT_MODEL   = CHAT_MODEL_DEEP       # 27B is the default answer model (GUI Mods_V3 #2)
+
+# Owner's role map (Settings > Model roles, or ask Biggy). The "heavy" role picks the
+# deep answer model per request; CHAT_MODEL_DEEP is the fallback when the map is absent.
+MODEL_ROLES_PATH = "/Users/rick/.hermes/profiles/biggy/model-roles.json"
+HEAVY_FALLBACK = "qwen/qwen3.5-35b-a3b"
+
+
+def heavy_role():
+    """(model, reasoning) for heavy answers, read fresh each call. Never raises.
+
+    Uses the role map's heavy model when LM Studio has it loaded, else the Smedley
+    27B fallback, else CHAT_MODEL_DEEP. Never a cloud model.
+    """
+    want, reasoning = None, "low"
+    try:
+        with open(MODEL_ROLES_PATH, encoding="utf-8") as fh:
+            entry = (json.load(fh).get("roles") or {}).get("heavy") or {}
+        want = str(entry.get("model") or "").strip() or None
+        r = str(entry.get("reasoning") or "").strip().lower()
+        if r in ("none", "low", "medium", "high"):
+            reasoning = r
+    except Exception:
+        pass
+    if not want:
+        return DEFAULT_MODEL, reasoning
+    models = loaded_models(timeout=3)
+    if models is None or _is_loaded(want, models):
+        return want, reasoning
+    if _is_loaded(HEAVY_FALLBACK, models):
+        return HEAVY_FALLBACK, reasoning
+    return DEFAULT_MODEL, reasoning
+
 
 EMBED_MODEL = "text-embedding-nomic-embed-text-v1.5"
 COLLECTION  = "jarvis_kb"

@@ -19,7 +19,7 @@ def main():
     finally:
         clear_request_profile()
     # Routine polls stay quiet. Status/details are available in Workspace.
-    if result.get('error'): print('Subscription email intake needs attention; review Workspace Email filters.')
+    if result.get('error'): print('Subscription email intake: ' + str(result['error'])[:500])
     return 0 if not result.get('error') else 1
 
 if __name__ == '__main__': raise SystemExit(main())

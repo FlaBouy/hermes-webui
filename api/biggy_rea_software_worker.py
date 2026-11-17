@@ -5,7 +5,7 @@ from pathlib import Path
 
 APP = Path('/System/Applications/Notes.app')
 NODE = Path('/Users/rick/.hermes/node/bin/node')
-PACKAGE = Path('/Users/rick/Documents/Codex/2026-10-15/task/rea-sample-qualification/runtime/package')
+PACKAGE = Path('/Users/rick/Library/Application Support/Biggy/REA/runtime/6.5.0')
 LIMITS = {'wall_seconds':60,'command_seconds':20,'stdout_bytes':4194304,'stderr_bytes':16384,
           'max_entries':4096,'max_plugins':16,'max_resource_rows':128,'max_file_bytes':67108864,
           'max_text_bytes':131072}

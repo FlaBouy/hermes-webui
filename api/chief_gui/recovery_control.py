@@ -2,7 +2,7 @@
 import hashlib,json,time
 from pathlib import Path
 from .control_journal import Journal
-PREVIOUS_WRITER_SHA256='74aa8d692155f44f08ef38706f042e43bd46d38cac44b1d212cb83c6b1bdc5f4'
+PREVIOUS_WRITER_SHA256='f4e6d3c416143c6c990baca2e2e6958f44a83d75f5d7bca97802570253296336'
 CONTROL_PROTOCOL='chief.background-control.v1'
 EXTENSION_ID='acnamomppijpghladglmclljlnpmpdbb'
 CONTROL_PATH=Path.home()/'.hermes/webui/chief-gui/control-commands.json'

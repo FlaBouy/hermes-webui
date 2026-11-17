@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src https://www.youtube-nocookie.com; connect-src 'self'">
+  <title>Biggy · YouTube</title>
+  <link rel="stylesheet" href="/static/biggy-audio-youtube.css?v=283a4e7b83d09e4e">
+  <script src="/static/biggy-audio-youtube.js?v=136f830674ceb753" defer></script>
+</head>
+<body>
+  <main>
+    <form id="youtube-form" novalidate>
+      <label for="youtube-url">YouTube video link</label>
+      <div class="youtube-controls">
+        <input id="youtube-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="500" placeholder="https://www.youtube.com/watch?v=…">
+        <button type="submit">Load video</button>
+        <button id="youtube-unload" type="button" disabled>Unload</button>
+      </div>
+    </form>
+    <p id="youtube-status" role="status">Loading subscriptions…</p>
+    <section id="youtube-dashboard" aria-labelledby="youtube-dashboard-title">
+      <header class="dashboard-header">
+        <h1 id="youtube-dashboard-title">Subscriptions</h1>
+        <span id="youtube-refresh-state" aria-live="polite"></span>
+      </header>
+      <div id="youtube-subscriptions" class="subscriptions" aria-live="polite"></div>
+    </section>
+    <section id="youtube-stage" aria-label="YouTube player" hidden></section>
+  </main>
+</body>
+</html>

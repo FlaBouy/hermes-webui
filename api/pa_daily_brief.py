@@ -45,6 +45,7 @@ class SourceSpec:
     reader: Callable[[], Awaitable[dict]] | None = None
     max_age_seconds: int = 3600
     restricted: bool = False
+    owner_summary_admitted: bool = False
 
     def __post_init__(self):
         if not self.name or self.section not in SECTIONS or self.max_age_seconds < 0:
@@ -86,6 +87,13 @@ class Receipt:
     functional_verification: str = "unverified"
 
 
+def _hal_owner_summary_payload(payload: object) -> bool:
+    if not isinstance(payload, dict) or payload.get("observation_kind") != "source":
+        return False
+    from .pa_oura_summary_contract import valid_summary
+    return valid_summary(payload.get("coverage"), payload.get("rows"))
+
+
 def gap_source(spec: SourceSpec, reason: str, state: str = "unavailable") -> SourceRevision:
     # Restricted payloads are never read, hashed, cached, or included in evidence.
     body = {"name": spec.name, "state": state, "gap": reason}
@@ -96,8 +104,11 @@ def gap_source(spec: SourceSpec, reason: str, state: str = "unavailable") -> Sou
 
 def normalize(spec: SourceSpec, payload: dict, fetched: datetime,
               cutoff: datetime) -> SourceRevision:
-    if spec.restricted or spec.name.casefold() == "oura":
+    if spec.restricted:
         return gap_source(spec, "glass_only", "restricted")
+    if spec.name.casefold() == "oura":
+        if not spec.owner_summary_admitted or not _hal_owner_summary_payload(payload):
+            return gap_source(spec, "glass_only", "restricted")
     if not isinstance(payload, dict):
         raise ValueError("invalid payload")
     state = payload.get("state")
@@ -195,8 +206,11 @@ class BriefBuilder:
             old = {s.name: s for s in last_known}
 
             async def collect(spec: SourceSpec):
-                if spec.restricted or spec.name.casefold() == "oura":
+                if spec.restricted:
                     return gap_source(spec, "glass_only", "restricted")
+                if spec.name.casefold() == "oura":
+                    if not spec.owner_summary_admitted or spec.reader is None:
+                        return gap_source(spec, "glass_only", "restricted")
                 if spec.reader is None:
                     return gap_source(spec, "adapter_unavailable")
                 try:

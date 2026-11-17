@@ -1,0 +1,5 @@
+{"event": "start", "provider_env": "elevenlabs", "voicestudio_voice_env": null, "voice_id_env": null, "text": "Hello after stop.", "pid": 85560, "t": 1793122668.7275462}
+{"event": "synth", "provider": "elevenlabs", "url": "https://api.elevenlabs.io/v1/text-to-speech/Bj9UqZbhQsanLzgalpEG", "text": "Hello after stop.", "pid": 85560, "t": 1793122668.73358}
+{"event": "play_start", "head": "ID3-", "size": 18, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full2-1793122660/test_new_elevenlabs_request_af0/tmpdir/tmpom_ah1cr.mp3", "pid": 85560, "t": 1793122668.7341938}
+{"event": "play_end", "pid": 85560, "t": 1793122668.73425}
+{"event": "exit", "pid": 85560, "t": 1793122668.7343419}

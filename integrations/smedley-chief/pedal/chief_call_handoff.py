@@ -252,6 +252,75 @@ class Store:
             return state
         return self.transaction(apply)
 
+    def _validated_ended_transaction(self, state):
+        """Retained same-call end allows observation, never current idle or audio."""
+        receipt=state.get('call_ended_receipt')
+        baseline=state.get('call_lifecycle_baseline')
+        active=state.get('call_active_evidence')
+        if not all(isinstance(v,dict) for v in (receipt,baseline,active)):return False
+        observers=[baseline.get('observer_id')]+[row.get('observer_id') for row in state.get('recovery_observer_chain',[]) if isinstance(row,dict)]
+        started=active.get('observed_at_ms');ended=receipt.get('ended_observed_at_ms')
+        return (receipt.get('schema')=='chief.native-call-ended.v1'
+            and receipt.get('validated') is True
+            and receipt.get('request_id')==state.get('request_id')
+            and receipt.get('source_sha256')==baseline.get('source_sha256')
+            and isinstance(baseline.get('source_sha256'),str)
+            and receipt.get('observer_id') in observers
+            and receipt.get('active_observed_at_ms')==started
+            and type(started)is int and type(ended)is int and started<ended<=self.now_ms()
+            and isinstance(receipt.get('end_message_id'),str)
+            and receipt['end_message_id'].startswith(TARGET['room']+'~')
+            and receipt['end_message_id'] not in baseline.get('ended_ids',[])
+            and (not state.get('hangup_reserved') or state.get('hangup_result')=='dispatched'))
+
+    def observation_attach_allowed(self, state=None):
+        """Observation can recover lost evidence; it never grants audio or commands."""
+        state=self.peek() if state is None else state
+        if state['phase'] in NORMAL:return True
+        return (state['phase'] in ('active','ending','uncertain','return_requested','reacquiring','restoring')
+            and isinstance(state.get('call_active_evidence'),dict)
+            and isinstance(state.get('call_lifecycle_baseline'),dict)
+            and (not state.get('end_requested') or self._validated_ended_transaction(state))
+            and not (state.get('hangup_reserved') and 'hangup_result' not in state))
+
+    def bind_recovery_observer(self, *, previous_observer_id, observer_id, source_sha256,
+                               connect_request_id, document_id, previous_absent):
+        """Qualified background attests old tab absence. Retain original call provenance.
+
+        No call outcome is inferred. New observer must still prove original timeline
+        continuity, exact manual revision and a unique subsequent native end.
+        """
+        def apply(state):
+            if state['phase'] in NORMAL:return state
+            baseline=state.get('call_lifecycle_baseline',{})
+            chain=state.get('recovery_observer_chain',[])
+            if previous_absent is not True or str(uuid.UUID(connect_request_id))!=connect_request_id:
+                raise HandoffError('Invalid observation connect identity')
+            # Retry exact proved target after a crash, even if connect generation expired.
+            # Retain the original binding receipt rather than rewriting provenance.
+            if chain and all(chain[-1].get(k)==v for k,v in {
+                'previous_observer_id':previous_observer_id,'observer_id':observer_id,
+                'source_sha256':source_sha256,
+                'document_id':document_id,'previous_absent':previous_absent}.items()):return state
+            previous=chain[-1]['observer_id'] if chain else baseline.get('observer_id')
+            if (previous_absent is not True or previous_observer_id!=previous
+                or source_sha256!=baseline.get('source_sha256')
+                or not isinstance(observer_id,str) or not observer_id.isdigit()
+                or not isinstance(document_id,str) or not 1<=len(document_id)<=128
+                or len(chain)>=8 or not self.observation_attach_allowed(state)):
+                raise HandoffError('Call observation continuity unavailable')
+            if str(uuid.UUID(connect_request_id))!=connect_request_id:
+                raise HandoffError('Invalid observation connect identity')
+            if observer_id==previous:return state
+            state.setdefault('recovery_observer_chain',[]).append({
+                'schema':'chief.call-observation-binding.v1',
+                'previous_observer_id':previous,'observer_id':observer_id,
+                'source_sha256':source_sha256,'document_id':document_id,
+                'connect_request_id':connect_request_id,'previous_absent':True,
+                'bound_at_ms':self.now_ms()})
+            return state
+        return self.transaction(apply)
+
     def observe_native_call(self, request_id, evidence):
         """Future-only server-qualified active -> new native end; never owner impersonation."""
         def apply(state):
@@ -259,7 +328,9 @@ class Store:
             baseline=state.get('call_lifecycle_baseline')
             if state['phase'] not in ('native_dispatching','native_dispatched','active','ending','return_requested','reacquiring','restoring','uncertain') or not baseline:return state
             if not isinstance(evidence,dict) or set(evidence)!={'observer_id','source_sha256','observed_at_ms','active','controls_present','manual_start_revision','timeline_ids','ended_ids','command_idle','launch_ready'}:raise HandoffError('Invalid native call evidence')
-            if evidence['observer_id']!=baseline['observer_id'] or evidence['source_sha256']!=baseline['source_sha256']:raise HandoffError('Native call binding changed')
+            chain=state.get('recovery_observer_chain',[])
+            expected_observer=chain[-1]['observer_id'] if chain else baseline['observer_id']
+            if evidence['observer_id']!=expected_observer or evidence['source_sha256']!=baseline['source_sha256']:raise HandoffError('Native call binding changed')
             if type(evidence['manual_start_revision'])is not int or evidence['manual_start_revision']!=baseline['manual_start_revision']:raise HandoffError('Native call manual interference')
             if type(evidence['observed_at_ms'])is not int or not state.get('dispatch_reserved_at_ms',state.get('requested_at_ms',0))<=evidence['observed_at_ms']<=self.now_ms():raise HandoffError('Native facts precede this transaction or clock')
             if any(type(evidence[k])is not bool for k in ('active','controls_present','command_idle','launch_ready')):raise HandoffError('Invalid native controls')
@@ -274,33 +345,48 @@ class Store:
             if timeline[start-overlap_length+1:start+1]!=retained[-overlap_length:] or any(x in retained for x in timeline[start+1:]):return state
             if state['phase'] in ('return_requested','reacquiring','restoring'):
                 # Physical ACKs alone never declare READY; fresh browser idle facts finish the transaction.
-                ended=state.get('call_ended_receipt') or state.get('cancelled_before_dispatch') or state.get('owner_confirmed_ended')
+                ended=state.get('call_ended_receipt') or state.get('cancelled_before_dispatch') or state.get('owner_confirmed_ended') or state.get('observed_idle_recovery_receipt')
                 if (ended and state.get('input_reacquired') and state.get('output_reacquired')
                     and 0<=self.now_ms()-evidence['observed_at_ms']<=1500
                     and not evidence['active'] and not evidence['controls_present'] and evidence['command_idle'] and evidence['launch_ready']):
-                    state.update(phase='idle',reason='native_ended_physical_and_browser_ready',browser_idle_at_ms=evidence['observed_at_ms'])
+                    state.update(phase='idle',reason=('observed_idle_recovery_physical_and_browser_ready' if state.get('observed_idle_recovery_receipt') else 'native_ended_physical_and_browser_ready'),browser_idle_at_ms=evidence['observed_at_ms'])
                 return state
             if state.get('call_ended_receipt'):
                 # Historical end proves the transaction, but only CURRENT idle permits physical reopen.
-                if (state['phase']=='ending' and 0<=self.now_ms()-evidence['observed_at_ms']<=1500
+                if (state['phase'] in ('ending','uncertain') and self._validated_ended_transaction(state)
+                    and state['call_ended_receipt']['end_message_id'] in evidence['ended_ids']
+                    and 0<=self.now_ms()-evidence['observed_at_ms']<=1500
                     and evidence['observed_at_ms']>=state['call_ended_receipt']['ended_observed_at_ms']
                     and not evidence['active'] and not evidence['controls_present'] and evidence['command_idle'] and evidence['launch_ready']):
                     state.update(phase='return_requested',reason='verified_native_call_ended',input_reacquired=False,output_reacquired=False)
                 return state
             active=state.get('call_active_evidence')
             if evidence['active'] is True:
+                state.pop('idle_recovery_observations',None)
                 if evidence['controls_present'] is not True:return state
                 if active is None:
                     state['call_active_evidence']={'observed_at_ms':evidence['observed_at_ms'],'anchor_id':timeline[-1],'ended_ids':list(ended)}
                 state['phase']='ending' if state.get('end_requested') else 'active'
                 return state
+            if (active and active['anchor_id'] in timeline and not evidence['active']
+                and not evidence['controls_present'] and evidence['command_idle'] and evidence['launch_ready']
+                and 0<=self.now_ms()-evidence['observed_at_ms']<=1500):
+                observations=state.setdefault('idle_recovery_observations',[])
+                sample={'observed_at_ms':evidence['observed_at_ms'],'observer_id':evidence['observer_id'],
+                        'source_sha256':evidence['source_sha256'],'manual_start_revision':evidence['manual_start_revision'],
+                        'active_anchor_id':active['anchor_id']}
+                if observations and sample['observed_at_ms']-observations[-1]['observed_at_ms']>1500:
+                    observations=[]
+                if not observations or sample['observed_at_ms']-observations[-1]['observed_at_ms']>=500:
+                    observations.append(sample);state['idle_recovery_observations']=observations[-2:]
+            else:state.pop('idle_recovery_observations',None)
             if evidence['controls_present'] or not active or evidence['observed_at_ms']<=active['observed_at_ms']:return state
             if active['anchor_id'] not in timeline:return state
             new=[x for x in ended if x not in baseline['ended_ids'] and x not in active['ended_ids']]
             if len(new)!=1 or timeline.index(new[0])<=max(start,timeline.index(active['anchor_id'])):return state
             state.update(phase='ending',reason='native_end_observed_waiting_current_idle',
                          call_ended_receipt={'schema':'chief.native-call-ended.v1','validated':True,'request_id':request_id,
-                                             'end_message_id':new[0],'observer_id':baseline['observer_id'],'source_sha256':baseline['source_sha256'],
+                                             'end_message_id':new[0],'observer_id':evidence['observer_id'],'source_sha256':baseline['source_sha256'],
                                              'active_observed_at_ms':active['observed_at_ms'],'ended_observed_at_ms':evidence['observed_at_ms']})
             if (0<=self.now_ms()-evidence['observed_at_ms']<=1500 and not evidence['active'] and not evidence['controls_present']
                 and evidence['command_idle'] and evidence['launch_ready']):
@@ -341,6 +427,40 @@ class Store:
             # If the stream might have closed, use the same acknowledged reopen path.
             state.update(phase='refused' if state['phase'] == 'requested' else 'return_requested', reason=reason, cancelled_before_dispatch=True,
                          input_reacquired=False, output_reacquired=False)
+            return state
+        return self.transaction(apply)
+
+    def recover_current_idle(self,request_id,*,recovery_id,issued_at_ms):
+        """Explicit authenticated recovery of current idle; never a historical call end."""
+        if not isinstance(recovery_id,str) or str(uuid.UUID(recovery_id))!=recovery_id:
+            raise HandoffError('Invalid current-idle recovery identity')
+        def apply(state):
+            self._same(state,request_id)
+            prior=state.get('observed_idle_recovery_receipt')
+            if prior and prior.get('recovery_id')==recovery_id:return state
+            now=self.now_ms();samples=state.get('idle_recovery_observations',[])
+            chain=state.get('recovery_observer_chain',[]);baseline=state.get('call_lifecycle_baseline',{})
+            if (type(issued_at_ms)is not int or not 0<=now-issued_at_ms<=1500
+                or state['phase'] not in ('active','uncertain')
+                or state.get('end_requested') or state.get('hangup_reserved')
+                or state.get('start_result')!='dispatched' or len(samples)!=2):
+                raise HandoffError('Current-idle recovery not admissible')
+            observer=chain[-1]['observer_id'] if chain else baseline.get('observer_id');active=state.get('call_active_evidence',{})
+            if (not 500<=samples[-1]['observed_at_ms']-samples[0]['observed_at_ms']<=1500):
+                raise HandoffError('Two separate current-idle observations required')
+            for sample in samples:
+                if (not 0<=now-sample['observed_at_ms']<=1500 or sample['observer_id']!=observer
+                    or sample['source_sha256']!=baseline.get('source_sha256')
+                    or sample['manual_start_revision']!=baseline.get('manual_start_revision')
+                    or sample['active_anchor_id']!=active.get('anchor_id')):
+                    raise HandoffError('Current-idle proof changed or expired')
+            state['observed_idle_recovery_receipt']={
+                'schema':'chief.observed-idle-recovery.v1','recovery_id':recovery_id,'request_id':request_id,
+                'basis':'two_current_qualified_idle_observations','observer_id':observer,
+                'source_sha256':baseline['source_sha256'],'admitted_at_ms':now,
+                'observations':copy.deepcopy(samples),'original_call_end':'unconfirmed'}
+            state.update(phase='return_requested',reason='explicit_current_idle_recovery',
+                         input_reacquired=False,output_reacquired=False)
             return state
         return self.transaction(apply)
 

@@ -1,0 +1,35 @@
+{
+  "canonical_id": "armory-production-acceptance-20261025",
+  "previous_revision": 1,
+  "revision": 2,
+  "event_action": "abandon_unknown",
+  "actor": "owner",
+  "at_ms": 1792946203925,
+  "disposition": {
+    "schema": "chief.owner-terminal-unknown.v1",
+    "disposition": "abandoned_unknown",
+    "delivery_status": "unknown",
+    "send_fence_consumed": true,
+    "replay_permitted": false,
+    "execution_authorized": false,
+    "future_independent_admissions": "separate_owner_approval_and_fresh_normal_gates",
+    "pins": {
+      "request_id": "01700d25-0aa6-4f15-9381-e717ad3a939a",
+      "job_id": "df952e86-8fa4-4415-b4e3-3a63fe8ae6e6",
+      "original_row_sha256": "d2a50490475fe49c29acf1892a74317fee59dfba9a3e999ebaab0d08ba869456",
+      "receipt_file_sha256": "91aef9c459594b1f2ab52adfc8e771496dab1469be24106175372b55e1e57a32",
+      "input_sha256": "ad7cdf8d2215ecb6c3e8e5cf1e027d939cdcdd3333143638bed0ed45dcad5d68",
+      "core_admission_id": "2485365",
+      "core_execution_id": "2485367",
+      "send_grant_expires_at_ms": 1792936950891,
+      "command_challenge_expires_at_ms": 1792937230285
+    },
+    "owner_approval": "owner-explicit-terminal-unknown-20261025-01700d25",
+    "at_ms": 1792946203925
+  },
+  "original_events_unchanged": true,
+  "original_receipt_file_sha256": "91aef9c459594b1f2ab52adfc8e771496dab1469be24106175372b55e1e57a32",
+  "future_independent_approvals": 0,
+  "chief_message_sent": false,
+  "task_dispatched": false
+}

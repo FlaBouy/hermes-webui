@@ -8,16 +8,18 @@ from urllib.request import Request, urlopen
 
 BASE = 'http://127.0.0.1:8797'
 TOKEN_FILE = Path('/Users/rick/Library/Application Support/BiggyMediaControl/service.token')
-PATHS = {'/', '/app.js', '/style.css', '/api/snapshot', '/api/pandora', '/api/avr', '/denon-avr-s970h.webp', '/api/shields', '/shield-artwork.webp'}
+PATHS = {'/', '/app.js', '/style.css', '/api/snapshot', '/api/pandora', '/api/avr', '/denon-avr-s970h.webp', '/api/shields', '/shield-artwork.webp', '/pandora-panel.js', '/pandora-panel.css'}
 
 
-def service_request(path, body=None, token=None):
+def service_request(path, body=None, token=None, actor=None):
     if path not in PATHS and not (path in {'/api/control', '/api/shield/control'} and body is not None):
         raise ValueError('Unsupported media endpoint')
     headers = {}
     if body is not None:
         headers = {'Content-Type': 'application/json', 'Origin': BASE,
                    'X-Media-Token': token if token is not None else TOKEN_FILE.read_text().strip()}
+    if actor is not None:
+        headers['X-Biggy-Media-Actor'] = actor
     req = Request(BASE + path, data=body, headers=headers)
     try:
         response = urlopen(req, timeout=45)
@@ -62,6 +64,13 @@ def handle_http(handler, parsed, method):
         return j(handler, {'error': 'Not found'}, status=404)
     body = None
     token = None
+    actor = None
+    if handler.headers.get('X-Biggy-Media-Panel') == '1':
+        try:
+            from api.biggy_media_actor import resolve_actor
+            actor = resolve_actor(handler)
+        except PermissionError:
+            return j(handler, {'error': 'Authenticated media owner scope required'}, status=403)
     if method == 'POST':
         origin = urlparse(handler.headers.get('Origin', ''))
         if (origin.scheme not in {'http', 'https'} or origin.netloc != handler.headers.get('Host')
@@ -76,7 +85,7 @@ def handle_http(handler, parsed, method):
         except ValueError as exc:
             return j(handler, {'error': str(exc)}, status=400)
     try:
-        status, content_type, payload = service_request(path, body, token)
+        status, content_type, payload = service_request(path, body, token, actor=actor)
     except (OSError, ValueError):
         return j(handler, {'error': 'Media controller unavailable; no automatic retry'}, status=503)
     handler.send_response(status)

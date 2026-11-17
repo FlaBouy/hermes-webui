@@ -3,39 +3,45 @@
   "runtime_files": [
     {
       "path": "extension/observer-only.js",
-      "installed_sha256": "f4e6d3c416143c6c990baca2e2e6958f44a83d75f5d7bca97802570253296336",
-      "snapshot_sha256": "f4e6d3c416143c6c990baca2e2e6958f44a83d75f5d7bca97802570253296336",
-      "transform": "none"
+      "snapshot_sha256": "4c7d2f00e2d3ded8e4380ac3ba909944f54bd55f64375097ffcc0f614b78ba81",
+      "transform": "none",
+      "baseline_installed_sha256": "f4e6d3c416143c6c990baca2e2e6958f44a83d75f5d7bca97802570253296336"
     },
     {
       "path": "extension/manifest.json",
-      "installed_sha256": "7a08f6a87ee75cd358d222deeaaa07e2ac8094ea38ddd6dca64480bc4182049f",
-      "snapshot_sha256": "7a08f6a87ee75cd358d222deeaaa07e2ac8094ea38ddd6dca64480bc4182049f",
-      "transform": "none"
+      "snapshot_sha256": "8518938761504acea603372d21c8f04f4954ca10ef98b57a617ffe3beb76d1ce",
+      "transform": "none",
+      "baseline_installed_sha256": "7a08f6a87ee75cd358d222deeaaa07e2ac8094ea38ddd6dca64480bc4182049f"
     },
     {
       "path": "pedal/jarvis-webui-voice-pedal.py",
-      "installed_sha256": "4930f55f83ef2d8c38f0b1db6005e89cf6cc7a85af9733f136f961a3703bc0cf",
       "snapshot_sha256": "4930f55f83ef2d8c38f0b1db6005e89cf6cc7a85af9733f136f961a3703bc0cf",
-      "transform": "none"
+      "transform": "none",
+      "baseline_installed_sha256": "4930f55f83ef2d8c38f0b1db6005e89cf6cc7a85af9733f136f961a3703bc0cf"
     },
     {
       "path": "pedal/chief_call_handoff.py",
-      "installed_sha256": "2018703b1ba4c5fe074a3405d62fe7737216db56b6a9ed9c2c826996ccc59fcf",
       "snapshot_sha256": "2018703b1ba4c5fe074a3405d62fe7737216db56b6a9ed9c2c826996ccc59fcf",
-      "transform": "none"
+      "transform": "none",
+      "baseline_installed_sha256": "2018703b1ba4c5fe074a3405d62fe7737216db56b6a9ed9c2c826996ccc59fcf"
     },
     {
       "path": "pedal/quiescent_input.py",
-      "installed_sha256": "d215937aa7fa50475ebffd67f16ca77346e4478f51dc54f603b880b630089a1c",
       "snapshot_sha256": "d215937aa7fa50475ebffd67f16ca77346e4478f51dc54f603b880b630089a1c",
-      "transform": "none"
+      "transform": "none",
+      "baseline_installed_sha256": "d215937aa7fa50475ebffd67f16ca77346e4478f51dc54f603b880b630089a1c"
     },
     {
       "path": "extension/background.js",
-      "installed_sha256": "5eee39cf93a858891008d71b6d2b9cf5b7f4e33cb6a836c5204a03665abbba9a",
-      "snapshot_sha256": "9a503bbb45567619732e4944637c98089770b338a13d3f4cd5103bc05449f657",
-      "transform": "KEY literal replaced with nonsecret placeholder; all other bytes preserved"
+      "snapshot_sha256": "00114a5b5409c167d0f6820d56086e77879ffea7b96e7a1f396ee7d9f072acb8",
+      "transform": "KEY literal replaced with nonsecret placeholder; all other bytes preserved",
+      "baseline_installed_sha256": "5eee39cf93a858891008d71b6d2b9cf5b7f4e33cb6a836c5204a03665abbba9a"
+    },
+    {
+      "path": "extension/native-controls.js",
+      "baseline_installed_sha256": null,
+      "snapshot_sha256": "762c7b5ec513043295537d00618ae87bba515dfd59fe847d158becbdcec5143b",
+      "transform": "none"
     }
   ],
   "sanitization": {
@@ -43,5 +49,5 @@
     "same_literal_absent_from_all_snapshot_files": true,
     "no_runtime_config_cookies_receipts_dialogue_logs_or_plists_copied": true
   },
-  "note": "Sources copied from installed files. Background is intentionally not deployable until privately paired; source snapshot does not rotate or provision keys."
+  "note": "Baseline installed hashes preserve the October 16 source inventory; current snapshot hashes identify the reviewed startup/reconnect source. Installation is verified separately. Background remains intentionally unpaired until root privately renders the existing key; no rotation or provisioning."
 }

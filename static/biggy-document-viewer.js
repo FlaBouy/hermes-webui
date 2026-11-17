@@ -3,7 +3,7 @@
   'use strict';
   // Allow a cache-busted import to replace a stale viewer that lacks presentation
   // support. Skip only when an already-capable viewer is installed.
-  if (window.BiggyDocumentViewer && window.BiggyDocumentViewer.supportsPresentation && window.BiggyDocumentViewer.supportsUglysReference) return;
+  if (window.BiggyDocumentViewer && window.BiggyDocumentViewer.supportsNativePdfLink && window.BiggyDocumentViewer.supportsPresentation && window.BiggyDocumentViewer.supportsUglysReference && window.BiggyDocumentViewer.supportsInlineRagPdf) return;
   const viewers = new Set();
   let layer = 100000;
   const oldRoot = '/api/extensions/smedley-engineering/sidecar/';
@@ -77,6 +77,23 @@
       throw error;
     } finally { reader.releaseLock(); }
   }
+
+  function inlineRagPdfURL(value) {
+    let target;try{target=new URL(value,location.href);}catch{return null;}
+    if(target.origin!==location.origin||!/^#page=[1-9][0-9]*$/.test(target.hash)
+      ||!Number.isSafeInteger(Number(target.hash.slice(6))))return null;
+    let source;
+    try{
+      if(target.pathname.startsWith('/api/biggy/rag/preview/'))source=decodeURIComponent(target.pathname.slice('/api/biggy/rag/preview/'.length));
+      else if(target.pathname.startsWith('/api/biggy/rag-file-path/'))source=decodeURIComponent(target.pathname.slice('/api/biggy/rag-file-path/'.length));
+      else if(target.pathname==='/api/biggy/rag-file'&&target.searchParams.getAll('path').length===1)source=target.searchParams.get('path');
+      else return null;
+    }catch{return null;}
+    if(!source||source.length>2048||!source.toLowerCase().endsWith('.pdf')||/[\\\x00-\x1f\x7f:%?#]/.test(source)
+      ||source.split('/').some(p=>!p||p==='.'||p==='..'))return null;
+    target.pathname='/api/biggy/rag-file-path/'+source.split('/').map(encodeURIComponent).join('/');
+    target.search='';return target.href;
+  }
   function open(value, title, opener) {
     const url = documentURL(value);
     if (!url) return false;
@@ -114,6 +131,19 @@
     const originalPath = originalURL.pathname === '/api/biggy/rag-file'
       ? (originalURL.searchParams.get('path') || '') : originalURL.pathname;
     const isTextDocument = /\.(md|markdown|txt|csv|json|ya?ml)$/i.test(originalPath);
+    const isPdfDocument = /\.pdf$/i.test(originalPath);
+    // Only authenticated, library-confined RAG PDF routes use native inline PDF.
+    // Other document formats and non-RAG PDFs retain their existing behavior.
+    const inlinePdfURL = isPdfDocument ? inlineRagPdfURL(url) : null;
+    const inlineRagPdf = !!inlinePdfURL;
+    if (inlineRagPdf) {
+      const page = new URL(inlinePdfURL).hash.slice(6);
+        // Only this ledger-confined application/pdf endpoint is unsandboxed.
+        frame.removeAttribute('sandbox');
+        frame.setAttribute('data-testid', 'biggy-rag-pdf-frame');
+        frame.dataset.physicalPage = page;
+        frame.title = heading.textContent + ' · native PDF page ' + page;
+    }
     const textAbort = isTextDocument ? new AbortController() : null;
     let textStatus = null, textBody = null, closed = false;
     const textTimer = isTextDocument ? setTimeout(() => textAbort.abort(), 30000) : null;
@@ -123,11 +153,23 @@
       textStatus.setAttribute('role', 'status'); textStatus.textContent = 'Loading original document…';
       textBody = document.createElement('pre'); textBody.className = 'biggy-document-original'; textBody.hidden = true;
       media.append(textStatus, textBody);
+    } else if (isPdfDocument && !inlineRagPdf) {
+      // Native PDF plugins cannot run inside a sandboxed iframe. Keep the
+      // sandbox and global CSP intact; use a normal authenticated owner gesture.
+      media = document.createElement('section'); media.className = 'biggy-document-text';
+      const notice = document.createElement('p'); notice.className = 'biggy-document-status';
+      notice.textContent = 'Open the original PDF in a separate tab.';
+      const link = document.createElement('a'); link.className = 'biggy-document-status';
+      link.textContent = 'Open original PDF'; link.href = url; link.target = '_blank';
+      link.rel = 'noopener'; link.referrerPolicy = 'same-origin';
+      link.setAttribute('data-document-external', '');
+      media.append(notice, link);
     }
     const resize = document.createElement('button'); resize.type = 'button'; resize.className = 'biggy-document-resize'; resize.textContent = '↘'; resize.setAttribute('aria-label','Resize document window');
     header.append(heading,close); panel.append(header,media,resize);
     const viewport = () => ({w:window.innerWidth,h:window.innerHeight});
     let box = {x:40+viewers.size*24,y:40+viewers.size*24,w:Math.min(1000,innerWidth-80),h:Math.min(760,innerHeight-80)};
+    if (inlineRagPdf) { box.x = (innerWidth-box.w)/2; box.y = (innerHeight-box.h)/2; }
     let drag = null;
     function layout() {
       const v=viewport(); box.w=Math.min(v.w,Math.max(Math.min(300,v.w),box.w)); box.h=Math.min(v.h,Math.max(Math.min(200,v.h),box.h));
@@ -171,11 +213,12 @@
           ? 'Could not open original: request timed out.' : `Could not open original: ${error.message}`;
         textStatus.setAttribute('role', 'alert'); media.setAttribute('data-state', 'error');
       }).finally(() => clearTimeout(textTimer));
-    } else { media.src = url; }
+    } else if (inlineRagPdf) { media.src = inlinePdfURL; }
+    else if (!isPdfDocument) { media.src = url; }
     close.focus({preventScroll:true});
     return true;
   }
-  window.BiggyDocumentViewer = { open, supportsUglysReference: true, supportsPresentation: true, supportsTextDocuments: true, build: 'biggy-document-text-20261003-v1' };
+  window.BiggyDocumentViewer = { open, supportsNativePdfLink: true, supportsInlineRagPdf: true, supportsUglysReference: true, supportsPresentation: true, supportsTextDocuments: true, build: 'biggy-document-inline-rag-pdf-v1' };
   const watched = new WeakSet();
   function watch(doc) {
     if(watched.has(doc))return; watched.add(doc);

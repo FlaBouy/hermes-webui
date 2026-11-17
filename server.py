@@ -102,6 +102,10 @@ logger = logging.getLogger(__name__)
 from api.auth import check_auth, reset_trusted_auth_request_state
 from api.local_trust import reset_local_trust_request_state
 from api.config import HOST, PORT, STATE_DIR, SESSION_DIR, DEFAULT_WORKSPACE
+# A persistence handoff must settle before routes/plugins/Voice can initialize.
+# Ordinary legacy-only startup retains its existing behavior.
+from api.native_journal_store import startup_check_if_needed
+startup_check_if_needed(STATE_DIR / 'biggy-gpt' / 'conversation.json')
 from api.helpers import (
     j,
     get_profile_cookie,
@@ -354,6 +358,11 @@ class Handler(BaseHTTPRequestHandler):
     def csp_report_only_policy(cls, extra_connect_src=None, extra_frame_src=None) -> str:
         return _build_csp_report_only_policy(extra_connect_src, extra_frame_src)
 
+    def send_header(self, keyword, value):
+        if keyword.lower()=='location' and urlparse(self.path).path.startswith(('/biggy-native/','/temporal/')) and value.startswith('login?next='):
+            value='/'+value
+        return super().send_header(keyword,value)
+
     def end_headers(self) -> None:
         # A same-origin embedded surface may supply a tighter, route-specific
         # enforced CSP. Consume this one-shot flag so it cannot leak to the
@@ -417,6 +426,11 @@ class Handler(BaseHTTPRequestHandler):
         record = _json.dumps(record_data)
         self._safe_webui_print(f'[webui] {record}')
 
+    def do_HEAD(self) -> None:
+        if urlparse(self.path).path.startswith(('/biggy-native/','/temporal/')):
+            return self.do_GET()
+        self.send_error(501, "Unsupported method ('HEAD')")
+
     def do_GET(self) -> None:
         self._req_t0 = time.time(); reset_trusted_auth_request_state(self)
         reset_local_trust_request_state(self)
@@ -425,7 +439,17 @@ class Handler(BaseHTTPRequestHandler):
             set_request_profile(cookie_profile)
         try:
             parsed = urlparse(self.path)
+            if parsed.path.startswith(('/biggy-native/','/temporal/')) and (self.headers.get('Content-Length','0')!='0' or self.headers.get('Transfer-Encoding')):
+                self.close_connection=True
+            from api.workshop_gateway import assets as workshop_assets
+            if workshop_assets(self, parsed): return
             if not check_auth(self, parsed): return
+            from api.workshop_gateway import handle as handle_workshop
+            if handle_workshop(self, parsed): return
+            from api.temporal_gateway import handle as handle_temporal
+            if handle_temporal(self, parsed): return
+            from api.biggy_native_gateway import handle as handle_native
+            if handle_native(self, parsed): return
             result = handle_get(self, parsed)
             if result is False:
                 return j(self, {'error': 'not found'}, status=404)
@@ -453,11 +477,33 @@ class Handler(BaseHTTPRequestHandler):
             set_request_profile(cookie_profile)
         try:
             parsed = urlparse(self.path)
+            if parsed.path.startswith(('/biggy-native/','/temporal/')) and (self.headers.get('Content-Length','0')!='0' or self.headers.get('Transfer-Encoding')):
+                self.close_connection=True
+            if parsed.path == '/api/biggy/voice-coordinator/selected-policy-attest':
+                from api.voice_selected_policy_http import handle as selected_policy_handle
+                return selected_policy_handle(self, parsed, respond=j)
+            if parsed.path.startswith('/api/biggy/voice-coordinator/'):
+                from api.voice_executor_http import PATHS as voice_executor_paths
+                if parsed.path in voice_executor_paths:
+                    from api.voice_executor_http import handle as voice_executor_handle
+                    return voice_executor_handle(self, parsed, respond=j)
             _is_csp_report_post = (
                 parsed.path == "/api/csp-report" and self.command == "POST"
             )
             if not _is_csp_report_post and not check_auth(self, parsed): return
-            result = route_func(self, parsed)
+            from api.workshop_gateway import handle as handle_workshop
+            if handle_workshop(self, parsed): return
+            from api.temporal_gateway import handle as handle_temporal
+            if handle_temporal(self, parsed): return
+            from api.biggy_native_gateway import handle as handle_native
+            if handle_native(self, parsed): return
+            from api.olympus_control import NATIVE_CHAT_HEADER, browser_native_chat_allowed, request_browser_scope
+            native_chat = self.headers.get(NATIVE_CHAT_HEADER) is not None
+            if native_chat and not browser_native_chat_allowed(self, parsed.path):
+                return j(self, {'error': 'Authenticated OLYMPUS Chat required.'}, status=403)
+            from api.biggy_gui_control import request_scope as gui_request_scope
+            with request_browser_scope(self.headers, native_chat=native_chat), gui_request_scope(self, parsed.path):
+                result = route_func(self, parsed)
             if result is False:
                 return j(self, {'error': 'not found'}, status=404)
         except ProjectStoreError as exc:
@@ -487,6 +533,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:
         """Handle CORS preflight requests (headers emitted by api.routes)."""
+        if urlparse(self.path).path.startswith('/temporal/'):
+            return self.do_GET()
         self._req_t0 = time.time()
         reset_local_trust_request_state(self)
         self.send_response(200)
@@ -702,6 +750,13 @@ def main() -> None:
         print(f'[!!] WARNING: Gateway watcher failed to start: {e}', flush=True)
 
     try:
+        from api.pa_phone_link import ensure_started as _start_phone_link
+        if _start_phone_link():
+            print('[ok] Planner phone link keeper started', flush=True)
+    except Exception as e:
+        print(f'[!!] WARNING: Planner phone link failed to start: {e}', flush=True)
+
+    try:
         from api.background_process import start_drain_thread
         if start_drain_thread():
             print('[ok] bg_task_complete drain thread started', flush=True)
@@ -726,6 +781,16 @@ def main() -> None:
         load_plugins()
     except Exception as e:
         print(f'[!!] WARNING: Plugin loading failed: {e}', flush=True)
+
+    # The voice owner is explicitly configured per process. A missing or
+    # unverified voice configuration leaves ordinary WebUI routes available;
+    # it must never initialize journals, replay work, or fall back to legacy.
+    try:
+        from api.voice_owner_startup import start_if_configured
+        if start_if_configured(PORT) == 'ready':
+            print('[ok] Biggy voice coordinator initialized.', flush=True)
+    except Exception:
+        print('[!!] Biggy voice coordinator unavailable; retained work was not replayed.', flush=True)
 
     from api.local_trust import configured_bind_addresses
     from api.config import TLS_ENABLED, TLS_CERT, TLS_KEY

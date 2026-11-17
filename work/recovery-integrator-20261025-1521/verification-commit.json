@@ -1,0 +1,11 @@
+{
+  "parent": "0add0979d9df0908d7f3646acd07710796563823",
+  "commit": "c9536d04e811ed3e1eb3eea800087d87fda6b2ca",
+  "files": {
+    "tests/chief_recovery/ops_test_output_verification.py": "2ae8fa186ca3f52222d6980ad1c265821d9fec5396b5d30f2b7ceb245a621314",
+    "api/chief_gui/coordination_relay.py": "6097b72fe3e50b7817ab80d98fb7b735ec5c820b2b695cb465619261c55a28a3",
+    "api/chief_agent_operations/output_verification.py": "f37ce09e2d7ecacaadc3b3f461c5cbcffb4e46c53ecaad0c7557e05a602273a0",
+    "docs/chief-recovery-20261025.md": "9be09e47b4bda86a1f6364ba68487d9d75e7a9c7187d4f9067c65fc6517fcb76"
+  },
+  "push": "pending TD authenticated transfer"
+}

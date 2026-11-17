@@ -78,7 +78,45 @@ def _connection_payload() -> dict[str, Any]:
         "profile": _hermes_home().name,
         "write_ready": connected and not _missing_write_scopes(),
         "missing_write_scopes": _missing_write_scopes() if connected else [],
+        "permission_upgrade": _permission_upgrade() if connected else [],
     }
+
+
+_GATE_SCOPES: tuple[float, tuple[str, ...]] = (-1.0, ())
+_PERMISSION_WORDS = {
+    "gmail.readonly": "read mail", "gmail.compose": "draft mail", "calendar.events": "edit the calendar",
+    "calendar.calendarlist.readonly": "list calendars", "contacts.readonly": "read contacts",
+    "contacts": "add and label contacts", "youtube.readonly": "read YouTube subscriptions",
+}
+
+
+def _gate_scopes() -> tuple[str, ...]:
+    """Every permission the Google sign-in asks for. The skill's setup helper holds the one list (SCOPES);
+    it is read as text, never imported or run."""
+    global _GATE_SCOPES
+    setup = _google_paths()[0].with_name("setup.py")
+    try:
+        stamp = setup.stat().st_mtime
+        if stamp == _GATE_SCOPES[0]:
+            return _GATE_SCOPES[1]
+        import ast
+        scopes: tuple[str, ...] = ()
+        for node in ast.parse(setup.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "SCOPES" for t in node.targets):
+                scopes = tuple(str(s) for s in ast.literal_eval(node.value))
+                break
+        _GATE_SCOPES = (stamp, scopes)
+        return scopes
+    except Exception:
+        return ()
+
+
+def _permission_upgrade() -> list[str]:
+    """Plain words for what the sign-in asks for but the saved approval does not cover yet. One reconnect grants them."""
+    have = _token_scopes()
+    if not have:
+        return []
+    return [_PERMISSION_WORDS.get(scope.rsplit("/", 1)[-1], scope.rsplit("/", 1)[-1]) for scope in _gate_scopes() if scope not in have]
 
 
 def _token_payload() -> dict[str, Any]:
@@ -162,7 +200,15 @@ def complete_google_reconnect(code: Any) -> dict[str, Any]:
     with _LOCK:
         _CACHE_GENERATION += 1
         _CACHE.clear()
-    return {"ok": True, "connected": True, "profile": _hermes_home().name}
+    # One sign-in covers every service behind this gate: bring YouTube and the Rolodex along.
+    extra: dict[str, Any] = {}
+    try:
+        from api.google_unified_connect import after_reconnect
+        extra = after_reconnect()
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("post-reconnect service adoption failed")
+    return {"ok": True, "connected": True, "profile": _hermes_home().name, **extra}
 
 
 def _invalidate(*keys: str) -> None:
@@ -408,12 +454,16 @@ def _nws_weather(zip_code: str) -> dict[str, Any]:
         str(place.get("state abbreviation") or "").strip(),
     ))) or zip_code
 
+    return _nws_weather_at(latitude, longitude, location, zip_code)
+
+
+def _nws_weather_at(latitude: float, longitude: float, location: str, zip_code: str) -> dict[str, Any]:
     point = _weather_json(f"https://api.weather.gov/points/{latitude:.4f},{longitude:.4f}")
     properties = point.get("properties") if isinstance(point.get("properties"), dict) else {}
     forecast_url = str(properties.get("forecast") or "")
     stations_url = str(properties.get("observationStations") or "")
     if not forecast_url:
-        raise RuntimeError("National Weather Service forecast is unavailable for this ZIP")
+        raise RuntimeError("National Weather Service forecast is unavailable for this location")
 
     forecast_payload = _weather_json(forecast_url)
     forecast_props = forecast_payload.get("properties") if isinstance(forecast_payload.get("properties"), dict) else {}
@@ -522,6 +572,30 @@ def weather_snapshot(zip_code: str = "32444") -> dict[str, Any]:
             "error": str(exc),
         }
 
+
+
+def weather_snapshot_for_place(location_label: str) -> dict[str, Any]:
+    """Resolve only the selected public place, then use the existing NWS forecast."""
+    import math
+    from api.argus_travel import resolve_place
+
+    if not isinstance(location_label, str):
+        raise ValueError("weather_location_required")
+    label = location_label.strip()
+    if not label or len(label) > 200 or any(ord(ch) < 32 or ord(ch) == 127 for ch in label):
+        raise ValueError("weather_location_required")
+    resolved = resolve_place(query=label)
+    place = resolved.get("place") if resolved.get("ok") is True else None
+    if not isinstance(place, dict) or not isinstance(place.get("label"), str) or not place["label"].strip():
+        return {"ok": False, "error": "weather_location_unverified"}
+    latitude, longitude = place.get("lat"), place.get("lon")
+    if (type(latitude) not in (int, float) or type(longitude) not in (int, float)
+            or not math.isfinite(latitude) or not math.isfinite(longitude)
+            or not -90 <= latitude <= 90 or not -180 <= longitude <= 180):
+        return {"ok": False, "error": "weather_location_unverified"}
+    postal = place.get("postal_code")
+    zip_code = postal if isinstance(postal, str) and _SAFE_ZIP.fullmatch(postal) else ""
+    return _nws_weather_at(latitude, longitude, place["label"], zip_code)
 
 def _run_google(args: list[str]) -> list[dict[str, Any]]:
     script, token, _client = _google_paths()

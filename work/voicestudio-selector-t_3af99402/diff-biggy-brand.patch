@@ -1,0 +1,97 @@
+--- /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/preimage/biggy-brand.js	2026-10-27 11:19:12
++++ /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/static/biggy-brand.js	2026-10-27 11:26:42
+@@ -818,6 +818,52 @@
+   }
+ 
+   let smedleySpeechTail = Promise.resolve();
++
++  function smedleyRoomTtsProviderPrefs() {
++    const raw = String(localStorage.getItem('hermes-biggy-smedley-tts-provider') || 'elevenlabs')
++      .trim()
++      .toLowerCase();
++    const provider = raw === 'voicestudio' ? 'voicestudio' : 'elevenlabs';
++    const vsVoice = String(
++      localStorage.getItem('hermes-biggy-voicestudio-voice') || 'expr-voice-2-m'
++    ).trim();
++    const vsModel = String(localStorage.getItem('hermes-biggy-voicestudio-model') || 'tts-1').trim();
++    return { provider, vsVoice, vsModel };
++  }
++
++  function reportSmedleyRoomTtsFailure(code, detail) {
++    const c = String(code || 'SPEAK_FAILED').trim();
++    const msg = c.indexOf('VOICESTUDIO_') === 0
++      ? ('Smedley room TTS failed (' + c + '). VoiceStudio local only — ElevenLabs was not used.')
++      : ('Smedley room TTS failed (' + c + ').');
++    try {
++      if (typeof window.showToast === 'function') window.showToast(msg, 9000, 'error');
++      else if (typeof window.showTransientToast === 'function') window.showTransientToast(msg);
++      else console.error('[biggy-smedley-tts]', msg, detail || '');
++    } catch (_) {}
++    return msg;
++  }
++
++  async function postSmedleySpeakRequest(body) {
++    const url = `${PTT_PROXY}/speak`;
++    const response = await fetch(url, {
++      method: 'POST',
++      timeoutMs: 190000,
++      headers: { 'Content-Type': 'application/json' },
++      body: JSON.stringify(body),
++      cache: 'no-store',
++    });
++    const raw = await response.text();
++    let payload = null;
++    try { payload = raw ? JSON.parse(raw) : null; } catch (_) {}
++    if (!response.ok) {
++      const code = (payload && (payload.error || payload.terminal_status))
++        || ('HTTP_' + response.status);
++      reportSmedleyRoomTtsFailure(code, payload);
++      throw new Error(String(code));
++    }
++    return payload || {};
++  }
+ 
+   async function speakOnSmedley(text, opts) {
+     opts = opts || {};
+@@ -832,22 +878,30 @@
+     if (opts.personality === 'smedley' && !/^[A-Za-z0-9_-]{8,64}$/.test(voiceId)) return false;
+     if (!voiceId) voiceId = resolveArgusVoiceId();
+     if (!/^[A-Za-z0-9_-]{8,64}$/.test(voiceId)) voiceId = '';
+-    const chunks = splitSmedleySpeech(clean, 760);
++    const snap = smedleyRoomTtsProviderPrefs();
++    const utteranceId = 'utt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
++    const chunks = snap.provider === 'voicestudio'
++      ? [clean]
++      : splitSmedleySpeech(clean, 760);
+     const dispatch = async () => {
+       try {
+-        for (const chunk of chunks) {
++        for (let i = 0; i < chunks.length; i++) {
+           if (opts.canSpeak && !opts.canSpeak()) return false;
+-          const body = { text: chunk, wait: true };
++          const body = {
++            text: chunks[i],
++            wait: true,
++            tts_provider: snap.provider,
++            utterance_id: utteranceId,
++            utterance_index: i,
++            utterance_total: chunks.length,
++          };
++          if (snap.provider === 'voicestudio') {
++            body.voicestudio_voice = snap.vsVoice;
++            body.voicestudio_model = snap.vsModel;
++          }
+           if (voiceId) body.voice_id = voiceId;
+           if (opts.personality === 'smedley') body.assistant_identity = 'smedley';
+-          // wait=true makes each chunk finish playback before the next begins;
+-          // this prevents both the former 800-character cutoff and overlap.
+-          await proxyJson('/speak', {
+-            method: 'POST',
+-            timeoutMs: 190000, timeoutToast: false, retries: 0,
+-            headers: { 'Content-Type': 'application/json' },
+-            body: JSON.stringify(body),
+-          });
++          await postSmedleySpeakRequest(body);
+         }
+         return true;
+       } catch (_) {

@@ -24,11 +24,13 @@ function groupTask(id,title,members,plan){
 export function evidenceView(plan,scope='overview'){
  if(!evidenceScopes(plan).length||scope==='all')return plan;
  const groups=scopes(plan);
+ // Generic boards without overview groups open their complete recorded graph.
+ if(!groups.length)return plan;
  if(scope!=='overview'){
   const primary=new Set(groups.find(g=>g.id===scope)?.members||[]),refs=new Set(plan.tasks.filter(t=>primary.has(t.id)).flatMap(t=>t.depends).filter(id=>!primary.has(id)));
   return {...plan,tasks:plan.tasks.filter(t=>primary.has(t.id)||refs.has(t.id)).map(t=>primary.has(t.id)?t:{...t,title:'REFERENCE · '+t.title,depends:[]})};
  }
- const root=groupTask('__scope_root',plan.tasks.some(t=>t.id==='gui_diagrams')?'GUI · 38 families, 10 child repairs, 7 workflows, 5 gates':'Infrastructure · six packages and five capability gates',plan.tasks.map(t=>t.id),plan);
+ const root=groupTask('__scope_root',plan.tasks.some(t=>t.id==='gui_diagrams')?'GUI · 38 families, 10 child repairs, 7 workflows, 5 gates':plan.title,plan.tasks.map(t=>t.id),plan);
  const rootMeta=JSON.parse(root.source);rootMeta.state='partial';root.source=JSON.stringify(rootMeta);
  const tasks=[root],edges=[];
  for(const g of groups){

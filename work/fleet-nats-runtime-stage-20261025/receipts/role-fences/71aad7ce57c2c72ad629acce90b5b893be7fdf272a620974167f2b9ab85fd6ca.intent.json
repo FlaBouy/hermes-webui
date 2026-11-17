@@ -1,0 +1,1 @@
+{"action":"get_system_status","correlation_id":"BIGGY-STATUS-d595c118-db4a-49ae-981b-d244b5e1bb16","issued_at":1792946982.994854,"message_id":"32089f58-3bad-43a5-b9c0-15fa2b8dfffc","recipient":"HAL","role":"HAL9000","schema":"biggy.fleet-nats.intent.v1","sender":"SMEDLEY"}

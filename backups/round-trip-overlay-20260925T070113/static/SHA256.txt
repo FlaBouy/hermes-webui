@@ -1,0 +1,2 @@
+38462f65f253adfaf6dac9febbf9787c47f5b00aa558cf556e67c50e832cd659  /Users/rick/hermes-webui/backups/round-trip-overlay-20260925T070113/static/core-monitor.js
+4f38b1d8a3778045eed38217d44e1ec9f0a92eb1ea907cf5567efc59659d70ea  /Users/rick/hermes-webui/backups/round-trip-overlay-20260925T070113/static/biggy-brand.js

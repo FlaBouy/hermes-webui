@@ -1,0 +1,17 @@
+[
+  {
+    "task_id": "751f4bc6-1d0b-4b3f-9b36-c11120b50a8e",
+    "attempt_id": "7577d8b2-3d22-4098-bf91-0a7e04889d0e",
+    "artifact_manifest": {
+      "left-rail-lesson.md": "15ef53ab5b022269bc59fea7a9a2549a3e3883b0149ba88ad63dc15be9d96995",
+      "left-rail-teachback.md": "0af09ba658ba14656e546fae5ad9f7d94550fd812b814b870cb9e3c4f8ec59f4"
+    },
+    "report_sha256": "f2323e964bf8c10f734967a6a9dbb5441d485aac9874c6409ec9fb3155262837",
+    "status": "rejected",
+    "source": {
+      "path": "Paperclip/Biggy-Coordinator-2026-11-09/Left-Rail-Teaching-2026-11-10/CURRENT-RESULTS.md",
+      "sha256": "e077c6d5ce93475c35c909e907f34ef31be23dfe991322364ca6b205677f0824"
+    },
+    "statement": "BIGGY-10 technically passed artifact checks but root rejected substantive inaccuracies."
+  }
+]

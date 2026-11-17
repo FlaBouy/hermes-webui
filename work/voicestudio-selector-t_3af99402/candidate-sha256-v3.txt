@@ -1,0 +1,9 @@
+8d77b609583f1bc65169f7577863a6b639a51713308321982ead4a4b8db4d45f  /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/api/biggy_smedley_speak_queue.py
+22ab9bf0b71f383148fe0a77c7d8bd90102e7f4e6ca5557a8155614b847b37ab  /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/api/biggy_smedley_tts_provider.py
+588d659e87da2a473d2b1fdc9c80b4aff0b9728d437a4a260936770b32332187  /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/api/config.py
+fc217477333f5ca41910da7ceff533100c36e4a9a7cf9dc87f0ae5f2c0412011  /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/bin/smedley-rag-api.py
+fa9626c1f0aa408606cec80243bdff74c955ed73a146fa7243975710f63ce12f  /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/bin/speak_on_smedley.py
+7610d982a7c3432bc6071d47278241cd97f996a19f8f05fdfcbabb0ba232eb81  /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/static/biggy-smedley-tts-client.js
+ae4fec41e94d85e3cb7b828087ed4fbf930a31f1c4665d947c7690f81d50ea5d  /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/static/biggy-brand.js
+f80914638b90139da2eba9a2aab9b5301c769b11bf98a7d5285cc376b481eb82  /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/static/panels.js
+79f35113241151d570cb5ee434271cc01ff78bedc64cbdd6b24e3fa3bebbec59  /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/static/index.html

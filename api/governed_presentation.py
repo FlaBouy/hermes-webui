@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 ALLOWED_DELIVERY_PRESENTATIONS = frozenset(
@@ -83,6 +84,8 @@ def governed_delivery_personality_from_planning(
         str(intent.get("kind") or "") == "calendar_daily_agenda" or tools == ["calendar_read"]
     ):
         return "biggy"
+    if "maps_read" in tools or re.search(r"(?:trip|travel|lodging|hotel|entertainment)", str(intent.get("kind") or ""), re.I):
+        return "argus"
     if plan_is_gulf_storm_tracking(plan):
         return "argus"
     if str(plan.get("delivery_presentation") or "").strip() == PRESENTATION_GULF_MAP:
@@ -141,6 +144,9 @@ def attach_presentation_fields(result: dict[str, Any], routed: dict[str, Any]) -
     for key in (
         "radar_view_model",
         "map_view_model",
+        "recommendation_view_model",
+        "recommendation_view_models",
+        "trip_plan_view_model",
         "weather_briefing",
         "correlation_id",
         "governed_handoff_request_id",
@@ -150,6 +156,12 @@ def attach_presentation_fields(result: dict[str, Any], routed: dict[str, Any]) -
         "weather_parameters",
         "calendar_evidence",
         "execution_backend",
+        "capability_owners",
+        "rag_lane_status",
+        "read_status",
+        "rag_evidence",
+        "route_display",
+        "olympus_receipt",
         "voice_personality",
         "dialog_speaker",
         "response_actor",
@@ -276,6 +288,22 @@ def try_queue_governed_argus_server_tts(
     spoken = str(routed.get("spoken_text") or routed.get("spoken_reply") or "").strip()
     from api.argus_route import argus_voice_id, queue_argus_smedley_tts, timing_path_for
 
+    # Biggy's saved turn must enter the same managed audio authority as its
+    # acknowledgement. A missing integration is an explicit delivery failure,
+    # never permission to bypass that authority through the legacy queue.
+    # Other profiles retain their existing standalone speech behavior.
+    if getattr(session, 'profile', None) == 'biggy':
+        from api.biggy_realtime import OWNER
+        submit = getattr(OWNER, 'native_saved_submit', None)
+        if not callable(submit):
+            return False, {'queued': False, 'reason': 'managed_native_output_unavailable'}
+        tts_final = submit(session=session, request_id=request_id, correlation_id=corr,
+            home_generation=home_generation, assistant_content=assistant_content or str(routed.get('reply') or ''),
+            spoken_text=spoken, voice_id=argus_voice_id())
+        if not isinstance(tts_final, dict):
+            return False, {'queued': False, 'reason': 'managed_native_output_invalid'}
+        return tts_final.get('queued') is True, tts_final
+
     ack_gate_id = str(request_id or corr or "").strip() or None
     timing_path = timing_path_for(corr) if corr else None
     tts_final = queue_argus_smedley_tts(
@@ -329,6 +357,9 @@ def package_direct_governed_read_for_start_run(session, direct: dict[str, Any]) 
         "native_plan_provenance",
         "radar_view_model",
         "map_view_model",
+        "recommendation_view_model",
+        "recommendation_view_models",
+        "trip_plan_view_model",
         "weather_briefing",
     ):
         if key in direct and direct[key] is not None:

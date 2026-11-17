@@ -1,0 +1,179 @@
+Running 73 items in this shard
+..........................................FF.....F........FF...F.FF..... [ 98%]
+F                                                                        [100%]
+=================================== FAILURES ===================================
+________________ test_invalid_trusted_header_name_fails_closed _________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10967e610>
+
+    def test_invalid_trusted_header_name_fails_closed(monkeypatch):
+        _trusted_env(monkeypatch, header="Bad Header")
+        handler = _Handler(headers={"Bad Header": "alice"})
+    
+        result = auth.check_auth(handler, SimpleNamespace(path="/api/sessions", query=""))
+    
+        assert auth.is_trusted_auth_enabled() is True
+        assert auth.is_auth_enabled() is True
+>       assert result is False
+E       assert True is False
+
+tests/test_trusted_header_auth.py:162: AssertionError
+_____________ test_allowlisted_peer_header_creates_trusted_session _____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10967f690>
+
+    def test_allowlisted_peer_header_creates_trusted_session(monkeypatch):
+        _trusted_env(monkeypatch)
+        handler = _Handler(headers={"Remote-User": "alice"})
+    
+        result = auth.check_auth(handler, SimpleNamespace(path="/api/sessions", query=""))
+    
+        assert result is True
+        assert handler.status is None
+        pending = getattr(handler, "_pending_set_cookies", [])
+>       assert any(cookie.startswith("hermes_session=") for cookie in pending)
+E       assert False
+E        +  where False = any(<generator object test_allowlisted_peer_header_creates_trusted_session.<locals>.<genexpr> at 0x1095fb300>)
+
+tests/test_trusted_header_auth.py:175: AssertionError
+_____________________ test_bound_profile_mismatch_rejected _____________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x1096b35d0>
+
+    def test_bound_profile_mismatch_rejected(monkeypatch):
+        _trusted_env(monkeypatch, groups_header="Remote-Groups", group_map={"hermes_devops": "devops"})
+        cookie = auth.create_session(
+            auth_type="trusted",
+            username="alice",
+            bound_profile="devops",
+        )
+        handler = _Handler(headers={"Cookie": f"hermes_session={cookie}", "Remote-User": "alice", "Remote-Groups": "hermes_devops"})
+        monkeypatch.setattr("api.profiles.get_active_profile_name", lambda: "coworkers")
+    
+        result = auth.check_auth(handler, SimpleNamespace(path="/api/sessions", query=""))
+    
+>       assert result is False
+E       assert True is False
+
+tests/test_trusted_header_auth.py:264: AssertionError
+__________ test_existing_trusted_session_rotates_for_current_identity __________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10984db90>
+
+    def test_existing_trusted_session_rotates_for_current_identity(monkeypatch):
+        _trusted_env(
+            monkeypatch,
+            groups_header="Remote-Groups",
+            group_map={"alice-group": "alice", "bob-group": "bob"},
+        )
+        cookie = auth.create_session(
+            auth_type="trusted",
+            username="alice",
+            bound_profile="alice",
+        )
+        handler = _Handler(
+            headers={
+                "Cookie": f"hermes_session={cookie}",
+                "Remote-User": "bob",
+                "Remote-Groups": "bob-group",
+            }
+        )
+    
+        assert auth.check_auth(handler, SimpleNamespace(path="/api/sessions", query="")) is True
+>       assert auth.verify_session(cookie) is False
+E       AssertionError: assert True is False
+E        +  where True = <function verify_session at 0x1089207c0>('2ded1102cda372987c3f553d977dab4ba758b797023d69cae7246171e0eb86a8.99aef5915ee5dbe5b1663d5da5acfe3e03daf2225488ba09b44e8375da35eebb')
+E        +    where <function verify_session at 0x1089207c0> = auth.verify_session
+
+tests/test_trusted_header_auth.py:443: AssertionError
+__________ test_trusted_reconciliation_cache_resets_between_requests ___________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x1096ff090>
+
+    def test_trusted_reconciliation_cache_resets_between_requests(monkeypatch):
+        _trusted_env(monkeypatch)
+        handler = _Handler(headers={"Remote-User": "alice"})
+    
+        assert auth.check_auth(handler, SimpleNamespace(path="/api/sessions", query="")) is True
+>       alice_cookie = handler._trusted_auth_session_cookie_value
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_Handler' object has no attribute '_trusted_auth_session_cookie_value'
+
+tests/test_trusted_header_auth.py:455: AttributeError
+_________ test_existing_trusted_session_without_header_is_invalidated __________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109933090>
+
+    def test_existing_trusted_session_without_header_is_invalidated(monkeypatch):
+        _trusted_env(monkeypatch)
+        cookie = auth.create_session(auth_type="trusted", username="alice")
+        handler = _Handler(headers={"Cookie": f"hermes_session={cookie}"})
+    
+>       assert auth.check_auth(handler, SimpleNamespace(path="/api/sessions", query="")) is False
+E       AssertionError: assert True is False
+E        +  where True = <function check_auth at 0x1089219e0>(<tests.test_trusted_header_auth._Handler object at 0x109933450>, namespace(path='/api/sessions', query=''))
+E        +    where <function check_auth at 0x1089219e0> = auth.check_auth
+E        +    and   namespace(path='/api/sessions', query='') = SimpleNamespace(path='/api/sessions', query='')
+
+tests/test_trusted_header_auth.py:529: AssertionError
+_____________ test_trusted_session_rehydrates_bound_profile_cookie _____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109932bd0>
+
+    def test_trusted_session_rehydrates_bound_profile_cookie(monkeypatch):
+        _trusted_env(monkeypatch, groups_header="Remote-Groups", group_map={"hermes_devops": "devops"})
+        cookie = auth.create_session(
+            auth_type="trusted",
+            username="alice",
+            bound_profile="devops",
+        )
+        handler = _Handler(headers={"Cookie": f"hermes_session={cookie}", "Remote-User": "alice", "Remote-Groups": "hermes_devops"})
+    
+        assert auth.check_auth(handler, SimpleNamespace(path="/api/sessions", query="")) is True
+>       assert profiles.get_active_profile_name() == "devops"
+E       AssertionError: assert 'default' == 'devops'
+E         
+E         - devops
+E         + default
+
+tests/test_trusted_header_auth.py:585: AssertionError
+____________ test_first_trusted_shell_response_includes_csrf_token _____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109966910>
+
+    def test_first_trusted_shell_response_includes_csrf_token(monkeypatch):
+        _trusted_env(monkeypatch)
+        handler = _Handler(headers={"Remote-User": "alice"})
+        monkeypatch.setattr(routes, "_render_index_shell_base", lambda: "csrfToken:__CSRF_TOKEN_JSON__")
+        monkeypatch.setattr("api.extensions.inject_extension_tags", lambda html: html)
+    
+        assert auth.check_auth(handler, SimpleNamespace(path="/", query="")) is True
+        routes.handle_get(handler, SimpleNamespace(path="/", query=""))
+    
+>       cookie_value = handler._trusted_auth_session_cookie_value
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: '_Handler' object has no attribute '_trusted_auth_session_cookie_value'
+
+tests/test_trusted_header_auth.py:602: AttributeError
+__________ test_sign_out_uses_trusted_logout_url_with_login_fallback ___________
+
+    def test_sign_out_uses_trusted_logout_url_with_login_fallback():
+        sign_out = extract_function(PANELS_JS, "signOut", prefix="async function")
+    
+        assert "const response=await api('/api/auth/logout',{method:'POST',body:'{}'});" in sign_out
+        assert "window.location.href=response.trusted_logout_url||'login';" in sign_out
+>       assert NODE is not None
+E       assert None is not None
+
+tests/test_trusted_header_auth.py:778: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_trusted_header_auth.py::test_invalid_trusted_header_name_fails_closed
+FAILED tests/test_trusted_header_auth.py::test_allowlisted_peer_header_creates_trusted_session
+FAILED tests/test_trusted_header_auth.py::test_bound_profile_mismatch_rejected
+FAILED tests/test_trusted_header_auth.py::test_existing_trusted_session_rotates_for_current_identity
+FAILED tests/test_trusted_header_auth.py::test_trusted_reconciliation_cache_resets_between_requests
+FAILED tests/test_trusted_header_auth.py::test_existing_trusted_session_without_header_is_invalidated
+FAILED tests/test_trusted_header_auth.py::test_trusted_session_rehydrates_bound_profile_cookie
+FAILED tests/test_trusted_header_auth.py::test_first_trusted_shell_response_includes_csrf_token
+FAILED tests/test_trusted_header_auth.py::test_sign_out_uses_trusted_logout_url_with_login_fallback
+9 failed, 64 passed in 5.00s

@@ -26,7 +26,7 @@ class RecordSourceBinding:
 
 def _authorize(action, arg1, arg2, dbname, trigger):
     if action == sqlite3.SQLITE_PRAGMA:
-        return sqlite3.SQLITE_OK if arg1 == 'table_info' and arg2 == 'tasks' else sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK if arg1 == 'table_info' and arg2 in {'tasks','notes','folders','operations'} else sqlite3.SQLITE_DENY
     return sqlite3.SQLITE_OK if action in {
         sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
         sqlite3.SQLITE_TRANSACTION} else sqlite3.SQLITE_DENY
@@ -41,7 +41,7 @@ def read_records(binding: RecordSourceBinding, request: dict, *, verify_disposit
     separately qualified consistent snapshot; it is never ignored as immutable.
     """
     if (not isinstance(binding, RecordSourceBinding) or binding.qualified is not True
-            or binding.namespace not in {'office_planner', 'workspace_task'}
+            or binding.namespace not in {'office_planner', 'workspace_task','biggy_notes'}
             or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', binding.profile)
             or not binding.session_id):
         raise ValueError('record_source_binding_unqualified')
@@ -81,21 +81,33 @@ def read_records(binding: RecordSourceBinding, request: dict, *, verify_disposit
         db.execute('PRAGMA trusted_schema=OFF')
         db.set_authorizer(_authorize)
         db.execute('BEGIN')
-        if db.execute("SELECT type FROM sqlite_master WHERE name='tasks'").fetchone() != ('table',):
+        table='notes' if binding.namespace=='biggy_notes' else 'tasks'
+        if db.execute("SELECT type FROM sqlite_master WHERE name=?",(table,)).fetchone() != ('table',):
             raise ValueError('record_schema_unqualified')
-        columns = {row[1] for row in db.execute('PRAGMA table_info(tasks)')}
-        if binding.namespace == 'office_planner':
-            if columns != {'id','payload','parent'}:
+        columns = {row[1] for row in db.execute('PRAGMA table_info('+table+')')}
+        if binding.namespace in {'office_planner','biggy_notes'}:
+            if columns != ({'id','payload'} if binding.namespace=='biggy_notes' else {'id','payload','parent'}):
                 raise ValueError('record_schema_unqualified')
-            sql = 'SELECT id,payload FROM tasks' + (' WHERE id=?' if ident else '') + ' ORDER BY id LIMIT ?'
-            params = ([ident] if ident else [])+[limit+1]
-            rows=[]
+            sql = 'SELECT id,payload FROM '+table + (' WHERE id=?' if ident else '') + ' ORDER BY id LIMIT ?'
+            if binding.namespace=='biggy_notes':
+                sql='SELECT id,payload FROM notes'+(' WHERE id=?' if ident else '')+' ORDER BY id'
+                params=[ident] if ident else []
+            else:
+                params = ([ident] if ident else [])+[limit+1]
+            rows=[];bounded=False
             for dbid, raw in db.execute(sql, params):
-                if not isinstance(raw,str) or len(raw.encode())>32768:
+                if not isinstance(raw,str) or len(raw.encode())>(600000 if binding.namespace=='biggy_notes' else 32768):
                     raise ValueError('record_payload_invalid')
                 row=json.loads(raw)
                 if not isinstance(row,dict) or row.get('id') != dbid:
                     raise ValueError('record_payload_identity_mismatch')
+                if binding.namespace=='biggy_notes':
+                    row.update(status='trashed' if row.get('deleted_at') else 'active',source='Biggy Notes')
+                    if row['status']=='trashed' and status!='trashed': continue
+                    if status is not None and row['status']!=status: continue
+                    if len(rows)>=limit+1 or sum(len(json.dumps(x,ensure_ascii=False).encode()) for x in rows)+len(raw.encode())>1500000:
+                        bounded=True;break
+                    rows.append(row);continue
                 rows.append({k:row.get(k) for k in ['id','title','status','priority','notes','source','waiting_on',
                             'project','review_project_id','due','timezone','created','updated','version']})
         else:
@@ -105,13 +117,13 @@ def read_records(binding: RecordSourceBinding, request: dict, *, verify_disposit
                 raise ValueError('record_schema_unqualified')
             sql='SELECT '+','.join(fields)+' FROM tasks WHERE deleted_at IS NULL'+(' AND id=?' if ident else '')+' ORDER BY id LIMIT ?'
             rows=[dict(zip(fields,row,strict=True)) for row in db.execute(sql,([ident] if ident else [])+[limit+1])]
-        complete=len(rows)<=limit
+        complete=len(rows)<=limit and not locals().get("bounded",False)
         rows=rows[:limit]
         for row in rows:
             if (not isinstance(row.get('id'),str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',row['id'])
-                    or len(json.dumps(row,ensure_ascii=False).encode())>32768):
+                    or len(json.dumps(row,ensure_ascii=False).encode())>(600000 if binding.namespace=='biggy_notes' else 32768)):
                 raise ValueError('record_row_bounds_invalid')
-            native_revision=row.get('version' if binding.namespace=='office_planner' else 'revision')
+            native_revision=row.get('version' if binding.namespace in {'office_planner','biggy_notes'} else 'revision')
             if (type(native_revision) is not int or not 1<=native_revision<=9007199254740991
                     or not isinstance(row.get('title'),str) or not isinstance(row.get('status'),str)):
                 raise ValueError('record_revision_or_fields_unqualified')

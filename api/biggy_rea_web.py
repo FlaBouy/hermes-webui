@@ -4,7 +4,7 @@ import copy, hashlib, ipaddress, json, os, re, signal, socket, subprocess, threa
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-PACKAGE = Path('/Users/rick/Documents/Codex/2026-10-15/task/rea-sample-qualification/runtime/package')
+PACKAGE = Path('/Users/rick/Library/Application Support/Biggy/REA/runtime/6.5.0')
 NODE = Path('/Users/rick/.hermes/node/bin/node')
 CHROME = Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 VERSION = '6.5.0'
@@ -169,7 +169,53 @@ def _synthesize_locked(session, job, facts, state_dir):
     return result['reply'], rid
 
 
+
+INTERNAL_CONTEXT = 'rea_internal_v1'
+
+def internal_identity(rid):
+    return 'rea-analysis-' + str(uuid.UUID(rid))
+
+
+def is_internal_job(job):
+    return (job.get('context_kind') == INTERNAL_CONTEXT
+            and job.get('session_id') == internal_identity(job['request_id'])
+            and isinstance(job.get('actor'), str) and bool(job['actor']))
+
+
+class InternalReportSession:
+    """Server-owned report history in one run; never a canonical/general session."""
+    profile = 'biggy'
+    read_only = False
+    is_streaming = False
+    active_stream_id = None
+
+    def __init__(self, job, root):
+        if not is_internal_job(job):
+            raise PermissionError('Invalid internal analysis context.')
+        self.session_id = job['session_id']
+        self.binding = {'schema':'biggy.rea.internal-context.v1','request_id':job['request_id'],
+                        'session_id':self.session_id,'actor':job['actor'],'profile':'biggy'}
+        self.path = Path(root) / job['request_id'] / 'analysis-conversation.json'
+        self.messages = []
+        if self.path.exists():
+            value = json.loads(self.path.read_text())
+            if value.get('binding') != self.binding or not isinstance(value.get('messages'), list):
+                raise PermissionError('Saved analysis context identity changed.')
+            self.messages = value['messages']
+
+    def save(self):
+        if self.path.exists() and json.loads(self.path.read_text()).get('binding') != self.binding:
+            raise PermissionError('Saved analysis context identity changed.')
+        _save(self.path, {'binding':self.binding,'messages':self.messages})
+
 def _synthesize_in_profile(session, job, facts, state_dir):
+    if job.get('context_kind') is not None:
+        if not is_internal_job(job) or not isinstance(session, InternalReportSession):
+            raise PermissionError('Internal analysis context is unavailable.')
+        expected = Path(state_dir).parent / 'rea-websites' / job['request_id'] / 'analysis-conversation.json'
+        if session.path != expected or session.binding['actor'] != job['actor'] or session.session_id != job['session_id']:
+            raise PermissionError('Internal analysis context binding changed.')
+        return _synthesize_locked(session, job, facts, state_dir)
     # Same existing per-session writer lock as Visual drafts and governed chat.
     from api.routes import _get_session_agent_lock, get_session, _session_is_subagent_view_only
     lock = _get_session_agent_lock(job['session_id'])
@@ -226,14 +272,32 @@ class Manager:
             raise PermissionError('Analysis belongs to a different Biggy conversation or owner.')
         return job
 
+    def history(self, actor, session_visible=None, *, job_visible=None):
+        # Read only: no browser/model, recapture, job mutation or owner rebinding.
+        with _LOCK:
+            jobs = [copy.deepcopy(j) for j in self.jobs.values()
+                    if j.get('actor') == actor and j.get('report_available')
+                    and j.get('status') in {'completed', 'partial'}]
+        return [self.public(j) for j in sorted(jobs, key=lambda j: (j['created_at'], j['request_id']), reverse=True)
+                if (job_visible(j) if job_visible is not None else session_visible(j['session_id']))]
+
     def public(self, job, report=False):
         data = {k: copy.deepcopy(job.get(k)) for k in ['request_id', 'session_id', 'url', 'question', 'status', 'events', 'error', 'created_at', 'report_available', 'screenshot_available']}
         data['schema'] = 'biggy.rea.website.v1'
         if report and job.get('report_available'):
             data['report'] = (self.root / job['request_id'] / 'report.md').read_text()
+            data['report_sha256'] = hashlib.sha256(data['report'].encode()).hexdigest()
         return data
 
-    def start(self, *, sid, actor, owner, rid, url, question, session):
+    def internal_session(self, job):
+        return InternalReportSession(job, self.root)
+
+    def start_internal(self, *, actor, owner, rid, url, question):
+        rid = str(uuid.UUID(rid)); sid = internal_identity(rid)
+        owner = {**owner, 'scope_hash':hashlib.sha256(('biggy:' + sid).encode()).hexdigest()}
+        return self.start(sid=sid,actor=actor,owner=owner,rid=rid,url=url,question=question,session=None,_internal=True)
+
+    def start(self, *, sid, actor, owner, rid, url, question, session, _internal=False):
         rid = str(uuid.UUID(rid)); url = validate_url(url)
         if not isinstance(question, str) or len(question) > 2000:
             raise ValueError('Question must be at most 2000 characters.')
@@ -251,6 +315,9 @@ class Manager:
             job = {'request_id': rid, 'session_id': sid, 'actor': actor, 'url': url, 'question': question,
                    'status': 'authorizing', 'events': [], 'error': None, 'created_at': time.time(),
                    'report_available': False, 'screenshot_available': False}
+            if _internal:
+                job['context_kind'] = INTERNAL_CONTEXT
+                session = self.internal_session(job)
             self.jobs[rid] = job; self.cancels[rid] = threading.Event(); self._persist(job)
         # Reserve before submission; an ambiguous Core call is never replayed on retry.
         try:

@@ -144,15 +144,67 @@ def phone_history(args, **_):
     return _call("pa_phone_history", lambda: history(int(args.get("limit") or 20)))
 
 
+def audio_open(args, **_):
+    from api import pa_audio_agent
+    return _call("pa_audio_open", lambda: pa_audio_agent.open_view(str(args.get("view") or "receiver")), target=str(args.get("view") or "receiver"))
+
+
+def audio_youtube(args, **_):
+    from api import pa_audio_agent
+    return _call("pa_audio_youtube", lambda: pa_audio_agent.youtube(str(args.get("query") or ""), str(args.get("url") or "")),
+                 target=str(args.get("query") or args.get("url") or "subscriptions")[:120])
+
+
+def audio_podcast(args, **_):
+    from api import pa_audio_agent
+    return _call("pa_audio_podcast", lambda: pa_audio_agent.podcast(str(args.get("query") or "")), target=str(args.get("query") or "library")[:120])
+
+
+def rolodex_lookup(args, **_):
+    from api import pa_rolodex
+    return _call("pa_rolodex_lookup", lambda: pa_rolodex.search(str(args.get("name") or ""), limit=8))
+
+
+def phone_view(args, **_):
+    from api import pa_phone_agent
+    want = str(args.get("action") or "open").strip().casefold() != "close"
+    return _call("pa_phone_view", lambda: pa_phone_agent.show(want), target="open" if want else "close")
+
+
+def phone_apps(args, **_):
+    from api import pa_phone_agent
+    return _call("pa_phone_apps", lambda: pa_phone_agent.apps(str(args.get("query") or "")))
+
+
+def phone_open_app(args, **_):
+    from api import pa_phone_agent
+    return _call("pa_phone_open_app", lambda: pa_phone_agent.open_app(str(args.get("app") or "")), target=str(args.get("app") or ""))
+
+
+def phone_screen(args, **_):
+    from api import pa_phone_agent
+    return _call("pa_phone_screen", pa_phone_agent.screen)
+
+
+def phone_act(args, **_):
+    from api import pa_phone_agent
+    action, target = str(args.get("action") or ""), str(args.get("target") or "")
+    # The audit row records the action and the label only, never the typed text.
+    return _call("pa_phone_act", lambda: pa_phone_agent.act(action, target, str(args.get("text") or "")),
+                 target=(action + " " + target).strip())
+
+
 def text_send(args, **_):
     from api.biggy_phone import send_sms
-    return _call("pa_text_send", lambda: send_sms({"to": args.get("to"), "body": args.get("body"), "confirmed": True}),
+    return _call("pa_text_send", lambda: send_sms({"to": args.get("to"), "body": args.get("body"), "confirmed": True,
+                                                    "line": args.get("line") or "rick"}),
                  target=str(args.get("to")))
 
 
 def call_start(args, **_):
     from api.biggy_phone import start_call
-    return _call("pa_call_start", lambda: start_call({"to": args.get("to"), "confirmed": True}), target=str(args.get("to")))
+    return _call("pa_call_start", lambda: start_call({"to": args.get("to"), "confirmed": True, "line": args.get("line") or "rick"}),
+                 target=str(args.get("to")))
 
 
 # ── Office planner ──────────────────────────────────────────────────────────
@@ -191,38 +243,34 @@ def planner_change(args, **_):
 
 # ── Notes (Obsidian vault) ──────────────────────────────────────────────────
 
-def _notes_enabled():
-    from api import routes
-    if not routes._external_notes_sources_enabled():
-        raise PermissionError("External notes sources are disabled")
-    return routes
-
-
 def notes_search(args, **_):
-    return _call("pa_notes_search", lambda: {"ok": True, "results": _notes_enabled()._obsidian_search_notes(args.get("query", ""), limit=10)})
+    from api.biggy_notes import store
+    return _call("pa_notes_search", lambda: {"ok":True, **store().snapshot(query=args.get("query", ""))})
 
 
 def notes_read(args, **_):
-    def run():
-        routes = _notes_enabled()
-        _vault, path = routes._validated_obsidian_note_path(args.get("id"))
-        return routes._obsidian_note_result(path, include_body=True)
-    return _call("pa_notes_read", run)
+    from api.biggy_notes import store
+    return _call("pa_notes_read", lambda: {"ok":True,"note":store().read(args.get("id"))})
 
 
 def notes_create(args, **_):
-    return _call("pa_notes_create", lambda: _notes_enabled()._obsidian_create_note(_fields(args, "title", "body")),
-                 target=str(args.get("title")))
+    from api.biggy_notes import store
+    return _call("pa_notes_create", lambda: store().act({"action":"create","note":_fields(args,"title","body","folder_id","links")}), target=args.get("title"))
 
 
 def notes_update(args, **_):
-    return _call("pa_notes_update", lambda: _notes_enabled()._obsidian_update_note(_fields(args, "id", "title", "body")),
-                 target=str(args.get("id")))
+    from api.biggy_notes import store
+    return _call("pa_notes_update", lambda: store().act({"action":"update","id":args.get("id"),"version":args.get("version"),"note":_fields(args,"title","body","folder_id","links")}), target=args.get("id"))
 
 
 def notes_delete(args, **_):
-    return _call("pa_notes_delete", lambda: _notes_enabled()._obsidian_delete_note({"id": args.get("id"), "confirmed": True}),
-                 target=str(args.get("id")))
+    from api.biggy_notes import store
+    return _call("pa_notes_delete", lambda: store().act({"action":"delete","id":args.get("id"),"version":args.get("version")}), target=args.get("id"))
+
+
+def notes_restore(args, **_):
+    from api.biggy_notes import store
+    return _call("pa_notes_restore", lambda: store().act({"action":"restore","id":args.get("id"),"version":args.get("version")}), target=args.get("id"))
 
 
 # ── Cursor link (remote construction handoff and messages) ────────────────────
@@ -311,12 +359,46 @@ TOOLS: list[tuple[str, str, dict, Callable]] = [
      _p(event_id=_s("Event id from pa_calendar_list", True), summary=_s("Title"), start=_s("Start, " + _TIME),
         end=_s("End, " + _TIME), location=_s("Location"), description=_s("Details")), calendar_update),
     ("pa_calendar_delete", _DIRECT + "Delete a primary-calendar event.", _p(event_id=_s("Event id", True)), calendar_delete),
-    ("pa_phone_contacts", "Rick's phone contacts (names and numbers) for texts and calls.", _p(), phone_contacts),
+    ("pa_phone_contacts", "Rick's phone contacts (names and numbers, from his Google Contacts) grouped EGS and Personal. For one person, pa_rolodex_lookup is quicker.", _p(), phone_contacts),
+    ("pa_audio_open", _DIRECT + "Open the GUI's Audio pane (top rail) on one of its views, or close it.",
+     _p(view=_s("receiver, speakers, shield, library, youtube or close", True)), audio_open),
+    ("pa_audio_youtube", _DIRECT + "Open a YouTube video in the Audio pane. Give a channel name to load the latest video from one of "
+     "Rick's subscriptions (e.g. 'Zubair'), or a full video link. With no arguments it lists the subscriptions and their latest videos. "
+     "The video loads ready to play; Rick presses play.",
+     _p(query=_s("Channel name or words from the video title, e.g. Zubair"), url=_s("A https YouTube video link")), audio_youtube),
+    ("pa_audio_podcast", _DIRECT + "Open a podcast or album from the local Library in the Audio pane by name. Rick presses play.",
+     _p(query=_s("Show, album or artist name, e.g. Lex Fridman")), audio_podcast),
+    ("pa_rolodex_lookup", "Look a person up in Rick's Rolodex (his Google Contacts): phone numbers and email addresses. "
+     "Use this first whenever Rick asks for someone's number or email. If more than one person matches, ask which one. "
+     "If it reports that Contacts is not connected, tell Rick to use Allow Google Contacts in the Planner's Rolodex.",
+     _p(name=_s("Name or part of a name as Rick said it", True)), rolodex_lookup),
     ("pa_phone_history", "Recent texts and calls.", _p(limit={"type": "integer", "description": "Rows, default 20"}), phone_history),
-    ("pa_text_send", _DIRECT + "Send a text message from Rick's phone line.",
-     _p(to=_s("Recipient phone number (E.164 or 10-digit US)", True), body=_s("Message text", True)), text_send),
-    ("pa_call_start", _DIRECT + "Place a call: Rick's Galaxy rings first, then it connects to the number when he answers.",
-     _p(to=_s("Number to connect to (E.164 or 10-digit US)", True)), call_start),
+    ("pa_phone_view", "Show (or close) Rick's phone screen in the GUI's right-hand pane, the Visual Phone. "
+     "Use when Rick asks to see, open or pull up his phone.",
+     _p(action=_s("open (default) or close")), phone_view),
+    ("pa_phone_apps", "List the apps on Rick's phone that have an icon, as name and package. Optional filter word.",
+     _p(query=_s("Part of an app name, e.g. pandora")), phone_apps),
+    ("pa_phone_open_app", _DIRECT + "Open an app on Rick's phone by name (or package from pa_phone_apps). "
+     "The Visual Phone opens in the GUI so Rick sees it.",
+     _p(app=_s("App name as Rick said it, e.g. Pandora, Gmail, Maps", True)), phone_open_app),
+    ("pa_phone_screen", "Read what is on Rick's phone screen right now: the visible labels, buttons and fields. "
+     "Call it before tapping and again after each action to confirm the result.", _p(), phone_screen),
+    ("pa_phone_act", _DIRECT + "Use the app on Rick's phone, one step at a time: tap something by its visible label, "
+     "type text, press back/home/recents/enter, or swipe. Password fields are refused. "
+     "Stop and ask Rick before any step that spends money or sends something he did not ask for.",
+     _p(action=_s("tap, type, back, home, recents, enter, swipe_up, swipe_down, swipe_left or swipe_right", True),
+        target=_s("For tap (or to choose the field before typing): the label from pa_phone_screen"),
+        text=_s("For type: the text to enter")), phone_act),
+    ("pa_text_send", _DIRECT + "Send a text message. line 'rick' (the default) sends it from Rick's own number through his linked phone; "
+     "line 'biggy' sends it from Biggy's own separate number, only when Rick asks for that. The lines never switch on their own: "
+     "if the chosen line is unavailable nothing is sent and the error says why. Tell Rick which number it left from (the result's detail).",
+     _p(to=_s("Recipient phone number (E.164 or 10-digit US)", True), body=_s("Message text", True),
+        line=_s("rick (default, Rick's own number) or biggy (Biggy's number)")), text_send),
+    ("pa_call_start", _DIRECT + "Place a call. line 'rick' (the default) dials on Rick's own linked phone from his own number; he talks on the handset. "
+     "line 'biggy' uses Biggy's number: Rick's phone rings first, then it connects, and the other person sees Biggy's number. "
+     "The lines never switch on their own. Tell Rick which number is calling (the result's detail).",
+     _p(to=_s("Number to connect to (E.164 or 10-digit US)", True),
+        line=_s("rick (default, Rick's own number) or biggy (Biggy's number)")), call_start),
     ("pa_planner_list", "Rick's office planner tasks with ids.", _p(), planner_list),
     ("pa_planner_create", _DIRECT + "Add an office-planner task.",
      _p(title=_s("Title", True), notes=_s("Notes"), project=_s("Project"), waiting_on=_s("Waiting on"),
@@ -328,12 +410,13 @@ TOOLS: list[tuple[str, str, dict, Callable]] = [
         title=_s("New title"), notes=_s("New notes"), project=_s("Project"), waiting_on=_s("Waiting on"),
         due=_s("Due date YYYY-MM-DD"), priority=_s("high, normal or low"),
         minutes={"type": "integer", "description": "Snooze minutes"}), planner_change),
-    ("pa_notes_search", "Search Rick's Obsidian notes.", _p(query=_s("Search words", True)), notes_search),
-    ("pa_notes_read", "Read an Obsidian note by id (vault-relative path).", _p(id=_s("Note id, e.g. Inbox/Title.md", True)), notes_read),
-    ("pa_notes_create", _DIRECT + "Create an Obsidian note in the Inbox.", _p(title=_s("Title", True), body=_s("Markdown body", True)), notes_create),
-    ("pa_notes_update", _DIRECT + "Replace an Obsidian note's title and body (read it first to keep existing content).",
-     _p(id=_s("Note id", True), title=_s("Title", True), body=_s("Full new Markdown body", True)), notes_update),
-    ("pa_notes_delete", _DIRECT + "Move an Obsidian note to the vault trash (recoverable).", _p(id=_s("Note id", True)), notes_delete),
+    ("pa_notes_search", "Search Biggy Notes shared with the Office Planner.", _p(query=_s("Search words", True)), notes_search),
+    ("pa_notes_read", "Read a Biggy Note by UUID, retaining its version for edits.", _p(id=_s("Note UUID", True)), notes_read),
+    ("pa_notes_create", _DIRECT + "Create a Biggy Note.", _p(title=_s("Title", True), body=_s("Body", True), folder_id=_s("Folder UUID")), notes_create),
+    ("pa_notes_update", _DIRECT + "Replace a Biggy Note after reading it; include its exact observed version and full content.",
+     _p(id=_s("Note UUID", True), version={"type":"integer","minimum":1,"required":True}, title=_s("Title", True), body=_s("Full body", True), folder_id=_s("Folder UUID", True)), notes_update),
+    ("pa_notes_delete", _DIRECT + "Move a Biggy Note to recoverable trash.", _p(id=_s("Note UUID", True),version={"type":"integer","minimum":1,"required":True}), notes_delete),
+    ("pa_notes_restore", _DIRECT + "Restore a Biggy Note from trash.", _p(id=_s("Note UUID", True),version={"type":"integer","minimum":1,"required":True}), notes_restore),
     ("pa_cursor_task_prepare",
      "Stage a construction task for Cursor (code or repository work Rick wants done while he is away from Cursor). "
      "Returns a readback: say it to Rick and stop. Nothing is sent until Rick answers yes; the server then sends it "

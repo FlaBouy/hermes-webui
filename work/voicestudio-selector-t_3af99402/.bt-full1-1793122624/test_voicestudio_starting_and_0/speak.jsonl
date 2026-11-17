@@ -1,0 +1,6 @@
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "a", "pid": 85262, "t": 1793122648.170563}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "a", "pid": 85262, "t": 1793122648.1846058}
+{"event": "child_error", "error": "RuntimeError", "detail": "VOICESTUDIO_STARTING", "pid": 85262, "t": 1793122648.184923}
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "b", "pid": 85263, "t": 1793122648.2413208}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "b", "pid": 85263, "t": 1793122648.252249}
+{"event": "child_error", "error": "RuntimeError", "detail": "VOICESTUDIO_SYNTHESIS_FAILED", "pid": 85263, "t": 1793122648.252631}

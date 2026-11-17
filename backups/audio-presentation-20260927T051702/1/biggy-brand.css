@@ -1,0 +1,1350 @@
+/* Render-blocking extension CSS owns the first frame, before identity requests. */
+body:not([data-biggy-shell-ready]) {background:#05070d!important;}
+body:not([data-biggy-shell-ready]) > * {visibility:hidden!important;}
+body:not([data-biggy-shell-ready])::before {
+  content:'BIGGY · Opening cockpit…'; position:fixed; inset:0; z-index:2147483647;
+  display:grid; place-items:center; background:#05070d; color:#79dcda;
+  font:14px ui-monospace,monospace; letter-spacing:.08em;
+  animation:biggy-startup-help 25s step-end forwards;
+}
+@keyframes biggy-startup-help {to {content:'BIGGY · Still opening. Reload this page to retry.';}}
+
+/* Biggy presentation — visual language aligned with Smedley (zeus/dark + Iwo).
+   Loaded only by the Biggy isolated WebUI extension manifest. */
+body.biggy-brand > .app-titlebar{display:none!important}
+/* Biggy owns a viewport-first cockpit. Hermes navigation remains in the DOM
+   for its stock panel logic, but the legacy left rail/drawer no longer takes
+   space away from the galaxy. */
+body.biggy-brand .layout > .rail,
+body.biggy-brand .layout > .sidebar,
+body.biggy-brand .app-titlebar-hamburger{
+  position:absolute!important;width:1px!important;height:1px!important;
+  overflow:hidden!important;clip-path:inset(50%)!important;opacity:0!important;
+  pointer-events:none!important
+}
+body.biggy-brand .layout{position:relative;width:100vw;height:100vh;overflow:hidden}
+body.biggy-brand main.main{width:100%;height:100%;background:transparent}
+/* Hermes keeps ownership of every functional panel.  When a utility is
+   selected its own main-view is simply presented as a cockpit overlay; nodes
+   are never detached into a custom host. */
+body.biggy-brand main.main>#mainChat.biggy-brand-iwo{display:flex!important;position:relative;z-index:1}
+body.biggy-brand main.main>.main-view:not(#mainChat){
+  position:absolute;z-index:80;left:50%;top:88px;bottom:400px;
+  width:min(856px,calc(100% - 48px));min-width:0;box-sizing:border-box;
+  transform:translateX(-50%);overflow:auto;
+  border:1px solid rgba(78,204,163,.25);border-radius:8px;
+  background:rgba(5,10,14,.94);box-shadow:0 16px 42px rgba(0,0,0,.48);
+  pointer-events:auto;
+}
+/* Hermes utility sections are natively split into a sidebar list and a detail
+   view.  The cockpit keeps both original surfaces alive and lays them out as
+   one centered two-pane overlay.  This is deliberately CSS positioning, not
+   node relocation: list actions, lazy loaders, and detail editors retain their
+   stock event ownership. */
+body.biggy-brand:has(main.main:is(
+  [data-biggy-hermes-panel="tasks"],
+  [data-biggy-hermes-panel="skills"],
+  [data-biggy-hermes-panel="memory"],
+  [data-biggy-hermes-panel="workspaces"],
+  [data-biggy-hermes-panel="profiles"],
+  [data-biggy-hermes-panel="todos"]
+)) .layout > .sidebar{
+  position:absolute!important;left:50%!important;top:88px!important;bottom:400px!important;
+  width:min(856px,calc(100% - 48px))!important;height:auto!important;min-height:0!important;
+  transform:translateX(-50%)!important;clip-path:none!important;opacity:1!important;
+  overflow:visible!important;pointer-events:none!important;z-index:82!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;
+}
+body.biggy-brand:has(main.main:is(
+  [data-biggy-hermes-panel="tasks"],
+  [data-biggy-hermes-panel="skills"],
+  [data-biggy-hermes-panel="memory"],
+  [data-biggy-hermes-panel="workspaces"],
+  [data-biggy-hermes-panel="profiles"],
+  [data-biggy-hermes-panel="todos"]
+)) .layout > .sidebar > .sidebar-nav,
+body.biggy-brand:has(main.main:is(
+  [data-biggy-hermes-panel="tasks"],
+  [data-biggy-hermes-panel="skills"],
+  [data-biggy-hermes-panel="memory"],
+  [data-biggy-hermes-panel="workspaces"],
+  [data-biggy-hermes-panel="profiles"],
+  [data-biggy-hermes-panel="todos"]
+)) .layout > .sidebar > .mobile-sidebar-close{display:none!important}
+body.biggy-brand:has(main.main:is(
+  [data-biggy-hermes-panel="tasks"],
+  [data-biggy-hermes-panel="skills"],
+  [data-biggy-hermes-panel="memory"],
+  [data-biggy-hermes-panel="workspaces"],
+  [data-biggy-hermes-panel="profiles"],
+  [data-biggy-hermes-panel="todos"]
+)) .layout > .sidebar > .panel-view{display:none!important}
+body.biggy-brand:has(main.main:is(
+  [data-biggy-hermes-panel="tasks"],
+  [data-biggy-hermes-panel="skills"],
+  [data-biggy-hermes-panel="memory"],
+  [data-biggy-hermes-panel="workspaces"],
+  [data-biggy-hermes-panel="profiles"]
+)) .layout > .sidebar > .panel-view.active{
+  display:flex!important;position:absolute!important;inset:0 auto 0 0!important;
+  width:300px!important;box-sizing:border-box;overflow:hidden!important;
+  border:1px solid rgba(78,204,163,.25)!important;border-radius:8px 0 0 8px!important;
+  background:rgba(5,10,14,.94)!important;box-shadow:0 16px 42px rgba(0,0,0,.48)!important;
+  pointer-events:auto!important;
+}
+body.biggy-brand main.main:is(
+  [data-biggy-hermes-panel="tasks"],
+  [data-biggy-hermes-panel="skills"],
+  [data-biggy-hermes-panel="memory"],
+  [data-biggy-hermes-panel="workspaces"],
+  [data-biggy-hermes-panel="profiles"]
+) > .main-view:not(#mainChat){
+  left:calc(50% + 150px);width:min(556px,calc(100% - 348px));
+  border-radius:0 8px 8px 0;
+}
+body.biggy-brand:has(main.main[data-biggy-hermes-panel="todos"]) .layout > .sidebar > .panel-view.active{
+  display:flex!important;position:absolute!important;inset:0!important;width:100%!important;
+  box-sizing:border-box;overflow:hidden!important;border:1px solid rgba(78,204,163,.25)!important;
+  border-radius:8px!important;background:rgba(5,10,14,.94)!important;
+  box-shadow:0 16px 42px rgba(0,0,0,.48)!important;pointer-events:auto!important;
+}
+
+.biggy-brand-header{
+  position:relative;z-index:var(--biggy-layer-workspace, 6);overflow:visible;
+  height:116px;min-height:116px;
+  border:0;background:transparent;
+  color:#e6edf3;box-sizing:border-box;
+}
+/* Accepted A.R.G.U.S. cockpit Object. Orb, menu, name, and readout scale as
+   one protected unit; the independent prompt deck remains outside it. */
+.biggy-argus-reactor{
+  position:absolute;left:50%;top:auto;bottom:auto;transform:translateX(-50%);
+  width:min(var(--argus-object-width,560px),calc(100vw - 136px));height:auto;aspect-ratio:1200/720;
+  z-index:var(--biggy-layer-reactor, 10);pointer-events:none;
+}
+#j-orb{
+  position:relative;left:auto;top:auto;width:100%;height:auto;
+  pointer-events:auto;display:block;overflow:visible;
+  --beat:0;--orb-scale:1;transform-origin:50% 50%;transition:filter 105ms ease-out;
+}
+.biggy-fleet-sync-wrap{position:relative;display:inline-flex;align-items:center}
+.biggy-fleet-sync[aria-expanded="true"]{border-color:rgba(98,219,255,.7);color:#9de8ff;background:rgba(12,32,42,.94)}
+.biggy-argus-sync-panel{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);z-index:2;width:190px;padding:8px 9px;border:1px solid rgba(98,219,255,.42);border-radius:5px;background:rgba(4,10,16,.96);box-shadow:0 8px 24px rgba(0,0,0,.5);text-align:left;font-family:'SF Mono',ui-monospace,monospace}
+.biggy-cockpit-strip .biggy-argus-sync-panel{top:calc(100% + 10px);bottom:auto}
+.biggy-argus-sync-panel[hidden]{display:none}
+.biggy-argus-sync-panel label{display:grid;grid-template-columns:34px 1fr 48px;gap:7px;align-items:center;color:#80bfd5;font:700 8px/1.2 'SF Mono',ui-monospace,monospace;letter-spacing:.08em}
+.biggy-argus-sync-panel label+label{margin-top:7px}.biggy-argus-sync-panel input{width:100%;accent-color:#62dbff}.biggy-argus-sync-panel output{text-align:right;color:#bcefff;font-size:8px;letter-spacing:0}
+.biggy-brand-controls{display:flex;flex-direction:row;align-items:center;gap:7px;}
+.biggy-brand-controls button{
+  min-width:72px;height:28px;flex:0 0 auto;cursor:pointer;
+  padding:5px 9px;border:1px solid #30363d;border-radius:5px;
+  background:#21262d;color:#7d8590;
+  font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.07em;text-transform:uppercase;
+}
+.biggy-brand-controls button.ok{border-color:#2f7d42;color:#55c96b;background:#0d1a10}
+.biggy-brand-controls button.active{border-color:#b0882e;color:#f0c14b;background:#1a1200}
+.biggy-brand-controls button.down{border-color:#8b3030;color:#f06b64;background:#1a0d0d}
+.biggy-brand-controls button.muted{border-color:#b83d3d;color:#ff8178;background:#210b0b;box-shadow:inset 0 0 0 1px rgba(255,90,80,.14)}
+.biggy-vision-wrap{position:relative;display:inline-flex;align-items:center;flex:0 0 auto}
+.biggy-vision-wrap.is-menu-open{z-index:200}
+.biggy-vision-menu{
+  position:absolute;z-index:130;left:50%;top:calc(100% + 8px);transform:translateX(-50%);
+  display:grid;gap:2px;min-width:168px;padding:6px;
+  border:1px solid rgba(98,219,255,.42);border-radius:5px;
+  background:rgba(4,10,16,.96);box-shadow:0 8px 24px rgba(0,0,0,.5);
+  text-align:left;
+}
+.biggy-vision-menu[hidden]{display:none}
+.biggy-vision-menu-item{
+  display:block;width:100%;box-sizing:border-box;margin:0;cursor:pointer;
+  padding:7px 9px;border:1px solid transparent;border-radius:4px;
+  background:transparent;color:#bcefff;text-align:left;
+  font:700 9px/1.25 'SF Mono',ui-monospace,monospace;letter-spacing:.04em;
+}
+.biggy-vision-menu-item:hover,
+.biggy-vision-menu-item:focus{
+  outline:none;border-color:rgba(98,219,255,.45);background:rgba(12,32,42,.94);color:#e8fbff;
+}
+.biggy-vision-menu-item.is-live-activity{color:#75e5b8}
+.biggy-vision-menu-item.is-recording-activity{color:#ffb4ae}
+.biggy-vision-menu-item.is-error-activity{color:#f0c14b}
+#biggyVision.is-vision-live .biggy-fleet-state{
+  background:#34d399;box-shadow:0 0 8px rgba(52,211,153,.9);
+}
+#biggyVision.is-presentation-recording .biggy-fleet-state{
+  background:#f06464;box-shadow:0 0 8px rgba(240,100,100,.85);
+}
+#biggyVision.is-presentation-recording{
+  outline:1px solid rgba(240,100,100,.45);
+}
+#biggyVision.is-presentation-error .biggy-fleet-state{
+  background:#f0c14b;box-shadow:0 0 8px rgba(240,193,75,.85);
+}
+#biggyVision.is-presentation-error{
+  outline:1px solid rgba(240,193,75,.55);
+}
+.biggy-brand-header-note{
+  position:absolute;left:0;top:calc(100% + 4px);
+  font:700 8px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.04em;color:#f0c14b;white-space:nowrap;
+  text-shadow:0 1px 2px rgba(0,0,0,.85);
+}
+.biggy-brand-status{
+  position:absolute;left:50%;top:8px;transform:translateX(-50%);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  width:max-content;max-width:calc(100vw - 200px);
+  pointer-events:none;
+}
+.biggy-brand-meta{
+  font:700 8px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;
+  color:#c9d1d9;text-transform:uppercase;text-align:right;
+  max-width:100%;
+}
+.biggy-brand-meta div{
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;
+}
+.biggy-brand-meta span{color:#e6b800}
+
+#mainChat.biggy-brand-iwo{
+  position:relative;
+  /* The starfield belongs to the cockpit shell, not the optional RAG iframe.
+     This stays visible at boot and costs no WebGL work on tablet clients. */
+  background:#04050a;
+  /* One owned composition stack: the iframe is only the galaxy layer;
+     Biggy controls every interaction/presentation layer above it. */
+  --biggy-layer-galaxy:0;
+  --biggy-layer-conversation:2;
+  --biggy-layer-workspace:6;
+  --biggy-layer-reactor:10;
+}
+#mainChat.biggy-brand-iwo .messages-shell,
+#mainChat.biggy-brand-iwo .messages{background:transparent!important}
+/* When Biggy IWO cockpit owns presentation, suppress native Hermes transcript
+   *presentation* only (history/DOM remain for hydration). HOME hides the left
+   LIVE lane but must NOT re-reveal the central column. Non-Biggy Hermes/Smedley
+   GUI (no .biggy-brand-iwo) are unaffected. */
+#mainChat.biggy-brand-iwo > .messages-shell,
+#mainChat.biggy-brand-iwo .messages-shell,
+#mainChat.biggy-brand-iwo #messages,
+#mainChat.biggy-brand-iwo .messages,
+#mainChat.biggy-brand-iwo #msgInner,
+#mainChat.biggy-brand-iwo.biggy-conversation-lane-owns > .messages-shell,
+#mainChat.biggy-brand-iwo.biggy-conversation-lane-owns .messages-shell,
+#mainChat.biggy-brand-iwo.biggy-conversation-lane-owns #messages,
+#mainChat.biggy-brand-iwo.biggy-conversation-lane-owns .messages,
+#mainChat.biggy-brand-iwo.biggy-conversation-lane-owns #msgInner{
+  visibility:hidden!important;
+  opacity:0!important;
+  pointer-events:none!important;
+  /* Preserve the native flex spacer: removing it from flow pulls the
+     composer and Orb to the top. Only its presentation is suppressed. */
+}
+#mainChat.biggy-brand-iwo #emptyState{display:none!important}
+#mainChat.biggy-brand-iwo .empty-logo,
+#mainChat.biggy-brand-iwo .empty-logo svg{display:none!important}
+/* The collapsed ARGUS rail remains visible over the right edge of mainChat.
+   Reserve its 48px width plus breathing room only inside the composer: Hermes
+   still owns dynamic layout changes when either real sidebar opens/closes. */
+#mainChat.biggy-brand-iwo .composer-wrap{
+  background:transparent;padding:10px 84px 12px;pointer-events:auto
+}
+#mainChat.biggy-brand-iwo .composer-wrap::before{display:none}
+#mainChat.biggy-brand-iwo .biggy-prompt-deck{
+  display:flex;align-items:stretch;gap:6px;
+  box-sizing:border-box;max-width:calc(100% - 24px);
+  width:auto;margin:0 auto;transform:translateX(6px);pointer-events:auto
+}
+#mainChat.biggy-brand-iwo #composerBox{
+  flex:1 1 auto;width:auto;max-width:none;min-width:0;margin:0;
+  border:1px solid rgba(78,204,163,.25);border-radius:7px;
+  background:rgba(5,10,14,.90);backdrop-filter:blur(8px);
+  box-shadow:0 8px 24px rgba(0,0,0,.24)
+}
+#mainChat.biggy-brand-iwo #composerBox:focus-within{
+  border-color:rgba(78,204,163,.25);box-shadow:0 8px 24px rgba(0,0,0,.24)
+}
+#mainChat.biggy-brand-iwo #composerBox textarea#msg{
+  box-sizing:border-box;min-height:34px;height:36px;max-height:92px;padding:7px 166px 7px 12px;line-height:1.35;text-align:left
+}
+/* The visible prompt actions are the five right-side click relays.  Hermes'
+   source footer remains in the DOM for those native handlers, but must not
+   consume a second layout row beneath the entry field. */
+#mainChat.biggy-brand-iwo #composerBox .composer-footer{display:none!important}
+#mainChat.biggy-brand-iwo #composerBox,
+#mainChat.biggy-brand-iwo .composer-flyout,
+#mainChat.biggy-brand-iwo .composer-selection-chips{pointer-events:auto}
+#mainChat.biggy-brand-iwo #profileChipWrap{display:none!important}
+/* Session configuration belongs in the Settings pane, not in the compact
+   flight prompt. The source controls remain in Hermes' DOM for their native
+   dropdown handlers; Settings uses click-relay mirrors. */
+#mainChat.biggy-brand-iwo .composer-ws-wrap,
+#mainChat.biggy-brand-iwo .composer-model-wrap,
+#mainChat.biggy-brand-iwo #composerReasoningWrap{display:none!important}
+.biggy-settings-session-controls{margin:0 0 14px;padding:12px;border:1px solid rgba(78,204,163,.26);border-radius:7px;background:rgba(5,10,14,.7);color:#bfe6d4}
+.biggy-settings-session-controls h3{margin:0;color:#75e5b8;font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.11em}
+.biggy-settings-session-controls p{margin:5px 0 9px;color:#8da4b8;font:11px/1.35 ui-sans-serif,system-ui,sans-serif}
+.biggy-settings-session-control-row{display:flex;gap:7px;flex-wrap:wrap}
+.biggy-settings-session-control{display:inline-flex!important;align-items:center;gap:6px;min-height:30px;border:1px solid rgba(78,204,163,.4)!important;border-radius:5px!important;background:rgba(7,27,23,.82)!important;color:#bfe6d4!important;padding:5px 8px!important;cursor:pointer}
+.biggy-settings-session-control:hover{border-color:#62dbff!important;color:#e5fbf2!important}
+/* Settings is a cockpit surface: native actions share the rail button geometry
+   instead of the mixed stock rounded controls. */
+body.biggy-brand main.main[data-biggy-hermes-panel="settings"] #mainSettings button{
+  border:1px solid rgba(78,204,163,.38)!important;border-radius:5px!important;
+  background:rgba(7,27,23,.82)!important;color:#bfe6d4!important;
+  font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace!important;
+  letter-spacing:.035em!important;box-shadow:none!important;
+}
+body.biggy-brand main.main[data-biggy-hermes-panel="settings"] #mainSettings button:hover,
+body.biggy-brand main.main[data-biggy-hermes-panel="settings"] #mainSettings button.active{
+  border-color:#62dbff!important;background:rgba(11,42,36,.9)!important;color:#e5fbf2!important;
+}
+body.biggy-brand main.main[data-biggy-hermes-panel="settings"] #mainSettings button:disabled{
+  opacity:.48!important;cursor:not-allowed!important
+}
+/* Workspace and effort keep their native menus, but when called from Settings
+   they are positioned inside the Settings overlay rather than above the hidden
+   prompt. */
+body.biggy-brand:has(#mainSettings[data-biggy-settings-menu="composerWsDropdown"]) #composerWsDropdown,
+body.biggy-brand:has(#mainSettings[data-biggy-settings-menu="composerModelDropdown"]) #composerModelDropdown,
+body.biggy-brand:has(#mainSettings[data-biggy-settings-menu="composerReasoningDropdown"]) #composerReasoningDropdown{
+  position:absolute!important;left:var(--biggy-settings-menu-left,0px)!important;top:var(--biggy-settings-menu-top,0px)!important;bottom:auto!important;
+  z-index:110!important;max-height:calc(100vh - 460px)!important;overflow:auto!important;
+}
+/* Native selectors live under the compact prompt, below the centered Settings
+   panel in the normal stack.  While one is open from Session Controls, stage
+   that same native menu in this body-level portal so it is visibly on top.
+   It is restored to Hermes' original parent as soon as it closes. */
+.biggy-settings-menu-portal{position:static!important;z-index:140!important}
+.biggy-settings-menu-portal>.biggy-settings-staged-menu{
+  position:fixed!important;left:var(--biggy-settings-menu-left,0px)!important;top:var(--biggy-settings-menu-top,0px)!important;
+  bottom:auto!important;z-index:141!important
+}
+.biggy-prompt-inline-controls{
+  position:absolute;right:4px;top:auto;bottom:4px;z-index:8;transform:none;
+  display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:3px;pointer-events:auto
+}
+.biggy-prompt-inline-left{
+  position:absolute;left:4px;top:auto;bottom:4px;z-index:8;
+  display:none!important
+}
+.biggy-prompt-inline-controls button,
+.biggy-prompt-inline-left button{
+  box-sizing:border-box;width:28px;height:28px;min-width:28px;min-height:28px;
+  margin:0;padding:5px;border-radius:5px
+}
+/* Hermes keeps the original elements and event ownership. The cockpit copies
+   relay direct clicks to those originals, so renderer refreshes cannot strand
+   an interactive control in a detached custom container. */
+#mainChat.biggy-brand-iwo .composer-footer #btnAttach,
+#mainChat.biggy-brand-iwo .composer-footer #btnSavedPrompts,
+#mainChat.biggy-brand-iwo .composer-footer #btnMic,
+#mainChat.biggy-brand-iwo .composer-footer #btnGptVoice,
+#mainChat.biggy-brand-iwo .composer-footer #btnSend{display:none!important}
+.biggy-composer-controls{display:flex;align-items:center;gap:7px;flex:0 0 auto;margin-left:6px;pointer-events:auto}
+.biggy-top-rail-group{
+  position:absolute;left:50%;top:20px;z-index:118;transform:translateX(-50%);
+  display:flex;align-items:flex-start;justify-content:center;gap:8px;
+  max-width:calc(100% - 160px);pointer-events:none;
+}
+.biggy-fleet-strip,
+.biggy-cockpit-strip{
+  position:relative;left:auto;top:auto;bottom:auto;z-index:auto;transform:none;
+  display:flex;align-items:center;gap:5px;max-width:calc(100% - 24px);
+  padding:5px 7px;border:1px solid rgba(78,204,163,.25);border-radius:7px;
+  background:rgba(5,10,14,.90);backdrop-filter:blur(8px);
+  box-shadow:0 8px 24px rgba(0,0,0,.24);pointer-events:auto;
+}
+.biggy-hermes-strip{
+  position:absolute;left:calc(50% + 6px);bottom:8px;z-index:118;transform:translateX(-50%);
+  display:flex;align-items:center;justify-content:flex-start;gap:5px;
+  box-sizing:border-box;width:auto!important;max-width:calc(100% - 48px);
+  overflow:visible;
+  padding:5px 7px;border:1px solid rgba(78,204,163,.25);border-radius:7px;
+  background:rgba(5,10,14,.90);backdrop-filter:blur(8px);
+  box-shadow:0 8px 24px rgba(0,0,0,.24);pointer-events:auto;
+}
+.biggy-hermes-strip.biggy-hermes-orb-source{visibility:hidden;pointer-events:none}
+.biggy-hermes-strip .biggy-fleet-machine.active{
+  color:#f0c14b;border-color:rgba(240,193,75,.55);background:rgba(42,31,7,.92)
+}
+#mainChat.biggy-brand-iwo button.active:not(:disabled),
+#mainChat.biggy-brand-iwo button.is-active:not(:disabled),
+#mainChat.biggy-brand-iwo button[aria-pressed="true"]:not(:disabled),
+#mainChat.biggy-brand-iwo button[aria-expanded="true"]:not(:disabled){
+  color:#75f0b5!important;border-color:rgba(52,211,153,.78)!important;
+  background:rgba(8,45,35,.92)!important;
+  box-shadow:0 0 0 1px rgba(52,211,153,.12),0 0 12px rgba(52,211,153,.24)!important;
+}
+.biggy-tools-rail{
+  position:absolute;left:14px;top:88px;bottom:226px;z-index:var(--biggy-layer-workspace,6);
+  box-sizing:border-box;width:218px;overflow:auto;padding:9px;
+  border:1px solid rgba(78,204,163,.25);border-radius:7px;
+  background:rgba(5,10,14,.92);backdrop-filter:blur(8px);
+  box-shadow:0 8px 24px rgba(0,0,0,.32);pointer-events:auto;
+}
+.biggy-tools-rail[hidden]{display:none}
+.biggy-tools-rail-title{margin:0 0 9px;color:#75e5b8;font:800 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.13em}
+.biggy-tools-rail-body{display:grid;gap:10px}
+.biggy-tools-group{display:grid;gap:5px}
+.biggy-tools-group h3{margin:0;color:#7896a6;font:800 8px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.11em}
+.biggy-tools-rail .biggy-tool-launch{width:100%;justify-content:flex-start;text-align:left}
+.biggy-projects-launcher{margin-top:4px;padding-top:10px;border-top:1px solid rgba(78,204,163,.27)}
+.biggy-projects-pane{position:absolute;z-index:90;left:50%;top:80px;height:min(540px,calc(100vh - 430px));width:min(1024px,calc(100% - 270px));box-sizing:border-box;transform:translateX(-50%);overflow:auto;border:1px solid rgba(78,204,163,.32);border-radius:8px;background:rgba(5,10,14,.96);box-shadow:0 16px 42px rgba(0,0,0,.5);color:#d9f7ff;pointer-events:auto}
+.biggy-projects-pane[hidden]{display:none}.biggy-projects-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:13px 16px;border-bottom:1px solid rgba(78,204,163,.22)}.biggy-projects-header span{display:block;color:#75e5b8;font:800 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em}.biggy-projects-header small{display:block;margin-top:5px;color:#7896a6;font:800 8px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em}.biggy-projects-header button{border:1px solid rgba(78,204,163,.35);border-radius:4px;background:rgba(13,17,23,.82);color:#b8d6df;font:800 18px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}
+.biggy-projects-grid{display:grid;grid-template-columns:minmax(300px,.86fr) minmax(340px,1.14fr);gap:14px;padding:14px}.biggy-projects-intake,.biggy-projects-library{min-width:0;padding:12px;border:1px solid rgba(78,204,163,.2);background:rgba(3,12,19,.6)}.biggy-projects-pane h2{margin:0 0 10px;color:#8eb4c8;font:800 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.13em}.biggy-projects-intake label{display:grid;gap:5px;margin:9px 0;color:#8eb4c8;font:800 8px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em}.biggy-projects-intake input,.biggy-projects-intake select,.biggy-projects-intake textarea{box-sizing:border-box;width:100%;border:1px solid rgba(98,219,255,.28);border-radius:4px;padding:7px;background:rgba(6,17,25,.9);color:#d9f7ff;font:11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}.biggy-projects-intake textarea{resize:vertical}.biggy-project-location{position:relative;display:flex;gap:5px}.biggy-project-location input{min-width:0;flex:1}.biggy-project-location-browse,.biggy-project-location-menu button{flex:none;border:1px solid rgba(98,219,255,.4);border-radius:4px;background:rgba(9,30,40,.9);color:#9edcff;font:800 8px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;cursor:pointer}.biggy-project-location-menu{position:absolute;z-index:4;right:0;top:calc(100% + 3px);display:flex;gap:4px;padding:4px;border:1px solid rgba(78,204,163,.35);border-radius:4px;background:#061119;box-shadow:0 8px 18px rgba(0,0,0,.45)}.biggy-project-location-menu[hidden]{display:none}.biggy-projects-status{min-height:16px;margin:9px 0 0;color:#75e5b8;font:9px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}.biggy-projects-status.is-error{color:#ff9b93}.biggy-projects-library-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.biggy-projects-library-header .biggy-fleet-machine{min-height:22px;padding:4px 6px;font-size:8px}.biggy-project-review-list{display:grid;gap:7px;max-height:310px;overflow:auto}.biggy-project-review-list>p{color:#7896a6;font:10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}.biggy-project-review-card{display:grid;gap:4px;width:100%;padding:9px;border:1px solid rgba(98,219,255,.22);border-radius:4px;background:rgba(3,12,19,.72);color:#d9f7ff;text-align:left;cursor:pointer}.biggy-project-review-card:hover,.biggy-project-review-card.active{border-color:rgba(78,204,163,.66);background:rgba(8,33,27,.76)}.biggy-project-review-card b{font:800 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}.biggy-project-review-card span{color:#75e5b8;font:800 8px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.09em}.biggy-project-review-card small{color:#7896a6;font:9px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace}.biggy-projects-footer{position:sticky;bottom:0;display:flex;align-items:center;gap:9px;padding:12px 14px;border-top:1px solid rgba(78,204,163,.22);background:rgba(3,12,19,.96)}.biggy-projects-footer>div{display:grid;gap:3px;min-width:0;flex:1}.biggy-projects-footer b{color:#8eb4c8;font:800 8px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em}.biggy-projects-footer span{overflow:hidden;color:#d9f7ff;font:9px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;text-overflow:ellipsis;white-space:nowrap}.biggy-project-upload{border:1px solid rgba(98,219,255,.4);border-radius:4px;padding:7px;color:#9edcff;font:800 8px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;cursor:pointer;white-space:nowrap}
+.biggy-project-rag-folder-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}.biggy-projects-intake label>small{color:#5f8193;font:7px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.07em}
+.biggy-project-dialog{position:absolute;z-index:92;left:50%;top:80px;height:min(540px,calc(100vh - 430px));width:min(920px,calc(100% - 270px));box-sizing:border-box;transform:translateX(-50%);display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;border:1px solid rgba(78,204,163,.4);border-radius:8px;background:rgba(5,10,14,.97);box-shadow:0 16px 42px rgba(0,0,0,.54);color:#d9f7ff;pointer-events:auto}.biggy-project-dialog[hidden]{display:none}.biggy-project-dialog-messages{min-height:0;overflow:auto;padding:14px;display:grid;align-content:start;gap:9px}.biggy-project-dialog-message{max-width:82%;padding:10px;border:1px solid rgba(98,219,255,.24);border-radius:5px;background:rgba(4,18,28,.75)}.biggy-project-dialog-message.is-owner{justify-self:end;border-color:rgba(78,204,163,.36);background:rgba(6,31,24,.78)}.biggy-project-dialog-message b{display:block;margin-bottom:5px;color:#75e5b8;font:800 8px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em}.biggy-project-dialog-message.is-owner b{color:#9edcff}.biggy-project-dialog-message p,.biggy-project-dialog-empty{margin:0;white-space:pre-wrap;color:#d9f7ff;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}.biggy-project-dialog-empty{color:#7896a6}.biggy-project-dialog-empty.is-error{color:#ff9b93}.biggy-project-dialog-status{margin:2px 0 0;padding:8px 10px;border:1px solid rgba(240,180,41,.38);border-radius:4px;background:rgba(48,33,8,.5);color:#f0c14b;font:10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}.biggy-project-dialog-status.is-running{border-color:rgba(98,219,255,.32);background:rgba(6,28,40,.58);color:#9edcff}.biggy-project-dialog-status.is-interrupted{border-color:rgba(240,100,100,.42);background:rgba(42,12,12,.58);color:#ff9b93}.biggy-project-dialog-status.is-stalled{border-color:rgba(240,180,41,.55);background:rgba(48,33,8,.62);color:#f0c14b}.biggy-project-dialog-progress{margin:0;padding:6px 10px 2px 26px;color:#8ec4d8;font:9px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}.biggy-project-dialog-progress li{margin:0 0 3px}.biggy-project-dialog-compose{display:flex;align-items:stretch;gap:8px;padding:10px 14px;border-top:1px solid rgba(78,204,163,.22);background:rgba(3,12,19,.96)}.biggy-project-dialog-compose textarea{min-height:42px;flex:1;resize:none;box-sizing:border-box;border:1px solid rgba(98,219,255,.35);border-radius:4px;padding:8px;background:rgba(6,17,25,.9);color:#d9f7ff;font:11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}.biggy-project-dialog-compose .biggy-fleet-machine{flex:none}
+@media(max-width:900px){.biggy-projects-pane,.biggy-project-dialog{width:calc(100% - 36px);height:min(500px,calc(100vh - 330px))}.biggy-projects-grid{grid-template-columns:1fr}.biggy-projects-footer{align-items:stretch;flex-wrap:wrap}.biggy-projects-footer>div{flex-basis:100%}.biggy-project-dialog-message{max-width:94%}.biggy-project-dialog-compose{flex-wrap:wrap}.biggy-project-dialog-compose .biggy-fleet-machine{width:100%;justify-content:center}}
+/* Biggy keeps the shared Smedley calculator above its docked reactor.  The
+   original Smedley modal is allowed to use the full workspace because its
+   reactor lives elsewhere; this override is intentionally Biggy-only. */
+#mainChat.biggy-brand-iwo > .smedley-engineering-modal-backdrop{
+  inset:64px 0 400px;align-items:flex-start;padding:16px;
+}
+.biggy-fleet-strip-label{
+  color:#6f8794;font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.14em;padding:0 4px 0 2px;
+}
+.biggy-fleet-machine{
+  appearance:none;display:inline-flex;align-items:center;gap:6px;min-height:25px;
+  padding:5px 8px;border:1px solid rgba(148,163,184,.24);border-radius:5px;
+  background:rgba(13,17,23,.78);color:#aab8c4;cursor:pointer;
+  font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;
+}
+.biggy-fleet-machine:hover{color:#e2e8f0;border-color:rgba(148,163,184,.55);background:rgba(23,32,43,.92)}
+.biggy-fleet-state{width:7px;height:7px;border-radius:50%;background:#64748b;box-shadow:0 0 7px rgba(100,116,139,.55)}
+.biggy-fleet-machine.is-online .biggy-fleet-state{background:#34d399;box-shadow:0 0 8px rgba(52,211,153,.9)}
+.biggy-fleet-machine.is-busy .biggy-fleet-state{background:#f0b429;box-shadow:0 0 8px rgba(240,180,41,.9)}
+.biggy-fleet-machine.is-error .biggy-fleet-state,
+.biggy-fleet-machine.is-offline .biggy-fleet-state{background:#f06464;box-shadow:0 0 8px rgba(240,100,100,.8)}
+.biggy-cockpit-action::before{
+  content:'';width:7px;height:7px;border-radius:50%;flex:0 0 auto;
+  background:#64748b;box-shadow:0 0 7px rgba(100,116,139,.55);
+}
+.biggy-cockpit-action.ok::before{background:#34d399;box-shadow:0 0 8px rgba(52,211,153,.9)}
+.biggy-cockpit-action.active::before{background:#f0b429;box-shadow:0 0 8px rgba(240,180,41,.9)}
+.biggy-cockpit-action.down::before,
+.biggy-cockpit-action.muted::before{background:#f06464;box-shadow:0 0 8px rgba(240,100,100,.8)}
+.biggy-cockpit-action.ok{border-color:#2f7d42;color:#55c96b;background:#0d1a10}
+.biggy-cockpit-action.active{border-color:#6e3b1e;color:#f0c14b;background:#1a1208}
+.biggy-cockpit-action.down{border-color:#8b3030;color:#f06b64;background:#1a0d0d}
+.biggy-cockpit-action.muted{border-color:#b83d3d;color:#ff8178;background:#210b0b}
+@media (max-width:900px){
+  .biggy-top-rail-group{top:10px;max-width:calc(100% - 24px);gap:4px}
+  .biggy-fleet-strip,.biggy-cockpit-strip,.biggy-hermes-strip{gap:3px;padding:4px 5px}
+  .biggy-hermes-strip{width:auto!important;overflow-x:auto;scrollbar-width:thin}
+  .biggy-fleet-machine{padding:5px 6px;font-size:8px}
+  .biggy-fleet-strip-label{display:none}
+  #mainChat.biggy-brand-iwo .composer-wrap{padding-left:12px;padding-right:12px}
+  #mainChat.biggy-brand-iwo .biggy-prompt-deck{width:auto}
+  body.biggy-brand main.main>.main-view:not(#mainChat){left:12px;right:12px;top:72px;bottom:360px;width:auto;transform:none}
+  body.biggy-brand:has(main.main:is(
+    [data-biggy-hermes-panel="tasks"],
+    [data-biggy-hermes-panel="skills"],
+    [data-biggy-hermes-panel="memory"],
+    [data-biggy-hermes-panel="workspaces"],
+    [data-biggy-hermes-panel="profiles"],
+    [data-biggy-hermes-panel="todos"]
+  )) .layout > .sidebar{left:12px!important;right:12px!important;top:72px!important;bottom:360px!important;width:auto!important;transform:none!important}
+  body.biggy-brand:has(main.main:is(
+    [data-biggy-hermes-panel="tasks"],
+    [data-biggy-hermes-panel="skills"],
+    [data-biggy-hermes-panel="memory"],
+    [data-biggy-hermes-panel="workspaces"],
+    [data-biggy-hermes-panel="profiles"]
+  )) .layout > .sidebar > .panel-view.active{width:38%!important;border-radius:8px 0 0 8px!important}
+  body.biggy-brand main.main:is(
+    [data-biggy-hermes-panel="tasks"],
+    [data-biggy-hermes-panel="skills"],
+    [data-biggy-hermes-panel="memory"],
+    [data-biggy-hermes-panel="workspaces"],
+    [data-biggy-hermes-panel="profiles"]
+  ) > .main-view:not(#mainChat){left:calc(12px + 38%);right:12px;top:72px;bottom:360px;width:auto;transform:none;border-radius:0 8px 8px 0}
+  .biggy-tools-rail{left:12px;top:72px;bottom:218px;width:200px}
+}
+
+/* A.R.G.U.S. 3D graph/galaxy — occupies the full center canvas behind the
+   conversation surface, replacing the static Iwo background image. Iframe
+   points at Biggy's own same-origin, narrow, fixed proxy route (never port
+   4719 directly); see api/argus_world.py. */
+.biggy-v6-world{
+  position:absolute;inset:0;width:100%;height:100%;
+  border:0;z-index:var(--biggy-layer-galaxy);background:#04050a;
+  pointer-events:auto;
+}
+.biggy-v6-world[data-rag-stage="1"]{opacity:0!important}
+.biggy-static-starfield{
+  position:absolute;inset:0;width:100%;height:100%;z-index:var(--biggy-layer-galaxy);
+  pointer-events:none;
+}
+.biggy-v6-world-fallback{
+  position:absolute;inset:0;width:100%;height:100%;z-index:var(--biggy-layer-galaxy);
+  display:none;align-items:center;justify-content:center;
+  background:radial-gradient(ellipse at 50% 40%,#0f151b 0%,#05070a 70%);
+  font-family:ui-monospace,'SF Mono',monospace;
+  color:#5a6b62;pointer-events:none;
+}
+.biggy-v6-world-fallback.is-active{display:flex}
+.biggy-v6-world-fallback .msg{
+  text-align:center;font-size:12px;letter-spacing:.08em;text-transform:uppercase;
+  border:1px solid rgba(52,211,153,.25);border-radius:12px;padding:18px 26px;
+  background:rgba(10,22,18,.5);
+}
+.biggy-v6-world-fallback .msg small{
+  display:block;margin-top:6px;font-size:9px;opacity:.65;
+  letter-spacing:.04em;text-transform:none;
+}
+
+/* ARGUS RAG operations picture. This is display-only by design: it sits above
+   the Galaxy but cannot intercept the existing pan, zoom, or node controls. */
+.biggy-argus-rag-overview{
+  position:absolute;left:24px;top:66px;z-index:var(--biggy-layer-workspace);
+  width:min(410px,calc(100% - 48px));box-sizing:border-box;padding:16px 18px 15px;
+  border:1px solid rgba(58,183,237,.52);border-left-color:#62dbff;background:rgba(3,9,15,.82);
+  box-shadow:0 0 28px rgba(30,140,194,.12),inset 0 0 24px rgba(9,73,109,.09);
+  max-height:calc(100% - 166px);overflow:auto;scrollbar-width:thin;scrollbar-color:rgba(98,219,255,.45) transparent;
+  backdrop-filter:blur(6px);color:#afdff4;pointer-events:auto;
+  font:700 12px/1.35 ui-monospace,'SF Mono',monospace;letter-spacing:.1em;
+}
+.biggy-argus-rag-overview[hidden]{display:none}
+.biggy-argus-rag-title{color:#67d9ff;font-size:16px;letter-spacing:.25em}
+.biggy-argus-rag-subtitle{margin-top:5px;color:#b59cff;font-size:10px;letter-spacing:.085em;white-space:nowrap}
+.biggy-argus-rag-section{margin-top:14px;padding-top:10px;border-top:1px solid rgba(72,180,221,.22);color:#8eb4c8;font-size:10px;letter-spacing:.18em}
+.biggy-argus-rag-state{margin-top:8px;font-size:11px;letter-spacing:.14em}.biggy-argus-rag-state.is-ready{color:#48e0a1}.biggy-argus-rag-state.is-ingesting{color:#f4a93a;animation:argus-ingest-pulse 1.15s ease-in-out infinite}.biggy-argus-rag-state.is-issue,.biggy-argus-rag-state.is-offline{color:#ff756c}@keyframes argus-ingest-pulse{50%{opacity:.45}}
+.biggy-argus-rag-metrics{display:grid;grid-template-columns:1fr 1fr;gap:9px 22px;margin:14px 0 0}.biggy-argus-rag-metrics div{display:flex;justify-content:space-between;gap:8px;min-width:0}.biggy-argus-rag-metrics dt{color:#8eb4c8;font-size:10px}.biggy-argus-rag-metrics dd{margin:0;color:#e1f8ff;font-size:11px;white-space:nowrap}
+.biggy-argus-rag-radar-label{margin-top:15px;padding-top:10px;border-top:1px solid rgba(72,180,221,.22);color:#8eb4c8;font-size:10px}.biggy-argus-rag-radar{display:grid;gap:7px;margin:10px 0 0;padding:0;list-style:none;letter-spacing:.035em}.biggy-argus-rag-radar li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:6px;align-items:baseline;min-width:0;color:#53e0a4}.biggy-argus-rag-radar li.is-issue{color:#ff756c}.biggy-argus-rag-radar li.is-ingesting{color:#f4c56e}.biggy-argus-rag-radar li.is-empty{display:block;color:#8eb4c8}.biggy-argus-rag-radar i{font-style:normal;font-size:10px}.biggy-argus-rag-radar b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:700}.biggy-argus-rag-radar small{color:currentColor;opacity:.75;font-size:9px;white-space:nowrap}.biggy-argus-rag-radar button[data-argus-ingest-action]{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:6px;align-items:baseline;width:100%;padding:5px 4px;border:1px solid rgba(244,197,110,.55);border-radius:3px;background:rgba(102,70,18,.2);color:inherit;cursor:pointer;font:inherit;text-align:left;pointer-events:auto}.biggy-argus-rag-radar button[data-argus-ingest-action]:hover,.biggy-argus-rag-radar button[data-argus-ingest-action]:focus-visible{background:rgba(152,104,24,.34);outline:none}.biggy-argus-rag-radar li.is-issue button[data-argus-ingest-action]{border-color:rgba(255,117,108,.5);background:rgba(112,20,18,.2)}.biggy-argus-rag-radar li.is-issue button[data-argus-ingest-action]:hover,.biggy-argus-rag-radar li.is-issue button[data-argus-ingest-action]:focus-visible{background:rgba(174,35,31,.35)}
+.biggy-argus-ingest-tools{
+  margin-top:15px;padding-top:12px;border-top:1px solid rgba(72,180,221,.28);
+  color:#8eb4c8;font:700 9px/1.35 ui-monospace,'SF Mono',monospace;letter-spacing:.08em
+}
+.biggy-argus-ingest-heading{display:flex;align-items:center;justify-content:space-between;color:#67d9ff;font-size:10px;letter-spacing:.18em}
+.biggy-argus-ingest-heading button,.biggy-argus-new-folder button,.biggy-argus-ingest-queue-row button{
+  border:1px solid rgba(98,219,255,.38);border-radius:3px;background:rgba(8,28,39,.82);color:#67d9ff;cursor:pointer;
+  font:800 10px/1 ui-monospace,'SF Mono',monospace
+}
+.biggy-argus-ingest-heading button{width:25px;height:23px;padding:0}
+.biggy-argus-ingest-heading button:hover,.biggy-argus-new-folder button:hover,.biggy-argus-ingest-queue-row button:hover{border-color:#62dbff;background:rgba(18,65,88,.75)}
+.biggy-argus-ingest-kicker{margin-top:5px;color:#64899b;font-size:8px;letter-spacing:.08em}
+.biggy-argus-ingest-folder-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.biggy-argus-ingest-folder-grid label{display:grid;gap:4px;color:#8eb4c8;font-size:8px;letter-spacing:.12em;min-width:0}
+.biggy-argus-ingest-folder-grid select,.biggy-argus-new-folder input{
+  box-sizing:border-box;width:100%;height:29px;min-width:0;padding:0 8px;border:1px solid rgba(98,219,255,.25);border-radius:3px;
+  background:rgba(3,12,19,.88);color:#d9f7ff;outline:none;font:700 9px ui-monospace,'SF Mono',monospace;text-transform:uppercase
+}
+.biggy-argus-ingest-folder-grid select:focus,.biggy-argus-new-folder input:focus{border-color:rgba(98,219,255,.72)}
+.biggy-argus-ingest-folder-grid select:disabled{color:#587381;opacity:.72}
+.biggy-argus-ingest-drop{
+  display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:38px;margin-top:10px;padding:8px;
+  border:1px dashed rgba(98,219,255,.42);border-radius:3px;background:rgba(6,24,34,.48);color:#8fdfff;cursor:pointer;text-align:center
+}
+.biggy-argus-ingest-drop:hover,.biggy-argus-ingest-drop:focus-visible,.biggy-argus-ingest-drop.is-dragging{border-color:#62dbff;background:rgba(15,61,82,.55);outline:none}
+.biggy-argus-ingest-note{min-height:11px;margin-top:5px;color:#7ba4b8;font-size:8px;overflow-wrap:anywhere;letter-spacing:.035em}
+.biggy-argus-ingest-block{margin-top:12px;padding-top:10px;border-top:1px solid rgba(72,180,221,.18)}
+.biggy-argus-ingest-label{display:flex;align-items:center;justify-content:space-between;color:#8eb4c8;font-size:9px;letter-spacing:.14em}
+#biggyArgusWatcherDot.is-ready,.biggy-argus-ingest-job.is-ready{color:#48e0a1}
+#biggyArgusWatcherDot.is-active,.biggy-argus-ingest-job.is-active{color:#f4a93a}
+.biggy-argus-ingest-job{margin-top:7px;padding:7px 8px;border:1px solid rgba(98,219,255,.22);background:rgba(3,12,19,.68);font-size:9px;letter-spacing:.06em}
+.biggy-argus-ingest-heartbeat{height:2px;margin-top:8px;background:rgba(98,219,255,.12);overflow:hidden}.biggy-argus-ingest-heartbeat i{display:block;width:36%;height:100%;background:#48e0a1;box-shadow:0 0 8px rgba(72,224,161,.7);animation:argus-ingest-heartbeat 1.8s ease-in-out infinite}@keyframes argus-ingest-heartbeat{50%{transform:translateX(180%)}}
+.biggy-argus-ingest-queue{display:grid;gap:6px;margin-top:7px}.biggy-argus-ingest-empty{color:#587381;font-size:8px}
+.biggy-argus-ingest-queue-row{position:relative;display:grid;gap:2px;padding:7px 52px 7px 8px;border:1px solid rgba(255,117,108,.34);background:rgba(78,15,16,.2);color:#ff9b93}
+.biggy-argus-ingest-queue-row b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px}.biggy-argus-ingest-queue-row span,.biggy-argus-ingest-queue-row small{font-size:8px;overflow-wrap:anywhere}.biggy-argus-ingest-queue-row button{position:absolute;right:6px;top:7px;padding:4px 6px;font-size:8px}
+.biggy-argus-new-folder{display:grid;grid-template-columns:1fr 30px;gap:6px;margin-top:7px}.biggy-argus-new-folder button{height:29px;padding:0}
+.biggy-argus-ingest-footer-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(72,180,221,.2)}
+.biggy-argus-ingest-footer-grid>div{display:grid;align-content:start;gap:5px;min-width:0;padding:8px;border:1px solid rgba(98,219,255,.18);background:rgba(3,12,19,.58)}
+.biggy-argus-ingest-footer-grid span{color:#8eb4c8;font-size:8px;letter-spacing:.12em}.biggy-argus-ingest-footer-grid b{color:#d9f7ff;font-size:9px;overflow-wrap:anywhere}.biggy-argus-ingest-footer-grid small{color:#587381;font-size:7px;overflow-wrap:anywhere}.biggy-argus-ingest-flow{line-height:1.55}
+.biggy-argus-ingest-dialog{position:absolute;left:24px;top:calc(66px + 390px);z-index:calc(var(--biggy-layer-workspace) + 2);width:min(410px,calc(100% - 48px));box-sizing:border-box;padding:16px 18px;border:1px solid rgba(255,117,108,.72);background:rgba(22,7,9,.94);box-shadow:0 0 30px rgba(220,56,47,.22);color:#ffd0cc;font:700 12px/1.4 ui-monospace,'SF Mono',monospace;letter-spacing:.07em;pointer-events:auto}.biggy-argus-ingest-dialog[hidden]{display:none}.biggy-argus-ingest-dialog-kicker{color:#ff756c;font-size:10px;letter-spacing:.18em}.biggy-argus-ingest-dialog strong{display:block;margin-top:8px;color:#fff0ec;font-size:12px}.biggy-argus-ingest-dialog small{display:block;margin-top:3px;color:#d58c86;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px}.biggy-argus-ingest-dialog p{margin:10px 0;color:#ffb4ae;font-size:10px}.biggy-argus-ingest-dialog-actions{display:flex;justify-content:flex-end;gap:7px}.biggy-argus-ingest-dialog-actions button{border:1px solid rgba(255,117,108,.65);border-radius:3px;padding:6px 8px;background:#2a1012;color:#ffd0cc;cursor:pointer;font:700 9px ui-monospace,'SF Mono',monospace;letter-spacing:.09em}.biggy-argus-ingest-dialog-actions button:last-child{border-color:#f4a93a;background:#3a2711;color:#ffe0a6}.biggy-argus-ingest-dialog-actions button:disabled{opacity:.55;cursor:wait}
+@media(max-width:760px){.biggy-argus-rag-overview{left:12px;top:56px;width:min(280px,calc(100% - 24px));max-height:calc(100% - 142px);padding:11px 12px}.biggy-argus-ingest-folder-grid,.biggy-argus-ingest-footer-grid{grid-template-columns:1fr}}
+
+/* Live response stack. Hermes remains the conversation owner; this surface
+   mirrors the active turn. Native message-column presentation stays suppressed
+   for the whole Biggy IWO lifetime (including HOME-hidden lane / init). */
+.biggy-argus-conversation-lane{
+  position:absolute;left:24px;top:380px;bottom:var(--biggy-conversation-bottom,132px);
+  z-index:var(--biggy-layer-conversation);width:min(30vw,560px);
+  box-sizing:border-box;display:flex;flex-direction:column;min-height:120px;
+  color:#cfe9f4;pointer-events:none;font-family:ui-monospace,'SF Mono',monospace;
+}
+.biggy-argus-conversation-lane[hidden]{display:none}
+#mainChat.biggy-brand-iwo.biggy-rag-panel-off .biggy-argus-conversation-lane{top:72px}
+.biggy-argus-conversation-heading{
+  flex:0 0 auto;margin:0 0 8px;padding:0 2px;color:#78b9d5;
+  font-size:10px;font-weight:800;letter-spacing:.18em;text-shadow:0 0 12px rgba(70,200,255,.25);
+}
+.biggy-argus-conversation-turns{
+  display:flex;flex-direction:column;gap:9px;overflow:auto;padding:2px 7px 4px 2px;
+  scrollbar-width:thin;scrollbar-color:rgba(98,219,255,.28) transparent;pointer-events:auto;
+}
+.biggy-argus-dialog{
+  flex:0 0 auto;padding:10px 12px;border:1px solid rgba(110,146,162,.32);
+  border-left:2px solid #7993a1;border-radius:0 6px 6px 0;
+  background:linear-gradient(105deg,rgba(10,17,23,.94),rgba(7,13,19,.76));
+  box-shadow:0 8px 24px rgba(0,0,0,.22);backdrop-filter:blur(5px);
+}
+.biggy-argus-dialog.is-operator{border-left-color:#d5b33e;background:linear-gradient(105deg,rgba(30,25,10,.92),rgba(15,14,9,.72))}
+.biggy-argus-dialog.is-biggy{border-left-color:#55c96b;background:linear-gradient(105deg,rgba(10,27,15,.93),rgba(8,16,12,.74))}
+.biggy-argus-dialog.is-argus{border-left-color:#62dbff;background:linear-gradient(105deg,rgba(5,24,34,.94),rgba(6,15,22,.76))}
+.biggy-argus-dialog.is-smedley{border-left-color:#44d7a8;background:linear-gradient(105deg,rgba(5,28,23,.94),rgba(6,17,15,.76))}
+.biggy-argus-dialog.is-pending{animation:argus-dialog-working 1.25s ease-in-out infinite}
+@keyframes argus-dialog-working{50%{border-left-color:#f4a93a;box-shadow:0 0 20px rgba(244,169,58,.12)}}
+.biggy-argus-dialog-role{margin-bottom:6px;color:#8eafbe;font-size:11px;font-weight:900;letter-spacing:.16em}
+.biggy-argus-dialog.is-operator .biggy-argus-dialog-role{color:#b59cff}
+.biggy-argus-dialog.is-biggy .biggy-argus-dialog-role{color:#69d77d}
+.biggy-argus-dialog.is-argus .biggy-argus-dialog-role{color:#6fdcff}
+.biggy-argus-dialog.is-smedley .biggy-argus-dialog-role{color:#72e4bd}
+.biggy-argus-dialog-copy{color:#aac8d4;font-size:14px;font-weight:600;line-height:1.5;letter-spacing:.015em;overflow-wrap:anywhere}
+.biggy-argus-dialog.is-operator .biggy-argus-dialog-copy{color:#c7afff}
+.biggy-argus-dialog.is-biggy .biggy-argus-dialog-copy{color:#8bdba0}
+.biggy-argus-dialog.is-argus .biggy-argus-dialog-copy{color:#8fdcf2}
+.biggy-argus-dialog.is-smedley .biggy-argus-dialog-copy{color:#9ae8cb}
+@media(max-width:1100px){
+  .biggy-argus-conversation-lane{left:12px;top:350px;width:min(340px,calc(38% - 20px))}
+  #mainChat.biggy-brand-iwo.biggy-rag-panel-off .biggy-argus-conversation-lane{top:72px}
+}
+@media(max-width:760px){
+  .biggy-argus-conversation-lane{left:12px;top:310px;width:min(280px,calc(46% - 18px))}
+  #mainChat.biggy-brand-iwo.biggy-rag-panel-off .biggy-argus-conversation-lane{top:64px}
+}
+
+/* Readable chat contrast over Iwo — only when the native column is the
+   visible surface (lane not owning). */
+#mainChat.biggy-brand-iwo:not(.biggy-conversation-lane-owns) .msg-row[data-role="assistant"] .msg-body,
+#mainChat.biggy-brand-iwo:not(.biggy-conversation-lane-owns) .msg-row[data-role="user"] .msg-body{
+  background:rgba(15,15,15,.78)!important;
+  border-color:rgba(255,215,0,.18)!important;
+  backdrop-filter:blur(2px)
+}
+
+
+@media(max-width:1100px){
+  .biggy-brand-status{width:160px}
+}
+@media(max-width:760px){
+  .biggy-brand-controls{left:8px;gap:6px}
+  .biggy-brand-controls button{padding:4px 7px;font-size:8px}
+  .biggy-brand-status{right:8px;width:100px}
+  .biggy-brand-meta{font-size:7px;line-height:1.25}
+  .biggy-brand-header-note{display:none}
+}
+
+/* Docked landing-space travel panel — out of conversation flex flow */
+#mainChat.biggy-brand-iwo .biggy-travel-center-panel-slot{display:none!important}
+#mainChat.biggy-brand-iwo .biggy-travel-dock{
+  position:absolute;
+  /* The category rail lives in Hermes's right workspace panel; this is only
+     the on-demand content surface that opens over the galaxy. */
+  top:var(--biggy-rail-panel-top, 69px);
+  /* Default: clear workspace-panel-edge-toggle (fixed right:~10px, 34px wide, z-index 120).
+     That control otherwise sits on the vertical category rail and obscures Fuel. */
+  right:64px;
+  bottom:auto;
+  z-index:var(--biggy-layer-workspace);
+  display:flex;
+  flex-direction:row;
+  align-items:stretch;
+  max-height:none;
+  pointer-events:auto;
+  background:transparent;
+  border:0;
+  box-shadow:none;
+  overflow:visible;
+}
+/* Workspace panel open → edge reopen control is hidden; reclaim the gutter. */
+html[data-workspace-panel="open"] #mainChat.biggy-brand-iwo .biggy-travel-dock{
+  right:8px;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-dock.has-lodging{
+  max-height:none;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-dock[hidden]{display:none!important}
+
+/* Category rail: mounted at the top level of Hermes's collapsible right
+   workspace panel, not as imported V6 chrome over the graph. */
+#mainChat.biggy-brand-iwo .biggy-category-rail{
+  order:2;
+  flex:0 0 48px;
+  width:48px;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  padding:6px 4px;
+  background:rgba(13,17,23,.94);
+  border:1px solid rgba(148,163,184,.35);
+  border-radius:10px;
+  max-height:100%;
+  overflow:auto;
+  /* Keep rail above chat chrome; spatial gutter (dock right) avoids edge-toggle overlap. */
+  position:relative;
+  z-index:2;
+}
+#mainChat.biggy-brand-iwo .biggy-category-rail-btn{
+  appearance:none;
+  border:0;
+  background:transparent;
+  color:#94a3b8;
+  font:700 9px/1.1 ui-sans-serif,system-ui,sans-serif;
+  letter-spacing:.04em;
+  text-transform:uppercase;
+  writing-mode:vertical-rl;
+  transform:rotate(180deg);
+  padding:8px 3px;
+  cursor:pointer;
+  border-radius:6px;
+  /* Keep all tabs (incl. Fuel) visible without scrolling under edge toggle. */
+  min-height:48px;
+  flex:0 0 auto;
+}
+#mainChat.biggy-brand-iwo .biggy-category-rail-btn:hover{
+  color:#e2e8f0;background:rgba(51,65,85,.45);
+}
+#mainChat.biggy-brand-iwo .biggy-category-rail-btn.is-active{
+  color:#f0c14b;background:rgba(26,18,0,.85);
+  box-shadow:inset 0 0 0 1px rgba(176,136,46,.55);
+}
+.rightpanel .biggy-category-rail{
+  display:flex;flex-wrap:wrap;gap:5px;padding:8px;
+  border-bottom:1px solid rgba(148,163,184,.22);
+  background:rgba(13,17,23,.94);
+}
+.rightpanel .biggy-category-rail-btn{
+  appearance:none;flex:1 0 calc(50% - 4px);min-width:0;
+  border:1px solid rgba(148,163,184,.25);border-radius:5px;
+  background:rgba(15,23,32,.72);color:#94a3b8;
+  padding:7px 5px;cursor:pointer;
+  font:700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.05em;text-transform:uppercase;
+}
+.rightpanel .biggy-category-rail-btn:hover{color:#e2e8f0;border-color:rgba(148,163,184,.48)}
+.rightpanel .biggy-category-rail-btn.is-active{color:#f0c14b;border-color:rgba(176,136,46,.65);background:rgba(26,18,0,.85)}
+/* The PA category rail is the exposed top layer of the collapsed right
+   sidebar — deliberately visible like Hermes's left navigation rail. */
+#mainChat.biggy-brand-iwo > .biggy-category-rail{
+  /* Mirror the left Hermes rail: a flush, full-height edge rather than a
+     floating card over the galaxy.  The top slot is reserved for its toggle. */
+  position:absolute;top:0;right:0;bottom:0;z-index:119;
+  width:48px;max-height:none;box-sizing:border-box;
+  padding:52px 0 8px;gap:0;
+  background:#0d0f0d;border:0;border-left:1px solid rgba(148,163,184,.22);
+  border-radius:0;overflow:hidden;
+  opacity:0;visibility:hidden;pointer-events:none;transform:translateX(100%);
+  transition:transform .2s ease,opacity .16s ease,visibility 0s linear .2s;
+}
+#mainChat.biggy-brand-iwo.biggy-pa-rail-open > .biggy-category-rail{
+  opacity:1;visibility:visible;pointer-events:auto;transform:translateX(0);
+  transition:transform .2s ease,opacity .16s ease
+}
+html[data-workspace-panel="open"] #mainChat.biggy-brand-iwo > .biggy-category-rail{right:0}
+#mainChat.biggy-brand-iwo > .biggy-category-rail .biggy-category-rail-btn{
+  width:48px;min-height:54px;padding:9px 3px;border-radius:0;
+  border-bottom:1px solid rgba(148,163,184,.09);
+}
+#mainChat.biggy-brand-iwo > .biggy-category-rail .biggy-category-rail-btn[data-category="filter"]{display:none!important}
+#mainChat.biggy-brand-iwo > .biggy-category-rail .biggy-category-rail-btn:hover{background:rgba(51,65,85,.32)}
+#mainChat.biggy-brand-iwo > .biggy-category-rail .biggy-category-rail-btn.is-active{
+  box-shadow:inset 3px 0 0 rgba(176,136,46,.9),inset 0 0 0 1px rgba(176,136,46,.38);
+}
+/* Keep the workspace chevron in the top-right command position, above the
+   exposed PA rail rather than stranded at mid-screen. */
+#btnWorkspacePanelEdgeToggle{top:8px!important;right:7px!important;bottom:auto!important;z-index:122!important}
+body.biggy-brand #btnWorkspacePanelEdgeToggle{display:none!important}
+.biggy-pa-toggle{
+  position:relative;left:auto;right:auto;top:auto;bottom:auto;z-index:123;box-sizing:border-box;
+  flex:0 0 38px;width:38px;height:auto;min-height:38px;border:1px solid rgba(78,204,163,.38);border-radius:6px;
+  background:rgba(5,10,14,.94);color:#6ee7b7;box-shadow:0 8px 24px rgba(0,0,0,.34);
+  backdrop-filter:blur(8px);cursor:pointer;
+  font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em
+}
+.biggy-pa-toggle:hover,.biggy-pa-toggle.is-open{
+  color:#f0c14b;border-color:rgba(240,193,75,.58);background:rgba(42,31,7,.94)
+}
+#mainChat.biggy-brand-iwo > .biggy-category-rail .biggy-utility-control.ok{
+  color:#55c96b;border-color:#2f7d42;background:#0d1a10;
+}
+#mainChat.biggy-brand-iwo > .biggy-category-rail .biggy-utility-control.active{
+  color:#f0c14b;border-color:#6e3b1e;background:#1a1208;
+}
+#mainChat.biggy-brand-iwo > .biggy-category-rail .biggy-utility-control.down{
+  color:#f06b64;border-color:#8b3030;background:#1a0d0d;
+}
+
+/* Open operational panel: keep the map useful without crossing the centered
+   ARGUS orb. The viewport-relative width preserves that boundary on Smedley
+   and TD instead of forcing the former 980px overlay across the centerline. */
+#mainChat.biggy-brand-iwo .biggy-travel-panel{
+  order:1;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  width:var(--biggy-travel-dock-width, min(30vw, 560px));
+  max-width:calc(100vw - 80px);
+  margin-right:6px;
+  background:rgba(13,17,23,.92);
+  border:1px solid rgba(148,163,184,.35);
+  border-radius:10px;
+  overflow:hidden;
+  height:var(--biggy-rail-panel-height, calc(100dvh - 228px));
+  min-height:0;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-dock.is-collapsed .biggy-travel-panel{
+  display:none!important;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-dock-resize{
+  position:absolute;left:0;top:0;bottom:0;width:6px;cursor:ew-resize;z-index:2;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-dock-body{
+  display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-map-chrome{
+  display:flex;align-items:center;gap:8px;
+  padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.25);
+  flex:0 0 auto;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-dock-collapse,
+#mainChat.biggy-brand-iwo .biggy-travel-map-close{
+  border:0;background:transparent;color:#cbd5e1;font-size:14px;cursor:pointer;line-height:1;padding:2px 6px;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-map-title{
+  font:600 11px/1.2 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#e2e8f0;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-map-meta{
+  flex:1;font:11px/1.3 ui-sans-serif,system-ui,sans-serif;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-map-canvas{flex:1 1 auto;min-height:160px;width:100%;height:100%}
+#mainChat.biggy-brand-iwo .biggy-travel-map-stage{
+  position:relative;flex:1 1 auto;min-height:160px;width:100%;min-width:0;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-map-zoom{
+  position:absolute;top:8px;right:8px;z-index:3;
+  display:flex;flex-direction:column;
+  border:1px solid rgba(148,163,184,.45);border-radius:6px;overflow:hidden;
+  background:rgba(15,23,42,.92);
+}
+#mainChat.biggy-brand-iwo .biggy-travel-map-zoom-btn{
+  width:32px;height:32px;min-width:32px;border:0;background:transparent;color:#e2e8f0;
+  font:600 18px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer;padding:0;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-map-zoom-btn:hover{
+  color:#ecfeff;background:rgba(51,65,85,.55);
+}
+#mainChat.biggy-brand-iwo .biggy-travel-map-zoom-btn:focus-visible{
+  outline:1px solid rgba(103,232,249,.72);outline-offset:-2px;color:#ecfeff;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-map-zoom-btn:disabled,
+#mainChat.biggy-brand-iwo .biggy-travel-map-zoom-btn:disabled:hover{
+  opacity:.35;cursor:default;background:transparent;color:#e2e8f0;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-map-zoom-btn + .biggy-travel-map-zoom-btn{
+  border-top:1px solid rgba(148,163,184,.35);
+}
+#mainChat.biggy-brand-iwo .biggy-travel-static-map{
+  display:block;width:100%;height:100%;min-height:160px;object-fit:contain;background:#dfe8ef;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-dock.has-lodging .biggy-travel-map-canvas,
+#mainChat.biggy-brand-iwo .biggy-travel-dock.has-lodging .biggy-travel-map-stage{min-height:140px;flex:1 1 46%}
+#mainChat.biggy-brand-iwo .biggy-travel-map-actions{
+  display:flex;gap:8px;flex-wrap:wrap;padding:8px 10px;border-top:1px solid rgba(148,163,184,.25);
+}
+#mainChat.biggy-brand-iwo .biggy-travel-nav-btn{
+  display:inline-flex;align-items:center;padding:6px 10px;border-radius:6px;
+  background:#1e293b;color:#e2e8f0;text-decoration:none;font:600 11px/1.2 ui-sans-serif,system-ui,sans-serif;
+  border:1px solid rgba(148,163,184,.35);
+}
+#mainChat.biggy-brand-iwo .biggy-travel-nav-btn:hover{background:#334155}
+#mainChat.biggy-brand-iwo .biggy-travel-lodging{
+  flex:1 1 auto;max-height:none;overflow:auto;
+  border-top:1px solid rgba(148,163,184,.25);
+  padding:8px 10px 4px;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-lodging[hidden],
+#mainChat.biggy-brand-iwo .biggy-travel-map-canvas[hidden],
+#mainChat.biggy-brand-iwo .biggy-travel-map-stage[hidden],
+#mainChat.biggy-brand-iwo .biggy-travel-map-zoom[hidden],
+#mainChat.biggy-brand-iwo .biggy-travel-map-actions[hidden],
+#mainChat.biggy-brand-iwo .biggy-travel-map-note[hidden],
+#mainChat.biggy-brand-iwo .biggy-calendar-state[hidden],
+#mainChat.biggy-brand-iwo .biggy-weather-state[hidden],
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-state[hidden],
+#mainChat.biggy-brand-iwo .biggy-operator-state[hidden],
+#mainChat.biggy-brand-iwo .biggy-operator-panel[hidden],
+#mainChat.biggy-brand-iwo .biggy-travel-empty-cat[hidden]{display:none!important}
+#mainChat.biggy-brand-iwo .biggy-travel-empty-cat{
+  padding:16px 12px;font:12px/1.4 ui-sans-serif,system-ui,sans-serif;color:#64748b;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-state{
+  padding:18px 14px;font:13px/1.55 ui-sans-serif,system-ui,sans-serif;color:#94a3b8;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-state-title{
+  color:#c4b5fd;font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.08em;text-transform:uppercase;margin-bottom:10px;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-state p{margin:0 0 8px;}
+#mainChat.biggy-brand-iwo .biggy-weather-state{padding:12px;overflow:auto;max-height:min(60vh,610px);color:#cbd5e1}
+#mainChat.biggy-brand-iwo .biggy-weather-zip-form{display:grid;grid-template-columns:minmax(86px,110px) auto auto;align-items:end;gap:8px;margin:0 0 12px;padding:10px;border:1px solid rgba(103,232,249,.28);border-radius:7px;background:rgba(3,9,18,.8)}
+#mainChat.biggy-brand-iwo .biggy-weather-zip-form label{grid-column:1/-1;color:#c4b5fd;font:700 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.09em;text-transform:uppercase}
+#mainChat.biggy-brand-iwo .biggy-weather-zip-form input{box-sizing:border-box;width:100%;height:34px;border:1px solid rgba(95,130,160,.55);border-radius:5px;background:#030912;color:#d8b4fe;padding:6px 9px;font:700 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em}
+#mainChat.biggy-brand-iwo .biggy-weather-zip-form button,
+#mainChat.biggy-brand-iwo .biggy-weather-radar-link{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:34px;border:1px solid rgba(52,211,153,.52);border-radius:5px;background:rgba(6,78,59,.3);color:#6ee7b7;padding:6px 10px;text-decoration:none;font:700 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.03em;cursor:pointer;white-space:nowrap}
+#mainChat.biggy-brand-iwo .biggy-weather-radar-link{border-color:rgba(96,165,250,.55);background:rgba(30,58,138,.25);color:#93c5fd}
+#mainChat.biggy-brand-iwo .biggy-weather-current{display:flex;align-items:center;gap:14px;margin:0 0 12px;padding:12px;border:1px solid rgba(95,130,160,.36);border-radius:7px;background:rgba(10,20,34,.82)}
+#mainChat.biggy-brand-iwo .biggy-weather-current-temp{color:#67e8f9;font:700 34px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+#mainChat.biggy-brand-iwo .biggy-weather-current-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+#mainChat.biggy-brand-iwo .biggy-weather-current-copy strong{color:#e2e8f0;font:700 14px/1.25 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-weather-current-copy span{color:#8da4b8;font:11px/1.4 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-weather-forecast{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px}
+#mainChat.biggy-brand-iwo .biggy-weather-day{display:flex;flex-direction:column;gap:5px;min-height:112px;padding:10px;border:1px solid rgba(139,92,246,.35);border-radius:7px;background:rgba(13,18,32,.86)}
+#mainChat.biggy-brand-iwo .biggy-weather-day strong{color:#d8b4fe;font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase}
+#mainChat.biggy-brand-iwo .biggy-weather-day-temps{color:#67e8f9;font:700 18px/1.15 ui-monospace,SFMono-Regular,Menlo,monospace}
+#mainChat.biggy-brand-iwo .biggy-weather-day span{color:#cbd5e1;font:11px/1.35 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-weather-day small{margin-top:auto;color:#8da4b8;font:10px/1.25 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-weather-unavailable{grid-column:1/-1;padding:18px;border:1px solid rgba(248,113,113,.38);border-radius:7px;color:#fca5a5;background:rgba(127,29,29,.16);font:12px/1.5 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-weather-status{margin-top:10px;color:#64748b;font:10px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}
+#mainChat.biggy-brand-iwo .biggy-weather-status.is-loading{color:#7dd3fc}
+#mainChat.biggy-brand-iwo .biggy-weather-status.is-warning{color:#f4c579}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-state{
+  display:flex;flex:1 1 auto;min-height:0;flex-direction:column;padding:10px 8px 10px;color:#cbd5e1;
+}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-status{
+  flex:0 0 auto;margin:0 2px 9px;padding:8px 9px;border:1px solid rgba(52,211,153,.28);border-radius:5px;
+  background:rgba(3,13,19,.82);color:#6ee7b7;font:700 10px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.025em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-tree{
+  flex:1 1 auto;min-height:0;overflow:auto;padding:1px 2px 12px;scrollbar-color:rgba(103,232,249,.42) transparent;
+}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-entry{display:block;min-width:0}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-line{display:flex;align-items:center;min-width:0}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-children[hidden]{display:none!important}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-toggle,
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-toggle-spacer{
+  box-sizing:border-box;flex:0 0 22px;width:22px;height:29px;margin:0;padding:0;
+}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-toggle{
+  appearance:none;border:0;background:transparent;color:#67e8f9;cursor:pointer;
+  font:800 13px/29px ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;
+}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-toggle:hover{color:#ecfeff;background:rgba(30,58,78,.48)}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-toggle:focus-visible{outline:1px solid rgba(103,232,249,.72);outline-offset:-2px}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-row{
+  appearance:none;box-sizing:border-box;display:flex;align-items:center;gap:7px;flex:1 1 auto;min-width:0;min-height:29px;
+  margin:0;padding:5px 8px;border:0;border-left:2px solid transparent;
+  border-radius:3px;background:transparent;text-align:left;cursor:pointer;color:#9fb5c7;
+  font:650 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-row:hover{background:rgba(30,58,78,.52);color:#ecfeff}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-row.is-folder{color:#67e8f9}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-row.is-document{color:#c4b5fd}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-row.is-selected{
+  border-left-color:#34d399;background:rgba(6,78,59,.34);color:#6ee7b7;
+}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-open{
+  appearance:none;box-sizing:border-box;flex:0 0 27px;width:27px;height:27px;margin:0 1px 0 3px;padding:0;
+  border:1px solid transparent;border-radius:3px;background:transparent;color:#64748b;cursor:pointer;
+  font:800 12px/25px ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;
+}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-line:hover .biggy-galaxy-filter-open,
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-open:focus-visible{
+  border-color:rgba(167,139,250,.42);background:rgba(76,29,149,.2);color:#c4b5fd;outline:none;
+}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-marker{flex:0 0 10px;color:currentColor;text-align:center}
+#mainChat.biggy-brand-iwo .biggy-galaxy-filter-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mainChat.biggy-brand-iwo .biggy-operator-state{
+  box-sizing:border-box;flex:1 1 auto;min-height:0;max-height:none;padding:12px 12px 14px;overflow:auto;
+}
+#mainChat.biggy-brand-iwo .biggy-operator-panel-title{margin:1px 0 10px;color:#c4b5fd;font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase}
+#mainChat.biggy-brand-iwo .biggy-operator-message{margin:0;color:#94a3b8;font:13px/1.55 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-operator-message.is-warning{color:#f4c579}
+#mainChat.biggy-brand-iwo .biggy-operator-message.is-loading{color:#7dd3fc}
+#mainChat.biggy-brand-iwo .biggy-operator-row{margin:0 0 8px;padding:9px 10px;border:1px solid rgba(95,130,160,.35);border-radius:6px;background:rgba(15,25,39,.78)}
+#mainChat.biggy-brand-iwo .biggy-operator-row.is-ready{border-color:rgba(52,211,153,.26)}
+#mainChat.biggy-brand-iwo .biggy-operator-row.is-warning{border-color:rgba(244,169,58,.42)}
+#mainChat.biggy-brand-iwo .biggy-operator-row.is-actionable{cursor:pointer;transition:border-color .14s ease,background-color .14s ease,opacity .14s ease}
+#mainChat.biggy-brand-iwo .biggy-operator-row.is-actionable:hover,
+#mainChat.biggy-brand-iwo .biggy-operator-row.is-actionable:focus-visible{border-color:rgba(103,232,249,.72);background:rgba(17,36,52,.92);outline:none}
+#mainChat.biggy-brand-iwo .biggy-operator-row.is-actionable.is-loading{opacity:.5;cursor:wait}
+#mainChat.biggy-brand-iwo .biggy-operator-row-title{color:#d9e5ef;font:650 12px/1.35 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-operator-row-detail{margin-top:3px;color:#8da4b8;font:11px/1.35 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-operator-form{
+  margin:0 0 12px;padding:11px;border:1px solid rgba(139,92,246,.34);border-radius:7px;
+  background:rgba(9,17,29,.86);display:flex;flex-direction:column;gap:8px;
+}
+#mainChat.biggy-brand-iwo .biggy-operator-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#mainChat.biggy-brand-iwo .biggy-operator-field{display:flex;flex-direction:column;gap:4px;color:#98abc0;font:700 9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;text-transform:uppercase}
+#mainChat.biggy-brand-iwo .biggy-operator-field input,
+#mainChat.biggy-brand-iwo .biggy-operator-field textarea{
+  box-sizing:border-box;width:100%;border:1px solid rgba(95,130,160,.48);border-radius:5px;
+  background:rgba(3,9,18,.88);color:#d9e5ef;padding:7px 8px;font:12px/1.35 ui-sans-serif,system-ui,sans-serif;
+}
+#mainChat.biggy-brand-iwo .biggy-operator-field textarea{min-height:76px;resize:vertical}
+#mainChat.biggy-brand-iwo .biggy-notes-editor .biggy-operator-field textarea{min-height:220px}
+#mainChat.biggy-brand-iwo .biggy-operator-field input:focus,
+#mainChat.biggy-brand-iwo .biggy-operator-field textarea:focus{outline:1px solid rgba(103,232,249,.75);border-color:rgba(103,232,249,.75)}
+#mainChat.biggy-brand-iwo .biggy-operator-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:2px}
+#mainChat.biggy-brand-iwo .biggy-operator-actions.is-compact{margin-top:7px}
+#mainChat.biggy-brand-iwo .biggy-operator-btn{
+  appearance:none;border:1px solid rgba(95,130,160,.5);border-radius:5px;background:#111c2b;color:#cbd5e1;
+  padding:6px 9px;font:700 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.03em;cursor:pointer;
+}
+#mainChat.biggy-brand-iwo .biggy-operator-btn:hover{border-color:#67e8f9;color:#ecfeff}
+#mainChat.biggy-brand-iwo .biggy-operator-btn.is-primary{border-color:rgba(52,211,153,.55);color:#6ee7b7;background:rgba(6,78,59,.34)}
+#mainChat.biggy-brand-iwo .biggy-operator-btn.is-danger{border-color:rgba(248,113,113,.55);color:#fca5a5;background:rgba(127,29,29,.28)}
+#mainChat.biggy-brand-iwo .biggy-operator-btn:disabled{opacity:.45;cursor:wait}
+#mainChat.biggy-brand-iwo .biggy-operator-form-status{min-height:1.3em;color:#8da4b8;font:11px/1.3 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-operator-form-status.is-warning{color:#f4c579}
+#mainChat.biggy-brand-iwo .biggy-operator-form-status.is-loading{color:#7dd3fc}
+#mainChat.biggy-brand-iwo .biggy-phone-contact-launchers .biggy-operator-btn{min-width:112px}
+#mainChat.biggy-brand-iwo .biggy-phone-contact-card{
+  box-sizing:border-box;display:flex;min-height:100%;flex-direction:column;padding:12px;
+  border:1px solid rgba(103,232,249,.52);border-radius:8px;background:rgba(4,11,20,.94);
+  box-shadow:0 16px 42px rgba(0,0,0,.38);backdrop-filter:blur(10px);
+}
+#mainChat.biggy-brand-iwo .biggy-phone-contact-card-chrome{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:8px;border-bottom:1px solid rgba(95,130,160,.34)}
+#mainChat.biggy-brand-iwo .biggy-phone-contact-card-chrome .biggy-operator-panel-title{margin:0}
+#mainChat.biggy-brand-iwo .biggy-phone-contact-card-close{padding:6px 9px;line-height:1}
+#mainChat.biggy-brand-iwo .biggy-phone-contact-card-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;min-height:0;margin-top:10px;padding:0 3px 3px}
+#mainChat.biggy-brand-iwo .biggy-phone-contact-card-list .biggy-operator-btn{min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:760px){#mainChat.biggy-brand-iwo .biggy-phone-contact-card-list{grid-template-columns:1fr}}
+#mainChat.biggy-brand-iwo .biggy-notes-home-actions{margin:0 0 10px}
+#mainChat.biggy-brand-iwo .biggy-notes-results>.biggy-operator-panel-title{margin-top:13px}
+#mainChat.biggy-brand-iwo .biggy-operator-draft-body{
+  max-height:220px;overflow:auto;white-space:pre-wrap;margin:0 0 8px;padding:10px;border:1px solid rgba(95,130,160,.35);
+  border-radius:6px;background:rgba(3,9,18,.88);color:#cbd5e1;font:12px/1.5 ui-sans-serif,system-ui,sans-serif;
+}
+#mainChat.biggy-brand-iwo .biggy-operator-confirm-note{margin:0 0 8px;color:#f4c579;font:11px/1.4 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-calendar-workspace{min-width:0}
+#mainChat.biggy-brand-iwo .biggy-calendar-toolbar{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px;padding-bottom:9px;
+  border-bottom:1px solid rgba(95,130,160,.34);
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-picker{
+  box-sizing:border-box;height:29px;min-width:126px;border:1px solid rgba(95,130,160,.5);border-radius:5px;
+  background:#08111d;color:#d9e5ef;padding:4px 7px;font:700 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-sources{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;padding:8px 9px;
+  border:1px solid rgba(95,130,160,.32);border-radius:6px;background:rgba(6,14,25,.72);
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-sources-title{
+  color:#8da4b8;font:700 9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-source{
+  display:inline-flex;align-items:center;gap:5px;color:#cbd5e1;font:11px/1.2 ui-sans-serif,system-ui,sans-serif;cursor:pointer;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-source input{accent-color:#34d399}
+#mainChat.biggy-brand-iwo .biggy-calendar-source-swatch{width:8px;height:8px;border-radius:50%;box-shadow:0 0 7px currentColor}
+#mainChat.biggy-brand-iwo .biggy-calendar-manage{margin-left:auto;color:#67e8f9;font:700 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-decoration:none}
+#mainChat.biggy-brand-iwo .biggy-calendar-manage:hover{text-decoration:underline}
+#mainChat.biggy-brand-iwo .biggy-calendar-overlay-warning{margin:-4px 0 10px;color:#f4c579;font:11px/1.35 ui-sans-serif,system-ui,sans-serif}
+#mainChat.biggy-brand-iwo .biggy-calendar-month{
+  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid rgba(95,130,160,.42);border-left:1px solid rgba(95,130,160,.42);
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-weekday{
+  padding:6px 4px;border-right:1px solid rgba(95,130,160,.42);border-bottom:1px solid rgba(95,130,160,.42);
+  background:rgba(15,25,39,.88);color:#8da4b8;text-align:center;font:700 9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-cell{
+  box-sizing:border-box;min-height:64px;padding:4px;border-right:1px solid rgba(95,130,160,.32);border-bottom:1px solid rgba(95,130,160,.32);
+  background:rgba(5,12,22,.72);overflow:hidden;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-cell.is-adjacent{background:rgba(2,7,14,.55);opacity:.56}
+#mainChat.biggy-brand-iwo .biggy-calendar-cell.is-today{box-shadow:inset 0 0 0 1px rgba(52,211,153,.78);background:rgba(6,78,59,.15)}
+#mainChat.biggy-brand-iwo .biggy-calendar-day-number{
+  display:block;margin:0 0 3px auto;border:0;background:transparent;color:#b8c8d8;padding:1px 3px;
+  font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-cell.is-today .biggy-calendar-day-number{color:#6ee7b7}
+#mainChat.biggy-brand-iwo .biggy-calendar-event{
+  display:block;box-sizing:border-box;width:100%;margin:0 0 3px;padding:3px 4px;border:0;border-left:3px solid #34d399;border-radius:3px;
+  background:rgba(19,34,50,.96);color:#d9e5ef;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font:600 9px/1.25 ui-sans-serif,system-ui,sans-serif;cursor:pointer;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-event:hover{background:rgba(30,58,78,.96);color:#ecfeff}
+#mainChat.biggy-brand-iwo .biggy-calendar-conflict-banner{
+  margin:0 0 10px;padding:9px 10px;border:1px solid rgba(251,191,36,.72);border-left:3px solid #fbbf24;
+  border-radius:6px;background:rgba(120,53,15,.28);color:#fde68a;
+  font:800 10px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.05em;
+  box-shadow:0 0 18px rgba(251,146,60,.12);
+}
+#mainChat.biggy-brand-iwo .biggy-operator-row.is-calendar-conflict,
+#mainChat.biggy-brand-iwo .biggy-calendar-event.is-calendar-conflict{
+  border-color:#fbbf24!important;background:rgba(120,53,15,.58)!important;color:#fff7d6!important;
+  box-shadow:0 0 0 1px rgba(251,191,36,.24),0 0 14px rgba(251,146,60,.22);
+}
+#mainChat.biggy-brand-iwo .biggy-operator-row.is-calendar-conflict::before{
+  content:'SCHEDULE CONFLICT';display:block;margin-bottom:5px;color:#fbbf24;
+  font:900 9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;
+}
+#mainChat.biggy-brand-iwo .biggy-calendar-day{display:flex;flex-direction:column;gap:6px}
+#mainChat.biggy-brand-iwo .biggy-calendar-date-heading{margin:3px 0 8px;color:#67e8f9;font:700 13px/1.3 ui-sans-serif,system-ui,sans-serif}
+@media(max-width:720px){
+  #mainChat.biggy-brand-iwo .biggy-operator-form-grid{grid-template-columns:1fr}
+  #mainChat.biggy-brand-iwo .biggy-weather-zip-form{grid-template-columns:1fr 1fr}
+  #mainChat.biggy-brand-iwo .biggy-weather-zip-form label{grid-column:1/-1}
+  #mainChat.biggy-brand-iwo .biggy-calendar-cell{min-height:60px;padding:2px}
+  #mainChat.biggy-brand-iwo .biggy-calendar-event{font-size:0;min-height:8px;padding:0}
+  #mainChat.biggy-brand-iwo .biggy-calendar-manage{margin-left:0;width:100%}
+}
+#mainChat.biggy-brand-iwo .biggy-travel-lodging-title{
+  font:600 10px/1.2 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#cbd5e1;margin-bottom:6px;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-lodging-cards{
+  display:grid;grid-template-columns:1fr;gap:8px;
+}
+#mainChat.biggy-brand-iwo .biggy-lodging-card{
+  display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:8px;
+  background:#111827;border:1px solid rgba(148,163,184,.3);color:#e2e8f0;text-decoration:none;
+}
+#mainChat.biggy-brand-iwo .biggy-lodging-card:hover{border-color:#60a5fa;background:#0f172a}
+#mainChat.biggy-brand-iwo .biggy-lodging-card-name{
+  font:600 12px/1.25 ui-sans-serif,system-ui,sans-serif;color:#f8fafc;
+}
+#mainChat.biggy-brand-iwo .biggy-lodging-card-cue{
+  font:11px/1.35 ui-sans-serif,system-ui,sans-serif;color:#94a3b8;
+}
+#mainChat.biggy-brand-iwo .biggy-lodging-card-source{
+  font:10px/1.2 ui-sans-serif,system-ui,sans-serif;color:#64748b;letter-spacing:.02em;
+}
+#mainChat.biggy-brand-iwo .biggy-travel-lodging-note,
+#mainChat.biggy-brand-iwo .biggy-travel-map-note{
+  padding:0 10px 8px;font:11px/1.3 ui-sans-serif,system-ui,sans-serif;color:#64748b;
+}
+@media(max-width:1100px){
+  #mainChat.biggy-brand-iwo .biggy-travel-dock{
+    top:var(--biggy-rail-panel-top, 69px);
+    max-height:none;
+    right:64px;
+  }
+  html[data-workspace-panel="open"] #mainChat.biggy-brand-iwo .biggy-travel-dock{
+    right:8px;
+  }
+  #mainChat.biggy-brand-iwo .biggy-travel-panel{
+    width:min(var(--biggy-travel-dock-width, 520px), calc(100vw - 140px));
+    min-height:0;
+  }
+}
+/* Review dictation is scoped to its composer; no changes to the Orb or rails. */
+.biggy-project-dialog-compose{flex-wrap:wrap}
+.biggy-project-dialog-compose textarea{min-width:180px}
+.biggy-project-dictation-status{flex-basis:100%;margin:0;color:#9edcff;font:10px/1.35 ui-monospace,monospace}
+.biggy-project-dictation-status:empty{display:none}
+#biggyProjectDialogVoice.is-active{color:#75e5b8;border-color:#38c792;background:#082a20}
+@media(max-width:900px){.biggy-project-dialog-compose .biggy-fleet-machine{width:auto!important}.biggy-project-dialog-compose textarea{flex-basis:100%}}
+
+/* Project Review evidence stays distinct from aggregate folder readiness. */
+#biggyReviewReadinessDetails { max-height: 290px; overflow: auto; font: 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; }
+.biggy-review-readiness-document { padding: .65rem; margin: .5rem 0; border: 1px solid #526778; border-radius: 6px; }
+.biggy-review-readiness-document strong { display: block; overflow-wrap: anywhere; }
+.biggy-review-readiness-document p { margin: .35rem 0; overflow-wrap: anywhere; }
+.biggy-review-readiness-document [data-review-readiness] { display: inline-block; padding: .2rem .4rem; border: 1px solid #758598; }
+.biggy-review-readiness-document [data-review-readiness="READY"] { color: #80e7ac; }
+.biggy-review-readiness-document [data-review-readiness="NEEDS_REVIEW"] { color: #ffd27d; }
+.biggy-review-readiness-document [data-review-readiness="FAILED"] { color: #ff9b9b; }
+
+/* Planner fills the shared rail surface while its own page owns scrolling. */
+#mainChat.biggy-brand-iwo [data-biggy-operator-panel="planner"]{height:100%;min-height:0}
+
+/* Biggy Planner Workspace — central surface between top rail and message rail. */
+#biggyPlannerWorkspace.biggy-planner-workspace{
+  position:fixed;z-index:117;display:flex;flex-direction:column;
+  background:#04050a;border:1px solid rgba(98,219,255,.34);border-radius:8px;
+  overflow:hidden;box-shadow:0 15px 80px rgba(0,0,0,.55);
+}
+#biggyPlannerWorkspace .biggy-planner-workspace-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:6px 12px;border-bottom:1px solid rgba(98,219,255,.28);flex:none;
+  color:#d7e4ec;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;
+}
+#biggyPlannerWorkspace .biggy-planner-workspace-bar b{font-weight:700}
+#biggyPlannerWorkspace .biggy-planner-close-workspace{
+  min-height:36px;background:#09161f;color:#d7e4ec;border:1px solid rgba(98,219,255,.34);
+  border-radius:5px;padding:6px 12px;font:11px inherit;cursor:pointer;letter-spacing:.08em;
+}
+#biggyPlannerWorkspace .biggy-planner-close-workspace:focus-visible{
+  outline:1px solid rgba(103,232,249,.72);outline-offset:2px;
+}
+#biggyPlannerWorkspace iframe{
+  flex:1;min-height:0;width:100%;border:0;background:#04050a;
+}
+#mainChat.biggy-brand-iwo .biggy-planner-open-workspace{
+  flex:0 0 auto;border:1px solid rgba(98,219,255,.42);border-radius:5px;
+  background:rgba(9,22,31,.92);color:#9edcff;padding:4px 8px;cursor:pointer;
+  font:700 9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;
+  text-transform:uppercase;
+}
+#mainChat.biggy-brand-iwo .biggy-planner-open-workspace[hidden]{display:none!important}
+#mainChat.biggy-brand-iwo .biggy-planner-open-workspace:hover{
+  color:#ecfeff;border-color:rgba(103,232,249,.72);
+}
+#mainChat.biggy-brand-iwo .biggy-planner-open-workspace:focus-visible{
+  outline:1px solid rgba(103,232,249,.72);outline-offset:1px;
+}
+/* Suppress Orb + central interaction while the Planner Workspace owns the galaxy region. */
+body.argus-planner-workspace-active #biggyArgusReactor,
+body.argus-planner-workspace-active #j-orb{
+  visibility:hidden!important;pointer-events:none!important;
+}
+@media(max-width:760px){
+  #biggyPlannerWorkspace.biggy-planner-workspace{left:6px!important;right:6px!important}
+}
+
+#biggyFleetDesktop.biggy-fleet-desktop{
+  position:fixed;z-index:117;display:flex;flex-direction:column;
+  background:#04050a;border:1px solid rgba(98,219,255,.34);border-radius:8px;
+  overflow:hidden;box-shadow:0 15px 80px rgba(0,0,0,.55);
+}
+#biggyFleetDesktop .biggy-fleet-desktop-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:6px 12px;border-bottom:1px solid rgba(98,219,255,.28);flex:none;
+  color:#d7e4ec;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;
+}
+#biggyFleetDesktop .biggy-fleet-desktop-close{
+  min-height:36px;background:#09161f;color:#d7e4ec;border:1px solid rgba(98,219,255,.34);
+  border-radius:5px;padding:6px 12px;font:11px inherit;cursor:pointer;letter-spacing:.08em;
+}
+#biggyFleetDesktop iframe{
+  flex:1;min-height:0;width:100%;border:0;background:#04050a;
+}
+body.argus-fleet-desktop-active #biggyArgusReactor,
+body.argus-fleet-desktop-active #j-orb{
+  visibility:hidden!important;pointer-events:none!important;
+}
+
+/* Native ARGUS Vision control surface — centered tool panel between top rail and Orb. */
+#biggyVisionSurface.biggy-vision-surface{
+  position:fixed;z-index:117;left:50%;right:auto;width:min(920px,calc(100vw - 96px));
+  max-width:calc(100vw - 96px);transform:translateX(-50%);
+  display:flex;flex-direction:column;
+  background:#04050a;border:1px solid rgba(78,204,163,.34);border-radius:8px;
+  overflow:hidden;box-shadow:0 15px 80px rgba(0,0,0,.55);
+}
+#biggyVisionSurface .biggy-vision-surface-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:6px 12px;border-bottom:1px solid rgba(78,204,163,.28);flex:none;
+  color:#d7e4ec;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;
+}
+#biggyVisionSurface .biggy-vision-surface-bar b{font-weight:700}
+#biggyVisionSurface .biggy-vision-close-surface{
+  min-height:36px;background:#09161f;color:#d7e4ec;border:1px solid rgba(78,204,163,.34);
+  border-radius:5px;padding:6px 12px;font:11px inherit;cursor:pointer;letter-spacing:.08em;
+}
+#biggyVisionSurface .biggy-vision-close-surface:focus-visible{
+  outline:1px solid rgba(117,240,181,.72);outline-offset:2px;
+}
+#biggyVisionSurface .biggy-vision-function-selector{
+  display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;
+  border-bottom:1px solid rgba(78,204,163,.18);flex:none;
+}
+#biggyVisionSurface .biggy-vision-function{
+  appearance:none;min-height:30px;padding:5px 9px;border:1px solid rgba(148,163,184,.28);
+  border-radius:5px;background:rgba(13,17,23,.82);color:#aab8c4;cursor:pointer;
+  font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;
+  text-transform:uppercase;
+}
+#biggyVisionSurface .biggy-vision-function.is-selected,
+#biggyVisionSurface .biggy-vision-function[aria-pressed="true"]{
+  color:#75f0b5;border-color:rgba(52,211,153,.78);background:rgba(8,45,35,.92);
+}
+#biggyVisionSurface .biggy-vision-function:focus-visible{
+  outline:1px solid rgba(117,240,181,.72);outline-offset:2px;
+}
+#biggyVisionSurface .biggy-vision-surface-body{
+  flex:1;min-height:0;overflow:auto;padding:14px 16px;color:#d7e4ec;
+  font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+#biggyVisionSurface .biggy-vision-panel-heading{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;
+}
+#biggyVisionSurface .biggy-vision-panel-heading h2{
+  margin:0;color:#75e5b8;font:800 13px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.1em;text-transform:uppercase;
+}
+#biggyVisionSurface .biggy-vision-sense-pill{
+  display:inline-flex;align-items:center;gap:6px;margin:0;padding:4px 8px;
+  border:1px solid rgba(148,163,184,.28);border-radius:999px;color:#aab8c4;
+  font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;
+  text-transform:uppercase;
+}
+#biggyVisionSurface .biggy-vision-sense-pill.is-available .biggy-fleet-state{background:#34d399;box-shadow:0 0 8px rgba(52,211,153,.9)}
+#biggyVisionSurface .biggy-vision-sense-pill.is-off .biggy-fleet-state{background:#f0b429;box-shadow:0 0 8px rgba(240,180,41,.9)}
+#biggyVisionSurface .biggy-vision-sense-pill.is-unavailable .biggy-fleet-state{background:#f06464;box-shadow:0 0 8px rgba(240,100,100,.8)}
+#biggyVisionSurface .biggy-vision-sense-detail,
+#biggyVisionSurface .biggy-vision-idle-note{margin:0 0 12px;color:#8eb4c8}
+#biggyVisionSurface .biggy-vision-overview-list{
+  list-style:none;margin:0;padding:0;display:grid;gap:8px;
+}
+#biggyVisionSurface .biggy-vision-overview-list li{
+  display:grid;gap:3px;padding:10px;border:1px solid rgba(78,204,163,.22);
+  border-radius:6px;background:rgba(3,12,19,.72);
+}
+#biggyVisionSurface .biggy-vision-overview-list b{color:#d9f7ff;font:800 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
+#biggyVisionSurface .biggy-vision-sense-state{
+  color:#75e5b8;font:800 9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;
+  text-transform:uppercase;
+}
+#biggyVisionSurface .biggy-vision-overview-list small{color:#7896a6}
+
+#biggyVisionSurface .biggy-gestures-host{display:flex;flex-direction:column;gap:10px}
+#biggyVisionSurface .biggy-gestures-lead{margin:0 0 8px;color:#8eb4c8}
+#biggyVisionSurface .biggy-gestures-controls{
+  display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;
+}
+#biggyVisionSurface .biggy-gestures-controls button{
+  min-height:32px;padding:6px 12px;border-radius:5px;cursor:pointer;
+  border:1px solid rgba(78,204,163,.34);background:#09161f;color:#d7e4ec;
+  font:11px ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+#biggyVisionSurface .biggy-gestures-controls button.danger{
+  border-color:rgba(240,100,100,.45);color:#f0a0a0;
+}
+#biggyVisionSurface .biggy-gestures-controls button:disabled{opacity:.45;cursor:default}
+#biggyVisionSurface .biggy-gestures-lm-toggle{
+  display:inline-flex;align-items:center;gap:6px;color:#8eb4c8;font:11px inherit;
+}
+#biggyVisionSurface .biggy-gestures-camera-guide{
+  margin:0 0 10px;padding:8px 10px;border:1px solid rgba(240,180,41,.35);
+  border-radius:6px;background:rgba(40,30,8,.55);color:#f0d9a0;
+}
+#biggyVisionSurface .biggy-gestures-status{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;
+  margin:0 0 12px;
+}
+#biggyVisionSurface .biggy-gestures-status > div{
+  padding:8px 10px;border:1px solid rgba(78,204,163,.22);border-radius:6px;
+  background:rgba(3,12,19,.72);
+}
+#biggyVisionSurface .biggy-gestures-status dt{
+  margin:0 0 4px;color:#7896a6;font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.08em;text-transform:uppercase;
+}
+#biggyVisionSurface .biggy-gestures-status dd{margin:0;color:#d9f7ff;font:12px/1.3 inherit}
+#biggyVisionSurface .biggy-gestures-landmarks{
+  width:min(100%,320px);height:auto;border:1px solid rgba(78,204,163,.22);
+  border-radius:6px;background:#02080d;display:block;
+}
+#biggyVisionSurface .biggy-gestures-error{margin:8px 0 0;color:#f0a0a0}
+#biggyVisionSurface .biggy-gestures-footnote{margin:10px 0 0;color:#678898;font-size:11px}
+#biggyVisionSurface .biggy-gestures-details{
+  margin:12px 0 0;border:1px solid rgba(78,204,163,.18);border-radius:6px;
+  padding:6px 10px;background:rgba(3,12,19,.55);color:#8eb4c8;
+}
+#biggyVisionSurface .biggy-gestures-details summary{cursor:pointer;font:800 10px/1.2 inherit;letter-spacing:.06em;text-transform:uppercase}
+#biggyVisionSurface .biggy-gestures-details pre{
+  margin:8px 0 0;white-space:pre-wrap;color:#aab8c4;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+
+#biggyVisionSurface .biggy-vision-capture-host{
+  display:flex;flex-direction:column;min-height:min(62vh,560px);height:min(62vh,560px);
+  border:1px solid rgba(78,204,163,.22);border-radius:6px;overflow:hidden;
+  background:rgba(3,12,19,.72);
+}
+#biggyVisionSurface .biggy-vision-capture-frame{
+  flex:1;width:100%;min-height:0;border:0;background:#071018;
+}
+/* Vision stays above the Orb: do not hide or disable #biggyArgusReactor / #j-orb.
+   Narrow screens keep gutters; never stretch edge-to-edge via left/right. */
+@media(max-width:760px){
+  #biggyVisionSurface.biggy-vision-surface{
+    left:50%!important;right:auto!important;width:calc(100vw - 24px)!important;
+    max-width:calc(100vw - 24px)!important;transform:translateX(-50%)!important;
+  }
+}

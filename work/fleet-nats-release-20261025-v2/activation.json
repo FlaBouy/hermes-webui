@@ -1,0 +1,13 @@
+{
+  "state": "binding_enabled_pending_live_qualification",
+  "at": 1792947645.075665,
+  "before_sha256": "7f5758f8c33763cb7f0656bca58c993c47891e4aeee5cb05f96dc0fe69ad3e28",
+  "enabled_roles": [
+    "HAL9000",
+    "SMEDLEY"
+  ],
+  "after_sha256": "48892bccadd7b840baf2f2ba04e33fd9fd69ce88961d162fbe4cba25be860452",
+  "source_sha256": "1293ec001ec86c27f9e47a9002e90624c98b3ed600638d9847e7dec376271e63",
+  "credentials_changed": false,
+  "restart": false
+}

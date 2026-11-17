@@ -44,3 +44,11 @@
 @media(max-width:600px){
   .biggy-pets .biggy-pets-button{width:47px;min-height:38px}
 }
+
+/* RAG's shared surface state temporarily suppresses decoration only.
+   Animator master/layer preferences remain unchanged across every RAG path. */
+body:has(#mainChat.biggy-brand-iwo:not(.biggy-rag-panel-off)) [data-brain-layers]{visibility:hidden}
+
+/* While the Brain is on screen, the right-hand category panel (Fuel, Meals, Lodging ...) stops short of it.
+   --biggy-brain-clear is set by the Animator from the Brain's live position. */
+body:has([data-brain-layers]:not([hidden])) #mainChat.biggy-brand-iwo .biggy-travel-panel{max-width:var(--biggy-brain-clear, calc(100vw - 80px))}

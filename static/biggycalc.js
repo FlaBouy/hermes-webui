@@ -16,6 +16,7 @@ const MODES={power:['Power',['volts','amps','va','watts','hp','pf','eff']],dc:['
 function mount(root,{sessionId=()=>'',ownerId=()=>'',storage=null,subscribeSessionChange=null}={}){
  const E=window.BiggyCalcEngine;if(window.BiggyCalcElectrical)E.registerTables(window.BiggyCalcElectrical);
  if(!root||!E)throw Error('PhaseWorks is unavailable.');let disposed=false,mode='power',state=E.initial(),unsubscribe=null;
+ const paneId=crypto.randomUUID();let revision=0,lastFresh=-1,pendingInput=false;const operations=new Set();
  const scope=()=>[String(ownerId()||''),String(sessionId()||'')],started=scope();
  const storageKey=started.every(Boolean)?'biggycalc:v1:'+started.map(encodeURIComponent).join(':'):null;
  const store=storage||null;let notice='';
@@ -30,7 +31,7 @@ function mount(root,{sessionId=()=>'',ownerId=()=>'',storage=null,subscribeSessi
  KEYS.flat().forEach(([primary,secondary])=>{const b=button('');b.className='biggycalc-key';b.dataset.key=primary;b.setAttribute('aria-label',primary+(secondary?', secondary '+secondary:''));if(/^\d$/.test(primary)||primary==='•')b.classList.add('biggycalc-digit');if(primary==='Set')b.classList.add('biggycalc-set');if(primary==='Par Size')b.title='Parallel ampacity sizing only; voltage drop and maximum length remain single-path calculations.';if(primary==='0')b.title='Set+0 adds directly to memory as an original PhaseWorks convenience; Store+0 follows the supplied manual.';const p=make('span',primary),small=make('small',secondary||'\u00a0');b.append(small,p);b.addEventListener('click',()=>dispatch({type:'KEY',key:primary}));keys.append(b);keyButtons.push(b);});
  const keyTools=make('div',undefined,'biggycalc-key-tools');const back=button('⌫ Backspace'),clearAll=button('Reset all entries'),help=make('small','Keyboard works while this calculator is focused.','biggycalc-muted');keyTools.append(back,clearAll,help);back.addEventListener('click',()=>dispatch({type:'KEY',key:'Backspace'}));clearAll.addEventListener('click',()=>dispatch({type:'RESET',kind:'all'}));const displayShell=make('div',undefined,'biggycalc-display-shell');displayShell.append(display);calculator.append(displayShell,keys,keyTools);
  const workspace=make('section',undefined,'biggycalc-workspace'),tabs=make('div',undefined,'biggycalc-tabs');tabs.setAttribute('aria-label','Calculation categories');const content=make('div',undefined,'biggycalc-mode');
- for(const[id,[name]]of Object.entries(MODES)){const b=button(name);b.dataset.mode=id;b.addEventListener('click',()=>{mode=id;drawMode();});tabs.append(b);}
+ for(const[id,[name]]of Object.entries(MODES)){const b=button(name);b.dataset.mode=id;b.addEventListener('click',()=>{mode=id;revision++;pendingInput=false;drawMode();});tabs.append(b);}
  const settings=make('details',undefined,'biggycalc-settings');settings.append(make('summary','Settings & conversions'));const settingGrid=make('div',undefined,'biggycalc-setting-grid');
  function selectSetting(key,title,options){const shortTitle={edition:'Edition',lengthUnit:'Length',temperatureUnit:'Temp units',motorType:'Motor'}[key]||title;const l=make('label',shortTitle),select=make('select');select.dataset.setting=key;select.setAttribute('aria-label',title);for(const[value,text]of options){const o=make('option',text);o.value=String(value);select.append(o);}select.addEventListener('change',()=>dispatch({type:'SETTING',key,value:typeof E.DEFAULTS[key]==='number'?Number(select.value):typeof E.DEFAULTS[key]==='boolean'?select.value==='true':select.value}));l.append(select);settingGrid.append(l);}
  selectSetting('phase','Phase',[[1,'Single phase'],[3,'Three phase']]);selectSetting('material','Conductor', [['Cu','Copper'],['Al','Aluminum']]);selectSetting('temperature','Rating',[[60,'60°C'],[75,'75°C'],[90,'90°C']]);selectSetting('edition','Code edition',E.YEARS.map(y=>[y,String(y)]));selectSetting('lengthUnit','Length convention',[['ft','Feet'],['m','Meters']]);selectSetting('temperatureUnit','Temperature convention',[['C','Celsius'],['F','Fahrenheit']]);selectSetting('motorType','Motor type',[['induction','Induction'],['synchronous','Synchronous'],['dc','DC']]);selectSetting('freeAir','Installation',[[false,'Raceway / cable'],[true,'Free air']]);settings.append(settingGrid);
@@ -44,8 +45,8 @@ function mount(root,{sessionId=()=>'',ownerId=()=>'',storage=null,subscribeSessi
  function button(text){const b=make('button',text);b.type='button';return b;}
  function validScope(){const now=scope();if(now[0]!==started[0]||now[1]!==started[1]){notice='Conversation changed. Reopen PhaseWorks for this conversation.';container.querySelectorAll('button,input,select').forEach(n=>n.disabled=true);status.textContent=notice;return false;}return !disposed;}
  function persist(){if(!storageKey||!store)return;try{store.setItem(storageKey+':resume',E.serialize(state));}catch(_){notice='Browser storage is unavailable. The current calculation still works.';}}
- function dispatch(action){if(!validScope())return;const openSettings=action.type==='KEY'&&action.key==='÷'&&state.secondary;state=E.reduce(state,action);notice='';persist();draw();if(openSettings)settings.open=true;}
- function fieldRow(field){const spec=E.SPECS[field],row=make('div',undefined,'biggycalc-field'),l=make('label',spec[1]+' ('+(field==='length'?state.settings.lengthUnit:field==='ambient'?'°'+state.settings.temperatureUnit:spec[0])+')'),input=make('input');input.type='text';input.inputMode='decimal';input.autocomplete='off';input.setAttribute('aria-label',spec[1]);input.dataset.field=field;const reg=state.registers[field];input.value=reg?String(field==='length'&&state.settings.lengthUnit==='m'?reg.value*.3048:field==='ambient'&&state.settings.temperatureUnit==='F'?reg.value*9/5+32:reg.value):'';l.append(input);const enter=button('Enter'),solve=button('Solve');enter.setAttribute('aria-label','Enter '+spec[1]);solve.setAttribute('aria-label','Solve '+spec[1]);const origin=make('small',reg?.origin||'','biggycalc-muted');
+ function dispatch(action){if(!validScope())return;const openSettings=action.type==='KEY'&&action.key==='÷'&&state.secondary;state=E.reduce(state,action);revision++;lastFresh=!state.error&&action.type==='CALCULATE'?revision:-1;notice='';persist();draw();if(openSettings)settings.open=true;}
+ function fieldRow(field){const spec=E.SPECS[field],row=make('div',undefined,'biggycalc-field'),l=make('label',spec[1]+' ('+(field==='length'?state.settings.lengthUnit:field==='ambient'?'°'+state.settings.temperatureUnit:spec[0])+')'),input=make('input');input.type='text';input.inputMode='decimal';input.autocomplete='off';input.setAttribute('aria-label',spec[1]);input.dataset.field=field;const reg=state.registers[field];input.value=reg?String(field==='length'&&state.settings.lengthUnit==='m'?reg.value*.3048:field==='ambient'&&state.settings.temperatureUnit==='F'?reg.value*9/5+32:reg.value):'';input.addEventListener('input',()=>{pendingInput=true;});l.append(input);const enter=button('Enter'),solve=button('Solve');enter.setAttribute('aria-label','Enter '+spec[1]);solve.setAttribute('aria-label','Solve '+spec[1]);const origin=make('small',reg?.origin||'','biggycalc-muted');
  const commit=()=>dispatch({type:'ENTER',field,value:input.value});enter.addEventListener('click',commit);input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();commit();}});solve.addEventListener('click',()=>dispatch({type:'CALCULATE',field}));if(['ambient','conductors','parallel','motor','ocpd'].includes(field))solve.hidden=true;row.append(l,enter,solve,origin);return row;}
  function drawCodeReferences(){
  const provider=window.BiggyCalcElectrical?.dataForEdition(state.settings.edition),citations=provider?.citations||{};codeBody.replaceChildren();
@@ -75,14 +76,72 @@ function mount(root,{sessionId=()=>'',ownerId=()=>'',storage=null,subscribeSessi
  if(mode==='power')content.append(make('p','Enter known quantities, then solve an unknown. Power factor and efficiency default to 100%.','biggycalc-muted'));
  if(mode==='dc'){const parallel=button('Add display as parallel resistance');parallel.addEventListener('click',()=>{dispatch({type:'KEY',key:'Set'});dispatch({type:'KEY',key:'Store'});});content.append(parallel);}
  }
- function draw(){if(disposed)return;label.textContent=state.error?'Calculation error':state.display.label;numeric.textContent=state.display.text||E.format(state.display.value);numeric.append(make('span',state.display.unit));ann.textContent=(state.secondary?'SET · ':'')+state.settings.phase+'Ø · '+state.settings.material+' · '+state.settings.temperature+'°C · '+state.settings.edition+' · '+state.display.origin+(state.memory[0]?' · M':'');detail.textContent=state.error||(state.display.detail||'').split(/ · \d{4} app-reference data/)[0];display.dataset.error=String(!!state.error);status.textContent=notice;for(const select of settings.querySelectorAll('[data-setting]'))select.value=String(state.settings[select.dataset.setting]);keyButtons.find(b=>b.dataset.key==='Set').setAttribute('aria-pressed',String(state.secondary));historyList.replaceChildren();for(const r of state.history)historyList.append(make('li',r.label+': '+E.format(r.value)+' '+r.unit+(r.detail?' · '+r.detail:'')));save.disabled=restore.disabled=!storageKey||!store;drawMode();}
+ function draw(){if(disposed)return;pendingInput=false;label.textContent=state.error?'Calculation error':state.display.label;numeric.textContent=state.display.text||E.format(state.display.value);numeric.append(make('span',state.display.unit));ann.textContent=(state.secondary?'SET · ':'')+state.settings.phase+'Ø · '+state.settings.material+' · '+state.settings.temperature+'°C · '+state.settings.edition+' · '+state.display.origin+(state.memory[0]?' · M':'');detail.textContent=state.error||(state.display.detail||'').split(/ · \d{4} app-reference data/)[0];display.dataset.error=String(!!state.error);status.textContent=notice;for(const select of settings.querySelectorAll('[data-setting]'))select.value=String(state.settings[select.dataset.setting]);keyButtons.find(b=>b.dataset.key==='Set').setAttribute('aria-pressed',String(state.secondary));historyList.replaceChildren();for(const r of state.history)historyList.append(make('li',r.label+': '+E.format(r.value)+' '+r.unit+(r.detail?' · '+r.detail:'')));save.disabled=restore.disabled=!storageKey||!store;drawMode();}
  save.addEventListener('click',()=>{if(!validScope()||!storageKey||!store)return;try{store.setItem(storageKey+':saved',E.serialize(state));notice='Calculation saved in this browser for this conversation.';}catch(_){notice='Save failed; browser storage is unavailable.';}status.textContent=notice;});
- restore.addEventListener('click',()=>{if(!validScope()||!storageKey||!store)return;try{const raw=store.getItem(storageKey+':saved');if(!raw)throw Error('No saved calculation in this conversation.');state=E.restore(raw);notice='Saved calculation restored.';persist();draw();}catch(error){status.textContent=error.message;}});
+ restore.addEventListener('click',()=>{if(!validScope()||!storageKey||!store)return;try{const raw=store.getItem(storageKey+':saved');if(!raw)throw Error('No saved calculation in this conversation.');state=E.restore(raw);revision++;lastFresh=-1;notice='Saved calculation restored.';persist();draw();}catch(error){status.textContent=error.message;}});
  exportButton.addEventListener('click',()=>{if(!validScope())return;let url=null;try{const data=window.BiggyCalcElectrical?.data;const payload={schema:'biggycalc.export.v1',calculation:JSON.parse(E.serialize(state)),reference:{app:'Supplied Android calculator 10.5.5 (46)',sourceLibrarySHA256:data?.input_sha256||null,datasetSHA256:data?.dataset_sha256||null,scope:'Static app-reference paths; original runtime equivalence and independent electrical-code compliance unverified.'}};url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));const a=make('a');a.href=url;a.download='phaseworks-calculation.json';container.append(a);a.click();a.remove();}catch(_){status.textContent='Export failed. The current calculation is preserved.';}finally{if(url)URL.revokeObjectURL(url);}});
  reset.addEventListener('click',()=>dispatch({type:'RESET',kind:'temporary'}));
  function onKey(event){if(disposed||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.isComposing)return;if(event.target.closest('input,select,textarea,[contenteditable="true"]'))return;if((event.key==='Enter'||event.key===' ')&&event.target.closest('button,summary'))return;const aliases={'Enter':'=','Escape':'Clear','Delete':'Clear','Backspace':'Backspace','*':'×','/':'÷','-':'−','.':'•'};const k=aliases[event.key]||(/^[0-9+%]$/.test(event.key)?event.key:null);if(!k)return;event.preventDefault();event.stopPropagation();dispatch({type:'KEY',key:k});}
  container.addEventListener('keydown',onKey);if(typeof subscribeSessionChange==='function')unsubscribe=subscribeSessionChange(()=>validScope());draw();
- return Object.freeze({dispose(){if(disposed)return;disposed=true;unsubscribe?.();railObserver?.disconnect();window.removeEventListener('resize',syncRailWidth);container.removeEventListener('keydown',menuKey,true);container.removeEventListener('keydown',onKey);root.replaceChildren();},snapshot(){return JSON.parse(JSON.stringify(state));},dispatch});
+
+ // One frozen bridge on the actual mounted pane. All calculations use E.reduce.
+ const pwFields={power:['volts','amps','va','watts','hp','pf','eff'],dc:['vdc','idc','ohms'],wire:['amps','volts','length','vd','ambient','conductors','parallel'],motor:['motor','volts','amps']};
+ const pwSolve={power:pwFields.power,dc:pwFields.dc,wire:['amps','volts','length','vd'],motor:['volts','amps']};
+ const pwSettings={phase:[1,3],material:['Cu','Al'],temperature:[60,75,90],edition:E.YEARS,lengthUnit:['ft','m'],temperatureUnit:['C','F'],motorType:['induction','synchronous','dc'],freeAir:[false,true]};
+ const rev=()=>paneId+':'+revision;
+ function governed(args,owner,admitted){
+  const allowed=['phaseworks_read','phaseworks_set_inputs','phaseworks_set_settings','phaseworks_calculate'];
+  const fail=reason=>{throw Error(reason);};
+  const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===keys.sort().join(',');
+  const current=()=>validScope()&&root.isConnected!==false&&typeof admitted==='function'&&admitted()===true&&owner?.session_id===started[1];
+  if(!current())fail('phaseworks_scope_changed');
+  if(!args||!allowed.includes(args.action)||JSON.stringify(args).length>4096||!(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/).test(args.operation_id||''))fail('phaseworks_arguments_invalid');
+  const read=args.action==='phaseworks_read',inputs=args.action==='phaseworks_set_inputs',settings=args.action==='phaseworks_set_settings';
+  const keys=['action','operation_id',...(!read?['expected_revision']:[]),...(inputs?['category','inputs']:settings?['settings']:!read?['category','field']:[])];
+  if(!exact(args,keys))fail('phaseworks_arguments_invalid');
+  if(operations.has(args.operation_id))fail('phaseworks_duplicate_operation');
+  if(operations.size>=512)fail('phaseworks_operation_limit_reopen');
+  if(!read&&args.expected_revision!==rev())fail('phaseworks_state_changed');
+  if(pendingInput||state.editing||state.secondary||state.memoryMode||state.arithmetic.op)fail('phaseworks_pending_entry');
+  const before=rev(),notices=[];let next=state;
+  if(inputs){
+   const fields=pwFields[args.category];if(!fields||!Array.isArray(args.inputs)||!args.inputs.length||args.inputs.length>fields.length)fail('phaseworks_inputs_invalid');
+   const seen=new Set();
+   for(const input of args.inputs){
+    if(!exact(input,['field','value','unit'])||!fields.includes(input.field)||seen.has(input.field)||typeof input.value!=='string'||input.value.length>128||!(/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/).test(input.value)||!Number.isFinite(Number(input.value))||Math.abs(Number(input.value))>1e100||(Number(input.value)===0&&/[1-9]/.test(input.value.toLowerCase().split('e')[0])))fail('phaseworks_input_invalid');
+    seen.add(input.field);const unit=input.field==='length'?state.settings.lengthUnit:input.field==='ambient'?'°'+state.settings.temperatureUnit:E.SPECS[input.field][0];
+    if(input.unit!==unit)fail('phaseworks_input_unit_mismatch');
+    next=E.reduce(next,{type:'ENTER',field:input.field,value:Number(input.value)});if(next.error)fail('phaseworks_input_refused: '+next.error);
+   }
+  }else if(settings){
+   if(!args.settings||Array.isArray(args.settings)||typeof args.settings!=='object'||!Object.keys(args.settings).length||Object.keys(args.settings).length>8)fail('phaseworks_settings_invalid');
+   for(const [key,value]of Object.entries(args.settings)){
+    if(!Object.hasOwn(pwSettings,key)||!pwSettings[key].includes(value))fail('phaseworks_setting_invalid');
+    next=E.reduce(next,{type:'SETTING',key,value});if(next.error)fail('phaseworks_setting_refused');
+   }
+   if(Object.hasOwn(args.settings,'edition'))notices.push('Edition changed; conduit selection was reset.');
+  }else if(!read){
+   if(!pwSolve[args.category]?.includes(args.field))fail('phaseworks_calculation_invalid');
+   next=E.reduce(next,{type:'CALCULATE',field:args.field});
+  }
+  // No await between the last custody/revision check and one owner-state commit.
+  if(!current()||before!==rev())fail('phaseworks_concurrent_change');
+  operations.add(args.operation_id);
+  if(!read){state=next;revision++;lastFresh=!inputs&&!settings&&!state.error?revision:-1;if(args.category)mode=args.category;notice='';persist();draw();}
+  const d=state.display;
+  const status=state.error?'failed':lastFresh===revision&&d.origin==='calculated'?'fresh':d.origin==='calculated'?'stale':'partial';
+  const receipt={schema:'phaseworks.receipt.v1',action:args.action,operation_id:args.operation_id,
+   session_id:owner.session_id,generation:owner.generation,request_id:owner.request_id,client_id:owner.client_id,
+   before_revision:before,revision:rev(),category:mode,status,error:state.error||'',
+   display:{value:String(d.value),label:d.label,unit:d.unit,origin:d.origin,text:d.text||E.format(d.value),detail:d.detail||''},
+   registers:Object.fromEntries(Object.entries(state.registers).map(([k,r])=>[k,{...r,value:String(r.value)}])),settings:Object.fromEntries(Object.keys(pwSettings).map(k=>[k,state.settings[k]])),
+   assumptions:Object.fromEntries(['ambient','vd','parallel','conductors'].map(k=>[k,String(state.settings[k])])),
+   selection:{wire_gauge:state.electrical.wireGauge,gauge_origin:state.electrical.gaugeOrigin,conduit_type:state.electrical.conduitType},
+   reference:{engine_version:E.VERSION,engine_sha256:'21468030818df3890b687cc69016e876b40651d3ea0f786050d35da22279efed',electrical_sha256:'1ad60255d240c5f3c171396c9287774b0f5a4a325852e6e47799150480ea16a6',dataset_sha256:window.BiggyCalcElectrical?.data?.dataset_sha256||null},notices};
+  if(JSON.stringify(receipt).length>16384)fail('phaseworks_receipt_too_large');
+  return receipt;
+ }
+ return Object.freeze({governed,dispose(){if(disposed)return;disposed=true;unsubscribe?.();railObserver?.disconnect();window.removeEventListener('resize',syncRailWidth);container.removeEventListener('keydown',menuKey,true);container.removeEventListener('keydown',onKey);root.replaceChildren();},snapshot(){return JSON.parse(JSON.stringify(state));},dispatch});
 }
 window.BiggyCalc=Object.freeze({mount,KEYS});
 })();

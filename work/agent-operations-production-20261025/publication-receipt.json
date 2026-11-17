@@ -1,0 +1,51 @@
+{
+  "published_at": "2026-10-25T12:36:07.191394+00:00",
+  "restart": false,
+  "files": [
+    {
+      "path": "api/agent_operations_http.py",
+      "sha256": "6135d2ab442db1acd9cb05a7f9dc201291e3aedefa0b0612bd533ae8b3e08560"
+    },
+    {
+      "path": "api/agent_operations_pkg/__init__.py",
+      "sha256": "f6bf23cebca740bce5994cc61f37c1972fc214bd917f4b92587323a4d03669e5"
+    },
+    {
+      "path": "api/agent_operations_pkg/adapters.py",
+      "sha256": "bdcdfd020ad689afbcf9ef3f508c213ab51c79eb412b0dc2f7559f87dfd1f7cb"
+    },
+    {
+      "path": "api/agent_operations_pkg/contracts.py",
+      "sha256": "e7dae04f5452b79a4673fdbbd6bf416b1857e45310932a272e450177bb2aef6f"
+    },
+    {
+      "path": "api/agent_operations_pkg/evidence.py",
+      "sha256": "583f701f2ee794d1b2b962180da2aa8c5e38100fef30669682046aa909d443d6"
+    },
+    {
+      "path": "api/agent_operations_pkg/observations.py",
+      "sha256": "6dca2b7d3dd5ef96233f7019f2009d6ade107c13c2d16e9555963e9db25975f1"
+    },
+    {
+      "path": "api/agent_operations_pkg/registry.py",
+      "sha256": "d33624967ffaa30656d660d3cef75601189892b1d77c8618b3d781f950f25bc0"
+    },
+    {
+      "path": "api/agent_operations_pkg/store.py",
+      "sha256": "a972c085f55189fd6787a0e8dd392fb7a85ba84c1badc2f2b1e2ddd5ae27f895"
+    },
+    {
+      "path": "static/agent_operations.css",
+      "sha256": "04157147c355a5471b0fd89f231353c5fcc178ab5ad11f14b0cc9f38b263cb28"
+    },
+    {
+      "path": "static/agent_operations.html",
+      "sha256": "fcf7d10cc3f0bdc29e0771af96f4f99c5e26aa6a6bafc6a0c35ac83f029fdffa"
+    },
+    {
+      "path": "static/agent_operations_live.js",
+      "sha256": "0e7bb585b505776602badc019152a495eb7c1fab85259d660ef9fd0cfae126b9"
+    }
+  ],
+  "backup": "/Users/rick/hermes-webui/work/agent-operations-production-20261025/before"
+}

@@ -1,0 +1,394 @@
+{
+  "devices": [
+    {
+      "host": "192.168.0.74",
+      "certfile": "/Users/rick/Library/Application Support/BiggyMediaControl/shield-living-room/client.crt",
+      "keyfile": "/Users/rick/Library/Application Support/BiggyMediaControl/shield-living-room/client.key",
+      "id": "living-room",
+      "apps": [
+        {
+          "id": "netflix",
+          "name": "Netflix",
+          "package": "com.netflix.ninja",
+          "component": "com.netflix.ninja/.MainActivity"
+        },
+        {
+          "id": "youtube-tv",
+          "name": "YouTube TV",
+          "package": "com.google.android.youtube.tvunplugged",
+          "component": "com.google.android.youtube.tvunplugged/com.google.android.apps.youtube.tvunplugged.activity.MainActivity"
+        },
+        {
+          "id": "paramount",
+          "name": "Paramount+",
+          "package": "com.cbs.ott",
+          "component": "com.cbs.ott/com.paramount.android.pplus.features.splash.tv.SplashMediatorActivity"
+        },
+        {
+          "id": "pandora",
+          "name": "Pandora",
+          "package": "com.pandora.android.atv",
+          "component": "com.pandora.android.atv/com.pandora.android.MainActivity"
+        },
+        {
+          "id": "youtube",
+          "name": "YouTube",
+          "package": "com.google.android.youtube.tv",
+          "component": "com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity"
+        },
+        {
+          "id": "hulu",
+          "name": "Hulu",
+          "package": "com.hulu.livingroomplus",
+          "component": "com.hulu.livingroomplus/.WKFactivity"
+        },
+        {
+          "id": "play-store",
+          "name": "Google Play Store",
+          "package": "com.android.vending",
+          "component": "com.android.vending/com.google.android.finsky.tvmainactivity.TvMainActivity"
+        },
+        {
+          "id": "settings",
+          "name": "Settings",
+          "package": "com.android.tv.settings",
+          "component": "com.android.tv.settings/.MainSettings"
+        },
+        {
+          "id": "downloader",
+          "name": "Downloader",
+          "package": "com.esaba.downloader",
+          "component": "com.esaba.downloader/.ui.main.MainActivity"
+        },
+        {
+          "id": "prime-video",
+          "name": "Prime Video",
+          "package": "com.amazon.amazonvideo.livingroom",
+          "component": "com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity"
+        },
+        {
+          "id": "com.oe.photocollage",
+          "name": "TeaTV",
+          "package": "com.oe.photocollage",
+          "component": "com.oe.photocollage/.SplashActivity"
+        },
+        {
+          "id": "com.amazon.music.tv",
+          "name": "Amazon Music",
+          "package": "com.amazon.music.tv",
+          "component": "com.amazon.music.tv/com.amazon.music.MainActivity"
+        },
+        {
+          "id": "com.android.gallery3d",
+          "name": "Photos & Videos",
+          "package": "com.android.gallery3d",
+          "component": "com.android.gallery3d/.app.GalleryActivity"
+        },
+        {
+          "id": "com.att.tv",
+          "name": "DIRECTV",
+          "package": "com.att.tv",
+          "component": "com.att.tv/com.clientapp.MainActivity"
+        },
+        {
+          "id": "com.booking.okrtravel",
+          "name": "CinePlus",
+          "package": "com.booking.okrtravel",
+          "component": "com.booking.okrtravel/.SplashActivity"
+        },
+        {
+          "id": "com.disney.disneyplus",
+          "name": "Disney+",
+          "package": "com.disney.disneyplus",
+          "component": "com.disney.disneyplus/com.bamtechmedia.dominguez.main.MainActivity"
+        },
+        {
+          "id": "com.espn.score_center",
+          "name": "ESPN",
+          "package": "com.espn.score_center",
+          "component": "com.espn.score_center/com.espn.startup.presentation.StartupActivity"
+        },
+        {
+          "id": "com.google.android.tv",
+          "name": "Live Channels",
+          "package": "com.google.android.tv",
+          "component": "com.google.android.tv/com.android.tv.TvActivity"
+        },
+        {
+          "id": "com.google.android.videos",
+          "name": "Google Play Movies & TV",
+          "package": "com.google.android.videos",
+          "component": "com.google.android.videos/.tv.presenter.activity.TvLauncherActivity"
+        },
+        {
+          "id": "com.google.android.youtube.tvmusic",
+          "name": "YouTube Music",
+          "package": "com.google.android.youtube.tvmusic",
+          "component": "com.google.android.youtube.tvmusic/com.google.android.apps.youtube.tvmusic.activity.MainActivity"
+        },
+        {
+          "id": "com.haystack.android",
+          "name": "Haystack News",
+          "package": "com.haystack.android",
+          "component": "com.haystack.android/.tv.ui.activities.LoadingActivity"
+        },
+        {
+          "id": "com.mxtech.videoplayer.ad",
+          "name": "MX Player",
+          "package": "com.mxtech.videoplayer.ad",
+          "component": "com.mxtech.videoplayer.ad/.ActivityWelcomeMX"
+        },
+        {
+          "id": "com.nordvpn.android",
+          "name": "NordVPN",
+          "package": "com.nordvpn.android",
+          "component": "com.nordvpn.android/.tv.MainActivity"
+        },
+        {
+          "id": "com.nvidia.shieldbeta",
+          "name": "SHIELD Beta",
+          "package": "com.nvidia.shieldbeta",
+          "component": "com.nvidia.shieldbeta/.ui.BetaHomeActivity"
+        },
+        {
+          "id": "com.player.bear",
+          "name": "Fluid Video Player",
+          "package": "com.player.bear",
+          "component": "com.player.bear/.ui.SplashActivity"
+        },
+        {
+          "id": "com.spotify.tv.android",
+          "name": "Spotify",
+          "package": "com.spotify.tv.android",
+          "component": "com.spotify.tv.android/.SpotifyTVActivity"
+        },
+        {
+          "id": "com.wbd.stream",
+          "name": "HBO Max",
+          "package": "com.wbd.stream",
+          "component": "com.wbd.stream/com.wbd.beam.BeamActivity"
+        },
+        {
+          "id": "org.videolan.vlc",
+          "name": "VLC",
+          "package": "org.videolan.vlc",
+          "component": "org.videolan.vlc/.StartActivity"
+        }
+      ],
+      "adb_binary": "/Users/rick/Library/Android/sdk/platform-tools/adb"
+    },
+    {
+      "id": "bedroom",
+      "host": "192.168.0.100",
+      "certfile": "/Users/rick/Library/Application Support/BiggyMediaControl/shield-bedroom/client.crt",
+      "keyfile": "/Users/rick/Library/Application Support/BiggyMediaControl/shield-bedroom/client.key",
+      "apps": [
+        {
+          "id": "netflix",
+          "name": "Netflix",
+          "package": "com.netflix.ninja",
+          "component": "com.netflix.ninja/.MainActivity"
+        },
+        {
+          "id": "youtube-tv",
+          "name": "YouTube TV",
+          "package": "com.google.android.youtube.tvunplugged",
+          "component": "com.google.android.youtube.tvunplugged/com.google.android.apps.youtube.tvunplugged.activity.MainActivity"
+        },
+        {
+          "id": "paramount",
+          "name": "Paramount+",
+          "package": "com.cbs.ott",
+          "component": "com.cbs.ott/com.paramount.android.pplus.features.splash.tv.SplashMediatorActivity"
+        },
+        {
+          "id": "pandora",
+          "name": "Pandora",
+          "package": "com.pandora.android.atv",
+          "component": "com.pandora.android.atv/com.pandora.android.MainActivity"
+        },
+        {
+          "id": "youtube",
+          "name": "YouTube",
+          "package": "com.google.android.youtube.tv",
+          "component": "com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity"
+        },
+        {
+          "id": "hulu",
+          "name": "Hulu",
+          "package": "com.hulu.livingroomplus",
+          "component": "com.hulu.livingroomplus/.WKFactivity"
+        },
+        {
+          "id": "play-store",
+          "name": "Google Play Store",
+          "package": "com.android.vending",
+          "component": "com.android.vending/com.google.android.finsky.tvmainactivity.TvMainActivity"
+        },
+        {
+          "id": "settings",
+          "name": "Settings",
+          "package": "com.android.tv.settings",
+          "component": "com.android.tv.settings/.MainSettings"
+        },
+        {
+          "id": "downloader",
+          "name": "Downloader",
+          "package": "com.esaba.downloader",
+          "component": "com.esaba.downloader/.ui.main.MainActivity"
+        },
+        {
+          "id": "prime-video",
+          "name": "Prime Video",
+          "package": "com.amazon.amazonvideo.livingroom",
+          "component": "com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity"
+        },
+        {
+          "id": "com.android.gallery3d",
+          "name": "Photos & Videos",
+          "package": "com.android.gallery3d",
+          "component": "com.android.gallery3d/.app.GalleryActivity"
+        },
+        {
+          "id": "com.disney.disneyplus",
+          "name": "Disney+",
+          "package": "com.disney.disneyplus",
+          "component": "com.disney.disneyplus/com.bamtechmedia.dominguez.main.MainActivity"
+        },
+        {
+          "id": "com.espn.score_center",
+          "name": "ESPN",
+          "package": "com.espn.score_center",
+          "component": "com.espn.score_center/com.espn.startup.presentation.StartupActivity"
+        },
+        {
+          "id": "com.google.android.tv",
+          "name": "Live Channels",
+          "package": "com.google.android.tv",
+          "component": "com.google.android.tv/com.android.tv.TvActivity"
+        },
+        {
+          "id": "com.google.android.videos",
+          "name": "Google Play Movies & TV",
+          "package": "com.google.android.videos",
+          "component": "com.google.android.videos/.tv.presenter.activity.TvLauncherActivity"
+        },
+        {
+          "id": "com.google.android.youtube.tvmusic",
+          "name": "YouTube Music",
+          "package": "com.google.android.youtube.tvmusic",
+          "component": "com.google.android.youtube.tvmusic/com.google.android.apps.youtube.tvmusic.activity.MainActivity"
+        },
+        {
+          "id": "com.haystack.android",
+          "name": "Haystack News",
+          "package": "com.haystack.android",
+          "component": "com.haystack.android/.tv.ui.activities.LoadingActivity"
+        },
+        {
+          "id": "com.nordvpn.android",
+          "name": "NordVPN",
+          "package": "com.nordvpn.android",
+          "component": "com.nordvpn.android/.tv.MainActivity"
+        },
+        {
+          "id": "com.nvidia.shieldbeta",
+          "name": "SHIELD Beta",
+          "package": "com.nvidia.shieldbeta",
+          "component": "com.nvidia.shieldbeta/.ui.BetaHomeActivity"
+        },
+        {
+          "id": "com.player.bear",
+          "name": "Fluid Video Player",
+          "package": "com.player.bear",
+          "component": "com.player.bear/.ui.SplashActivity"
+        },
+        {
+          "id": "com.wbd.stream",
+          "name": "HBO Max",
+          "package": "com.wbd.stream",
+          "component": "com.wbd.stream/com.wbd.beam.BeamActivity"
+        },
+        {
+          "id": "com.google.android.play.games",
+          "name": "Google Play Games",
+          "package": "com.google.android.play.games",
+          "component": "com.google.android.play.games/com.google.android.apps.play.games.app.atv.features.home.HomeActivity"
+        },
+        {
+          "id": "com.google.android.music",
+          "name": "Google Play Music",
+          "package": "com.google.android.music",
+          "component": "com.google.android.music/.tv.HomeActivity"
+        },
+        {
+          "id": "com.plexapp.mediaserver.smb",
+          "name": "PLEX Media Server",
+          "package": "com.plexapp.mediaserver.smb",
+          "component": "com.plexapp.mediaserver.smb/com.plexapp.mediaserver.ui.main.MainActivity"
+        },
+        {
+          "id": "com.bweather.forecast",
+          "name": "BeeTV",
+          "package": "com.bweather.forecast",
+          "component": "com.bweather.forecast/.SplashActivity"
+        },
+        {
+          "id": "com.tcl.browser",
+          "name": "BrowseHere",
+          "package": "com.tcl.browser",
+          "component": "com.tcl.browser/.portal.home.activity.HomePageActivity"
+        },
+        {
+          "id": "com.yoku.marumovie",
+          "name": "CinemaHD - Stable",
+          "package": "com.yoku.marumovie",
+          "component": "com.yoku.marumovie/com.movie.ui.activity.SplashActivity"
+        },
+        {
+          "id": "com.fox.weather",
+          "name": "FOX Weather",
+          "package": "com.fox.weather",
+          "component": "com.fox.weather/.ui.SplashActivity"
+        },
+        {
+          "id": "com.acmeaom.android.myradar",
+          "name": "MyRadar",
+          "package": "com.acmeaom.android.myradar",
+          "component": "com.acmeaom.android.myradar/com.acmeaom.android.tv.ui.MyRadarTvActivity"
+        },
+        {
+          "id": "com.sling",
+          "name": "Sling TV",
+          "package": "com.sling",
+          "component": "com.sling/.MainActivity"
+        },
+        {
+          "id": "com.liskovsoft.videomanager",
+          "name": "Smart YouTube TV",
+          "package": "com.liskovsoft.videomanager",
+          "component": "com.liskovsoft.videomanager/com.liskovsoft.smartyoutubetv.bootstrap.BootstrapActivity"
+        },
+        {
+          "id": "com.pelmorex.WeatherEyeAndroid.tv",
+          "name": "The Weather Network",
+          "package": "com.pelmorex.WeatherEyeAndroid.tv",
+          "component": "com.pelmorex.WeatherEyeAndroid.tv/.ui.activities.SplashActivity"
+        },
+        {
+          "id": "com.macropinch.swan",
+          "name": "Weather",
+          "package": "com.macropinch.swan",
+          "component": "com.macropinch.swan/.WeatherActivity2"
+        },
+        {
+          "id": "com.clearchannel.iheartradio.tv",
+          "name": "iHeartRadio",
+          "package": "com.clearchannel.iheartradio.tv",
+          "component": "com.clearchannel.iheartradio.tv/com.iheartradio.tv.screen.container.ContainerActivity"
+        }
+      ],
+      "adb_binary": "/Users/rick/Library/Android/sdk/platform-tools/adb"
+    }
+  ]
+}

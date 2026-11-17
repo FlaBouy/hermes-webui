@@ -1,0 +1,156 @@
+/* Finite GUI receipt receiver. No history hydration, queue persistence or enqueue API. */
+(() => {
+  'use strict';
+  let owner=null, request=null, stopped=false, timer=null, polling=false, preparing=false, pollPromise=null, preparationEpoch=0;
+  const moduleActions=new Set(['phaseworks_open','phaseworks_close','luminous_open','luminous_close','visual_ies_open','visual_ies_close','vision_open','vision_close','rea_open','rea_close','uglys_open','uglys_close','armory_open','armory_close']);
+  const awarenessActions=new Set(["uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
+  const phaseworksActions=new Set(['phaseworks_read','phaseworks_set_inputs','phaseworks_set_settings','phaseworks_calculate']);
+  const key=/^[A-Za-z0-9_.:-]{1,160}$/;
+  const current=()=>typeof S!=='undefined'&&S.activeProfile==='biggy'&&S.session?.profile==='biggy'?S.session.session_id:'';
+  function abortable(value,signal){
+    if(signal?.aborted)return Promise.reject(new DOMException('GUI preparation aborted','AbortError'));
+    return new Promise((resolve,reject)=>{
+      const stop=()=>finish(reject,new DOMException('GUI preparation aborted','AbortError'));
+      const finish=(done,result)=>{signal?.removeEventListener('abort',stop);done(result);};
+      signal?.addEventListener('abort',stop,{once:true});
+      Promise.resolve(value).then(result=>finish(resolve,result),error=>finish(reject,error));
+    });
+  }
+  async function post(o,verb,fields={},keepalive=false,options={}){
+    const controller=keepalive?null:new AbortController();
+    const stop=()=>controller?.abort();
+    const remaining=Math.min(2800,options.deadline===undefined?2800:Math.max(0,options.deadline-Date.now()));
+    const timer=controller?setTimeout(stop,remaining):null;
+    options.signal?.addEventListener('abort',stop,{once:true});
+    if(options.signal?.aborted||remaining<=0)stop();
+    try{
+      if(controller?.signal.aborted)throw new DOMException('GUI preparation aborted','AbortError');
+      const response=await abortable(fetch('/api/biggy/gui/browser',{method:'POST',credentials:'same-origin',cache:'no-store',keepalive,
+        headers:{'Content-Type':'application/json','X-Hermes-CSRF-Token':window.__HERMES_CONFIG__?.csrfToken||''},
+        body:JSON.stringify({session_id:o.sid,generation:o.generation,client_id:o.client,verb,...fields}),
+        signal:controller?.signal}),controller?.signal);
+      if(!response.ok)throw Error('gui_receipt_unconfirmed');
+      return await abortable(response.json(),controller?.signal);
+    }finally{clearTimeout(timer);options.signal?.removeEventListener('abort',stop);}
+  }
+  function reset(invalidate=true){if(invalidate)preparationEpoch++;const prior=owner;owner=null;request=null;pollPromise=null;if(prior)post(prior,'revoke',{},true).catch(()=>{});}
+  function safety(action,external=false){
+    // These are existing canonical state owners. Missing instrumentation is unknown.
+    if(typeof _previewDirty!=='boolean'||typeof S?.busy!=='boolean'||!Array.isArray(S.pendingFiles)
+       ||typeof SESSION_QUEUES!=='object'||typeof INFLIGHT!=='object'
+       ||typeof window.BiggyCapture?.busy!=='function'||typeof window.BiggyCapture?.kind!=='function'
+       ||typeof window.__hermesNativeTtsBusy!=='function')return {};
+    const settings=/^(?:settings|model_selector|model_effort)_(?:open|close)$/.test(action||'');
+    if(settings&&typeof _settingsDirty!=='boolean')return {};
+    const sid=current(), own=!external&&!!request&&request.sid===sid&&request.expires>Date.now()
+      &&(request.voice===true||request.inflight===INFLIGHT[sid]&&request.inflight!==undefined);
+    // Never replace an existing central surface: its embedded editor state is
+    // not exposed to the parent. Already-open Workspace is observed idempotently.
+    const webui=/^webui_(?:open|close)$/.test(action||'');
+    if(webui && (typeof _currentPanel!=='string' || typeof _settingsDirty!=='boolean'
+       || typeof _cronMode!=='string' || typeof _skillMode!=='string'
+       || typeof _memoryMode!=='string' || typeof _profileMode!=='string'))return {};
+    const webuiDirty=webui && (_settingsDirty || [_cronMode,_skillMode,_memoryMode,_profileMode]
+      .some(mode=>!['empty','read'].includes(mode)) || Array.from(document.querySelectorAll(
+        '#mainProfiles form, #mainTasks form, #mainSkills form, #mainMemory form, #settingsUnsavedBar'))
+      .some(n=>!!(n.offsetWidth||n.offsetHeight||n.getClientRects().length)));
+    const panel=document.getElementById('biggyPlannerWorkspace');
+    // Audio pane and Visual Phone open beside whatever is on screen; only truly unsaved work blocks them.
+    const screen=/^(?:audio|phone)_/.test(action||'')||/^(?:workspace|resources|object_controls|sentinel|rag|galaxy_filter)_close$/.test(action||'')||/^paperclip_(?:open|close)$/.test(action||'');
+    const module=moduleActions.has(action)||phaseworksActions.has(action);
+    const family=phaseworksActions.has(action)?'phaseworks':module?action.replace(/_(?:open|close)$/, ''):'';
+    const kinds={phaseworks:['biggycalc'],luminous:['photometrics-quick'],visual_ies:['photometrics-studio'],uglys:['uglys-reference'],
+      rea:['rea','rea-software','rea-workspace'],vision:[],armory:['armory']};
+    const ownModule=module&&!!panel&&kinds[family].includes(panel.dataset.surfaceKind);
+    const otherSurface=!screen&&!!panel&&(module?!ownModule:panel.dataset.surfaceKind!=='workspace');
+    const dirty=_previewDirty||webuiDirty||(settings&&_settingsDirty)||otherSurface||document.body.classList.contains('argus-property-editing')
+      ||Array.from(document.querySelectorAll(screen?'[data-dirty="true"]':'[data-dirty="true"], [aria-modal="true"]')).some(n=>{
+        const target={workspace_notes:'biggyPlannerWorkspace',workspace_comms:'biggyPlannerWorkspace',workspace_content:'biggyPlannerWorkspace',workspace_workshop:'biggyPlannerWorkspace',workspace_library:'biggyPlannerWorkspace',workspace_whiteboard:'biggyPlannerWorkspace',workspace_open:'biggyPlannerWorkspace',email_filters_open:'biggyPlannerWorkspace',email_filters_close:'biggyPlannerWorkspace',subscriptions_open:'biggyPlannerWorkspace',subscriptions_close:'biggyPlannerWorkspace',daily_brief_open:'biggyPlannerWorkspace',daily_brief_close:'biggyPlannerWorkspace',daily_planner_open:'biggyPlannerWorkspace',daily_planner_close:'biggyPlannerWorkspace',planner_reviews_open:'biggyPlannerWorkspace',planner_reviews_close:'biggyPlannerWorkspace',resources_open:'biggySmedleyResources',object_controls_open:'biggyPetPanel'}[action];
+        const moduleTarget=ownModule&&n===panel || family==='vision'&&['biggyVisionSurface','biggyTdCameraSettings','biggyPresentationPanel'].includes(n.id);
+        if((n.id===target||moduleTarget)&&n.getAttribute('data-dirty')!=='true')return false;
+        return !!(n.offsetWidth||n.offsetHeight||n.getClientRects().length);});
+    const otherInflight=Object.keys(INFLIGHT).some(id=>id!==sid);
+    const capture=window.BiggyCapture.busy(),voice=window.__hermesNativeTtsBusy();
+    if(typeof capture!=='boolean'||typeof voice!=='boolean')return {};
+    return {dirty,pending:S.pendingFiles.length>0||otherInflight||(SESSION_QUEUES[sid]?.length||0)>0
+      ||(S.busy&&!own)||!!S.activeStreamId,
+      voice,capture};
+  }
+  // Voice gate pane commands: same probes, never the pedal/native own-request exemption.
+  window.__biggyGuiSafetyExternal=action=>safety(action,true);
+  window.__biggyGuiBeginRequest=async(path,body,options={})=>{
+    const epoch=++preparationEpoch;
+    if(preparing)return null; // A concurrent attempt also invalidates the older waiter.
+    if(request){reset();return null;}
+    if(!['/api/chat/start','/api/chat'].includes(path)||!key.test(body?.request_id||''))return null;
+    const sid=body?.session_id,deadline=Math.min(Date.now()+3000,options.deadline??Infinity);
+    const valid=()=>epoch===preparationEpoch&&sid===current()&&!document.hidden&&!stopped
+      &&Date.now()<deadline&&!options.signal?.aborted;
+    if(!sid||!valid())return null;
+    const controller=new AbortController(),stop=()=>controller.abort();
+    const timeout=setTimeout(stop,Math.max(0,deadline-Date.now()));
+    options.signal?.addEventListener('abort',stop,{once:true});
+    preparing=true;
+    try{
+      // Join the existing startup poll once; never stack a second poll after it fails.
+      const pending=polling?pollPromise:(!owner||owner.sid!==sid||!owner.active?(owner?.sid===sid&&pollPromise?pollPromise:poll({deadline,signal:controller.signal})):null);
+      if(pending)await abortable(pending,controller.signal);
+      if(!valid()||controller.signal.aborted||request||!owner||owner.sid!==sid||!owner.active)return null;
+      request={id:body.request_id,sid:owner.sid,inflight:INFLIGHT[owner.sid],expires:Date.now()+180000};
+      return {generation:owner.generation,client:owner.client,request:request.id};
+    }catch(_){return null;}
+    finally{preparing=false;clearTimeout(timeout);options.signal?.removeEventListener('abort',stop);controller.abort();}
+  };
+  window.__biggyGuiEndRequest=bound=>{if(request?.id===bound.request&&owner?.generation===bound.generation)request=null;};
+  function poll(options={}){
+    if(polling||stopped)return pollPromise;
+    const pending=runPoll(options);pollPromise=pending;
+    // Retain the last startup result until the next periodic poll or scope reset.
+    // A just-completed failed startup must not trigger an immediate second poll.
+    pending.catch(()=>{});
+    return pending;
+  }
+  async function runPoll(options={}){
+    if(polling||stopped)return;clearTimeout(timer);polling=true;
+    let voiceRequest=null;
+    try{
+      const sid=current();
+      if(!sid||document.hidden){reset();return;}
+      if(!owner||owner.sid!==sid){reset(false);owner={sid,generation:crypto.randomUUID(),client:crypto.randomUUID(),active:false};}
+      const o=owner,data=await post(o,'poll',{},false,options);
+      if(owner!==o||sid!==current()||document.hidden)return;
+      o.active=data.active===true;
+      if(request&&request.expires<=Date.now()){reset();return;}
+      if(!data.command_id)return;
+      const rid=data.command?.request_id;
+      // A pedal turn is not sent by this page. The server marks its command; accept
+      // it only for this visible session and only while no own request is in flight.
+      if(data.command?.origin==='voice'&&!request&&key.test(rid||''))
+        request=voiceRequest={id:rid,sid,voice:true,expires:Date.now()+30000};
+      if(!request||rid!==request.id||request.sid!==sid||request.expires<=Date.now()){
+        const permit=await post(o,'confirm',{command_id:data.command_id});
+        if(permit.ok)await post(o,'ack',{command_id:data.command_id,ok:false});
+        return;
+      }
+      const scope=()=>({session_id:current(),generation:owner===o?o.generation:'',request_id:request?.id||'',profile:typeof S!=='undefined'?S.activeProfile:''});
+      if(!o.executor)o.executor=BiggyGuiExecutor.create({scope,state:safety,
+        confirm:id=>post(o,'confirm',{command_id:id}),ack:(id,ok,view)=>post(o,'ack',{command_id:id,ok,...(view===undefined?{}:{view})})});
+      const renew=setInterval(()=>{if(owner===o&&current()===sid&&!document.hidden)post(o,'poll').catch(()=>{o.active=false;});},1000);
+      let result;
+      try{result=await o.executor.execute({action:data.command.action,command_id:data.command_id,
+        expires_at:Date.now()+Math.min(data.ttl_ms,22000),owner:{session_id:sid,generation:o.generation,request_id:rid,client_id:o.client,profile:'biggy'},...(data.command.action==='galaxy_focus_selected_document'?{selection:data.command.selection}:{}),
+        ...((/^(?:audio|phone)_/.test(data.command.action||'')||moduleActions.has(data.command.action)||phaseworksActions.has(data.command.action)||awarenessActions.has(data.command.action))?{detail:data.command.detail}:{})});}finally{clearInterval(renew);}
+      // Early safety rejection has not confirmed: terminally acknowledge false,
+      // never click again or replay after transport uncertainty.
+      if(result.state==='rejected'&&['active_or_unsaved_work','safety_state_unavailable','stale_scope'].includes(result.reason)){
+        const permit=await post(o,'confirm',{command_id:data.command_id});
+        if(permit.ok)await post(o,'ack',{command_id:data.command_id,ok:false});
+      }
+    }catch(_){if(owner)owner.active=false;}
+    finally{if(voiceRequest&&request===voiceRequest)request=null;polling=false;if(!stopped)timer=setTimeout(poll,650);}
+  }
+  window.addEventListener('biggy:session-adopted',reset);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
+  window.addEventListener('pagehide',()=>{stopped=true;clearTimeout(timer);reset();});
+  poll();
+})();

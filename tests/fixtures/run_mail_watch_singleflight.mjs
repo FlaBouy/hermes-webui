@@ -1,0 +1,14 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const path=process.argv[2]||'static/biggy-email-subscriptions.js';const source=fs.readFileSync(path,'utf8').replaceAll('export function ','function ');let calls=[];
+const context={WeakMap,Set,URL,Date,window:{parent:{__HERMES_CONFIG__:{csrfToken:'fixture'}}},fetch:()=>new Promise((resolve,reject)=>calls.push({resolve:value=>resolve({ok:true,json:async()=>value}),reject}))};
+vm.runInNewContext(source+'\nglobalThis.api={readSnapshot,invalidateSnapshot};',context);const api=context.api;
+const scope={profile:'biggy',accountEpoch:0};const doc={defaultView:{parent:{biggyEmailReadScope:()=>({...scope})}}};
+let p1=api.readSnapshot(doc),p2=api.readSnapshot(doc),p3=api.readSnapshot(doc);assert.equal(calls.length,1);calls[0].resolve({revision:1});assert.deepEqual(await p1,await p2);assert.deepEqual(await p2,await p3);
+let p4=api.readSnapshot(doc);assert.equal(calls.length,2);calls[1].resolve({revision:2});assert.equal((await p4).revision,2); // settled results are never cached
+let old=api.readSnapshot(doc);let oldRejected=assert.rejects(old,/changed/);scope.accountEpoch=1;let newer=api.readSnapshot(doc);assert.equal(calls.length,4);calls[2].resolve({account:'old'});await oldRejected;calls[3].resolve({account:'new'});assert.equal((await newer).account,'new');
+old=api.readSnapshot(doc);oldRejected=assert.rejects(old,/context unavailable/);scope.profile='default';await assert.rejects(api.readSnapshot(doc),/context unavailable/);assert.equal(calls.length,5);calls[4].resolve({account:'old'});await oldRejected;scope.profile='biggy';
+const otherDoc={defaultView:{parent:{biggyEmailReadScope:()=>({profile:'biggy',accountEpoch:2})}}};p1=api.readSnapshot(doc);p2=api.readSnapshot(otherDoc);assert.equal(calls.length,7);calls[5].resolve({owner:'one'});calls[6].resolve({owner:'two'});assert.equal((await p1).owner,'one');assert.equal((await p2).owner,'two');
+old=api.readSnapshot(doc);oldRejected=assert.rejects(old,/changed/);api.invalidateSnapshot(doc);newer=api.readSnapshot(doc);assert.equal(calls.length,9);calls[7].resolve({revision:'stale'});await oldRejected;calls[8].resolve({revision:'after-write'});assert.equal((await newer).revision,'after-write');
+p1=api.readSnapshot(doc);p2=api.readSnapshot(doc);const failures=Promise.allSettled([p1,p2]);assert.equal(calls.length,10);calls[9].reject(Error('unavailable'));assert.ok((await failures).every(r=>r.status==='rejected'));
+p1=api.readSnapshot(doc);assert.equal(calls.length,11);calls[10].resolve({revision:'retry-fresh'});assert.equal((await p1).revision,'retry-fresh');
+console.log('PASS: concurrent reads coalesce; no settled cache; document/profile/account-generation isolation; writes reject old results; shared errors release; retries read fresh.');

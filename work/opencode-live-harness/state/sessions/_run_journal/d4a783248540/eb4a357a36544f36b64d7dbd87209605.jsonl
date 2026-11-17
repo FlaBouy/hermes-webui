@@ -1,0 +1,1 @@
+{"version":1,"event_id":"eb4a357a36544f36b64d7dbd87209605:1","seq":1,"run_id":"eb4a357a36544f36b64d7dbd87209605","session_id":"d4a783248540","event":"cancel","type":"cancel","created_at":1793109442.8670442,"terminal":true,"terminal_state":"interrupted-by-user","payload":{"message":"Cancelled by user","type":"cancelled","status":"cancelled"}}

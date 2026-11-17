@@ -1,0 +1,72 @@
+{
+  "task_id": "t_3af99402",
+  "frozen_at": "2026-10-27T16:27:51Z",
+  "candidate_root": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402",
+  "publication_map": [
+    {
+      "candidate": "candidate/api/biggy_smedley_tts_provider.py",
+      "target": "/Users/rick/jarvis-pedal/biggy_tts/biggy_smedley_tts_provider.py"
+    },
+    {
+      "candidate": "candidate/api/biggy_smedley_speak_queue.py",
+      "target": "/Users/rick/jarvis-pedal/biggy_tts/biggy_smedley_speak_queue.py"
+    },
+    {
+      "candidate": "candidate/bin/smedley-rag-api.py",
+      "target": "/Users/rick/bin/smedley-rag-api.py"
+    },
+    {
+      "candidate": "candidate/bin/speak_on_smedley.py",
+      "target": "/Users/rick/bin/speak_on_smedley.py"
+    },
+    {
+      "candidate": "candidate/static/biggy-brand.js",
+      "target": "/Users/rick/hermes-webui/static/biggy-brand.js"
+    },
+    {
+      "candidate": "candidate/static/panels.js",
+      "target": "/Users/rick/hermes-webui/static/panels.js"
+    },
+    {
+      "candidate": "candidate/static/index.html",
+      "target": "/Users/rick/hermes-webui/static/index.html"
+    }
+  ],
+  "env": {
+    "BIGGY_SMEDLEY_TTS_PROVIDER_DIR": "/Users/rick/jarvis-pedal/biggy_tts",
+    "VOICESTUDIO_BASE_URL": "http://127.0.0.1:3900",
+    "VOICESTUDIO_TTS_MODEL": "tts-1 (default; or kittentts)"
+  },
+  "runtime_service": {
+    "process": "smedley-rag-api.py",
+    "observed_pid": 37913,
+    "observed_cmd": "/Users/rick/jarvis-rag/docling-venv/bin/python /Users/rick/bin/smedley-rag-api.py",
+    "listen": "127.0.0.1:5004",
+    "speak_paths": [
+      "/speak",
+      "/speak/stop"
+    ],
+    "restart_policy": "owner-controlled LaunchAgent/service reload only after publication",
+    "note": "Inspect live label with: launchctl list | rg -i smedley OR ps aux | rg smedley-rag-api"
+  },
+  "tests": {
+    "command": "./scripts/test.sh work/voicestudio-selector-t_3af99402/tests/ -q",
+    "result": "14 passed"
+  },
+  "preimage_sha256": {
+    "smedley-rag-api.py": "8ed7d3412e2672cf07c97e2cc100ca4237abed90f7ae0b6b8de063c407cf1f72",
+    "speak_on_smedley.py": "6b54a08bf77271c98407efc4a65e4349739ad80faa4c7e340a8fbfa6afd51cb3",
+    "biggy-brand.js": "567dda0df37789a9d50610b820ef4ffda308cfa64c4f15f7e0a70273849a23eb",
+    "panels.js": "8c971876dcfa8db484258a08a1e3fb1d31635a70cbb388c11dc6b1af33c95ccf",
+    "index.html": "d2c68f7551de86af1b4bae5644447f1a435ec43ce7795e869f335945406b367a"
+  },
+  "candidate_sha256": {
+    "biggy_smedley_tts_provider.py": "783d5357d6e8950ddb77e54fff7347306cc866f51fbbeaf2e68d89cf4b36e335",
+    "biggy_smedley_speak_queue.py": "81805a182f523e90abe4a86d24314c067494e18f9a2054b8dbc8b412991d278c",
+    "smedley-rag-api.py": "7e2fd32d527771317ab28dc57586cc106bf3387da37c8396ff71f979ce66b211",
+    "speak_on_smedley.py": "a7a6efe344ef852b364155d299048fa93de02cd2f9e5cacc6a3322dc7d405e12",
+    "biggy-brand.js": "60ed14a16c6855e787134c61e30e1df4d174380a62ebe1b77fc2f61992f270b1",
+    "panels.js": "4b6a59bba74e4c991872dceffee495378806c067d5e662970811e8eac3ec3a2b",
+    "index.html": "c1eca9caeef7b3d78f3f3ce09eb4a9baeea47ba3de89b8c3d6241431109ada8f"
+  }
+}

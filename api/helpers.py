@@ -1062,6 +1062,13 @@ def redact_session_data(session_dict: dict) -> dict:
         result['title'] = _redact_text(result['title'], _enabled=_enabled)
     if 'messages' in result:
         result['messages'] = _redact_messages(result['messages'], _enabled=_enabled)
+        if result.get('agent_runtime') == 'opencode' and isinstance(result['messages'], list):
+            for message in result['messages']:
+                if (isinstance(message, dict) and message.get('type') == 'interrupted'
+                        and message.get('_pending_journal_recovery') is True
+                        and isinstance(message.get('content'), str)):
+                    message['content'] = message['content'].replace(
+                        'reload this session to retry.', 'check the original work before sending again.')
     if 'tool_calls' in result:
         result['tool_calls'] = _redact_value(result['tool_calls'], _enabled=_enabled)
     if 'todo_state' in result:

@@ -1,0 +1,65 @@
+Running 6 items in this shard
+.[rag-api] "POST /speak HTTP/1.1" 503 -
+FF[rag-api] "POST /speak HTTP/1.1" 503 -
+FF.                                                                   [100%]
+=================================== FAILURES ===================================
+_______ test_stale_paused_request_cannot_preempt_fresh_speech_after_stop _______
+work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:384: in test_stale_paused_request_cannot_preempt_fresh_speech_after_stop
+    stale_a = _fresh_b_survives_stale_a(
+work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:377: in _fresh_b_survives_stale_a
+    assert (status, body["status"]) == (200, "completed"), body
+E   AssertionError: {'status': 'cancelled', 'error': 'SPEECH_INTERRUPTED', 'returncode': -15, 'waited': True, ...}
+E   assert (503, 'cancelled') == (200, 'completed')
+E     
+E     At index 0 diff: 503 != 200
+E     Use -v to get more diff
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Stale A.'
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Fresh B.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+________ test_stale_legacy_async_cannot_preempt_fresh_speech_after_stop ________
+work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:392: in test_stale_legacy_async_cannot_preempt_fresh_speech_after_stop
+    _fresh_b_survives_stale_a(rag, monkeypatch, lambda: rag.mod.speak_async("Stale A."))
+work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:377: in _fresh_b_survives_stale_a
+    assert (status, body["status"]) == (200, "completed"), body
+E   AssertionError: {'status': 'cancelled', 'error': 'SPEECH_INTERRUPTED', 'returncode': -15, 'waited': True, ...}
+E   assert (503, 'cancelled') == (200, 'completed')
+E     
+E     At index 0 diff: 503 != 200
+E     Use -v to get more diff
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Fresh B.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+___________ test_ticketed_stale_request_cannot_preempt_fresh_speech ____________
+work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:406: in test_ticketed_stale_request_cannot_preempt_fresh_speech
+    assert fresh_b(15)[1]["status"] == "completed"
+E   AssertionError: assert 'cancelled' == 'completed'
+E     
+E     - completed
+E     + cancelled
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Stale A.'
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Fresh B.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+___________ test_cancel_ticket_outlives_request_budget_then_expires ____________
+work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:431: in test_cancel_ticket_outlives_request_budget_then_expires
+    assert body["status"] == "cancelled", body
+E   AssertionError: {'status': 'completed', 'returncode': 0, 'waited': True, 'playback_started_at': None, ...}
+E   assert 'completed' == 'cancelled'
+E     
+E     - cancelled
+E     + completed
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Delayed in transit.'
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+[rag-api] "POST /speak HTTP/1.1" 200 -
+=========================== short test summary info ============================
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_stale_paused_request_cannot_preempt_fresh_speech_after_stop
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_stale_legacy_async_cannot_preempt_fresh_speech_after_stop
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_ticketed_stale_request_cannot_preempt_fresh_speech
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_cancel_ticket_outlives_request_budget_then_expires
+4 failed, 2 passed, 25 deselected in 4.78s

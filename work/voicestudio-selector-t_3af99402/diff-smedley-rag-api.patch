@@ -1,0 +1,395 @@
+--- /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/preimage/smedley-rag-api.py	2026-10-27 11:19:12
++++ /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/bin/smedley-rag-api.py	2026-10-27 11:27:27
+@@ -48,6 +48,36 @@
+     "ARGUS_RAG_RUNTIME_ROOT",
+     "/Users/rick/hermes-webui/runtime/argus-rag",
+ )
++
++_BIGGY_TTS_PROVIDER_DIR = os.environ.get(
++    "BIGGY_SMEDLEY_TTS_PROVIDER_DIR",
++    os.path.join(
++        os.environ.get("JARVIS_VOICE_RUNTIME_DIR", "/Users/rick/jarvis-pedal"),
++        "biggy_tts",
++    ),
++)
++if _BIGGY_TTS_PROVIDER_DIR not in sys.path:
++    sys.path.insert(0, _BIGGY_TTS_PROVIDER_DIR)
++from biggy_smedley_speak_queue import (  # noqa: E402
++    bump_cancel_generation,
++    cancel_generation,
++    generation_stale,
++    speak_serial_lock,
++)
++from biggy_smedley_tts_provider import (  # noqa: E402
++    PROVIDER_ELEVENLABS,
++    PROVIDER_VOICESTUDIO,
++    VoiceStudioError,
++    default_provider_module_dir,
++    load_persisted_state,
++    plan_utterance,
++    resolve_voicestudio_base_url,
++    save_persisted_state,
++    typed_speak_error_from_stderr,
++)
++
++_ACTIVE_UTTERANCE: dict[str, str] = {}
++_UTTERANCE_LOCK = threading.Lock()
+ sys.path.insert(0, RAG_RUNTIME_ROOT)
+ 
+ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+@@ -186,9 +216,13 @@
+ _VOICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+ 
+ 
+-def stop_speak_async():
++def stop_speak_async(preserve_utterances: bool = False):
+     """Stop chat/auto-read /speak playback (process group includes afplay)."""
+     global _SPEAK_PROC, _SPEAK_VOICE
++    bump_cancel_generation()
++    if not preserve_utterances:
++        with _UTTERANCE_LOCK:
++            _ACTIVE_UTTERANCE.clear()
+     with _SPEAK_LOCK:
+         proc = _SPEAK_PROC
+         _SPEAK_PROC = None
+@@ -218,14 +252,48 @@
+                 pass
+ 
+ 
+-def speak_async(text, voice_id=None):
+-    def _run():
+-        speak_and_wait(text, voice_id=voice_id)
++def speak_async(
++    text,
++    voice_id=None,
++    *,
++    tts_provider=PROVIDER_ELEVENLABS,
++    voicestudio_voice=None,
++    voicestudio_model=None,
++    utterance_id=None,
++):
++    def _run():
++        speak_and_wait(
++            text,
++            voice_id=voice_id,
++            tts_provider=tts_provider,
++            voicestudio_voice=voicestudio_voice,
++            voicestudio_model=voicestudio_model,
++            utterance_id=utterance_id,
++        )
+ 
+     threading.Thread(target=_run, daemon=True).start()
+ 
+ 
+-def speak_and_wait(text, voice_id=None):
++def _bind_utterance_provider(utterance_id: str | None, provider: str) -> str | None:
++    if not utterance_id:
++        return None
++    with _UTTERANCE_LOCK:
++        prior = _ACTIVE_UTTERANCE.get(utterance_id)
++        if prior and prior != provider:
++            return "VOICESTUDIO_UTTERANCE_PROVIDER_MISMATCH"
++        _ACTIVE_UTTERANCE[utterance_id] = provider
++    return None
++
++
++def speak_and_wait(
++    text,
++    voice_id=None,
++    *,
++    tts_provider=PROVIDER_ELEVENLABS,
++    voicestudio_voice=None,
++    voicestudio_model=None,
++    utterance_id=None,
++):
+     """Speak and block until playback process completes (or is stopped).
+ 
+     Used by Ask Jarvis Austin-ack release gate — real playback completion,
+@@ -236,78 +304,131 @@
+         return {"status": "muted", "waited": False, "fallback_used": False}
+     incoming = str(voice_id or "").strip() or None
+     incoming_jarvis = incoming == _JARVIS_SPEAK_VOICE_ID
+-    with _SPEAK_LOCK:
+-        inflight_jarvis = _SPEAK_PROC is not None and _SPEAK_VOICE == _JARVIS_SPEAK_VOICE_ID
+-    if inflight_jarvis and not incoming_jarvis:
+-        sys.stderr.write(
+-            "[rag-api] speak skip barge-in on in-flight Jarvis voice_id=%s\n"
+-            % (incoming or "DEFAULT_AUSTIN",)
+-        )
+-        sys.stderr.flush()
+-        return {"status": "skipped_jarvis_inflight", "waited": False, "fallback_used": False}
+-    stop_speak_async()
+-    env = os.environ.copy()
+-    if incoming and _VOICE_ID_RE.fullmatch(str(incoming)):
+-        env["SPEAK_VOICE_ID"] = str(incoming)
+-    proc = None
+-    try:
+-        proc = subprocess.Popen(
+-            [SPEAK_PYTHON, SPEAK_SCRIPT, text],
+-            stdout=subprocess.PIPE,
+-            stderr=subprocess.PIPE,
+-            text=True,
+-            env=env,
+-            start_new_session=True,
+-        )
++    with speak_serial_lock():
+         with _SPEAK_LOCK:
+-            _SPEAK_PROC = proc
+-            _SPEAK_VOICE = incoming
+-        stdout, stderr = proc.communicate(timeout=90)
+-        stderr_text = (stderr or "").strip()
+-        if proc.returncode not in (0, -signal.SIGTERM, -signal.SIGKILL) or stderr_text:
+-            if proc.returncode not in (-signal.SIGTERM, -signal.SIGKILL, -15, -9):
+-                sys.stderr.write("[rag-api] speak rc=%s stderr=%s\n"
+-                                 % (proc.returncode, stderr_text[:300]))
+-                sys.stderr.flush()
+-        if proc.returncode != 0 or "speak_on_smedley error:" in stderr_text:
++            inflight_jarvis = _SPEAK_PROC is not None and _SPEAK_VOICE == _JARVIS_SPEAK_VOICE_ID
++        if inflight_jarvis and not incoming_jarvis:
++            sys.stderr.write(
++                "[rag-api] speak skip barge-in on in-flight Jarvis voice_id=%s\n"
++                % (incoming or "DEFAULT_AUSTIN",)
++            )
++            sys.stderr.flush()
++            return {"status": "skipped_jarvis_inflight", "waited": False, "fallback_used": False}
++        mismatch = _bind_utterance_provider(
++            str(utterance_id or "").strip() or None,
++            str(tts_provider or PROVIDER_ELEVENLABS),
++        )
++        if mismatch:
+             return {
+                 "status": "error",
+-                "error": stderr_text[:300] or "speech playback process failed",
++                "error": mismatch,
++                "waited": False,
++                "fallback_used": False,
++                "tts_provider": str(tts_provider or PROVIDER_ELEVENLABS),
++            }
++        stop_speak_async(preserve_utterances=bool(str(utterance_id or "").strip()))
++        start_gen = cancel_generation()
++        env = os.environ.copy()
++        env["SPEAK_TTS_PROVIDER"] = str(tts_provider or PROVIDER_ELEVENLABS)
++        env["SPEAK_CANCEL_GENERATION"] = str(start_gen)
++        if voicestudio_voice:
++            env["VOICESTUDIO_VOICE"] = str(voicestudio_voice)
++        if voicestudio_model:
++            env["VOICESTUDIO_TTS_MODEL"] = str(voicestudio_model)
++        try:
++            env["VOICESTUDIO_BASE_URL"] = resolve_voicestudio_base_url()
++        except VoiceStudioError as exc:
++            return {
++                "status": "error",
++                "error": exc.code,
++                "waited": False,
++                "fallback_used": False,
++                "tts_provider": str(tts_provider or PROVIDER_ELEVENLABS),
++            }
++        if incoming and _VOICE_ID_RE.fullmatch(str(incoming)):
++            env["SPEAK_VOICE_ID"] = str(incoming)
++        env["BIGGY_SMEDLEY_TTS_PROVIDER_DIR"] = _BIGGY_TTS_PROVIDER_DIR or default_provider_module_dir()
++        proc = None
++        try:
++            proc = subprocess.Popen(
++                [SPEAK_PYTHON, SPEAK_SCRIPT, text],
++                stdout=subprocess.PIPE,
++                stderr=subprocess.PIPE,
++                text=True,
++                env=env,
++                start_new_session=True,
++            )
++            with _SPEAK_LOCK:
++                _SPEAK_PROC = proc
++                _SPEAK_VOICE = incoming
++            stdout, stderr = proc.communicate(timeout=90)
++            stderr_text = (stderr or "").strip()
++            if generation_stale(start_gen):
++                return {
++                    "status": "cancelled",
++                    "error": "VOICESTUDIO_CANCELLED",
++                    "returncode": proc.returncode,
++                    "waited": True,
++                    "tts_provider": str(tts_provider or PROVIDER_ELEVENLABS),
++                    "fallback_used": False,
++                }
++            if proc.returncode in (-signal.SIGTERM, -signal.SIGKILL, -15, -9):
++                return {
++                    "status": "cancelled",
++                    "error": "VOICESTUDIO_CANCELLED",
++                    "returncode": proc.returncode,
++                    "waited": True,
++                    "tts_provider": str(tts_provider or PROVIDER_ELEVENLABS),
++                    "fallback_used": False,
++                }
++            if proc.returncode not in (0,) or "speak_on_smedley error:" in stderr_text:
++                if proc.returncode not in (-signal.SIGTERM, -signal.SIGKILL, -15, -9):
++                    sys.stderr.write("[rag-api] speak rc=%s stderr=%s\n"
++                                     % (proc.returncode, stderr_text[:300]))
++                    sys.stderr.flush()
++                typed = typed_speak_error_from_stderr(stderr_text)
++                return {
++                    "status": "error",
++                    "error": typed or stderr_text[:300] or "speech playback process failed",
++                    "returncode": proc.returncode,
++                    "waited": True,
++                    "tts_provider": str(tts_provider or PROVIDER_ELEVENLABS),
++                    "fallback_used": False,
++                }
++            playback_started_at = None
++            for line in (stdout or "").splitlines():
++                if line.startswith("ARGUS_PLAYBACK_STARTED "):
++                    try:
++                        candidate = float(json.loads(line.split(" ", 1)[1])["at"])
++                        if 0 < candidate <= time.time():
++                            playback_started_at = candidate
++                            break
++                    except (ValueError, TypeError, KeyError):
++                        pass
++            return {
++                "status": "completed",
+                 "returncode": proc.returncode,
+                 "waited": True,
++                "playback_started_at": playback_started_at,
++                "tts_provider": str(tts_provider or PROVIDER_ELEVENLABS),
++                "fallback_used": False,
+             }
+-        playback_started_at = None
+-        for line in (stdout or "").splitlines():
+-            if line.startswith("ARGUS_PLAYBACK_STARTED "):
++        except Exception as e:
++            sys.stderr.write("[rag-api] speak error: %s\n" % e); sys.stderr.flush()
++            if proc is not None and proc.poll() is None:
+                 try:
+-                    candidate = float(json.loads(line.split(" ", 1)[1])["at"])
+-                    if 0 < candidate <= time.time():
+-                        playback_started_at = candidate
+-                        break
+-                except (ValueError, TypeError, KeyError):
+-                    pass
+-        return {
+-            "status": "completed",
+-            "returncode": proc.returncode,
+-            "waited": True,
+-            "playback_started_at": playback_started_at,
+-        }
+-    except Exception as e:
+-        sys.stderr.write("[rag-api] speak error: %s\n" % e); sys.stderr.flush()
+-        if proc is not None and proc.poll() is None:
+-            try:
+-                os.killpg(proc.pid, signal.SIGKILL)
+-            except Exception:
+-                try:
+-                    proc.kill()
++                    os.killpg(proc.pid, signal.SIGKILL)
+                 except Exception:
+-                    pass
+-        return {"status": "error", "error": str(e), "waited": True}
+-    finally:
+-        with _SPEAK_LOCK:
+-            if _SPEAK_PROC is proc:
+-                _SPEAK_PROC = None
+-                _SPEAK_VOICE = None
++                    try:
++                        proc.kill()
++                    except Exception:
++                        pass
++            return {"status": "error", "error": str(e), "waited": True, "fallback_used": False}
++        finally:
++            with _SPEAK_LOCK:
++                if _SPEAK_PROC is proc:
++                    _SPEAK_PROC = None
++                    _SPEAK_VOICE = None
+ 
+ 
+ def _resolve_room_output_name() -> str:
+@@ -1815,6 +1936,20 @@
+             voice_id = (body.get("voice_id") or "").strip() or None
+             identity = str(body.get("assistant_identity") or "").strip().lower()
+             require_jarvis = bool(body.get("require_jarvis_voice")) or identity == "jarvis"
++            utterance = plan_utterance(
++                body,
++                persisted=load_persisted_state(),
++                require_jarvis=require_jarvis,
++            )
++            if utterance.persist_state is not None:
++                save_persisted_state(utterance.persist_state)
++            tts_provider = utterance.tts_provider
++            voicestudio_voice = utterance.voicestudio_voice
++            voicestudio_model = utterance.voicestudio_model
++            utterance_id = utterance.utterance_id
++            if tts_provider not in (PROVIDER_ELEVENLABS, PROVIDER_VOICESTUDIO):
++                self._json(400, {"error": "invalid tts_provider", "fallback_used": False})
++                return
+             if voice_id and not _VOICE_ID_RE.fullmatch(voice_id):
+                 self._json(400, {"error": "invalid voice_id"}); return
+             if require_jarvis:
+@@ -1839,14 +1974,17 @@
+                         "terminal_status": "JARVIS_VOICE_CONFIGURATION_UNAVAILABLE",
+                     })
+                     return
++            utterance_index = body.get("utterance_index")
++            utterance_total = body.get("utterance_total")
+             wait_complete = bool(body.get("wait") or body.get("wait_complete"))
+             try:
+                 sys.stderr.write(
+-                    "[rag-api] /speak assistant_identity=%s voice_id=%s fallback_used=false "
+-                    "terminal_status=queued wait=%s text_prefix=%r\n"
++                    "[rag-api] /speak assistant_identity=%s voice_id=%s tts_provider=%s "
++                    "fallback_used=false terminal_status=queued wait=%s text_prefix=%r\n"
+                     % (
+                         identity or ("jarvis" if require_jarvis else "unspecified"),
+                         voice_id or "DEFAULT_AUSTIN",
++                        tts_provider,
+                         wait_complete,
+                         text[:80],
+                     )
+@@ -1855,11 +1993,48 @@
+             except Exception:
+                 pass
+             if wait_complete:
+-                result = speak_and_wait(text, voice_id=voice_id)
++                result = speak_and_wait(
++                    text,
++                    voice_id=voice_id,
++                    tts_provider=tts_provider,
++                    voicestudio_voice=voicestudio_voice,
++                    voicestudio_model=voicestudio_model,
++                    utterance_id=utterance_id,
++                )
+                 payload = result if isinstance(result, dict) else {"status": "completed", "waited": True}
++                payload.setdefault("tts_provider", tts_provider)
++                payload.setdefault("fallback_used", False)
++                if (
++                    payload.get("status") == "completed"
++                    and utterance_id
++                    and utterance_total is not None
++                    and utterance_index is not None
++                    and int(utterance_index) >= int(utterance_total) - 1
++                ):
++                    with _UTTERANCE_LOCK:
++                        _ACTIVE_UTTERANCE.pop(str(utterance_id), None)
+                 self._json(200 if payload.get("status") == "completed" else 503, payload)
+             else:
+-                speak_async(text, voice_id=voice_id); self._json(200, {"status": "queued"})
++                speak_async(
++                    text,
++                    voice_id=voice_id,
++                    tts_provider=tts_provider,
++                    voicestudio_voice=voicestudio_voice,
++                    voicestudio_model=voicestudio_model,
++                    utterance_id=utterance_id,
++                )
++                self._json(200, {
++                    "status": "queued",
++                    "tts_provider": tts_provider,
++                    "fallback_used": False,
++                })
++        except VoiceStudioError as exc:
++            self._json(503, {
++                "error": exc.code,
++                "tts_provider": PROVIDER_VOICESTUDIO,
++                "fallback_used": False,
++                "terminal_status": exc.code,
++            })
+         except Exception as e: self._json(500, {"error": str(e)})
+ 
+     def _speak_stop(self):

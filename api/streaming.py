@@ -639,6 +639,13 @@ def _get_ai_agent():
     ensure_agent_runtime_current()
     if AIAgent is None:
         AIAgent = get_ai_agent_class()
+    if AIAgent is not None:
+        from api.security_gate.outbound import install_web_guard, install_model_guards
+        install_web_guard();install_model_guards()
+        from api.security_gate.secure_clients import install
+        install()
+        from api.security_gate.tool_guard import install as install_tool_guard
+        install_tool_guard()
     return AIAgent
 
 
@@ -7163,6 +7170,15 @@ def _run_agent_streaming(
     When ephemeral=True, session mutations are skipped — used by /btw to get
     a streaming answer without persisting to the parent session.
     """
+    from api.models import get_session as _runtime_session
+    if not ephemeral and getattr(_runtime_session(session_id), "agent_runtime", "hermes") == "opencode":
+        from api.opencode_runtime import run_stream
+        return run_stream(session_id, msg_text, model, workspace, stream_id, attachments,
+                          model_provider=model_provider, ephemeral=ephemeral, goal_related=goal_related)
+    if not ephemeral and getattr(_runtime_session(session_id), "agent_runtime", "hermes") == "deepseek-harness":
+        from api.deepseek_harness import run_stream
+        return run_stream(session_id, msg_text, model, workspace, stream_id, attachments,
+                          model_provider=model_provider, ephemeral=ephemeral, goal_related=goal_related)
     _turn_route_model = model
     _turn_route_provider = model_provider
     q = STREAMS.get(stream_id)
@@ -8727,6 +8743,10 @@ def _run_agent_streaming(
             except Exception:
                 _reasoning_config = None
 
+            from api.security_gate.outbound import require_local_model
+            require_local_model(resolved_base_url)
+            if _fallback_resolved:
+                require_local_model(_fallback_resolved.get('base_url') if isinstance(_fallback_resolved,dict) else None)
             _agent_kwargs = dict(
                 model=resolved_model,
                 provider=resolved_provider,

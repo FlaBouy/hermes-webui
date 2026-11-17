@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import threading
 import time
@@ -14,8 +15,32 @@ import urllib.request
 import urllib.error
 import zipfile
 
-from review_readiness import Registry
+from review_readiness import NotReady, Registry
 from review_watch import ActiveReviewWatcher
+
+
+def external_source_leases(registry_path, collection='jarvis_kb'):
+    """Read only: sources owned by an in-flight RPA job or a live Registry lease."""
+    registry_path = Path(registry_path)
+    busy = set()
+    jobs_path = registry_path / 'problem-actions.sqlite3'
+    if jobs_path.is_symlink() or (registry_path / 'generations.sqlite3').is_symlink():
+        raise ValueError('Source lease inventory symlink is unqualified')
+    if jobs_path.is_file():
+        with sqlite3.connect(jobs_path.absolute().as_uri() + '?mode=ro', uri=True,
+                             timeout=.5) as db:
+            db.execute('PRAGMA query_only=ON')
+            busy.update(source for (source,) in db.execute(
+                "SELECT DISTINCT source FROM jobs WHERE state IN ('QUEUED','RUNNING','UNCERTAIN')"))
+    with sqlite3.connect((registry_path / 'generations.sqlite3').absolute().as_uri()
+                         + '?mode=ro', uri=True, timeout=.5) as db:
+        db.execute('PRAGMA query_only=ON')
+        for key, in db.execute('SELECT key FROM documents WHERE token IS NOT NULL AND lease>?',
+                               (time.time(),)):
+            record_collection, source = json.loads(key)
+            if record_collection == collection:
+                busy.add(source)
+    return busy
 
 
 class ReviewSession:
@@ -61,6 +86,25 @@ class ReviewSession:
         self.watcher = ActiveReviewWatcher(self.root,self.state,self.registry,self.COLLECTION,self.ingest_file,self.event)
         self.watcher.required_mount = config.get('required_mount')
         self.watcher.paused = lambda:self.control().get('paused',False)
+        lease_guard = {'checked_at': 0.0, 'busy': set(), 'unavailable': False}
+        def intake_allowed(path):
+            control = self.control()
+            source = Path(path).relative_to(Path(config['library_root'])).as_posix()
+            if source in control.get('excluded_sources', []) or (
+                    control.get('allowed_sources') is not None and
+                    source not in control['allowed_sources']):
+                return False
+            now = time.monotonic()
+            if now - lease_guard['checked_at'] >= 1.0:
+                lease_guard['checked_at'] = now
+                try:
+                    lease_guard['busy'] = external_source_leases(config['registry'], self.COLLECTION)
+                    lease_guard['unavailable'] = False
+                except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+                    lease_guard['unavailable'] = True
+                    self.event('external_source_lease_guard_unavailable', error=str(exc))
+            return not lease_guard['unavailable'] and source not in lease_guard['busy']
+        self.watcher.allowed = intake_allowed
         for lane, fixture in config.get('prewarm',{}).items():
             t=threading.Thread(target=self.prewarm,args=(lane,fixture),daemon=True)
             t.start();self.prewarms.append(t)
@@ -129,6 +173,17 @@ class ReviewSession:
         source=Path(path).resolve().relative_to(Path(self.config['library_root'])).as_posix()
         result=None
         try:
+            # The scan cache is only advisory. Recheck immediately before
+            # claiming the Registry so a newly queued RPA operation cannot be
+            # hidden by the previous one-second snapshot.
+            try:
+                externally_owned = source in external_source_leases(
+                    self.config['registry'], self.COLLECTION)
+            except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+                self.event('external_source_lease_guard_unavailable', source=source, error=str(exc))
+                raise NotReady('External source lease guard unavailable', 'RETRYING') from exc
+            if externally_owned:
+                raise NotReady('External source job or Registry lease owns source', 'RETRYING')
             result=ingest_file(path,root=self.root,engine=self,registry=self.registry,detected_at=detected_at)
             return result
         finally:self.event('terminal',path=str(path),record=result or self.registry.record(self.COLLECTION,source))

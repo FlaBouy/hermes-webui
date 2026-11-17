@@ -836,6 +836,8 @@
   }
 
   async function _connect() {
+    const profile=typeof S!=='undefined'?String(S?.activeProfile||S?.session?.profile||'').toLowerCase():'';
+    if(profile==='biggy')throw _categoryError('configuration','Biggy Voice controller is not ready. Nothing was connected; try its existing control after loading finishes.');
     // Order matters: browsers remove navigator.mediaDevices entirely on
     // insecure origins, so an unchecked capability probe misreports a plain
     // HTTP origin as an unsupported browser.
@@ -1172,10 +1174,10 @@
     return controller && typeof controller === 'object' ? controller : null;
   }
 
-  function beginTalk() {
+  function beginTalk(event) {
     const local = _biggyV6VoiceController();
     if (local && typeof local.beginTalk === 'function') {
-      local.beginTalk();
+      local.beginTalk(event);
       return;
     }
     if (!STATE.active || _handsFree()) return;
@@ -1341,7 +1343,7 @@
       try {
         if (e.pointerId != null) talkBtn.setPointerCapture(e.pointerId);
       } catch (_) {}
-      beginTalk();
+      beginTalk(e);
     };
     const releaseFromPointer = (e) => {
       e.preventDefault();
@@ -1352,7 +1354,7 @@
     // Actual capture loss (OS/user released). Do not treat pointerleave or
     // pointercancel as release — those were unintended mid-hold disconnects.
     talkBtn.addEventListener('lostpointercapture', () => {
-      if (STATE.talking) endTalk();
+      if (STATE.talking || _biggyV6VoiceController()?.isTalking?.()) endTalk();
     });
     talkBtn.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -1380,6 +1382,7 @@
     stopBtn.dataset.bound = '1';
     stopBtn.addEventListener('click', (e) => {
       e.preventDefault();
+      const local=_biggyV6VoiceController();if(local?.isActive?.()&&typeof local.stopResponse==='function'){local.stopResponse(e);return;}
       // Mid-turn this interrupts the response but keeps the session; when idle
       // it disconnects. Stop should not always mean "shut down voice".
       if (STATE.phase === 'processing' || STATE.phase === 'speaking') {

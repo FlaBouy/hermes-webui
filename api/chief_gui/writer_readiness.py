@@ -4,8 +4,9 @@ from pathlib import Path
 ROOM='212320ea54408196a7cdc61cb03f148a'
 PROTOCOL='chief.single-flight-public.v5'
 EXPECTED_BROWSER_PROFILE_HASH='8d2f3db7b78917dfa579396265d931aece30d695413e5787c387f1c0d6cfafac'  # Hash of observed public browser label Rick only; not filesystem profile identity or a permission grant.
-EXPECTED_PAGE_PATH='/dots/home'  # Actual existing Chief URL path, never constructed from ROOM.
-EXPECTED_WRITER_SHA256='f4e6d3c416143c6c990baca2e2e6958f44a83d75f5d7bca97802570253296336'  # Frozen to the reviewed public source before release.
+EXPECTED_PAGE_PATH='/dots/c429d819-93b9-47f9-bdf6-113edfd3c94e~6abd4bcf4fc88198b3e8d3c9564085bc'  # Actual existing Chief URL path, never constructed from ROOM.
+EXPECTED_WRITER_SHA256='21462e09d2c55d7cc9cb793b24cf4d19b95b113d285f5601c327f10374b77666'  # Frozen to the reviewed public source before release.
+EXPECTED_CONTROLS_SHA256='11d86ee61eb745a4038594be1784d8e154e7e352df14d262e747c9ef371a207b'
 WRITER_PATH=Path.home()/'.hermes/webui/chief-gui/extension/observer-only.js'
 
 def source_current(expected):
@@ -13,7 +14,10 @@ def source_current(expected):
         if not expected or WRITER_PATH.is_symlink():return False
         st=WRITER_PATH.stat()
         if not stat.S_ISREG(st.st_mode) or st.st_size>131072:return False
-        return hashlib.sha256(WRITER_PATH.read_bytes()).hexdigest()==expected
+        controls=WRITER_PATH.with_name('native-controls.js')
+        if controls.is_symlink() or not controls.is_file() or controls.stat().st_size>16384:return False
+        return (hashlib.sha256(WRITER_PATH.read_bytes()).hexdigest()==expected
+                and hashlib.sha256(controls.read_bytes()).hexdigest()==EXPECTED_CONTROLS_SHA256)
     except OSError:return False
 
 def writer_identity(relay, *, now_ms, source_check=source_current):

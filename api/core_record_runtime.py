@@ -16,14 +16,15 @@ from api.core_source_contract import canonical_json, describe_record_sources
 _FIELDS = ['id','project_id','title','status','priority','notes','revision','created_at','updated_at','provenance','source_key']
 
 
-def workspace_snapshot_via_existing_proxy():
+def workspace_snapshot_via_existing_proxy(resource="tasks"):
     """Use the existing owner bridge/cookie and redirect policy; never expose secrets."""
     from api import biggy_workspace_embed as embed
+    if resource not in {'tasks','projects'}:raise ValueError('workspace_source_resource_invalid')
     origin=embed.load_upstream_origin()
     if not origin:
         raise ValueError('workspace_source_not_configured')
     token=embed._owner_session_token()
-    req=embed._proxy_upstream_request(origin+'/api/v1/tasks',method='GET',
+    req=embed._proxy_upstream_request(origin+'/api/v1/'+resource,method='GET',
         headers={'Cookie':'biggy_owner_session='+token,'Accept':'application/json'},body=b'')
     with embed._upstream_opener().open(req,timeout=30) as response:
         if response.status!=200:
@@ -89,17 +90,29 @@ def read_workspace_snapshot(binding,request,*,verify_disposition,fetch_snapshot,
 
 class RuntimeRecordSources:
     """Closed server source bindings; the model selects only a declared namespace."""
-    def __init__(self,*,profile,session_id,profile_home,state_root,workspace_origin=None,workspace_fetcher=None,document_source=None,brief_source=None,catalog_factory=None,original_factory=None,registry_factory=None):
+    def __init__(self,*,profile,session_id,profile_home,state_root,workspace_origin=None,workspace_fetcher=None,document_source=None,brief_source=None,catalog_factory=None,retained_factory=None,lesson_factory=None,original_factory=None,registry_factory=None,brief_only=False):
         if (not isinstance(profile,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',profile)
                 or not isinstance(session_id,str) or not session_id
                 or not isinstance(profile_home,Path) or not profile_home.is_absolute()
                 or profile_home.name!=profile or state_root!=profile_home/'webui-state'):
             raise ValueError('runtime_record_profile_unqualified')
-        self.bindings={'office_planner':RecordSourceBinding('office_planner',profile,session_id,state_root/'office-planner/tasks.sqlite',True)}
+        self.bindings = {}
+        if brief_only:
+            if brief_source is None or any(value is not None for value in (
+                    workspace_origin, workspace_fetcher, document_source, catalog_factory, retained_factory, lesson_factory,
+                    original_factory, registry_factory)):
+                raise ValueError('runtime_brief_only_sources_invalid')
+        else:
+            self.bindings['office_planner'] = RecordSourceBinding('office_planner',profile,session_id,state_root/'office-planner/tasks.sqlite',True)
+            self.bindings['biggy_notes'] = RecordSourceBinding('biggy_notes',profile,session_id,state_root/'biggy-notes/notes.sqlite',True)
         self.workspace_fetcher=workspace_fetcher
         self.document_source=document_source
         self.brief_source=brief_source
         self.native_state_dir=state_root/'biggy-gpt'
+        self.lesson_factory=lesson_factory
+        self.lesson_binding=None
+        self.retained_factory=retained_factory
+        self.retained_binding=None
         self.catalog_factory=catalog_factory
         self.catalog_binding=None
         self.original_factory=original_factory
@@ -148,6 +161,20 @@ class RuntimeRecordSources:
                 raise ValueError('runtime_brief_profile_unqualified')
             self.capabilities=sorted([*self.capabilities,cap],key=lambda c:c['namespace'])
 
+        if lesson_factory is not None:
+            from api.profile_lesson_source import capability
+            from types import SimpleNamespace
+            if not callable(lesson_factory):raise ValueError('runtime_lesson_factory_invalid')
+            self.lesson_binding=SimpleNamespace(profile=profile,session_id=session_id)
+            self.capabilities=sorted([*self.capabilities,capability(profile,session_id)],key=lambda c:c['namespace'])
+
+        if retained_factory is not None:
+            from api.core_retained_source import capability
+            from types import SimpleNamespace
+            if not callable(retained_factory):raise ValueError('runtime_retained_factory_invalid')
+            self.retained_binding=SimpleNamespace(profile=profile,session_id=session_id)
+            self.capabilities=sorted([*self.capabilities,capability(profile,session_id)],key=lambda c:c['namespace'])
+
         if catalog_factory is not None:
             from api.tool_armory import CatalogBinding, describe_capability
             if not callable(catalog_factory):
@@ -163,6 +190,10 @@ class RuntimeRecordSources:
         if namespace == 'original_armory':
             return self._read_original(request,verify_disposition=verify_disposition,
                 admitted_core_capabilities=admitted_core_capabilities,read_reservation=read_reservation)
+        if namespace == 'profile_lessons':
+            return self._read_lesson(request,verify_disposition=verify_disposition,admitted_core_capabilities=admitted_core_capabilities,read_reservation=read_reservation)
+        if namespace == 'paperclip_retained':
+            return self._read_retained(request,verify_disposition=verify_disposition,admitted_core_capabilities=admitted_core_capabilities,read_reservation=read_reservation)
         if namespace == 'tool_catalog':
             return self._read_catalog(request,verify_disposition=verify_disposition,admitted_core_capabilities=admitted_core_capabilities,read_reservation=read_reservation)
         if namespace == 'task_sources':
@@ -174,7 +205,7 @@ class RuntimeRecordSources:
         if namespace not in self.bindings:
             raise ValueError('runtime_source_not_registered')
         binding=self.bindings[namespace]
-        if namespace=='office_planner':
+        if namespace in {'office_planner','biggy_notes'}:
             return read_records(binding,request,verify_disposition=verify_disposition)
         return read_workspace_snapshot(binding,request,verify_disposition=verify_disposition,fetch_snapshot=self.workspace_fetcher)
 
@@ -254,6 +285,72 @@ class RuntimeRecordSources:
                   'source_revision': canonical_hash(entries)}
         return validate_task_sources_packet(packet, request, validate_child=_validate_packet)
 
+
+    def _read_lesson(self, request, *, verify_disposition, admitted_core_capabilities, read_reservation):
+        from api.profile_lesson_source import validate_request, validate_envelope
+        from api.core_source_contract import canonical_hash, source_packet_envelope
+        request, admitted = copy.deepcopy((request, admitted_core_capabilities))
+        if self.lesson_binding is None or not callable(self.lesson_factory):
+            raise ValueError('runtime_lesson_not_registered')
+        cap = validate_request(request, admitted)
+        if read_reservation is None:
+            raise ValueError('runtime_lesson_read_reservation_required')
+        from api.core_disposition_journal import get_scoped_source_request
+        def lesson():
+            decision = get_scoped_source_request(request,
+                conversation_scope=request['profile'] + ':' + request['session_id'],
+                state_dir=self.native_state_dir, read_reservation=read_reservation)
+            if canonical_hash(decision['source_capabilities']) != canonical_hash(admitted):
+                raise ValueError('runtime_lesson_admitted_set_not_lesson')
+            return decision
+        lesson_decision = lesson()
+        if canonical_hash(admitted) != canonical_hash(self.capabilities):
+            raise ValueError('runtime_lesson_admitted_capabilities_changed')
+        if not callable(verify_disposition) or verify_disposition(copy.deepcopy(request)) is not True:
+            raise ValueError('runtime_lesson_disposition_unverified')
+        # Orchestration owns record_source_read before reaching this first factory access.
+        source = self.lesson_factory(binding=self.lesson_binding,
+                                      admitted_core_capabilities=copy.deepcopy(admitted))
+        if source.capability != cap:
+            raise ValueError('runtime_lesson_factory_binding_changed')
+        packet = source.read(request, verify_disposition=verify_disposition)
+        validate_envelope(source_packet_envelope(packet), request, admitted)
+        if verify_disposition(copy.deepcopy(request)) is not True or lesson() != lesson_decision:
+            raise ValueError('runtime_lesson_disposition_changed_during_capture')
+        return packet
+
+    def _read_retained(self, request, *, verify_disposition, admitted_core_capabilities, read_reservation):
+        from api.core_retained_source import validate_request, validate_envelope
+        from api.core_source_contract import canonical_hash, source_packet_envelope
+        request, admitted = copy.deepcopy((request, admitted_core_capabilities))
+        if self.retained_binding is None or not callable(self.retained_factory):
+            raise ValueError('runtime_retained_not_registered')
+        cap = validate_request(request, admitted)
+        if read_reservation is None:
+            raise ValueError('runtime_retained_read_reservation_required')
+        from api.core_disposition_journal import get_scoped_source_request
+        def retained():
+            decision = get_scoped_source_request(request,
+                conversation_scope=request['profile'] + ':' + request['session_id'],
+                state_dir=self.native_state_dir, read_reservation=read_reservation)
+            if canonical_hash(decision['source_capabilities']) != canonical_hash(admitted):
+                raise ValueError('runtime_retained_admitted_set_not_retained')
+            return decision
+        retained_decision = retained()
+        if canonical_hash(admitted) != canonical_hash(self.capabilities):
+            raise ValueError('runtime_retained_admitted_capabilities_changed')
+        if not callable(verify_disposition) or verify_disposition(copy.deepcopy(request)) is not True:
+            raise ValueError('runtime_retained_disposition_unverified')
+        # Orchestration owns record_source_read before reaching this first factory access.
+        source = self.retained_factory(binding=self.retained_binding,
+                                      admitted_core_capabilities=copy.deepcopy(admitted))
+        if source.capability != cap:
+            raise ValueError('runtime_retained_factory_binding_changed')
+        packet = source.read(request, verify_disposition=verify_disposition)
+        validate_envelope(source_packet_envelope(packet), request, admitted)
+        if verify_disposition(copy.deepcopy(request)) is not True or retained() != retained_decision:
+            raise ValueError('runtime_retained_disposition_changed_during_capture')
+        return packet
 
     def _read_catalog(self, request, *, verify_disposition, admitted_core_capabilities, read_reservation):
         from api.core_tool_catalog import validate_catalog_request, validate_catalog_envelope

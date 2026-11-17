@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Biggy Workspace — Planner</title>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <header class="top" id="top-bar">
+    <div class="brand-row">
+      <div class="brand">Biggy Workspace</div>
+      <p class="banner" id="mode-banner">BIGGY WORKSPACE</p>
+      <button type="button" id="logout" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <section class="auth-panel" id="auth-panel">
+    <h2 id="auth-title">Owner sign-in</h2>
+    <p class="hint" id="auth-hint">Use the owner password you control. This is not a developer API token.</p>
+    <label for="owner-password">Owner password</label>
+    <div class="row">
+      <input id="owner-password" type="password" autocomplete="current-password" />
+      <button type="button" id="owner-submit">Sign in</button>
+    </div>
+  </section>
+
+  <main id="app" class="planner-shell" hidden>
+    <div class="planner-top" role="toolbar" aria-label="Planner navigation">
+      <div class="nav-cluster">
+        <button type="button" id="nav-prev" aria-label="Previous">‹</button>
+        <button type="button" id="nav-today">Today</button>
+        <button type="button" id="nav-next" aria-label="Next">›</button>
+        <h1 id="plan-heading">Today</h1>
+      </div>
+      <div class="view-switch" role="group" aria-label="Day or week">
+        <button type="button" id="view-day" class="active" data-view="day">Day</button>
+        <button type="button" id="view-week" data-view="week">Week</button>
+      </div>
+      <form id="command-form" class="command-form" autocomplete="off">
+        <label class="sr-only" for="command-input">Search or AI command</label>
+        <input id="command-input" type="search" placeholder="Search tasks or AI command…" maxlength="400" />
+        <button type="submit" id="ai-command-btn" disabled title="AI unavailable until local inference is configured">AI</button>
+      </form>
+      <div id="integration-chip" class="integration-chip" aria-live="polite">Integrations…</div>
+    </div>
+
+    <div class="planner-body">
+      <aside class="left-rail" aria-label="Planning rail">
+        <section class="mini-cal" id="mini-cal"></section>
+        <section class="capture" id="capture-section" aria-label="Quick capture">
+          <form id="capture-form">
+            <h2>Quick capture</h2>
+            <p class="sub">Local inbox — mobile_capture provenance. No phone, ARGUS, Twilio, or RAG links.</p>
+            <label class="sr-only" for="capture-title">Capture text</label>
+            <textarea id="capture-title" name="title" required maxlength="240" rows="2" placeholder="Capture a note or task…"></textarea>
+            <div class="row capture-actions">
+              <button type="submit">Capture</button>
+            </div>
+          </form>
+        </section>
+        <section class="projects-rail">
+          <h2>Projects</h2>
+          <ul id="project-list"></ul>
+          <form id="project-form" class="compact-form">
+            <input name="name" required maxlength="200" placeholder="New project" />
+            <button type="submit">Add</button>
+          </form>
+        </section>
+        <section class="filters-rail">
+          <h2>Filters</h2>
+          <label><input type="checkbox" id="filter-open" checked /> Open</label>
+          <label><input type="checkbox" id="filter-done" /> Done</label>
+          <label><input type="checkbox" id="filter-capture" /> Phone capture</label>
+        </section>
+        <section class="inbox-rail">
+          <h2>Unscheduled</h2>
+          <ul id="inbox-list" class="inbox-list"></ul>
+        </section>
+      </aside>
+
+      <section class="time-canvas" id="time-canvas" aria-label="Schedule canvas">
+        <div class="all-day-row" id="all-day-row">
+          <div class="all-day-label">All day</div>
+          <div class="all-day-blocks" id="all-day-blocks"></div>
+        </div>
+        <div class="timeline-scroll" id="timeline-scroll">
+          <div class="timeline" id="timeline"></div>
+        </div>
+        <p class="empty-hint" id="canvas-empty" hidden>No scheduled blocks — drag from Unscheduled or create a timed task.</p>
+      </section>
+
+      <aside class="right-rail" aria-label="Biggy rail">
+        <section class="brief-rail">
+          <h2>Daily brief</h2>
+          <ul id="brief-list"></ul>
+        </section>
+        <section class="conflicts-rail">
+          <h2>Conflicts &amp; gaps</h2>
+          <ul id="conflict-list"></ul>
+        </section>
+        <section class="quick-actions">
+          <h2>Quick actions</h2>
+          <form id="task-form" class="compact-form">
+            <input name="title" required maxlength="240" placeholder="New timed task" />
+            <input name="due_on" type="date" id="task-due" />
+            <select name="priority">
+              <option value="normal">normal</option>
+              <option value="high">high</option>
+              <option value="low">low</option>
+            </select>
+            <select name="project_id" id="project-select">
+              <option value="">No project</option>
+            </select>
+            <button type="submit">Create</button>
+          </form>
+          <button type="button" id="run-worker" class="secondary">Run offline worker</button>
+        </section>
+        <section class="health" id="health-section">
+          <h2>Database / worker / integrations</h2>
+          <ul id="health-list"></ul>
+        </section>
+        <section class="senses-rail" id="senses-section" aria-label="Senses and Control">
+          <h2>Senses &amp; Control</h2>
+          <ul id="senses-list"></ul>
+          <button type="button" id="open-senses-drawer" class="secondary">Open controls</button>
+          <button type="button" id="emergency-stop" class="danger" hidden>Stop</button>
+        </section>
+        <section class="activity">
+          <h2>Activity</h2>
+          <ul id="activity-list"></ul>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <div id="senses-drawer" class="drawer" hidden role="dialog" aria-modal="true" aria-labelledby="senses-drawer-title">
+    <div class="drawer-panel">
+      <header class="drawer-head">
+        <h2 id="senses-drawer-title">Senses &amp; Control</h2>
+        <button type="button" id="close-senses-drawer" aria-label="Close">×</button>
+      </header>
+      <div class="drawer-body">
+        <section id="focus-panel" aria-label="Focus session">
+          <h3>Focus</h3>
+          <p class="sub">Task-bound timer. No camera or screen permission required.</p>
+          <label for="focus-task">Task</label>
+          <select id="focus-task"></select>
+          <div class="row">
+            <button type="button" id="focus-start">Start 25m</button>
+            <button type="button" id="focus-pause">Pause</button>
+            <button type="button" id="focus-resume">Resume</button>
+            <button type="button" id="focus-snooze">Snooze 5m</button>
+            <button type="button" id="focus-stop" class="danger">Stop focus</button>
+          </div>
+          <p id="focus-status" class="meta" aria-live="polite">Focus off</p>
+        </section>
+
+        <section id="vision-panel" aria-label="Visual capture">
+          <h3>Visual capture</h3>
+          <p class="sub">One frame from an explicit screen-share. Permission is requested only after you click Capture. Frames are not retained by default.</p>
+          <div class="row">
+            <button type="button" id="vision-capture">Capture frame</button>
+            <button type="button" id="vision-analyze" disabled>Analyze locally</button>
+            <button type="button" id="vision-attach" disabled>Attach to task</button>
+            <button type="button" id="vision-discard" disabled>Discard</button>
+          </div>
+          <p id="vision-meta" class="meta">No capture</p>
+          <canvas id="vision-preview" width="320" height="180" hidden></canvas>
+          <pre id="vision-text" class="vision-text" hidden></pre>
+        </section>
+
+        <section id="gesture-panel" aria-label="Gesture adapter">
+          <h3>Gestures</h3>
+          <p class="sub">Opt-in typed gesture commands map to planner navigation only. Never approve consequential actions.</p>
+          <label><input type="checkbox" id="gestures-enable" /> Enable gesture adapter</label>
+          <div class="row">
+            <button type="button" id="gesture-nav-prev" data-gesture="nav_prev" disabled>Prev</button>
+            <button type="button" id="gesture-nav-next" data-gesture="nav_next" disabled>Next</button>
+            <button type="button" id="gesture-today" data-gesture="nav_today" disabled>Today</button>
+            <button type="button" id="gesture-day" data-gesture="view_day" disabled>Day</button>
+            <button type="button" id="gesture-week" data-gesture="view_week" disabled>Week</button>
+            <button type="button" id="gesture-stop" data-gesture="stop" disabled>Stop</button>
+          </div>
+        </section>
+
+        <section id="guidance-panel" aria-label="Screen guidance">
+          <h3>Guidance</h3>
+          <p class="sub">Highlight/arrow at normalized coordinates from an approved local vision result. Guides only — does not click or type.</p>
+          <div class="row">
+            <button type="button" id="guidance-demo" disabled>Show sample guide</button>
+            <button type="button" id="guidance-clear">Clear</button>
+          </div>
+        </section>
+
+        <section id="control-panel" aria-label="Machine control">
+          <h3>Machine control</h3>
+          <p class="sub">Selected fleet device, typed allowlist, preview-before-run, audit, and Stop. Read-only / reversible UI-safe only.</p>
+          <label for="control-device">Device</label>
+          <select id="control-device"></select>
+          <label for="control-command">Allowlisted command</label>
+          <select id="control-command">
+            <option value="inspect_status">inspect_status</option>
+            <option value="list_capabilities">list_capabilities</option>
+            <option value="ui_highlight_reset">ui_highlight_reset</option>
+          </select>
+          <div class="row">
+            <button type="button" id="control-preview">Preview</button>
+            <button type="button" id="control-run" disabled>Run</button>
+            <button type="button" id="control-stop-btn" class="danger">Stop</button>
+          </div>
+          <pre id="control-preview-out" class="vision-text" hidden></pre>
+          <h4>Audit</h4>
+          <ul id="control-audit-list"></ul>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="guidance-overlay" class="guidance-overlay" hidden aria-hidden="true">
+    <div id="guidance-arrow" class="guidance-arrow"></div>
+    <p id="guidance-label" class="guidance-label"></p>
+  </div>
+
+  <p id="error" class="error" hidden></p>
+  <p class="license-note">Planner visual grammar inspired by Obsidian Day Planner (MIT). No upstream source copied.</p>
+  <script src="/static/cockpit_panel.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

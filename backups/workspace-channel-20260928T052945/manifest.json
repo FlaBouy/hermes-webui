@@ -1,0 +1,12 @@
+{
+  "api/smedley_document_route.py": {
+    "backup": "/Users/rick/hermes-webui/backups/workspace-channel-20260928T052945/smedley_document_route.py",
+    "before": "538142a29c927ccd703b96aa02f4d513bf1a49a075a790c6888a26505731150f",
+    "after": "eb20a5fedb7b7c5e759db62c430f80cc7333b824afdfe31c1b3cd92d9a1cb756"
+  },
+  "api/biggy_voice_route.py": {
+    "backup": "/Users/rick/hermes-webui/backups/workspace-channel-20260928T052945/biggy_voice_route.py",
+    "before": "6c0243103a29e78c684a5d5cba5be18e3966af769ec07ee991433f2c10d04af9",
+    "after": "16828ec5ae029611d7a42d0b4af3f05361c9eb596e37cd31f5dac504102ab6cf"
+  }
+}

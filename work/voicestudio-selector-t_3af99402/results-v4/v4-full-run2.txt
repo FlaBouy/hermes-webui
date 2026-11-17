@@ -1,0 +1,77 @@
+Running 68 items in this shard
+..............................F.....................................     [100%]
+=================================== FAILURES ===================================
+_____________________ test_environment_proxy_is_never_used _____________________
+
+provider = <module 'biggy_smedley_tts_provider' from '/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate-v4/bin/biggy_smedley_tts_provider.py'>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x1044012d0>
+
+    def test_environment_proxy_is_never_used(provider, monkeypatch):
+        proxy, proxy_hits = _serve(lambda h: (h.send_response(502), h.end_headers()))
+        wav = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 28
+    
+        def ok(h):
+            h.send_response(200)
+            h.send_header("Content-Type", "audio/wav")
+            h.end_headers()
+            h.wfile.write(wav)
+    
+        origin, origin_hits = _serve(ok)
+        proxy_url = f"http://127.0.0.1:{proxy.server_address[1]}"
+        for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY"):
+            monkeypatch.setenv(name, proxy_url)
+        monkeypatch.delenv("NO_PROXY", raising=False)
+        monkeypatch.delenv("no_proxy", raising=False)
+        try:
+>           audio = provider.synthesize_wav(
+                "hi", voice="expr-voice-2-m", model="kittentts",
+                base_url=f"http://127.0.0.1:{origin.server_address[1]}",
+            )
+
+work/voicestudio-selector-t_3af99402/tests-v4/test_provider_transport.py:81: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+text = 'hi', voice = 'expr-voice-2-m', model = 'kittentts'
+base_url = 'http://127.0.0.1:62991', opener = None, timeout = 120
+
+    def synthesize_wav(
+        text: str,
+        *,
+        voice: str,
+        model: str,
+        base_url: str,
+        opener: urllib.request.OpenerDirector | None = None,
+        timeout: float = 120,
+    ) -> bytes:
+        if len(text) > VOICESTUDIO_INPUT_MAX:
+            raise SpeechProviderError("VOICESTUDIO_CHUNK_REFUSED")
+        payload = json.dumps(
+            {"model": model, "input": text, "voice": voice, "response_format": "wav"}
+        ).encode("utf-8")
+        request = urllib.request.Request(
+            base_url.rstrip("/") + "/v1/audio/speech",
+            data=payload,
+            headers={"Content-Type": "application/json", "Accept": "audio/wav"},
+            method="POST",
+        )
+        try:
+            with (opener or local_http_opener()).open(request, timeout=timeout) as response:
+                audio = response.read(_MAX_WAV_BYTES + 1)
+        except SpeechProviderError:
+            raise
+        except urllib.error.HTTPError as exc:
+            raise SpeechProviderError(_http_error_code(exc.code)) from None
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                raise SpeechProviderError("VOICESTUDIO_TIMEOUT") from None
+            raise SpeechProviderError("VOICESTUDIO_UNAVAILABLE") from None
+        except TimeoutError:
+            raise SpeechProviderError("VOICESTUDIO_TIMEOUT") from None
+        except OSError:
+>           raise SpeechProviderError("VOICESTUDIO_UNAVAILABLE") from None
+E           biggy_smedley_tts_provider.SpeechProviderError: VOICESTUDIO_UNAVAILABLE
+
+work/voicestudio-selector-t_3af99402/candidate-v4/bin/biggy_smedley_tts_provider.py:220: SpeechProviderError
+=========================== short test summary info ============================
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_provider_transport.py::test_environment_proxy_is_never_used
+1 failed, 67 passed in 34.28s

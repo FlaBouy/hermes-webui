@@ -185,3 +185,69 @@ def test_confirmed_bitdefender_service_renewals_match(catalog):
 def test_paid_workshop_is_identified_without_inventing_currency():
     f=m.classify(message(subject='Your receipt for AI Workshop',body='Your AI Workshop membership payment was successful. You were charged $499.00.',**{'from':'Skool <notifications@skool.com>'}))
     assert f['provider']=='Skool' and f['service']=='AI Workshop' and f['amount']==499 and f['currency']=='$'
+
+
+def race_runtime(tmp_path,monkeypatch,error=None):
+    import hashlib
+    from api import profiles
+    home=tmp_path/'home';home.mkdir(mode=0o700)
+    monkeypatch.setattr(profiles,'get_active_hermes_home',lambda:home)
+    binding='profile:'+hashlib.sha256(str(home).encode()).hexdigest()[:24]
+    store=Store(home/'webui-state/shared-records',owner_binding=binding,initialize=True)
+    calls=[]
+    class Result:
+        def __init__(self,value=None,error=None):self.value=value;self.error=error
+        def execute(self,**kwargs):
+            assert kwargs=={'num_retries':0}
+            if self.error:raise self.error
+            return self.value
+    class Gmail:
+        def users(self):return self
+        def messages(self):return self
+        def getProfile(self,**kwargs):return Result({'emailAddress':'fixture@example.com'})
+        def list(self,**kwargs):calls.append('list');return Result({'messages':[{'id':'dead123'},{'id':'abc123'}]})
+        def get(self,**kwargs):
+            calls.append(kwargs['id'])
+            if kwargs['id']=='dead123':return Result(error=error)
+            return Result({'id':kwargs['id'],'internalDate':'1792576800000','payload':{'headers':[{'name':'From','value':'OpenAI <billing@openai.com>'},{'name':'Subject','value':'Your ChatGPT subscription receipt'}],'text':'Your subscription payment USD 20 monthly.'}})
+    fake=SimpleNamespace(_hermes_home=lambda:home,_require_scope=lambda x:None,GMAIL_READ_SCOPE='read',_google_service=lambda *a:Gmail(),_daily_fence=lambda:('fixture',),_daily_account=lambda:'google:'+hashlib.sha256(b'fixture@example.com').hexdigest()[:24],_safe_id=lambda x,*a:x,_message_text=lambda p:(p['text'],'text/plain'),_decode_part=lambda x:x)
+    service=m.Runtime(home,source=fake,store=store);service.configure(True,0)
+    return service,calls
+
+
+def http_error(status):
+    class HttpError(Exception):
+        resp=SimpleNamespace(status=status)
+    return HttpError('private provider payload must not appear')
+
+
+def test_message_disappearing_after_list_does_not_fail_batch_or_duplicate(tmp_path,monkeypatch):
+    service,calls=race_runtime(tmp_path,monkeypatch,http_error(404))
+    result=service.run(force=True)
+    assert result['status']=='Ready' and result['last_result']['unavailable']==1
+    assert 'abc123' in calls and len(service.catalog.rows()[1])==1
+    state=service.read_state();assert 'dead123' not in state['processed'] and 'dead123' in state['unavailable_messages']
+    assert 'window' not in state and 'watermark' in state
+    assert service.run(force=True)['status']=='Ready' and len(service.catalog.rows()[1])==1
+
+
+@pytest.mark.parametrize('status,code',[(403,'provider_access_denied'),(429,'provider_rate_limited'),(500,'provider_unavailable')])
+def test_missing_message_handling_does_not_swallow_other_provider_errors(tmp_path,monkeypatch,status,code):
+    service,calls=race_runtime(tmp_path,monkeypatch,http_error(status))
+    result=service.run(force=True)
+    assert result['status']=='Needs attention' and result['error_code']==code
+    assert 'abc123' not in calls and not service.read_state()['processed']
+    assert not service.catalog.rows()[1]
+    assert 'private provider payload' not in result['error']
+
+
+def test_refresh_failure_is_actionable_and_happens_before_message_listing(tmp_path,monkeypatch):
+    service,calls=race_runtime(tmp_path,monkeypatch)
+    class RefreshError(Exception):pass
+    service.source._google_service=lambda *a:(_ for _ in ()).throw(RefreshError('private token details'))
+    service.source._reconnect_required=lambda error:True
+    result=service.run(force=True)
+    assert result['reconnect_required'] and result['error_code']=='google_reconnect_required'
+    assert result['failure_stage']=='authorization' and 'reconnect' in result['error'].lower()
+    assert calls==[] and not service.read_state()['processed']
+    assert 'private token' not in result['error']

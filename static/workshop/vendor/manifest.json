@@ -1,0 +1,47 @@
+{
+  "version": "0.186.0",
+  "license": "MIT",
+  "tarball_integrity": "sha512-cr/fIM2ddMSVbYVgkfD4jLJv7Fh/8ZTjvo+7gQeSVGUZHxpx9FDwoL5iC7hUz/LiRA8wMbqfnb90xKfm1/HHkQ==",
+  "files": {
+    "three.module.js": {
+      "sha256": "9052042d676cb0fdc1ddfefe193053f34b7ac0513a616fdac4535d49987812ea",
+      "upstream_path": "build/three.module.js",
+      "modified": false
+    },
+    "three.core.js": {
+      "sha256": "9edde002b066a9a05676a6127f67735b62baf399bdea529f2f7e31657da769e6",
+      "upstream_path": "build/three.core.js",
+      "modified": false
+    },
+    "OrbitControls.js": {
+      "sha256": "30386f7141d5ce5d5e0a3ab643e4eb16265f4564466108105ce449857f62fdda",
+      "upstream_path": "examples/jsm/controls/OrbitControls.js",
+      "modified": true
+    },
+    "LICENSE": {
+      "sha256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
+      "upstream_path": "LICENSE",
+      "modified": false
+    }
+  },
+  "property_import_addons": {
+    "GLTFLoader.js": {
+      "sha256": "ea6945bc119f46237fab6a9228c3566fe66fff200512b3b96b1a6a32e89cb706",
+      "license": "MIT",
+      "source": "three0.186.0 npm tarball",
+      "change": "Only module import paths made relative to pinned local vendor files"
+    },
+    "BufferGeometryUtils.js": {
+      "sha256": "6d4f4f989a5f7e810522aaa36292205e3674878eed9810563417bd13ab9ba4f2",
+      "license": "MIT",
+      "source": "three0.186.0 npm tarball",
+      "change": "Only module import paths made relative to pinned local vendor files"
+    },
+    "SkeletonUtils.js": {
+      "sha256": "eedd768765d6553f8082953ab3882e2c86dacc2eb7d180a312d1d52e86bb35c5",
+      "license": "MIT",
+      "source": "three0.186.0 npm tarball",
+      "change": "Only module import paths made relative to pinned local vendor files"
+    }
+  }
+}

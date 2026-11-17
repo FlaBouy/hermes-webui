@@ -46,7 +46,8 @@ def _clean_endpoint(value: str) -> str:
     value = str(value or "").strip(" \t\r\n,.;:?")
     value = re.split(
         r"(?i)\s+(?:and\s+(?:check|see|find|get|give|tell|show|make)|"
-        r"while\s+(?:check|find)|for\s+conflicts?)\b",
+        r"while\s+(?:check|find)|for\s+conflicts?)\b|"
+        r",\s*(?:show|give|plot|find)\s+(?:me\s+)?(?:a\s+|the\s+)?(?:driving\s+)?(?:route|map|directions?)\b",
         value,
         maxsplit=1,
     )[0]
@@ -72,15 +73,29 @@ def _canonical_destination_claim(result: dict[str, Any]) -> str:
     return _clean_endpoint(label)
 
 
+# A calendar clock range is not a departure/destination clause. Require an
+# explicit clock marker (AM/PM, colon, noon/midnight) so numbered places remain
+# place text; do not infer clock meanings for arbitrary bare numbers.
+_CLOCK = r"(?:\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?|noon|midnight)"
+_CLOCK_ZONE = r"(?:\s+(?:central|eastern|mountain|pacific|UTC|GMT|CST|CDT|EST|EDT|MST|MDT|PST|PDT)(?:\s+time)?)?"
+_CLOCK_RANGE = re.compile(r"\bfrom\s+"+_CLOCK+_CLOCK_ZONE+r"\s+to\s+"+_CLOCK+_CLOCK_ZONE+r"(?=\s*(?:[,.;!?]|$|and\b|on\b|tomorrow\b|today\b))",re.I)
+_FROM_TO = re.compile(r"(?is)\bfrom\s+(.+?)\s+to\s+(.+?)(?=\.(?:\s|$)|\?|$)")
+
+def route_request_text(objective: str) -> str:
+    """Owner wording for endpoint parsing, with explicit clock ranges removed."""
+    return _CLOCK_RANGE.sub(' ',owner_request_text(objective))
+
+def route_origin_from_owner(objective: str) -> str | None:
+    direct=_FROM_TO.search(route_request_text(objective))
+    return (_clean_endpoint(direct.group(1)) or None) if direct else None
+
 def route_endpoints(objective: str, result: dict[str, Any]) -> tuple[str, str]:
     """Return explicit endpoints, using the agent's verified venue for events."""
-    owner = owner_request_text(objective)
+    owner = route_request_text(objective)
     origin = "Lynn Haven, Florida"
     destination = ""
 
-    direct = re.search(
-        r"(?is)\bfrom\s+(.+?)\s+to\s+(.+?)(?=\.(?:\s|$)|\?|$)", owner
-    )
+    direct = _FROM_TO.search(owner)
     if direct:
         origin = _clean_endpoint(direct.group(1)) or origin
         destination = _clean_endpoint(direct.group(2))

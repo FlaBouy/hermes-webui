@@ -1,8 +1,27 @@
-async function api(path,opts={}){
+// Weak identity metadata is attached only to actual authenticated session responses.
+const _biggyRetainedRowIdentities=new WeakMap();
+function _biggyRegisterRetainedSession(data){
+  const session=data?.session;if(!session||!Array.isArray(session.messages))return data;
+  const offset=session._messages_offset||0;
+  if(!Number.isSafeInteger(offset)||offset<0)return data;
+  session.messages.forEach((row,index)=>{if(row&&typeof row==='object')_biggyRetainedRowIdentities.set(row,Object.freeze({session_id:session.session_id,index:offset+index,content:row.content,revision:session.updated_at}));});
+  return data;
+}
+window.__biggyRetainedRowIdentity=row=>_biggyRetainedRowIdentities.get(row)||null;
+async function _apiWithoutGuiBinding(path,opts={}){
   if(['/api/chat','/api/chat/start'].includes(path)&&typeof opts.body==='string'){
     try{const body=JSON.parse(opts.body);const id=window.__argusPAReviewContext?.();if(id){body.pa_review_id=id;opts={...opts,body:JSON.stringify(body)};}}catch(_){}
   }
   // Strip leading slash so URL resolves relative to location.href (supports subpath mounts)
+  if (String(opts.method||'GET').toUpperCase()==='POST'
+      && ['/api/chat/start','/api/chat','/api/biggy/realtime/handoff','/api/biggy/realtime/coordinator-start'].includes(path)) {
+    const generation=window.__biggyOlympusRequestGeneration?.();
+    if(generation){
+      const headers=new Headers(opts.headers||{'Content-Type':'application/json'});
+      headers.set('X-Biggy-Olympus-Generation',generation);
+      opts={...opts,headers};
+    }
+  }
   const rel = path.startsWith('/') ? path.slice(1) : path;
   const url=new URL(rel,document.baseURI||location.href);
   const timeoutMs=Object.prototype.hasOwnProperty.call(opts,'timeoutMs')?opts.timeoutMs:30000;
@@ -83,7 +102,8 @@ async function api(path,opts={}){
           throw err;
         }
         const ct=res.headers.get('content-type')||'';
-        return ct.includes('application/json')?await res.json():await res.text();
+        const parsed=ct.includes('application/json')?await res.json():await res.text();
+        return String(path).split('?')[0]==='/api/session'?_biggyRegisterRetainedSession(parsed):parsed;
       })();
       return useTimeout?await Promise.race([
         requestPromise,
@@ -91,7 +111,7 @@ async function api(path,opts={}){
           timeoutId=setTimeout(()=>{
             didTimeout=true;
             if(controller) controller.abort();
-            const err=new Error('Request timed out. Please try again.');
+            const err=new Error('Request timed out. Check its status before trying again.');
             err.name='TimeoutError';
             err.timeout=true;
             reject(err);
@@ -113,10 +133,10 @@ async function api(path,opts={}){
           if(retryDelayMs) await new Promise(resolve=>setTimeout(resolve,retryDelayMs*Math.pow(2,attempt)));
           continue;
         }
-        const err=(e&&e.name==='TimeoutError')?e:new Error('Request timed out. Please try again.');
+        const err=(e&&e.name==='TimeoutError')?e:new Error('Request timed out. Check its status before trying again.');
         err.name='TimeoutError';
         err.timeout=true;
-        if(timeoutToast&&typeof showToast==='function') showToast('Request timed out. Please try again.',5000,'error');
+        if(timeoutToast&&typeof showToast==='function') showToast('Request timed out. Check its status before trying again.',5000,'error');
         throw err;
       }
       // Only retry on network errors (TypeError from fetch), not on HTTP errors
@@ -1533,4 +1553,43 @@ if (typeof document !== 'undefined') {
   } else {
     _wsUploadInit();
   }
+}
+
+// Separate finite GUI executor, loaded without changing protected Voice assets.
+window.__biggyGuiDriverReady=(async()=>{
+  for(const file of ['biggy-gui-executor.js','biggy-gui-driver.js']){
+    await new Promise((resolve,reject)=>{const script=document.createElement('script');
+      script.src=new URL('static/'+file+'?v='+({'biggy-gui-executor.js':'7f5dc2db0afb4ba5','biggy-gui-driver.js':'25a5798f29ea7625'}[file]),document.baseURI);script.onload=resolve;script.onerror=reject;document.head.append(script);});
+  }
+})().catch(()=>{});
+
+async function api(path,opts={}){
+  let bound=null;
+  if(String(opts.method||'GET').toUpperCase()==='POST'&&['/api/chat/start','/api/chat'].includes(path)){
+    // One budget covers loader and receiver preparation together. Always strip
+    // caller-carried GUI authority before deriving a fresh exact binding.
+    const headers=new Headers(opts.headers||{'Content-Type':'application/json'});
+    for(const name of ['X-Biggy-Gui-Generation','X-Biggy-Gui-Client','X-Biggy-Gui-Request'])headers.delete(name);
+    opts={...opts,headers};
+    const deadline=Date.now()+3000,controller=new AbortController();
+    let timer,cancel;
+    const expired=new Promise(resolve=>{cancel=()=>{controller.abort();resolve(null);};timer=setTimeout(cancel,3000);});
+    opts.signal?.addEventListener('abort',cancel,{once:true});
+    if(opts.signal?.aborted)cancel();
+    try{
+      const body=JSON.parse(opts.body);
+      const ready=window.__biggyGuiDriverReady?await Promise.race([
+        Promise.resolve(window.__biggyGuiDriverReady).then(()=>true,()=>false),expired]):true;
+      if(ready&&!controller.signal.aborted&&Date.now()<deadline){
+        bound=await Promise.race([Promise.resolve(window.__biggyGuiBeginRequest?.(path,body,{deadline,signal:controller.signal})),expired]);
+        if(controller.signal.aborted||Date.now()>=deadline||bound?.request!==body.request_id){
+          if(bound)window.__biggyGuiEndRequest?.(bound);bound=null;
+        }
+      }
+      if(bound){headers.set('X-Biggy-Gui-Generation',bound.generation);headers.set('X-Biggy-Gui-Client',bound.client);headers.set('X-Biggy-Gui-Request',bound.request);}
+    }catch(_){bound=null;}
+    finally{clearTimeout(timer);opts.signal?.removeEventListener('abort',cancel);controller.abort();}
+  }
+  try{return await _apiWithoutGuiBinding(path,opts);}
+  finally{if(bound)window.__biggyGuiEndRequest?.(bound);}
 }

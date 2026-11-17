@@ -42,7 +42,16 @@ def try_direct_governed_read(session, objective: str, *, session_id: str) -> dic
     handoff_rid = str(env.get("bound_request_id") or env.get("gpt_planning", {}).get("handoff_request_id") or "")
     planning = env.get("gpt_planning") if isinstance(env, dict) else {}
     read_objective = str((planning or {}).get("read_objective") or objective).strip()
-    result = try_argus_pa_core(read_objective, session_id=session_id)
+    from api.olympus_control import apply_route_delivery, request_ticket
+    receiver = request_ticket(session_id)
+    home_generation = getattr(session, "_home_generation", 0)
+    from api.argus_route import mint_correlation_id
+    correlation_id = mint_correlation_id()
+    result = try_argus_pa_core(read_objective, session_id=session_id, correlation_id=correlation_id)
+    if isinstance(result, dict) and getattr(session, "profile", None) == "biggy":
+        result = apply_route_delivery(result, session, objective, planning, receiver, request_id=handoff_rid,
+            correlation_id=correlation_id,
+            cancelled=lambda: getattr(session, "_home_generation", 0) != home_generation)
     if isinstance(result, dict):
         result = dict(result)
         result["direct_governed_read"] = True

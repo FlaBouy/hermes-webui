@@ -1,7 +1,6 @@
 """Read-only native scope preflight. Never creates journals or returns payloads."""
 import fcntl
 import hashlib
-import json
 from pathlib import Path
 
 
@@ -20,10 +19,8 @@ def scope_readiness(conversation_scope, request_id, *, state_dir):
     try:
         with lock.open('rb') as handle:
             fcntl.flock(handle, fcntl.LOCK_SH)
-            if path.stat().st_size > 64*1024*1024:
-                return result
-            with path.open('rb') as source:
-                store = json.load(source)
+            from api.native_journal_store import snapshot_unlocked
+            store = snapshot_unlocked(path,max_bytes=128*1024*1024)
         if not isinstance(store, dict) or any(not isinstance(store.get(k), dict) for k in ('requests','admissions','scopes')):
             return result
         from api.biggy_gpt import _validate_journal_ownership

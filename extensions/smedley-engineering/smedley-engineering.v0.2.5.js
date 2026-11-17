@@ -856,6 +856,58 @@
       });
     }
   }
+  async function openSmedleyIngestActions(host, row) {
+    const token = crypto.randomUUID();
+    host.dataset.actionRequest = token;
+    let detail = host.querySelector('.smedley-ingest-actions');
+    if (!detail) { detail = el('div', 'smedley-ingest-actions'); host.appendChild(detail); }
+    detail.hidden = false;
+    const source = String(row.source || row.path || '');
+    detail.innerHTML = '<p>Checking current source and saved decisions…</p><button type="button" data-source-close>CLOSE</button>';
+    const wireClose = () => detail.querySelector('[data-source-close]')?.addEventListener('click', () => { host.dataset.actionRequest = ''; detail.hidden = true; });
+    wireClose();
+    const request = async body => {
+      const response = await fetch('/api/biggy/v6/world/disposition', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const value = await response.json();
+      if (!response.ok || !value.ok) throw new Error(value.error || 'Source action unavailable');
+      return value;
+    };
+    try {
+      const item = (await request({source,action:'problem-inspect'})).current;
+      if (host.dataset.actionRequest !== token) return;
+      const busy = item.job && ['QUEUED','RUNNING','UNCERTAIN'].includes(item.job.state);
+      detail.innerHTML = `<p>${esc(item.source)}</p><p>${esc(item.reason || '')}</p>`
+        + `<p>${esc(item.held ? 'OWNER HOLD · ' + item.hold_reason : item.disposition === 'deferred' ? 'DEFERRED · source and quality evidence retained' : item.phase)}</p>`
+        + (item.job ? `<p>Last re-ingestion: ${esc(item.job.state)}</p>` : '')
+        + (!item.available ? '<p>Source missing or inaccessible; retry unavailable.</p>' : '')
+        + (!item.held && item.problem && item.source_hash && !busy ? `<button type="button" data-source-action="${item.disposition === 'deferred' ? 'restore' : 'defer'}">${item.disposition === 'deferred' ? 'RETURN TO RADAR' : 'DEFER'}</button>` : '')
+        + (item.retry_allowed && !busy ? '<button type="button" data-source-action="retry">RE-INGEST</button>' : '')
+        + '<button type="button" data-source-close>CLOSE</button><p role="status" data-source-result></p>';
+      wireClose();
+      detail.querySelectorAll('[data-source-action]').forEach(button => {
+        const operation = crypto.randomUUID();
+        button.addEventListener('click', async () => {
+          detail.querySelectorAll('[data-source-action]').forEach(b => { b.disabled = true; });
+          const result = detail.querySelector('[data-source-result]');
+          result.textContent = 'Saving source-bound action…';
+          try {
+            const action = button.dataset.sourceAction;
+            const receipt = await request({source:item.source,action:'problem-' + action,source_hash:item.source_hash,expected_revision:item.revision,operation_id:operation});
+            const saved = (await request({source:item.source,action:'problem-inspect'})).current;
+            if (host.dataset.actionRequest !== token) return;
+            const matched = action === 'retry' ? saved.job?.id === receipt.job_id : saved.revision === receipt.revision && saved.disposition === receipt.disposition;
+            if (!matched) throw new Error('Saved result uncertain; close and reopen before retrying');
+            result.textContent = action === 'retry' ? `Queue accepted · ${receipt.job_id}. Not yet successfully indexed; reopen for the terminal result.` : `Saved ${receipt.disposition} · revision ${receipt.revision}. Original and index preserved.`;
+          } catch (error) {
+            if (host.dataset.actionRequest === token) result.textContent = `Action not confirmed: ${error.message || error}. Close and reopen to reconcile.`;
+          }
+        }, {once:true});
+      });
+    } catch (error) {
+      if (host.dataset.actionRequest === token) detail.querySelector('p').textContent = `Source inspection unavailable: ${error.message || error}`;
+    }
+  }
+
   function makeRightRail(){
     const rail=el('aside','smedley-engineering-rail smedley-engineering-rail--right');rail.id='smedleyEngineeringRight';
     rail.innerHTML=`
@@ -876,32 +928,23 @@
     function ingestPollMs(status){const red=status&&(status.indicator==='red'||status.status==='active'||status.indicator_state==='ACTIVE');return red?1000:4000;}
     function isActionableIngestCard(row){
       const phase=String(row&&row.phase||'');
-      return phase==='failed'||phase==='quarantined';
+      return phase==='failed'||phase==='quarantined'||phase==='needs_review';
     }
     function renderQueue(status){
       const box=rail.querySelector('#smedleyIngestQueue');
       const rows=(status&&Array.isArray(status.queue)?status.queue:[]).filter(isActionableIngestCard);
       if(!box) return;
-      if(!rows.length){box.innerHTML='<div class="smedley-ingest-empty">No ingest events yet</div>';return;}
-      box.innerHTML=rows.slice(0,12).map((row)=>{
-        const phase=esc(row.phase||'—');
-        const name=esc(row.pub_id||row.basename||'—');
-        const folderName=esc(row.folder||row.source||'');
-        const when=esc((row.updated_at||'').replace('T',' ').replace('Z',''));
-        const chunks=(row.chunks!=null||row.vectors!=null)?esc(String(row.chunks??'—')+' ch / '+(row.vectors??'—')+' vec'):'';
-        const reason=row.reason?`<div class="smedley-ingest-reason">${esc(row.reason)}</div>`:'';
-        const retry=(row.phase==='quarantined'||row.phase==='failed')?`<button type="button" class="smedley-ingest-retry" data-path="${esc(row.path||'')}">RETRY</button>`:'';
-        return `<div class="smedley-ingest-row phase-${phase}"><div class="smedley-ingest-name">${name}</div><div class="smedley-ingest-meta">${phase} · ${folderName}</div><div class="smedley-ingest-meta">${when}${chunks?' · '+chunks:''}</div>${reason}${retry}</div>`;
+      if(!rows.length){box.innerHTML='<div class="smedley-ingest-empty">WATCHER FEED · No exceptions in this bounded response. Global Library attention is separate.</div>';return;}
+      box.innerHTML=rows.slice(0,12).map((row,index)=>{
+        const source=String(row.source||row.path||'');
+        const name=esc(row.basename||source.replace(/\\/g,'/').split('/').pop()||row.pub_id||'Unknown file');
+        return `<div class="smedley-ingest-row phase-${esc(row.phase)}"><div class="smedley-ingest-name">${name}</div><div class="smedley-ingest-meta">${esc(row.phase)} · ${esc(source)}</div><div class="smedley-ingest-reason">${esc(row.reason||'')}</div><button type="button" data-smedley-source="${index}">SOURCE &amp; ACTIONS</button></div>`;
       }).join('');
-      box.querySelectorAll('.smedley-ingest-retry').forEach((btn)=>btn.addEventListener('click',async()=>{
-        const path=btn.getAttribute('data-path'); if(!path) return;
-        btn.disabled=true; btn.textContent='QUEUED';
-        try{await proxyJson('/ingest-retry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});}
-        catch(error){btn.textContent='FAIL';}
-        refreshStatus();
+      box.querySelectorAll('[data-smedley-source]').forEach(button=>button.addEventListener('click',()=>{
+        openSmedleyIngestActions(button.parentElement,rows[Number(button.dataset.smedleySource)]);
       }));
     }
-    async function refreshStatus(){try{const health=await proxyJson('/health');const status=await proxyJson('/ingest-status').catch(()=>null);const count=health.vector_count??health.vectors??health.qdrant_vectors??'—';rail.querySelector('#smedleyCorpusVectors').textContent=`${count} VECTORS`;rail.querySelector('#smedleyCorpusCollection').textContent=health.collection||health.qdrant_collection||'jarvis_kb';const jobs=rail.querySelector('#smedleyIngestJobs');const dot=rail.querySelector('#smedleyWatcherDot');const ident=rail.querySelector('#smedleyIngestIdentity');const stale=!status||!status.heartbeat||((Date.now()/1000)-Number(status.heartbeat)>90);const red=!!(status&&(status.indicator==='red'||status.status==='active'||status.indicator_state==='ACTIVE'||status.indicator_state==='ALARM'||stale));const file=status&&(status.last_file||'');const phase=status&&(status.current_phase||status.indicator_state||'');const reason=status&&status.last_error;jobs.className='smedley-engineering-ingest-job'+(red?' live-red':' live-green');jobs.innerHTML=red?`● <span>${esc(status&&status.indicator_state||'ACTIVE')} · ${esc(file||phase||'processing')}</span>`:`● <span>${esc(phase==='indexed'?'INDEXED':(status&&status.indicator_state)||'RUNNING')}</span>`;dot.className=red?'live-red':'ok';ident.textContent=file?`${file}${phase?' · '+phase:''}${reason?' · '+reason:''}`:'';renderQueue(status);const q=status&&(status.quarantine_count??status.quarantined);rail.querySelector('#smedleyQuarantine').textContent=q?`${q} quarantined — listed in queue, not hidden by idle`:'';if(__ingestPoll) clearInterval(__ingestPoll);__ingestPoll=setInterval(refreshStatus,ingestPollMs(status));}catch(error){rail.querySelector('#smedleyCorpusVectors').textContent='CORPUS OFFLINE';}}
+    async function refreshStatus(){try{const health=await proxyJson('/health');const status=await proxyJson('/ingest-status').catch(()=>null);const count=health.vector_count??health.vectors??health.qdrant_vectors??'—';rail.querySelector('#smedleyCorpusVectors').textContent=`${count} VECTORS`;rail.querySelector('#smedleyCorpusCollection').textContent=health.collection||health.qdrant_collection||'jarvis_kb';const jobs=rail.querySelector('#smedleyIngestJobs');const dot=rail.querySelector('#smedleyWatcherDot');const ident=rail.querySelector('#smedleyIngestIdentity');const stale=!status||!status.heartbeat||((Date.now()/1000)-Number(status.heartbeat)>90);const red=!!(status&&(status.indicator==='red'||status.status==='active'||status.indicator_state==='ACTIVE'||status.indicator_state==='ALARM'||stale));const file=status&&(status.last_file||'');const phase=status&&(status.current_phase||status.indicator_state||'');const reason=status&&status.last_error;jobs.className='smedley-engineering-ingest-job'+(red?' live-red':' live-green');jobs.innerHTML=red?`● <span>${esc(status&&status.indicator_state||'ACTIVE')} · ${esc(file||phase||'processing')}</span>`:`● <span>${esc(phase==='indexed'?'INDEXED':(status&&status.indicator_state)||'RUNNING')}</span>`;dot.className=red?'live-red':'ok';ident.textContent=file?`${file}${phase?' · '+phase:''}${reason?' · '+reason:''}`:'';renderQueue(status);const q=status&&(status.quarantine_count??status.quarantined);rail.querySelector('#smedleyQuarantine').textContent=q?`${q} quarantine records reported · bounded watcher feed may omit them`:'';if(__ingestPoll) clearInterval(__ingestPoll);__ingestPoll=setInterval(refreshStatus,ingestPollMs(status));}catch(error){rail.querySelector('#smedleyCorpusVectors').textContent='CORPUS HEALTH UNAVAILABLE';}}
     rail.querySelector('#smedleyRefreshFolders').addEventListener('click',refreshFolders);
     folder.addEventListener('change',async()=>{await refreshSubfolders();refreshNewFolderParent();});
     subfolder.addEventListener('change',async()=>{await refreshLevel3();refreshNewFolderParent();});
@@ -948,18 +991,33 @@
     return part.test(msg) && fact.test(msg) && ask.test(msg);
   }
   let __smedleyAckUntil=0;
+  let __smedleyAckCompletion=Promise.resolve();
+  async function waitForExactSmedleySpeech(receipt){
+    if(!receipt||receipt.status!=='queued'||typeof receipt.operation_id!=='string'||typeof receipt.stop_token!=='string')throw Error('Speech could not be confirmed.');
+    const deadline=Date.now()+120000;let pollMs=250;
+    while(Date.now()<deadline){
+      const status=await proxyJson('/speak/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation_id:receipt.operation_id,stop_token:receipt.stop_token})});
+      if(status?.status==='completed')return;
+      if(status?.status!=='pending')throw Error('Speech could not be confirmed.');
+      await new Promise(resolve=>setTimeout(resolve,pollMs));pollMs=Math.min(1000,Math.ceil(pollMs*1.6));
+    }
+    throw Error('Speech status is still unknown.');
+  }
   function speakSmedleyNow(text, opts){
     const spoken=String(text||'').trim();
     if(!spoken) return Promise.resolve();
     const holdMs=Math.max(0, Number((opts&&opts.holdMs)||0));
     if(holdMs) __smedleyAckUntil=Date.now()+holdMs;
-    return proxyJson('/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:spoken})}).catch((err)=>{
-      console.warn('smedley speak failed', err);
-    });
+    const completion=proxyJson('/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:spoken})}).then(waitForExactSmedleySpeech);
+    __smedleyAckCompletion=completion;
+    // Mark the rejection handled immediately; whenAckClear still sees it and
+    // prevents a later answer from barging in on an unresolved ACK.
+    completion.catch(()=>{const note=document.getElementById('smedleyHeaderNote');if(note)note.textContent='Smedley voice could not be confirmed. Please check it before trying again.';});
+    return completion;
   }
   function whenAckClear(){
     const wait=Math.max(0, __smedleyAckUntil-Date.now());
-    return wait?new Promise((resolve)=>setTimeout(resolve, wait)):Promise.resolve();
+    return Promise.all([__smedleyAckCompletion,wait?new Promise(resolve=>setTimeout(resolve,wait)):Promise.resolve()]);
   }
 
   let __smedleyAckArmedUntil=0;
@@ -1057,6 +1115,7 @@
     let lastCompletionTimestamp=0;
     let completionBaselineEstablished=false;
     let routePending=false;
+    let pttErrorText='';
 
     function applyAudioRouteStatus(status){
       if(!routeBtn)return;
@@ -1115,11 +1174,19 @@
       // realtime_voice.js). A blanket window here keyed off "pedal busy for
       // any reason" previously silenced Austin on unrelated GUI/typed turns
       // (confirmed root cause, 2026-08-18) — do not reintroduce it.
+      const errorOwned=pedalAlive&&phase==='error'&&String(status.ptt_instance||status.gui_id||'')===PTT_INSTANCE;
       ptt.classList.remove('ok','active','down');
-      if(!pedalAlive)ptt.classList.add('down');
+      if(!pedalAlive||errorOwned)ptt.classList.add('down');
       else if(busy)ptt.classList.add('active');
       else ptt.classList.add('ok');
+      if(pttErrorText&&note.textContent===pttErrorText)note.textContent='';
+      pttErrorText='';
       applyAudioRouteStatus(status);
+      if(errorOwned){
+        const timeout=status.turn_error==='Voice playback could not start while another turn was active.';
+        pttErrorText=timeout?'Voice reply could not start while other audio was playing.':'Voice request did not finish. Check the conversation before trying again.';
+        note.textContent=pttErrorText;
+      }
     }
 
     async function syncActiveSession(){
@@ -1391,6 +1458,15 @@
         .replace(/\b(?:sidecar preview|card title|lan_url)\s*:?\s*[^\n]*/gi,'')
         .replace(/\s{2,}/g,' ').trim();
     }
+    function assistantSpeechSnapshot(){
+      try{
+        const msgs=(typeof S!=='undefined'&&Array.isArray(S.messages))?S.messages:[];
+        let last=null;for(let i=msgs.length-1;i>=0;i--)if(msgs[i]?.role==='assistant'){last=msgs[i];break;}
+        const rows=document.querySelectorAll('.msg-row[data-role="assistant"], .assistant-segment[data-raw-text]');
+        return JSON.stringify({id:last?.id||null,timestamp:last?.timestamp||null,content:last?.content||null,
+          spoken_text:last?.spoken_text||null,spoken_reply:last?.spoken_reply||null,raw:rows.length?rows[rows.length-1]?.dataset?.rawText||null:null});
+      }catch(_){return null;}
+    }
     function _fallbackLastAssistantPttOwned(){
       try{
         const msgs=(typeof S!=='undefined'&&Array.isArray(S.messages))?S.messages:[];
@@ -1480,10 +1556,10 @@
         const key=`${currentHermesSessionId()}|${asstId}|${spoken}`;
         if(key!==lastSpokenKey){
           lastSpokenKey=key;
-          whenAckClear().then(()=>proxyJson('/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:spoken})})).catch(()=>{
-            lastSpokenKey='';
+          const scheduledSession=currentHermesSessionId(),scheduledAnswer=assistantSpeechSnapshot();
+          whenAckClear().then(()=>{if(!scheduledAnswer||currentHermesSessionId()!==scheduledSession||assistantSpeechSnapshot()!==scheduledAnswer)throw Error('Conversation changed.');return proxyJson('/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:spoken})}).then(waitForExactSmedleySpeech)}).catch(()=>{
             const note=document.getElementById('smedleyHeaderNote');
-            if(note)note.textContent='Smedley voice unavailable — Austin did not play; no substitute voice.';
+            if(note)note.textContent='Smedley voice could not be confirmed. Check before trying again.';
           });
         }
       }

@@ -54,6 +54,18 @@ def handle_http(handler, parsed, method):
             (origin and (urlparse(origin).netloc != handler.headers.get('Host') or
                          urlparse(origin).scheme not in {'http', 'https'}))):
         return j(handler, {'error': 'Same-origin music request required'}, status=403)
+    if decoded == PREFIX + 'discovery/imports' or decoded.startswith(PREFIX + 'discovery/imports/'):
+        from api.biggy_music_import import handle_http as import_http
+        return import_http(handler, parsed, method, j)
+    if decoded == PREFIX + 'discovery/artwork':
+        from api.biggy_music_artwork import handle_http as artwork_http
+        return artwork_http(handler, parsed, method, j)
+    if decoded == PREFIX + 'discovery/player':
+        from api.biggy_music_preview import handle_http as preview_http
+        return preview_http(handler, parsed, method, j)
+    if decoded.startswith(PREFIX + 'discovery/'):
+        from api.biggy_music_discovery import handle_http as discovery_http
+        return discovery_http(handler, parsed, method, j)
     body = None
     if method != 'GET':
         if not origin:

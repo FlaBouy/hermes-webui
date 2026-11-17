@@ -1,0 +1,31 @@
+{
+  "media_source": "ca3d459",
+  "backup": "/Users/rick/hermes-webui/backups/shield-bedroom-20260927T073725",
+  "files": [
+    {
+      "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/shield.py",
+      "backup": "/Users/rick/hermes-webui/backups/shield-bedroom-20260927T073725/0",
+      "before": "176b5488913040bdafd9fea98fdb071ebd224f3d798135678673715116ed554f",
+      "after": "a9c524ab3bcc99b379da988697c4f19cfa1a4f922b10d3dd9163d2f2fdb84142"
+    },
+    {
+      "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/static/app.js",
+      "backup": "/Users/rick/hermes-webui/backups/shield-bedroom-20260927T073725/1",
+      "before": "fa8e0958e437039cbb11d3b18af38e7f6152c2566439783f0416c1ca0832bc07",
+      "after": "af8eeee872d77fbd63a5a8d15cabe6e3c48ff03e66b0a70b0522289bfe459169"
+    },
+    {
+      "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/static/style.css",
+      "backup": "/Users/rick/hermes-webui/backups/shield-bedroom-20260927T073725/2",
+      "before": "f9ba56c571b2ce717f59be55e9c5054105f1a9af00269dd97f96cce0a3ee367b",
+      "after": "ce60cedcf4dcfe86c6634a505df2095d13cba944cd896063c893da612eb15f9f"
+    },
+    {
+      "path": "/Users/rick/Library/Application Support/BiggyMediaControl/shield-living-room/config.json",
+      "backup": "/Users/rick/hermes-webui/backups/shield-bedroom-20260927T073725/private-config.json",
+      "before": "82c8a4390cc905372106a9656b7251e4229e15d942135416700e1684ded8321d",
+      "after": "3051c2d123c46063d3a861ae4e4a290ef9b026ec472b62583f58ed2427f9c951"
+    }
+  ],
+  "physical_acceptance": "pending: Bedroom Home and new remote actions; Living Room TV off"
+}

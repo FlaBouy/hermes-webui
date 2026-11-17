@@ -13,6 +13,7 @@
     if (!root || typeof api !== 'function') throw new Error('Biggy Armory is not ready.');
     let disposed=false,mode='catalog',cards=[],results=[],query='',notice='',busy=false,epoch=0,editing=null,detail=null,removing='',draft={};
     const controllers=new Set();
+    let managerRead;
     const request=async(operation,body)=>{
       if(disposed)throw new Error('Armory closed.');
       const controller=new AbortController();controllers.add(controller);
@@ -73,12 +74,90 @@
       if(editing)form.append(button('Cancel edit',()=>{editing=null;selectMode('connections');}));
       form.addEventListener('submit',event=>{event.preventDefault();const body={name:name.value,description:description.value,endpoint:url.value.trim(),public_endpoint:publicEndpoint.checked,...(editing?{id:editing.id,revision:editing.revision}: {})};draft={...body};perform(()=>request(editing?'edit':'custom',body),'Tool saved in Biggy. Connection has not been validated.');});return form;
     }
+    function renderBiggyTools() {
+      const company = '954cb6d4-49db-48c6-bb7d-070786c607d3';
+      const base = '/paperclip/api/companies/' + company;
+      const grid = make('div', undefined, 'biggy-armory-grid');
+      const section = (title, text) => {
+        const card = make('article', undefined, 'biggy-armory-card');
+        card.append(make('h3', title), make('p', text));
+        grid.append(card);
+        return card;
+      };
+      const navigate = (card, title, detail) => {
+        const feedback = make('p', '', 'biggy-armory-status');
+        feedback.setAttribute('role', 'status');
+        const trigger = button(title, event => {
+          if (!event.isTrusted) return;
+          const name = detail.mode ? 'biggy:paperclip-tools-request' : 'biggy:paperclip-issue-request';
+          const opened = !document.dispatchEvent(new CustomEvent(name, {
+            cancelable: true, detail: {...detail, returnFocus: trigger},
+          }));
+          feedback.textContent = opened ? '' : 'Paperclip could not open in this view.';
+        });
+        card.append(trigger, feedback);
+      };
+      const connectors = section('Paperclip connectors', 'Browse Paperclip, Composio and Arcade discovery in Paperclip. Check Installed there for saved connections.');
+      const connectorStatus = make('p');
+      connectorStatus.setAttribute('role', 'status');
+      connectors.append(connectorStatus);
+      navigate(connectors, 'Open Paperclip connectors', {mode: 'apps'});
+      const skills = section('Paperclip skills', 'Skills describe procedures. Connector permissions and tool tests are separate.');
+      const skillStatus = make('p');
+      skillStatus.setAttribute('role', 'status');
+      skills.append(skillStatus);
+      navigate(skills, 'Open Paperclip skills', {mode: 'skills'});
+      const files = section('Task evidence', 'Results and verification stay with their Paperclip tasks. A completed run does not by itself mean its contents were reviewed for accuracy.');
+      navigate(files, 'Open Paperclip tasks', {mode: 'issues'});
+      navigate(files, 'Open Paperclip artifacts', {mode: 'artifacts'});
+      section('Biggy’s native reads', 'Scheduled jobs, Skills, Spaces and Agent Profiles metadata were verified through Biggy Send on November 10, 2026. This test covered reading only.');
+      section('Browser and desktop controls', 'General browser and desktop control is unavailable to Biggy. Existing features keep their own permissions.');
+      root.append(make('h2', 'Biggy Tools'), make('p', 'Use Paperclip for work, skills, connections and task evidence.', 'biggy-armory-note'), grid);
+      const read = async path => {
+        const controller = new AbortController();
+        controllers.add(controller);
+        try {
+          return await api(path, {method:'GET', signal:controller.signal, timeoutMs:7000, retries:0,
+                                  timeoutToast:false, redirect401:false});
+        } finally { controllers.delete(controller); }
+      };
+      async function refresh(event) {
+        if (event) managerRead = undefined;
+        refreshButton.disabled = true;
+        connectorStatus.textContent = 'Checking saved connections…';
+        skillStatus.textContent = 'Checking installed skills…';
+        try {
+          managerRead ??= Promise.allSettled([
+            read(base + '/tools/connections'), read('/paperclip/api/mcp/connections'), read(base + '/skills'),
+          ]);
+          const [connections, mcp, skillList] = await managerRead;
+          if (disposed || !grid.isConnected) return;
+          const saved = connections.status === 'fulfilled' && Array.isArray(connections.value?.connections);
+          const assistant = mcp.status === 'fulfilled' && Array.isArray(mcp.value);
+          connectorStatus.textContent = [
+            saved ? connections.value.connections.length + ' saved company connections' : 'Saved company connections unavailable',
+            assistant ? mcp.value.length + ' saved assistant connections' : 'Assistant connections unavailable',
+          ].join(' · ') + '. This check does not run tools.';
+          const items = skillList.status === 'fulfilled' && Array.isArray(skillList.value) ? skillList.value : null;
+          skillStatus.textContent = items && items.every(item => item?.companyId === company && typeof item.name === 'string')
+            ? 'Installed skills: ' + (items.map(item => item.name).join(', ') || 'none') + '.'
+            : 'Installed skill list unavailable.';
+        } finally {
+          if (!disposed && grid.isConnected) refreshButton.disabled = false;
+        }
+      }
+      const refreshButton = button('Refresh Paperclip status', refresh);
+      refreshButton.disabled = false;
+      root.append(refreshButton);
+      void refresh();
+    }
     function render(){
       if(disposed)return;root.replaceChildren();
       const nav=make('nav',undefined,'biggy-armory-tabs');nav.setAttribute('aria-label','Tool Armory views');
       for(const [key,title] of [['catalog','Tools'],['connections','Manage connections'],['find','Find new tools'],['custom','Add custom tool']]){const tab=button(title,()=>selectMode(key));tab.disabled=false;tab.setAttribute('aria-current',mode===key?'page':'false');nav.append(tab);}
       root.append(nav);
       const status=make('p',notice,'biggy-armory-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');root.append(status);
+      if(mode==='biggy'){renderBiggyTools();return;}
       if(mode==='custom'){root.append(customForm());return;}
       if(mode==='find'){
         const form=make('form',undefined,'biggy-armory-find');const field=input('query',query);field.placeholder='Search server names';field.required=true;field.maxLength=100;field.setAttribute('aria-label','Search public MCP registry');field.addEventListener('input',()=>{query=field.value;});const submit=button('Search',()=>{});submit.type='submit';form.append(field,submit,make('p','Searches public remote MCP server names. Adding saves metadata only.'));

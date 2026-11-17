@@ -1139,6 +1139,8 @@ if(typeof document!=='undefined'){
 // setBusy(true) is only called after the first await inside send().
 let _sendInProgress = false;
 let _sendInProgressSid = null;  // session_id of the in-flight send
+// Ephemeral identity of this tab's active OpenCode submission, never a recovery grant.
+let _openCodeStartAttempt = null;
 const _sessionTitleProvisionalBySid = new Map();
 // Agent commands that are safe to execute directly in the WebUI even though
 // their canonical command is registered on the backend (for example
@@ -1307,13 +1309,39 @@ function _restoreComposerDraftAfterFailedSend(draftText, filesSnapshot, sid, cle
   return restoredVisible;
 }
 
+const _stockOlympusChatSend=send;
+function sendOlympusChat(olympus){
+  const mode=window.__biggyVoiceConfiguredMode;
+  if(mode==='local'&&window.send===_stockOlympusChatSend)return _stockOlympusChatSend({olympus});
+  if(mode==='api'&&typeof window.__biggySubmitOlympusRealtimeChat==='function')
+    return window.__biggySubmitOlympusRealtimeChat(olympus);
+}
+
 async function send(){
+  const dialogueIntent=arguments[0]?.dialogue;
+  const olympus=arguments[0]?.olympus;
+  const _textOnlyControl=document.getElementById('biggyTextOnlyNextSend');
+  const _textOnlyForSend=!!_textOnlyControl?.checked;
+  const olympusReady=()=>olympus.current()&&S.session?.profile==='biggy'
+    &&S.activeProfile==='biggy'&&S.session.agent_runtime!=='opencode'&&!S.session.read_only&&!S.session.is_read_only
+    &&!S.busy&&!_textOnlyControl?.checked&&!_forcedSkillDirectivePending&&!$('msg')?.value
+    &&!S.pendingFiles.length&&!_pendingSelections.length&&!document.querySelector('.msg-edit-area')
+    &&!(typeof isCompressionUiRunning==='function'&&isCompressionUiRunning());
+  if(olympus&&(_sendInProgress||!olympusReady()))return;
+  if(_textOnlyForSend && (_sendInProgress || S.busy)){
+    showToast('Wait for the current response before sending a text-only document question.',5000,'error');
+    return;
+  }
   // Static guards expect _defaultMessageMode to stay near send() while the actual
   // read remains in the S.busy branch below.
   // _defaultMessageMode
   // Reject concurrent invocations early — before any await yields control.
   // If a send is already in-flight (e.g. queue drain), re-queue the message
   // instead of silently dropping it.
+  if (_sendInProgress && S.session?.agent_runtime === 'opencode') {
+    showToast('Previous work is still being checked. Nothing was sent.',5000,'error');
+    return;
+  }
   if (_sendInProgress) {
     const _text=_composerTextWithPendingSelections().trim();
     // Use the in-flight session's sid, not the currently viewed session,
@@ -1332,14 +1360,37 @@ async function send(){
   }
   _sendInProgress = true;
   try{
+  const promptAdmission = typeof window.__biggyPreparePrompt === 'function'
+    ? await window.__biggyPreparePrompt(olympus?{readOnly:true,current:olympus.current}:undefined) : !olympus;
+  if (!promptAdmission||(olympus&&!olympusReady())) return;
+  if(!olympus&&typeof window.__biggyPrepareNativeText==='function'
+      &&!await window.__biggyPrepareNativeText())return;
+  if (S.session?.agent_runtime === 'opencode') {
+    const checkSid=S.session.session_id;
+    try {
+      const checkProfile=String(S.activeProfile||S.session.profile||'default');
+      const marker=localStorage.getItem('opencode-start:'+checkProfile+':'+checkSid);
+      if (marker) { showToast('Previous work needs checking. Nothing was sent.',6000,'error'); return; }
+      const check=await api('/api/opencode/start-reservation?session_id='+encodeURIComponent(checkSid),{retries:0,timeoutMs:8000,timeoutToast:false});
+      if (!S.session || S.session.session_id!==checkSid || !check || check.held !== false) {
+        showToast('Previous work needs checking. Nothing was sent.',6000,'error');
+        return;
+      }
+    } catch (_) {
+      showToast('Previous work status is unavailable. Nothing was sent.',6000,'error');
+      return;
+    }
+  }
   const options=arguments[0]||{};
-  const literalSlash=!!(options&&options.literalSlash);
-  let text=$('msg').value.trim();
+  const literalSlash=Boolean(olympus||options.literalSlash);
+  let text=olympus?olympus.text:$('msg').value.trim();
   if(!text&&!S.pendingFiles.length&&!_pendingSelections.length){_sendInProgress=false;_sendInProgressSid=null;return;}
   // Don't send while an inline message edit is active
   if(document.querySelector('.msg-edit-area')){_sendInProgress=false;_sendInProgressSid=null;return;}
-  _flushSelectionBlocksToComposer();
-  text=$('msg').value.trim();
+  if(!olympus){
+    _flushSelectionBlocksToComposer();
+    text=$('msg').value.trim();
+  }
   if(!text&&!S.pendingFiles.length){_sendInProgress=false;_sendInProgressSid=null;return;}
   if(typeof shouldInterceptCompressionRecoveryContinuation==='function'&&shouldInterceptCompressionRecoveryContinuation(text,S.pendingFiles)){
     if(typeof showCompressionRecoveryContinuationHint==='function') showCompressionRecoveryContinuationHint();
@@ -1365,6 +1416,7 @@ async function send(){
   _clearStaleBusyStateBeforeSend({compressionRunning});
   // If busy or a manual compression is still running, handle based on default_message_mode
   if(S.busy||compressionRunning){
+    if(olympus)return;
     if(text||S.pendingFiles.length){
       if(!S.session){await newSession();await renderSessionList();}
       // Busy-control slash commands must be intercepted HERE, before the
@@ -1581,9 +1633,21 @@ async function send(){
     }
   }
   if(!S.session){await newSession();await renderSessionList();}
+  if(!S.session)return;
 
   const activeSid=S.session.session_id;
   _sendInProgressSid=activeSid;
+  let _nativeSelectionProof=null;
+  const _sendProfile=String(S.session.profile||S.activeProfile||'').toLowerCase();
+  if(_sendProfile==='smedley' && S.session.agent_runtime!=='opencode' && !_textOnlyForSend){
+    try{
+      if(!window.BiggyNativeSelection)throw Error('Voice selection is unavailable.');
+      _nativeSelectionProof=await window.BiggyNativeSelection.ensure(activeSid,'smedley');
+      if(S.session?.session_id!==activeSid||String(S.session?.profile||S.activeProfile||'').toLowerCase()!=='smedley'
+          ||$('msg').value.trim()!==_failedSendDraftText||S.pendingFiles.length!==_failedSendFilesSnapshot.length
+          ||S.pendingFiles.some((file,index)=>file!==_failedSendFilesSnapshot[index]))throw Error('Conversation or draft changed. Nothing was sent.');
+    }catch(_){showToast('Voice selection is unavailable. Your draft is preserved; nothing was sent.',6000,'error');return;}
+  }
 
   // Salvage of #4750 (@harryazj): capture the composer text and clear the
   // textarea NOW — immediately after capture and BEFORE the uploadPendingFiles()
@@ -1597,7 +1661,7 @@ async function send(){
   // signature from here down; no code path below re-reads $('msg').value on the
   // happy path.
   const _submittedDraftTextForClear=$('msg').value||'';
-  $('msg').value='';autoResize();
+  if(!olympus){$('msg').value='';autoResize();}
 
   // #5912 gate CORE fix: snapshot the pending files that belong to THIS send
   // BEFORE the await, and upload exactly that snapshot. Otherwise a re-entrant /
@@ -1605,21 +1669,20 @@ async function send(){
   // S.pendingFiles and later re-uploads the first send's attachment. Detach the
   // snapshot from S.pendingFiles now so files staged AFTER this point belong to
   // the next send only.
-  const _submittedFiles=[...(S.pendingFiles||[])];
+  const _submittedFiles=olympus?[]:[...(S.pendingFiles||[])];
   const _submittedDraftFilesForClear=[..._submittedFiles];
-  S.pendingFiles=[];
-  if(typeof renderTray==='function')renderTray();
+  if(!olympus){S.pendingFiles=[];if(typeof renderTray==='function')renderTray();}
 
   // #5912 gate SILENT fix: clear the PERSISTED draft here — alongside the
   // textarea clear, BEFORE any await — so a new draft typed during the upload
   // window is not clobbered by a delayed text:'' post. Keep the promise so the
   // #5472 failed-send restore can chain its re-persist after this clear resolves.
   let _composerDraftClearPromise=null;
-  if (activeSid && typeof _clearComposerDraft === 'function') _composerDraftClearPromise=_clearComposerDraft(activeSid,_submittedDraftTextForClear,_submittedDraftFilesForClear);
+  if (!olympus && activeSid && typeof _clearComposerDraft === 'function') _composerDraftClearPromise=_clearComposerDraft(activeSid,_submittedDraftTextForClear,_submittedDraftFilesForClear);
 
   setComposerStatus(_submittedFiles.length?'Uploading…':'');
   let uploaded=[];
-  try{uploaded=await uploadPendingFiles({files:_submittedFiles, sessionId:activeSid, clearPending:false});}
+  try{if(!olympus)uploaded=await uploadPendingFiles({files:_submittedFiles, sessionId:activeSid, clearPending:false});}
   catch(e){if(!text){setComposerStatus(`Upload error: ${e.message}`);return;}}
   // Clear the uploading status now that upload is done — if we don't clear here
   // it stays visible for the entire duration of the agent stream, since
@@ -1631,7 +1694,7 @@ async function send(){
   let msgText=text;
   if(uploaded.length&&!msgText)msgText=`I've uploaded ${uploaded.length} file(s): ${uploadedPaths.join(', ')}`;
   else if(uploaded.length)msgText=`${text}\n\n[Attached files: ${uploadedPaths.join(', ')}]`;
-  if(_forcedSkillDirectivePending){
+  if(!olympus&&_forcedSkillDirectivePending){
     const _pending=_forcedSkillDirectivePending;
     if(!_pending.sessionId||_pending.sessionId===activeSid){
       const _directivePayload = await _pending.promise;
@@ -1745,6 +1808,7 @@ async function send(){
   let modelStateForPostStart;
   let explicitPickForPostStart;
   let chatRequestId;
+  let documentPresentationOwner=null;
   let acceptedReadProfileAtSend=null;
   let chatStartSyncPoll=null;
   try{
@@ -1782,8 +1846,9 @@ async function send(){
     coreMonitorId=window.__biggyRoundTrip?.start(activeSid, 'typed');
     chatRequestId=globalThis.crypto?.randomUUID?.();
     acceptedReadProfileAtSend=String(S.activeProfile||S.session.profile||'default');
+    documentPresentationOwner=window.__biggyCaptureDocumentCompletion?.(activeSid,chatRequestId)||null;
     chatStartSyncPoll=_armChatStartGovernedSyncPoll(activeSid, chatRequestId);
-    const startData=await api('/api/chat/start',{method:'POST',...BIGGY_CHAT_START_API_OPTS,body:JSON.stringify({
+    const _startPayload={
       session_id:activeSid,message:msgText,
       request_id:chatRequestId,
       // S.session.model remains authoritative; the helper only resolves a
@@ -1794,12 +1859,45 @@ async function send(){
       explicit_model_pick:_explicitPick||undefined,
       attachments:uploaded.length?uploaded:undefined,
       moa_config:_pendingMoaConfig?true:undefined
-    })});
+    };
+    if(_textOnlyForSend) Object.assign(_startPayload,{text_only:true,suppress_speech:true,speak:false});
+    if (S.session && S.session.agent_runtime === 'opencode') {
+      _openCodeStartAttempt={profile:acceptedReadProfileAtSend,session_id:activeSid,request_id:chatRequestId};
+      // Preserve the original identity before either network operation.
+      localStorage.setItem('opencode-start:'+acceptedReadProfileAtSend+':'+activeSid, JSON.stringify({session_id:activeSid,request_id:chatRequestId,profile:acceptedReadProfileAtSend}));
+      const savedFiles=typeof _composerDraftFilesForPersist==='function'?_composerDraftFilesForPersist(_failedSendFilesSnapshot):[];
+      const prepared=await api('/api/opencode/start-reservation',{method:'POST',...BIGGY_CHAT_START_API_OPTS,body:JSON.stringify({chat:_startPayload,draft:{text:_failedSendDraftText,files:savedFiles}})});
+      if(!prepared || prepared.state !== 'prepared' || prepared.request_id !== chatRequestId || prepared.session_id !== activeSid)
+        throw new Error('Previous work needs checking; nothing was resent.');
+    }
+    if(olympus){
+      if(!olympus.current())throw new Error('OLYMPUS conversation changed before sending.');
+      olympus.dispatched();
+    }
+    const startData=await api('/api/chat/start',{method:'POST',...BIGGY_CHAT_START_API_OPTS,
+      ...(olympus?{headers:{'Content-Type':'application/json','X-Biggy-Olympus-Context':'native-chat'}}
+        :_nativeSelectionProof?{headers:{'Content-Type':'application/json','X-Biggy-Voice-Selection':JSON.stringify(_nativeSelectionProof)}}:{}),
+      body:JSON.stringify(_startPayload)});
+    if(olympus){
+      if(!startData||(startData.session_id&&startData.session_id!==activeSid)
+        ||!(startData.stream_id||startData.biggy_fast_voice_route===true||startData.ask_jarvis_hard_bind===true))
+        throw new Error('Biggy chat did not return an exact start receipt.');
+      olympus.accepted();
+    }
+    if(_textOnlyForSend && _textOnlyControl) _textOnlyControl.checked=false;
+    if(S.session?.agent_runtime==='opencode' && typeof window.__retireSubmittedOpenCodeDraft==='function'){
+      const files=typeof _composerDraftFilesForPersist==='function'?_composerDraftFilesForPersist(_failedSendFilesSnapshot):[];
+      try{window.__retireSubmittedOpenCodeDraft(activeSid,acceptedReadProfileAtSend,_failedSendDraftText,files,startData);}catch(_){/* Submission already succeeded; keep recovery available. */}
+    }
     _pendingMoaConfig=null;
     postStartData = startData;
+    if(dialogueIntent?.sessionId===activeSid&&S.activeProfile==='biggy'&&(startData.stream_id||startData.biggy_fast_voice_route===true||startData.ask_jarvis_hard_bind===true))dialogueIntent.accepted?.({session_id:activeSid,request_id:chatRequestId,stream_id:startData.stream_id||null});
     window.__biggyRoundTrip?.response(activeSid, startData, coreMonitorId);
     _releaseChatStartGovernedSyncPoll(chatStartSyncPoll, activeSid, chatRequestId);
   }catch(e){
+    // A text-only choice is one attempted document send. An unresolved send
+    // keeps its draft/receipt fences, but cannot arm a later unrelated turn.
+    if(_textOnlyForSend && _textOnlyControl) _textOnlyControl.checked=false;
     _releaseChatStartGovernedSyncPoll(chatStartSyncPoll, activeSid, chatRequestId);
     window.__biggyRoundTrip?.finish(activeSid, {error: true}, coreMonitorId);
     const errMsg=String((e&&e.message)||'');
@@ -1841,7 +1939,7 @@ async function send(){
         const preMsg=String(refusal.error||e.message||'GPT primary blocked before submit.');
         S.messages.push({role:'assistant',content:`**Error:** ${preMsg}`,_pre_submit_send_failed:true,_gpt_native_busy:refusal.status==='gpt_native_thread_busy'});
         _queueDrainSid=activeSid;renderMessages({skipTravelHandoff:true});setBusy(false);setComposerStatus(preMsg);
-        _restoreComposerDraftAfterFailedSend(_failedSendDraftText, _failedSendFilesSnapshot, activeSid, _composerDraftClearPromise);
+        if(!olympus)_restoreComposerDraftAfterFailedSend(_failedSendDraftText, _failedSendFilesSnapshot, activeSid, _composerDraftClearPromise);
         if(typeof clearOptimisticSessionStreaming==='function') clearOptimisticSessionStreaming(activeSid);
         if(typeof renderSessionList==='function') void renderSessionList();
         return;
@@ -1880,14 +1978,14 @@ async function send(){
       if(typeof clearLiveToolCards==='function') clearLiveToolCards();
       const uncertainMsg='The server did not answer in time. Your turn may still be running — check Biggy history before sending again.';
       S.messages.push({role:'assistant',content:`**Error:** ${uncertainMsg}`,_chat_start_timeout:true});
-      _queueDrainSid=activeSid;renderMessages({skipTravelHandoff:true});setBusy(false);setComposerStatus(uncertainMsg);
+      renderMessages({skipTravelHandoff:true});S.busy=false;updateSendBtn();setComposerStatus(uncertainMsg);
       if(typeof clearOptimisticSessionStreaming==='function') clearOptimisticSessionStreaming(activeSid);
       try{await loadSession(activeSid);}catch(_){}
       if(typeof renderSessionList==='function') void renderSessionList();
       return;
     }
     const conflictActiveStream=/session already has an active stream/i.test(errMsg);
-    if(conflictActiveStream){
+    if(conflictActiveStream&&!olympus){
       delete INFLIGHT[activeSid];
       if(typeof clearInflightState==='function') clearInflightState(activeSid);
       stopApprovalPolling();
@@ -1923,7 +2021,7 @@ async function send(){
     // composer text + attachments (cleared at send time) would otherwise be
     // lost. Put back the ORIGINAL captured draft (not the mutated /moa/bundle
     // payload) and re-stage files so the user can re-send without retyping.
-    _restoreComposerDraftAfterFailedSend(_failedSendDraftText, _failedSendFilesSnapshot, activeSid, _composerDraftClearPromise);
+    if(!olympus)_restoreComposerDraftAfterFailedSend(_failedSendDraftText, _failedSendFilesSnapshot, activeSid, _composerDraftClearPromise);
     if(typeof clearOptimisticSessionStreaming==='function') clearOptimisticSessionStreaming(activeSid);
     // Reconcile with server truth after immediately clearing the optimistic spinner.
     if(typeof renderSessionList==='function') void renderSessionList();
@@ -1931,6 +2029,39 @@ async function send(){
   }
 
   const startData = postStartData || {};
+  // Smedley's deterministic fast route has already saved the answer and has
+  // no SSE stream. Keep an unowned or Home-dismissed completion out of view.
+  if(startData.smedley_fast_route){
+    delete INFLIGHT[activeSid];
+    if(typeof clearInflightState==='function') clearInflightState(activeSid);
+    if(typeof clearOptimisticSessionStreaming==='function') clearOptimisticSessionStreaming(activeSid);
+    const peek=typeof window.__biggyHomeDismissBaseline==='function'
+      ?window.__biggyHomeDismissBaseline(activeSid):{at:0,session:''};
+    const dismissed=String(peek?.session||'')===String(activeSid||'')
+      && Number(peek?.at||0)>Number(_bvHomeBaselineAtSend||0);
+    if(!dismissed && S.session && String(S.session.session_id||'')===String(activeSid||'')
+      && String(startData.session_id||activeSid)===String(activeSid||'')){
+      S.activeStreamId=null;S.session.active_stream_id=null;
+      const rid=typeof startData.request_id==='string'?startData.request_id:'';
+      const exists=rid && Array.isArray(S.messages) && S.messages.some(m=>
+        m?.role==='assistant' && m?.smedley_fast_route && m?.voice_timing?.request_id===rid);
+      if(!exists && typeof startData.reply==='string' && startData.reply.trim() && Array.isArray(S.messages)){
+        const row={role:'assistant',content:startData.reply,smedley_fast_route:true,
+          spoken_text:startData.spoken_text,spoken_reply:startData.spoken_reply,
+          ptt_owned_tts:!!startData.ptt_owned_tts,tts_final_queue_failed:!!startData.tts_final_queue_failed};
+        if(rid){row.voice_timing={request_id:rid};row._correlation_id=rid;}
+        S.messages.push(row);
+      }
+      if(typeof removeThinking==='function') removeThinking();
+      if(typeof setBusy==='function') setBusy(false); else S.busy=false;
+      if(typeof updateSendBtn==='function') updateSendBtn();
+      if(typeof renderMessages==='function') renderMessages({skipTravelHandoff:true});
+      if(typeof setComposerStatus==='function') setComposerStatus(startData.tts_final_queue_failed
+        ?'Audio could not be confirmed. The written answer is saved.':'');
+    }
+    if(typeof renderSessionList==='function') void renderSessionList();
+    return;
+  }
   // V6 typed-conversation lane: the server already returned the complete,
   // persisted turn.  Reconcile from that payload immediately instead of
   // inventing an SSE stream or paying for a second session fetch.
@@ -1973,6 +2104,8 @@ async function send(){
       window.__askArgusActiveCorrelation=_bvCorr;
     }
     if(_bvBranch&&_bvBranch.presented){
+      if(typeof window.__biggyPresentNativeComposerCompletion==='function')
+        window.__biggyPresentNativeComposerCompletion(activeSid,chatRequestId,startData);
       S.activeStreamId=null;
       if(S.session&&S.session.session_id===activeSid) S.session.active_stream_id=null;
     }
@@ -2247,7 +2380,7 @@ async function send(){
     if(typeof autoReadLastAssistant==='function'){
       // Server already queued Alistar on Smedley /speak — skip client sink
       // so a cache-stuck Austin path cannot override/double-speak.
-      if(!(startData.tts_server_queued || startData.tts_final_queued)){
+      if(!(startData.suppress_speech || startData.tts_server_handled || startData.tts_server_queued || startData.tts_final_queued || startData.tts_final_queue_failed)){
         setTimeout(()=>autoReadLastAssistant(), 300);
       }
     }
@@ -2300,7 +2433,7 @@ async function send(){
       }
       if(typeof window.__biggyHandleDocumentResult==='function'){
         requestAnimationFrame(()=>requestAnimationFrame(()=>{
-          try{window.__biggyHandleDocumentResult(startData);}catch(_){ }
+          try{window.__biggyHandleDocumentResult(startData,documentPresentationOwner);}catch(_){ }
         }));
       }
     }catch(docVisualErr){
@@ -2325,7 +2458,7 @@ async function send(){
       try{ window.__smedleyDocSpokenReply=String(startData.spoken_reply||'').trim(); }catch(_){ }
       // A.R.G.U.S. document results are server-owned Alistar speech.  Never
       // feed them back into the generic browser/Biggy auto-read sink.
-      if(!(startData.tts_server_handled || startData.tts_final_queued)){
+      if(!(startData.suppress_speech || startData.tts_server_handled || startData.tts_server_queued || startData.tts_final_queued || startData.tts_final_queue_failed)){
         setTimeout(()=>autoReadLastAssistant(), 300);
       }
     }
@@ -2403,7 +2536,10 @@ async function send(){
   // Open SSE stream and render tokens live
   attachLiveStream(activeSid, streamId, uploadedNames);
 
-  }finally{ _sendInProgress=false; _sendInProgressSid=null; }
+  }finally{
+    if (_openCodeStartAttempt?.session_id === _sendInProgressSid) _openCodeStartAttempt=null;
+    _sendInProgress=false; _sendInProgressSid=null;
+  }
 }
 
 const LIVE_STREAMS={};
@@ -6246,6 +6382,13 @@ function attachLiveStream(activeSid, streamId, uploaded=[], options={}){
       if(_persistTimer){clearTimeout(_persistTimer);_persistTimer=null;}
       _cancelThrottledSnapshotTimer();
       const _doneData=JSON.parse(e.data);
+      // This authenticated terminal stream supplied the same retained row objects
+      // used below. Qualify their original full-session identity before filtering.
+      if(_doneData.session?.session_id===activeSid&&_doneData.session.profile==='biggy'
+          &&!_doneData.session.active_stream_id&&!_doneData.session.pending_user_message
+          &&typeof _biggyRegisterRetainedSession==='function'){
+        _biggyRegisterRetainedSession(_doneData);
+      }
       window.__biggyRoundTrip?.finish(activeSid, _doneData);
       const _doneEvent=e;
       const _finishDone=()=>{

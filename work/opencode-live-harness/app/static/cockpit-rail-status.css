@@ -1,0 +1,25 @@
+/* Binary function availability: fresh qualified green; failed, stale or missing proof red. */
+[data-rail-control] .biggy-fleet-state{display:inline-block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#ff7b7b!important;box-shadow:none!important;pointer-events:none}
+[data-rail-color="online"] .biggy-fleet-state{background:#69dbb1!important}
+[data-rail-color="offline"] .biggy-fleet-state{background:#ff7b7b!important}
+[data-rail-color="error"] .biggy-fleet-state{background:#ff7b7b!important}
+[data-rail-control]{display:inline-flex;align-items:center;gap:6px}
+@media(max-width:800px){[data-rail-control]{min-height:44px}}
+[data-rail-control].biggy-cockpit-action::before{display:none!important}
+/* Keep both rail groups reachable on a small screen; wrap each group rather
+   than shrinking touch targets or hiding controls. */
+@media(max-width:800px){
+ .biggy-top-rail-group{max-width:calc(100% - 16px);width:calc(100% - 16px);left:8px;right:auto;top:8px;transform:none;flex-direction:column;gap:4px;overflow:visible}
+ .biggy-top-rail-group>.biggy-cockpit-strip,.biggy-top-rail-group>.biggy-fleet-strip{box-sizing:border-box;width:100%;max-width:100%;overflow:visible;flex-wrap:wrap;flex-shrink:0}
+ .biggy-top-rail-group .biggy-fleet-machine{min-height:44px;font-size:11px;flex-shrink:0}
+}
+
+/* Both adjacent rails share one geometry. */
+#biggyTopRailGroup{align-items:center}
+#biggyTopRailGroup>.biggy-cockpit-strip,
+#biggyTopRailGroup>.biggy-fleet-strip{box-sizing:border-box;align-items:center;gap:5px;padding:5px 7px}
+#biggyTopRailGroup .biggy-fleet-machine{box-sizing:border-box;height:36px;min-height:36px;padding:5px 8px;font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;align-items:center}
+@media(max-width:800px){
+ #biggyTopRailGroup>.biggy-cockpit-strip,#biggyTopRailGroup>.biggy-fleet-strip{gap:3px;padding:4px 5px}
+ #biggyTopRailGroup .biggy-fleet-machine{height:44px;min-height:44px;padding:5px 6px;font-size:11px}
+}

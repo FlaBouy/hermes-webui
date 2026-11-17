@@ -1,0 +1,4 @@
+8ed7d3412e2672cf07c97e2cc100ca4237abed90f7ae0b6b8de063c407cf1f72  /Users/rick/bin/smedley-rag-api.py
+6b54a08bf77271c98407efc4a65e4349739ad80faa4c7e340a8fbfa6afd51cb3  /Users/rick/bin/speak_on_smedley.py
+567dda0df37789a9d50610b820ef4ffda308cfa64c4f15f7e0a70273849a23eb  /Users/rick/hermes-webui/static/biggy-brand.js
+8c971876dcfa8db484258a08a1e3fb1d31635a70cbb388c11dc6b1af33c95ccf  /Users/rick/hermes-webui/static/panels.js

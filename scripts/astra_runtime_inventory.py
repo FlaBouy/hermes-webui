@@ -13,7 +13,7 @@ LABELS = ['ai.biggy.webui', 'com.flabo.smedley.hermes-webui',
           'com.flabo.smedley.jarvis-tools-api', 'com.flabo.smedley.rag-api',
           'com.flabo.smedley.rag-library-watch', 'com.flabo.smedley.rag-project-watch',
           'com.flabo.smedley.whisperd', 'com.flabo.smedley.jarvis-pedal',
-          'ai.jarvis.rag-core.vnext', 'ai.biggy.google-messages']
+          'ai.jarvis.rag-core.vnext']
 FILES = [NAS / name for name in ['jarvis_tools_api.py', 'smedley_cable_tray.py',
           'nec_tables.py', 'jarvis_rag_watch.py', 'jarvis_rag_projects.py', 'jarvis_rag_poc.py']]
 FILES += [ROOT / name for name in [

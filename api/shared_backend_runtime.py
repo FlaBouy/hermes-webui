@@ -11,6 +11,10 @@ class SharedBackendRuntime:
         self.home=Path(home);self.profile=profile;self.session_id=session_id;self.actor='pa'
         self.account='profile:'+hashlib.sha256(str(self.home).encode()).hexdigest()[:24]
         self.active_home=active_home;self.facade=facade or Facade(self.home)
+        from api.olympus_control import request_ticket
+        self.olympus_receiver=request_ticket(session_id)
+        from api.biggy_gui_control import request_ticket as gui_ticket
+        self.gui_ticket=gui_ticket(session_id)
         self.workspace_binding=self.facade.binding if admit else None
         try:self.office_binding=self.facade.office.binding
         except (ValueError,OSError):self.office_binding=None
@@ -66,6 +70,12 @@ class SharedBackendRuntime:
         return {'resolver':resolver,'promoter':promoter,'promotion_receipt':receipt,'promotion_account':lambda:self.workspace_binding or self.facade.binding}
     def dispatch(self,call):
         call=validate_call(call);self.check();entry=catalog()[call['tool']]
+        if entry['family']=='gui':raise PermissionError('GUI requires exact retained Core dispatch')
+        if entry['family']=='rolodex':
+            from api.shared_rolodex_read import lookup
+            result=lookup(self.home,copy.deepcopy(call['arguments']))
+            self.check()
+            return result
         if entry['family']=='tasks':return self.facade.dispatch(entry['dispatch'],copy.deepcopy(call['arguments']))
         if entry['family']=='records':
             from api.biggy_records import RequestContext,production_adapter
@@ -75,6 +85,31 @@ class SharedBackendRuntime:
             from api.content_runtime import adapter_for_home
             adapter=adapter_for_home(self.home,mode='read' if entry['access']=='read' else 'pa',actor='pa')
         return adapter.dispatch(entry['dispatch'],copy.deepcopy(call['arguments']))
+    def dispatch_gui(self, call, *, request_id, objective, admission=None):
+        from api.biggy_gui_control import dispatch
+        self.check()
+        return dispatch(call,ticket=self.gui_ticket,session_id=self.session_id,request_id=request_id,objective=objective,admission=admission)
+
+    def dispatch_olympus(self, call, *, request_id, objective):
+        from api.olympus_control import BROWSER_COMMANDS, validate_action_for_owner
+        self.check()
+        call = validate_call(call)
+        try:
+            if call['tool'] != 'pa_olympus_control':
+                raise ValueError('olympus_tool_invalid')
+            args = validate_action_for_owner(call['arguments'], objective, operation_id=True, receiver=self.olympus_receiver)
+        except ValueError as exc:
+            return {'state': 'rejected', 'reason': str(exc)}
+        args.pop('operation_id')
+        result = BROWSER_COMMANDS.execute(self.olympus_receiver, request_id, args)
+        if isinstance(result.get('view'), dict):
+            # The existing n8n shared receipt canonicalizer admits integers
+            # and strings. Preserve four decimal degrees and integer metres
+            # for the readout without adding floats to that wire contract.
+            view = result['view']
+            result['view'] = {key: format(view[key], '.4f' if key != 'height_m' else '.0f') for key in view}
+        return result
+
     def recover(self,call):
         """Pure source receipt reads only. Missing proof never authorizes replay."""
         call=validate_call(call);self.check();entry=catalog()[call['tool']];args=call['arguments']

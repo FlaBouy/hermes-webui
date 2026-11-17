@@ -8588,6 +8588,12 @@ let _ttsChunkQueue=[];
 let _ttsChunkIndex=0;
 let _ttsActiveBtn=null;
 let _playingEdgeAudio=null;
+window.__hermesNativeTtsBusy=()=>_ttsSpeaking||!!_playingEdgeAudio;
+function _nativeTtsInputBusy(){
+  if(!window.BiggyCapture?.kind())return false;
+  if(typeof showToast==='function')showToast('Microphone input is active. Stop it before playing this reply.',4000,'info');
+  return true;
+}
 
 function _buildBrowserUtterance(text, btn){
   const utter=new SpeechSynthesisUtterance(text);
@@ -8686,11 +8692,55 @@ function _playEdgeTtsChunked(text, btn){
   _playOne(0);
 }
 
-function speakMessage(btn){
+function _biggyOutputProfile(){return String(S.activeProfile||S.session?.profile||'').toLowerCase()==='biggy';}
+async function _biggySpeakRetainedNative(btn,purpose,options={}){
+  if(!_biggyOutputProfile())throw Error('Biggy output source is unavailable.');
+  const manager=window.BiggyRetainedOutput,renderer=window.BiggyOutputRenderer;
+  if(!manager||!renderer)throw Error('Output permission is not ready. Nothing was played.');
+  const session=S.session,sid=session?.session_id,profile=S.activeProfile,serial=window.__biggyPromptSelectionSerial?.();
+  const messages=S.messages||[];
+  let index=options.index;
+  if(!Number.isInteger(index)&&btn){const row=btn.closest('[data-msg-idx]');if(row&&/^\d+$/.test(row.dataset.msgIdx||''))index=Number(row.dataset.msgIdx);}
+  if(!Number.isInteger(index)&&options.latest)index=messages.findLastIndex(row=>row?.role==='assistant');
+  const row=messages[index];
+  if(!sid||session.read_only||!row||row.role!=='assistant'||typeof row.content!=='string')throw Error('Select one retained assistant reply before playback.');
+  const content=row.content;
+  const requestId=row.request_id||row.biggy_native_request_id||row.voice_timing?.request_id||row.local_voice_request?.request_id;
+  const matchingRequest=requestId?messages.filter(item=>item?.role==='assistant'&&(item.request_id||item.biggy_native_request_id||item.voice_timing?.request_id||item.local_voice_request?.request_id)===requestId):[];
+  const retained=window.__biggyRetainedRowIdentity?.(row);
+  const current=()=>_biggyOutputProfile()&&S.session?.session_id===sid&&S.activeProfile===profile&&!S.session?.read_only&&window.__biggyPromptSelectionSerial?.()===serial&&(!options.isCurrent||options.isCurrent());
+  const bytes=new TextEncoder().encode(content),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  if(!current())throw Error('The selected output context changed. Nothing was played.');
+  const prefs=renderer.preferences();
+  let selector;
+  if(typeof requestId==='string'&&requestId&&matchingRequest.length===1)selector={request_id:requestId};
+  else if(retained&&retained.session_id===sid&&retained.content===content&&retained.revision!==undefined)selector={index:retained.index,content_sha256:hash,revision:retained.revision};
+  else throw Error('This reply has no verified retained row identity yet. Refresh this original conversation before Listen; nothing was played.');
+  if(btn)btn.dataset.speaking='1';
+  const sidecar=prefs.engine==='browser'&&window.__biggyAudioSink==='smedley';
+  if(sidecar&&typeof renderer.sidecar!=='function')throw Error('Managed room/headset output is not ready. No alternate route was used.');
+  try{return await manager.play({session_id:sid,selector,purpose,onStart:options.onStart,engine:sidecar?'sidecar':renderer.engine(prefs),allowedCaptureToken:options.allowedCaptureToken,isCurrent:current,render:(segment,ctx)=>sidecar?renderer.sidecar(segment,ctx,{purpose,voice_id:window.__biggyLegacySidecarVoiceId?.()}):renderer.native(segment,ctx,prefs)});}
+  finally{if(btn){const pending=manager.state().pending;btn.dataset.speaking=pending?'1':'0';if(pending)btn.title='Stop unresolved output permission';}}
+}
+window.__biggySpeakRetainedNative=_biggySpeakRetainedNative;
+window.__biggyStopRetainedOutput=async event=>{
+  const manager=window.BiggyRetainedOutput;if(!manager)return;
+  if(event?.isTrusted===true&&manager.current?.engine==='sidecar'){await manager.revokePermission(event);return;}
+  try{await manager.stop();}
+  catch(error){if(event?.isTrusted!==true)throw error;await manager.revokePermission(event);}
+};
+function _biggyNativeOutputError(error){if(typeof showToast==='function')showToast(error?.message||'Output remains unconfirmed. Nothing was replayed.',6000,'error');}
+
+function speakMessage(btn,event){
+  if(_biggyOutputProfile()){
+    if(btn?.dataset.speaking==='1'){void window.__biggyStopRetainedOutput(event).catch(_biggyNativeOutputError);return;}
+    void _biggySpeakRetainedNative(btn,'listen').catch(_biggyNativeOutputError);return;
+  }
   if(btn&&btn.dataset.speaking==='1'){
     stopTTS();
     return;
   }
+  if(_nativeTtsInputBusy())return;
   stopTTS();
 
   const row=btn?btn.closest('[data-raw-text]'):null;
@@ -8849,7 +8899,8 @@ function _playAudioBuf(arrayBuffer, btn, label){
     });
   });
 }
-function stopTTS(){
+function stopTTS(event){
+  if(_biggyOutputProfile())void window.__biggyStopRetainedOutput(event).catch(_biggyNativeOutputError);
   if('speechSynthesis' in window){
     speechSynthesis.cancel();
   }
@@ -8874,12 +8925,20 @@ function stopTTS(){
 }
 
 function autoReadLastAssistant(){
+  if(_biggyOutputProfile()){
+    if(localStorage.getItem('hermes-tts-auto-read')!=='true')return;
+    const row=(S.messages||[]).findLast(item=>item?.role==='assistant');if(!row||row.suppress_speech||row.tts_server_handled||row.ptt_owned_tts||String(row.tts_owner||'').trim())return;
+    void _biggySpeakRetainedNative(null,'auto_read',{latest:true}).catch(_biggyNativeOutputError);return;
+  }
+  if(_nativeTtsInputBusy())return;
   const engine=localStorage.getItem('hermes-tts-engine')||'browser';
   if(engine==='browser'&&!('speechSynthesis' in window)) return;
   const pref=localStorage.getItem('hermes-tts-auto-read');
   if(pref!=='true') return;
   // Ask Jarvis hard-bind: speak spoken_text only via documented Jarvis ElevenLabs voice.
   const msgs=(typeof S!=='undefined'&&Array.isArray(S.messages))?S.messages:[];
+  const latestAssistant=[...msgs].reverse().find(row=>row&&row.role==='assistant');
+  if(latestAssistant&&latestAssistant.suppress_speech) return;
   let jarvisMsg=null;
   for(let i=msgs.length-1;i>=0;i--){
     const row=msgs[i];
@@ -16114,7 +16173,7 @@ function renderMessages(options){
       ? _isBranchableReadOnlySession(S.session)
       : false;
     const forkBtn  = (readOnlySession&&!branchableReadOnlySession) ? '' : `<button class="msg-action-btn" title="${t('fork_from_here')}" onclick="forkFromMessage(${rawIdx+1})">${li('git-branch',13)}</button>`;
-    const ttsBtn   = !isUser ? `<button class="msg-action-btn msg-tts-btn" title="${t('tts_listen')||'Listen'}" onclick="speakMessage(this)">${li('volume-2',13)}</button>` : '';
+    const ttsBtn   = !isUser ? `<button class="msg-action-btn msg-tts-btn" title="${t('tts_listen')||'Listen'}" onclick="speakMessage(this,event)">${li('volume-2',13)}</button>` : '';
     const tsVal=m._ts||m.timestamp;
     // _formatInServerTz handles fractional-hour offsets (India +0530 etc.)
     // correctly via offset arithmetic; bare toLocaleString is the browser-tz fallback.
@@ -18345,6 +18404,14 @@ async function submitEdit(msgIdx, newText) {
 
 async function regenerateResponse(btn) {
   if(!S.session || S.busy) return;
+  if(S.session.agent_runtime==='opencode'){
+    const sid=S.session.session_id, profile=String(S.activeProfile||S.session.profile||'default');
+    try{
+      if(localStorage.getItem('opencode-start:'+profile+':'+sid))throw Error('held');
+      const state=await api('/api/opencode/start-reservation?session_id='+encodeURIComponent(sid),{retries:0,timeoutMs:8000,timeoutToast:false});
+      if(!S.session||S.session.session_id!==sid||!state||state.held!==false)throw Error('held');
+    }catch(_){showToast('Check the original OpenCode work before regenerating. Nothing was changed.',6000,'error');return;}
+  }
   const row = btn.closest('[data-msg-idx]');
   if(!row) return;
   const assistantIdx = parseInt(row.dataset.msgIdx, 10);

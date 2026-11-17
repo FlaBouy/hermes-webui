@@ -1,0 +1,20 @@
+{
+  "id": "biggy-brand",
+  "name": "Biggy Brand",
+  "version": "1.5.87",
+  "description": "Argus cockpit, resilient routing and maps, Google-primary messaging, Twilio fallback and voice.",
+  "enabled": true,
+  "scripts": [
+    "/static/biggy-brand.js?v=87dfdf1",
+    "/static/sentinel-host.js?v=87dfdf1"
+  ],
+  "stylesheets": [
+    "/static/biggy-brand.css?v=87dfdf1",
+    "/static/sentinel-host.css?v=dd943f045f02"
+  ],
+  "sidecar": {
+    "type": "loopback",
+    "origin": "http://127.0.0.1:5004",
+    "health_path": "/health"
+  }
+}

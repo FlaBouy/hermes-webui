@@ -1,0 +1,5 @@
+{"event": "start", "provider_env": "elevenlabs", "voicestudio_voice_env": null, "voice_id_env": null, "text": "Current speech.", "pid": 85149, "t": 1793122639.115222}
+{"event": "synth", "provider": "elevenlabs", "url": "https://api.elevenlabs.io/v1/text-to-speech/Bj9UqZbhQsanLzgalpEG", "text": "Current speech.", "pid": 85149, "t": 1793122639.1216042}
+{"event": "play_start", "head": "ID3-", "size": 18, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full1-1793122624/test_stale_request_does_not_ba0/tmpdir/tmpeb3v5nug.mp3", "pid": 85149, "t": 1793122639.122721}
+{"event": "play_end", "pid": 85149, "t": 1793122640.6238751}
+{"event": "exit", "pid": 85149, "t": 1793122640.624623}

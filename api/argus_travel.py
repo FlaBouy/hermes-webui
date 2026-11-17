@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 import urllib.parse
@@ -241,7 +242,7 @@ def _poi_card(feature: dict[str, Any], *, location_label: str) -> dict[str, Any]
     address = str(props.get("full_address") or props.get("address") or "").strip()
     query = urllib.parse.quote(f"{lon},{lat}", safe=",")
     return {
-        "name": _label(feature, "Public listing")[:160],
+        "name": str(props.get("name") or props.get("name_preferred") or feature.get("name_preferred") or feature.get("text") or _label(feature, "Public listing"))[:160],
         "cue": (address or f"Near {location_label}")[:180],
         "url": f"https://www.google.com/maps/search/?api=1&query={query}",
         "source_host": "Mapbox",
@@ -275,7 +276,7 @@ def resolve_travel(*, destination: str, include_lodging: bool = True) -> dict[st
     return {"ok": True, "schema": "argus.pa.travel_evidence.v1", "source": _SOURCE, "destination": place, "recommendation_view_model": _recommendation("lodging", "Lodging", "Public POIs only; no rates, availability, or booking status.", features, place["label"])}
 
 
-def plan_trip(*, origin: str, destination: str, verified_destination: dict | None = None) -> dict[str, Any]:
+def plan_trip(*, origin: str, destination: str, verified_destination: dict | None = None, excluded_categories: frozenset[str] = frozenset()) -> dict[str, Any]:
     """Return fresh Mapbox evidence; never cache trip results as memory."""
     origin, destination = str(origin or "").strip(), str(destination or "").strip()
     if not origin or len(origin) > 240:
@@ -300,8 +301,13 @@ def plan_trip(*, origin: str, destination: str, verified_destination: dict | Non
     coordinates = f"{origin_place['lon']},{origin_place['lat']};{destination_place['lon']},{destination_place['lat']}"
     route_url = f"https://api.mapbox.com/directions/v5/mapbox/driving/{coordinates}"
     route_params = {"overview": "full", "geometries": "geojson", "alternatives": "false", "steps": "false"}
-    requests = [(category, canonical, destination_place["lon"], destination_place["lat"], destination_place["label"], title, notice) for category, canonical, title, notice in _CATEGORY_SPECS]
-    requests.append(("fuel", "gas_station", destination_place["lon"], destination_place["lat"], destination_place["label"], "Fuel", "Public destination-area POIs only; verify hours and availability directly."))
+    if not isinstance(excluded_categories,(set,frozenset)) or not excluded_categories <= {'lodging','meals','entertainment','fuel'}:
+        raise ValueError('invalid travel category exclusions')
+    requests = [(category, canonical, destination_place["lon"], destination_place["lat"], destination_place["label"], title, notice) for category, canonical, title, notice in _CATEGORY_SPECS if category not in excluded_categories]
+    if 'fuel' not in excluded_categories:
+        requests.append(("fuel", "gas_station", destination_place["lon"], destination_place["lat"], destination_place["label"], "Fuel", "Public destination-area POIs only; verify hours and availability directly."))
+    logging.getLogger('biggy.travel').warning('travel_categories requested=%s excluded=%s',
+        ','.join(item[0] for item in requests) or 'none', ','.join(sorted(excluded_categories)) or 'none')
     # Route geometry and destination-area cards are independent reads. Start
     # them together so a slow category lookup never postpones route creation.
     with ThreadPoolExecutor(max_workers=1 + len(requests)) as pool:
@@ -320,4 +326,4 @@ def plan_trip(*, origin: str, destination: str, verified_destination: dict | Non
     models = [_recommendation(item[0], item[5], item[6], features, item[4]) for item, features in zip(requests, groups)]
     encoded_origin, encoded_destination = urllib.parse.quote(origin_place["label"], safe=""), urllib.parse.quote(destination_place["label"], safe="")
     map_view_model = {"schema": "argus.map_view_model.v1", "emitted_by": "A.R.G.U.S. PA Tool", "available": True, "origin": origin_place, "destination": destination_place, "route": {"distance_m": route.get("distance"), "duration_min": round(float(route.get("duration") or 0) / 60, 2), "mode": "driving", "geometry": geometry}, "navigation": {"google_maps_url": f"https://www.google.com/maps/dir/?api=1&origin={encoded_origin}&destination={encoded_destination}&travelmode=driving", "waze_url": f"https://www.waze.com/ul?q={encoded_destination}&navigate=yes"}, "source": _SOURCE, "notice": "Mapbox route and temporary public POIs only; verify road conditions and availability before travel."}
-    return {"ok": True, "schema": "argus.pa.trip_plan.v1", "source": _SOURCE, "origin": origin_place, "destination": destination_place, "map_view_model": map_view_model, "recommendation_view_models": models, "notice": "Read-only planning evidence. A.R.G.U.S. cannot book, purchase, reserve, or verify live availability."}
+    return {"ok": True, "schema": "argus.pa.trip_plan.v1", "source": _SOURCE, "origin": origin_place, "destination": destination_place, "map_view_model": map_view_model, "recommendation_view_models": models, "excluded_categories": sorted(excluded_categories), "notice": "Read-only planning evidence. A.R.G.U.S. cannot book, purchase, reserve, or verify live availability."}

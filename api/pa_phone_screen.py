@@ -58,6 +58,22 @@ def screenshot(device):
     return native_screenshot(device)
 
 
+def wake(device):
+    """Turn a sleeping display on so the capture is not a black frame. True if it had to be woken."""
+    from api.pa_phone_device import run
+    state = re.search(r'\bmWakefulness=(\w+)', run(['-s', device, 'shell', 'dumpsys', 'power']))
+    if not state or state.group(1) == 'Awake':
+        return False
+    run(['-s', device, 'shell', 'input', 'keyevent', '224'])  # KEYCODE_WAKEUP: wakes, never toggles off
+    time.sleep(.8)
+    return True
+
+
+def locked(device):
+    from api.pa_phone_device import run
+    return 'isKeyguardShowing=true' in run(['-s', device, 'shell', 'dumpsys', 'window', 'policy'])
+
+
 def coordinate(value, size):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
         raise ValueError('Pointer position must be inside the displayed screen.')
@@ -90,10 +106,14 @@ def operate(device, body):
     try:
         action = body.get('action')
         notice = ''
+        if wake(device):
+            notice = 'The phone was asleep; its screen is on now.'
+            if locked(device):
+                notice += ' It is locked: unlock it on the phone or enter your PIN here.'
         if action not in ('screen', 'tap', 'swipe', 'home', 'back', 'recents', 'close_app'):
             raise ValueError('Unsupported visual phone action.')
         if action == 'close_app':
-            notice = close_foreground_app(device)
+            notice = (notice + ' ' + close_foreground_app(device)).strip()
             time.sleep(.4)
         elif action in ('home', 'back', 'recents'):
             run(['-s', device, 'shell', 'input', 'keyevent', {'home': '3', 'back': '4', 'recents': '187'}[action]])

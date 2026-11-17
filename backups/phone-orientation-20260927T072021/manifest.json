@@ -1,0 +1,32 @@
+[
+  {
+    "path": "/Users/rick/hermes-webui/api/pa_phone_screen.py",
+    "backup": "/Users/rick/hermes-webui/backups/phone-orientation-20260927T072021/0",
+    "before": "232faa2a1ddc93d867ffda712d022b768d4c7f960d446031caf6d0f47e15bf07",
+    "after": "b83cf7a30d74af22af701edfa4f470c987b52228237d71a40b3fcaf8dc6b4f79"
+  },
+  {
+    "path": "/Users/rick/hermes-webui/static/office-planner/phone-screen.js",
+    "backup": "/Users/rick/hermes-webui/backups/phone-orientation-20260927T072021/1",
+    "before": "13474f60001dcafb0ce3157a6d1a8cadbdd4877d90eef51b168262fb3b075400",
+    "after": "c638b4a4a4efb97529199e39a166803726e23d090fdbedf31092d8e412a8d542"
+  },
+  {
+    "path": "/Users/rick/hermes-webui/static/office-planner/visual-ui.js",
+    "backup": "/Users/rick/hermes-webui/backups/phone-orientation-20260927T072021/2",
+    "before": "c713d311892fff4925a368eb25d5570adb42f41393bd729a5a96ae427c7d4d67",
+    "after": "d2688c1b6021ab4a302b887fc70f3d6d10f5750ed933ee0275973f74545298ed"
+  },
+  {
+    "path": "/Users/rick/hermes-webui/static/office-planner/app.js",
+    "backup": "/Users/rick/hermes-webui/backups/phone-orientation-20260927T072021/3",
+    "before": "d36e627137b827bcde769de50fa59e541c0bbbe4915bfeb2bf559dba14e988b4",
+    "after": "535ab3d61c14eb573b443501c9a5b62119396a7f435f1012b572c86e2c8abbfe"
+  },
+  {
+    "path": "/Users/rick/hermes-webui/static/office-planner/index.html",
+    "backup": "/Users/rick/hermes-webui/backups/phone-orientation-20260927T072021/4",
+    "before": "38b0178edee0e9a1a521b955abc9d7afaaefe5244448bf5dc0d4a4e505906e9a",
+    "after": "c42cc0bf831aaa6d6f48564b0589719aa4f6e9b69ba4409e3b565cc5a00825bb"
+  }
+]

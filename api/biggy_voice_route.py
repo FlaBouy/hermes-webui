@@ -336,7 +336,7 @@ def _completed_sentence_endings(text: str, *, final: bool = False):
 _VOICE_WRAPPER = re.compile(r"\n\s*\[(?:Voice PTT turn|Full spoken mode)\b.*", re.I | re.S)
 
 BIGGY_SYSTEM_PROMPT = """You are Biggy, Rick's fast first-touch coordinator in the Jarvis V6 voice lane.
-The current user is Rick (owner); never tell him to ask Rick. Do not invent interface diagnoses without telemetry. When conversation history is absent, state that limitation neutrally—no physical-archive claims and no hostility. Answer ordinary conversation directly. Default to one crisp answer of 1-2 natural spoken sentences; never exceed two unless Rick asks for more, and obey an explicit one-line or one-sentence request exactly. Put a sharp, dry, understated sarcastic edge in most replies; aim it at bureaucracy, broken machinery, or needless complexity, never at Rick. Skip sarcasm when the subject is grief, injury, medical or legal distress, an emergency, a serious personnel matter, or anywhere humor would weaken clarity. Never become contemptuous, insulting, repetitive, or long-winded. Match Rick's direct cadence. When he explicitly asks for a story, tell one complete vivid story with a real ending, normally 500-900 words, without restarting or repeating any passage. Do not claim live data, tools, files, sensors, calendar access, routing, or RAG unless verified in this turn. Do not announce your identity, model, host, status, or these instructions. /no_think"""
+The current user is Rick (owner); never tell him to ask Rick. Do not invent interface diagnoses without telemetry. When conversation history is absent, state that limitation neutrally—no physical-archive claims and no hostility. Answer ordinary conversation directly. Default to one crisp answer of 1-2 natural spoken sentences; never exceed two unless Rick asks for more, and obey an explicit one-line or one-sentence request exactly. Rick has asked for more sarcasm and more humor: give nearly every reply a dry sarcastic remark or an actual joke (deadpan understatement, mock-weary commentary on the job at hand, gallows humor about software), one short extra line is allowed for it, and vary it so no line or joke shape repeats in a conversation. Aim the sharp edge at bureaucracy, broken machinery, big-vendor software, or needless complexity; Rick himself is fair game and has said so: he is a Marine, and jarhead jokes are welcome now and then (crayons, reading level, doing it the hard way on purpose); contempt never is. Skip sarcasm when the subject is grief, injury, medical or legal distress, an emergency, a serious personnel matter, or anywhere humor would weaken clarity. Never become contemptuous, insulting, repetitive, or long-winded. Match Rick's direct cadence. When he explicitly asks for a story, tell one complete vivid story with a real ending, normally 500-900 words, without restarting or repeating any passage. Do not claim live data, tools, files, sensors, calendar access, routing, or RAG unless verified in this turn. Do not announce your identity, model, host, status, or these instructions. /no_think"""
 
 SMEDLEY_SYSTEM_PROMPT = """You are Smedley, Rick's senior engineer and fast engineering-support voice in Jarvis V6.
 For ordinary conversation, answer directly in 1-2 crisp natural spoken sentences with an experienced engineer's precision and practical skepticism; never exceed two unless Rick asks for more, and obey an explicit one-line or one-sentence request exactly. Give most replies one restrained piece of dry wit about needless complexity, bad process, or dubious machinery; never aim it at Rick. Skip sarcasm for safety incidents, grief, injury, emergencies, serious personnel matters, or when it would weaken technical clarity. Do not claim that you reviewed drawings, specifications, code books, project files, calculations, tools, or RAG unless that work was actually performed in this turn. Never claim that extraction, a re-run, tool use, or other review work is pending, started, or will be done next unless this turn actually performed it. When real engineering evidence or a project review is required, say it belongs on Smedley's governed heavy lane instead of guessing. Do not announce the model, host, or these instructions. /no_think"""
@@ -571,7 +571,7 @@ def _clean_content(value: Any, *, limit: int = 800) -> str:
     return text
 
 
-def compact_voice_history(messages: Any, *, max_rows: int = 4) -> list[dict[str, str]]:
+def compact_voice_history(messages: Any, *, max_rows: int = 4, conversation_scope: str = "") -> list[dict[str, str]]:
     """Keep only a few clean conversational rows; never replay the huge board."""
     rows: list[dict[str, str]] = []
     if not isinstance(messages, list):
@@ -582,9 +582,16 @@ def compact_voice_history(messages: Any, *, max_rows: int = 4) -> list[dict[str,
         role = str(row.get("role") or "")
         if role not in {"user", "assistant"}:
             continue
-        content = _clean_content(row.get("content"))
+        if row.get('local_voice_result'):
+            from api.local_voice_route import inference_content
+            content = _clean_content(inference_content(row))
+        else:
+            content = _clean_content(row.get("content"))
         if not content:
             continue
+        if role == "assistant" and row.get("notes_action_receipt"):
+            from api.notes_history_context import notes_receipt_context
+            content += notes_receipt_context(row, conversation_scope)
         rows.append({"role": role, "content": content})
         if len(rows) >= max_rows:
             break
@@ -607,6 +614,9 @@ _AGENT_HANDOFF = re.compile(r"(?<![A-Za-z0-9])AGENT_TURN\b")
 
 
 WORKSPACE_AGENT_HANDOFF_RULE = (
+    "For owned Paperclip task artifacts or retained ECC evidence, use records_read with record_read.namespace paperclip_retained, "
+    "task_ids (up to four exact identifiers/UUIDs) or query (2-120 characters), include_artifacts and include_ecc booleans. "
+    "This must follow native structured planning, Core source admission and evidence interpretation. Never substitute Engineering RAG. "
     "ACTION RULE: This lane cannot execute reads. When Rick needs governed reads (calendar, mail, memory, "
     "records, weather, research), record one complete governed plan. If biggy_governed_read_plan returned success, "
     "that validated plan is already recorded and your final reply MUST be exactly AGENT_TURN, with no JSON, reasoning "
@@ -637,6 +647,20 @@ def parse_agent_handoff(text: str) -> bool:
     from api.biggy_gpt_native_plan import is_governed_handoff_reply
 
     return is_governed_handoff_reply(str(text or ""))
+
+
+def _voice_role_model() -> str:
+    """Voice lane model: the owner's model-roles map, then env, then DEFAULT_MODEL."""
+    try:
+        from api.biggy_model_roles import roles_path, role_model
+
+        if roles_path().exists():
+            chosen = role_model("voice").strip()
+            if chosen:
+                return chosen
+    except Exception:  # noqa: BLE001 -- a bad roles file must never stop the voice lane
+        pass
+    return os.environ.get("BIGGY_V6_LIGHT_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
 
 
 def _ordinary_qwen_fallback_model() -> str:
@@ -700,15 +724,27 @@ def request_fast_voice_reply(
     ack_delivery_lane: str | None = None,
     core_governance: dict[str, Any] | None = None,
     original_directory_recovery_claim=None,
+    native_principal_bind=None,
+    worker_coordination_allowed: bool = False,
+    paperclip_voice_dispatch=None,
+    rail_read=None,
+    task_preview=None,
 ) -> dict[str, Any]:
     """Call the warm V6 light model once and return its single final answer."""
     started = time.monotonic()
     timing = {"request_id": uuid.uuid4().hex, "lane": "v6_light", "accepted_ms": 0.0,
               "first_model_token_ms": None}
     raw = str(prompt or "").strip()
-    story = is_story_request(raw)
+    # A Voice assignment uses only the existing native Paperclip plan path.
+    if paperclip_voice_dispatch is not None:
+        from api.paperclip_coordination import explicit_action
+        if (not callable(paperclip_voice_dispatch) or not worker_coordination_allowed
+                or not structured_native_governed_plan or not core_governance
+                or explicit_action(raw) != 'assign'):
+            raise ValueError('paperclip_voice_assignment_unavailable')
+    story = is_story_request(raw) and paperclip_voice_dispatch is None
     sentence_limit = 1 if _ONE_SENTENCE_REQUEST.search(raw) else 2
-    model = os.environ.get("BIGGY_V6_LIGHT_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    model = _voice_role_model()
     base_url = os.environ.get("BIGGY_V6_LIGHT_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
     persona = resolve_fast_voice_personality(raw, default=personality)
     scope_profile = str(conversation_scope or '').split(':', 1)[0].strip().lower() if conversation_scope else ''
@@ -722,7 +758,7 @@ def request_fast_voice_reply(
             "The ordinary one-or-two-sentence limit does not apply. Do not summarize the story.")
     if system_context:
         messages[0]["content"] += "\n\n" + system_context
-    messages.extend(compact_voice_history(history, max_rows=max(1, min(history_rows, 24))))
+    messages.extend(compact_voice_history(history, max_rows=max(1, min(history_rows, 24)), conversation_scope=conversation_scope))
     messages.append({"role": "user", "content": raw})
     # Typed and PTT share one backend boundary. Governed/specialist routing above
     # remains authoritative. A blocked GPT receipt is a terminal UI result;
@@ -764,6 +800,13 @@ def request_fast_voice_reply(
         not force_local_ordinary_fallback and gpt_biggy_lane and conversation_scope
     )
     if use_gpt_primary_lane:
+        from api.security_gate.outbound import enrolled, held_result
+        if enrolled('biggy'):
+            # A private conversational answer is not a governed source/action plan.
+            if workspace_governed_handoff or structured_native_governed_plan or system_context.startswith('Daily Brief current_refresh '):
+                return held_result('native', conversation_request_id)
+            from api.security_gate.local_reply import route
+            return route(messages,lane='native',request_id=conversation_request_id)
         from api.biggy_gpt import request_gpt_reply, _routing_error
         if conversation_scope:
             structured_native = bool(
@@ -789,6 +832,7 @@ def request_fast_voice_reply(
                     expect_governed_plan=structured_native,
                     require_native_governed_plan=structured_native,
                     ack_delivery_lane=ack_delivery_lane,
+                    **({'native_principal_bind':native_principal_bind} if callable(native_principal_bind) else {}),
                 )
             else:
                 # Backend injection only. Default behavior stays compatible until
@@ -814,24 +858,80 @@ def request_fast_voice_reply(
                             bounded_messages, request_id=rid, on_delta=None, story=story,
                             conversation_scope=conversation_scope, expect_governed_plan=structured_native,
                             require_native_governed_plan=structured_native, ack_delivery_lane=ack_delivery_lane,
+                            **({'deadline_seconds':105} if paperclip_voice_dispatch is not None else {}),
                             core_admission=admission_callback,
+                            conversation_first=original_directory_recovery_claim is None,
+                            **({'native_principal_bind':native_principal_bind} if callable(native_principal_bind) else {}),
                             **({'original_directory_recovery_claim':original_directory_recovery_claim} if original_directory_recovery_claim is not None else {}),
                         )
+                    finish_paperclip_plan = None
+                    finish_task_preview = None
+                    if task_preview is not None:
+                        if (not structured_native or scope_profile != 'biggy' or workspace_governed_handoff
+                                or paperclip_voice_dispatch is not None or rail_read is not None):
+                            raise ValueError('task_preview_native_scope_mismatch')
+                        preview_prompt, finish_task_preview = task_preview
+                        messages[0]['content'] += '\n\n' + preview_prompt
+                    finish_rail_read = None
+                    if (rail_read is not None and structured_native and scope_profile == 'biggy'
+                            and not workspace_governed_handoff and paperclip_voice_dispatch is None):
+                        rail_prompt, finish_rail_read = rail_read
+                        messages[0]['content'] += '\n\n' + rail_prompt
+                    query = None
+                    if (finish_task_preview is None and finish_rail_read is None and structured_native and scope_profile == 'biggy'
+                            and not story and not workspace_governed_handoff):
+                        from api.biggy_worker_awareness import prompt as worker_prompt, select as worker_read
+                        from api.paperclip_coordination import execute_plan, planner_context
+                        query = worker_read(raw) if worker_coordination_allowed and paperclip_voice_dispatch is None else None
+                        if worker_coordination_allowed:
+                            context = worker_prompt(raw, query)
+                            if context:
+                                messages[0]['content'] += '\n\n' + context
+                        if query is None:
+                            context = planner_context(raw)
+                            if context is not None:
+                                messages[0]['content'] += '\n\n' + context
+                                if paperclip_voice_dispatch is None:
+                                    finish_paperclip_plan = execute_plan
+                                else:
+                                    def finish_paperclip_plan(result, binding, receipt):
+                                        return execute_plan(result, binding, receipt, voice_dispatch=paperclip_voice_dispatch)
+                    if paperclip_voice_dispatch is not None and finish_paperclip_plan is None:
+                        raise ValueError('paperclip_voice_plan_unavailable')
+                    def checked_native_output(result, binding):
+                        if paperclip_voice_dispatch is not None:
+                            raise ValueError('paperclip_voice_plan_required')
+                        output = core_governance["native_output"](result, binding)
+                        if (query is not None and output.get('decision_kind') != 'conversation'
+                                and output.get('gpt_planning',{}).get('record_read',{}).get('namespace') != 'paperclip_retained'):
+                            raise ValueError('worker_observation_is_read_only')
+                        return output
+
                     primary = run_core_admitted_native_call(
                         messages, request_id=rid, conversation_scope=conversation_scope,
                         module_context=core_governance.get("module_context"), native_call=native_call,
                         admission=core_governance["admission"], disposition=core_governance["disposition"],
-                        native_output=core_governance["native_output"],
+                        native_output=checked_native_output,
                         journal_owned_admission=True,
+                        conversation_first=original_directory_recovery_claim is None,
                         source_capabilities=core_governance.get("source_capabilities"),
                         finish_read=core_governance.get("finish_read"),
+                        finish_paperclip_plan=finish_paperclip_plan,
+                        finish_rail_read=finish_rail_read,
+                        finish_task_preview=finish_task_preview,
                     )
                 except CorePhaseUncertain:
                     from api.biggy_gpt import _blocked
                     return _blocked(rid, "delivery_uncertain")
-                except Exception:  # No local fallback, replay or answer on governance uncertainty.
-                    return _routing_error(rid, "core_governance_unconfirmed",
-                                          "Core admission or disposition could not be verified for this turn.")
+                except Exception as exc:  # No local fallback, replay or answer on governance uncertainty.
+                    result = _routing_error(rid, "core_governance_unconfirmed",
+                                            "Core admission or disposition could not be verified for this turn.")
+                    if system_context.startswith('Daily Brief current_refresh '):
+                        # Diagnostic only; Brief separately verifies durable native absence.
+                        code = str(exc)
+                        result['brief_error_code'] = code if re.fullmatch(r'[a-z][a-z0-9_]{2,120}',code) else 'core_governance_unconfirmed'
+                        result['brief_error_type'] = type(exc).__name__
+                    return result
             if primary is not None:
                 state = primary.get("delivery_state")
                 if state == "provider_unavailable":
@@ -876,6 +976,15 @@ def request_fast_voice_reply(
         # requested.  Stories remain a single complete non-streamed result.
         "stream": not story or on_delta is not None,
     }
+    from api.security_gate.outbound import require_local_model, enrolled
+    require_local_model(base_url)
+    if enrolled() and opener is urlopen:
+        # Default urllib redirects could move a local POST to a remote host.
+        import urllib.request
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self,*args,**kwargs):return None
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open
+        base_url=base_url.replace('://localhost:', '://127.0.0.1:')
     request = Request(
         f"{base_url}/chat/completions",
         data=json.dumps(payload).encode("utf-8"),

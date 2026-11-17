@@ -2,7 +2,8 @@ export function unrotatePoint(x, y, turns) {
   return [{x, y}, {x: y, y: 1 - x}, {x: 1 - x, y: 1 - y}, {x: 1 - y, y: x}][turns];
 }
 
-// The popup belongs to the top-level cockpit so planner iframe bounds cannot clip it.
+// The phone belongs to the top-level cockpit and docks over the right-hand panel (the Planner),
+// replacing it while open. Closing it uncovers the panel exactly as it was.
 export function openPhoneScreen(device, name) {
   if (!device) throw Error('Choose a connected phone first.');
   const host = window.parent;
@@ -13,10 +14,7 @@ export function openPhoneScreen(device, name) {
   box.id = 'argus-phone-screen';
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-label', 'Visual phone control');
-  box.style.cssText = 'position:fixed;z-index:100020;background:#071820;color:#edf6fa;border:1px solid #58a6ba;border-radius:14px;box-shadow:0 14px 50px #000b;display:flex;flex-direction:column;padding:10px;gap:7px;box-sizing:border-box;resize:both;overflow:hidden;min-width:0;min-height:0;font:13px system-ui';
-  const reactor = doc.getElementById('biggyArgusReactor');
-  const previousVisibility = reactor?.style.visibility || '';
-  if (reactor) reactor.style.visibility = 'hidden';
+  box.style.cssText = 'position:fixed;z-index:100020;background:#071820;color:#edf6fa;border:1px solid #58a6ba;border-radius:14px;box-shadow:0 14px 50px #000b;display:flex;flex-direction:column;padding:10px;gap:7px;box-sizing:border-box;resize:none;overflow:hidden;min-width:0;min-height:0;font:13px system-ui';
   function bounds() {
     const orbHost = doc.getElementById('j-orb');
     // The Orb host includes transparent artwork padding above its visible ring.
@@ -27,13 +25,19 @@ export function openPhoneScreen(device, name) {
     const bottom = Math.max(top, Math.min(host.innerHeight - 12, (composer?.top || host.innerHeight) - 12));
     return {top, bottom, orb};
   }
-  const initial = bounds();
-  const width = Math.min(370, host.innerWidth - 24);
-  const height = initial.bottom - initial.top;
-  box.style.width = width + 'px'; box.style.height = height + 'px';
-  box.style.left = Math.max(12, Math.min(host.innerWidth - width - 12, (initial.orb ? initial.orb.left + initial.orb.width / 2 : host.innerWidth / 2) - width / 2)) + 'px';
-  box.style.top = initial.bottom - height + 'px';
-  const header = make('header'); header.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:move;touch-action:none';
+  const dockNode = doc.getElementById('biggyTravelMapDialog');
+  function dockRect() {
+    const open = dockNode && !dockNode.hidden && !dockNode.classList.contains('is-collapsed');
+    const p = open ? dockNode.querySelector('.biggy-travel-panel')?.getBoundingClientRect() : null;
+    if (p && p.width >= 240 && p.height >= 240) return {left: p.left, top: p.top, width: p.width, height: p.height};
+    // No panel open (Biggy opened the phone himself): take the same place beside the category rail.
+    const area = bounds();
+    const d = dockNode && !dockNode.hidden ? dockNode.getBoundingClientRect() : null;
+    const right = (d && d.width > 0 && d.width < host.innerWidth / 2 ? d.left : host.innerWidth) - 8;
+    const width = Math.max(280, Math.min(560, host.innerWidth * .3, right - 12));
+    return {left: right - width, top: area.top, width, height: Math.max(240, area.bottom - area.top)};
+  }
+  const header = make('header'); header.style.cssText = 'display:flex;align-items:center;gap:8px';
   const title = make('strong', name || 'Phone'); title.style.flex = '1';
   const status = make('div', 'Connecting to your phone…'); status.setAttribute('role', 'status'); status.style.cssText = 'font-size:12px;min-height:30px';
   const controls = make('div'); controls.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px';
@@ -56,14 +60,9 @@ export function openPhoneScreen(device, name) {
   }
   function fitImage() {
     if (!nativeWidth) return;
-    const area = bounds();
-    const landscape = rotation % 2 ? nativeHeight > nativeWidth : nativeWidth > nativeHeight;
-    const w = Math.min(landscape ? 1000 : 420, host.innerWidth - 24);
-    box.style.width = w + 'px'; box.style.height = area.bottom - area.top + 'px';
-    box.style.left = Math.max(12, (host.innerWidth - w) / 2) + 'px';
-    fit(); sizePicture();
+    fit();
   }
-  let busy = false, closed = false, frame = null, expires = 0, expiryTimer, pointer, drag;
+  let busy = false, closed = false, frame = null, expires = 0, expiryTimer, pointer;
   const abort = new AbortController();
   const actionButtons = [];
   function button(text, action, parent = controls) {
@@ -72,19 +71,15 @@ export function openPhoneScreen(device, name) {
   }
   function close() {
     if (closed) return;
-    if (reactor) reactor.style.visibility = previousVisibility;
     closed = true; frame = null; clearTimeout(expiryTimer); abort.abort();
     host.removeEventListener('keydown', key); host.removeEventListener('resize', fit);
-    window.removeEventListener('pagehide', close); observer.disconnect(); box.remove();
+    window.removeEventListener('pagehide', close); observer.disconnect(); dockWatch.disconnect(); box.remove();
   }
   function key(event) { if (event.key === 'Escape') close(); }
   function fit() {
-    const area = bounds();
-    box.style.maxWidth = Math.max(0, host.innerWidth - 24) + 'px';
-    box.style.maxHeight = Math.max(0, area.bottom - area.top) + 'px';
-    const r = box.getBoundingClientRect();
-    box.style.left = Math.max(12, Math.min(r.left, host.innerWidth - r.width - 12)) + 'px';
-    box.style.top = Math.max(area.top, Math.min(r.top, area.bottom - r.height)) + 'px';
+    const r = dockRect();
+    box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
+    box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
     sizePicture();
   }
   const observer = new host.ResizeObserver(fit);
@@ -175,21 +170,17 @@ export function openPhoneScreen(device, name) {
     perform({action: swipe ? 'swipe' : 'tap', frame: start.frame, x: start.x, y: start.y, ...(swipe ? {end_x: end.x, end_y: end.y} : {})});
   };
   picture.onpointercancel = () => { pointer = null; };
-  header.onpointerdown = event => {
-    if (event.target.closest('button') || event.button !== 0) return;
-    const r = box.getBoundingClientRect(); drag = {x: event.clientX - r.left, y: event.clientY - r.top}; header.setPointerCapture(event.pointerId);
-  };
-  header.onpointermove = event => {
-    if (!drag) return;
-    box.style.left = Math.max(0, Math.min(host.innerWidth - box.offsetWidth, event.clientX - drag.x)) + 'px';
-    const area = bounds();
-    box.style.top = Math.max(area.top, Math.min(area.bottom - box.offsetHeight, event.clientY - drag.y)) + 'px';
-  };
-  header.onpointerup = header.onpointercancel = () => { drag = null; };
-  box.addEventListener('phone-close', close); host.addEventListener('keydown', key); host.addEventListener('resize', fit);
+  box.addEventListener('phone-close', close);
+  // Biggy's phone tools ask an open view to show what just happened.
+  box.addEventListener('phone-refresh', () => perform({action: 'screen'})); host.addEventListener('keydown', key); host.addEventListener('resize', fit);
   window.addEventListener('pagehide', close, {once: true});
   box.append(header, controls, appControls, status, stage); doc.body.append(box);
-  observer.observe(box);
+  const dockWatch = new host.MutationObserver(fit);
+  if (dockNode) {
+    dockWatch.observe(dockNode, {attributes: true, attributeFilter: ['class', 'hidden', 'style']});
+    observer.observe(dockNode);
+    const panel = dockNode.querySelector('.biggy-travel-panel'); if (panel) observer.observe(panel);
+  }
   for (const node of [doc.getElementById('biggyPromptDeck'), doc.querySelector('.biggy-top-rail-group')]) if (node) observer.observe(node);
   fit();
   perform({action: 'screen'});

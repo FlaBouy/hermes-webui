@@ -63,10 +63,16 @@ def adapter_for_home(home,*,mode,actor):
     if not home.is_absolute() or home.name!='biggy' or mode not in {'owner','pa','read'}:raise PermissionError('Trusted Biggy profile context required')
     core.label(actor,160)
     source=NotesSources(home)
-    store=core.Content(home,inspect_source=source.current,resolve_source=source.resolve,actor=actor,
+    brief_sources={}
+    def resolve_source(ref):
+        if ref.get('namespace')=='content_brief':return brief_sources['store'].resolve(ref)
+        return source.resolve(ref)
+    store=core.Content(home,inspect_source=source.current,resolve_source=resolve_source,actor=actor,
                        draft_kind='pa_proposal' if mode=='pa' else 'owner_draft',
                        mutations_enabled=os.environ.get('HERMES_WEBUI_BIGGY_CONTENT_WRITES','1').strip().lower() not in {'0','false','off','no'})
     result=Adapter(store,capability={'owner':'approve','pa':'write','read':'read'}[mode],sources=lambda:source.catalog()['sources'])
+    from api.content_briefs import BriefSources
+    brief_sources['store']=BriefSources(result.store)
     result.production_sources=source
     return result
 
@@ -76,7 +82,7 @@ def captured_adapter(*,mode,actor):
     if Path(home)!=Path(get_hermes_home_for_profile('biggy')):raise PermissionError('The active profile must be Biggy')
     return adapter_for_home(home,mode=mode,actor=actor)
 
-def owner_view(handler,adapter):
+def owner_view(handler,adapter,*,advanced=False):
     from api.auth import csrf_token_for_session,is_auth_enabled,parse_cookie,verify_session
     token=''
     if is_auth_enabled():
@@ -86,11 +92,11 @@ def owner_view(handler,adapter):
             token=csrf_token_for_session(cookie) or ''
             if not token:raise core.Unavailable('Authenticated content token is unavailable')
         elif not anonymous_local_browser_allowed(handler):raise PermissionError('Authenticated content owner required')
-    path=Path(__file__).resolve().parents[1]/'static/content-artifacts.html'
+    path=Path(__file__).resolve().parents[1]/('static/content-artifacts.html' if advanced else 'static/content-simple.html')
     raw=path.read_text()
     for key,value in {'@@CSRF@@':token,'@@BINDING@@':adapter.store.content.binding_id,'@@ACCOUNT@@':adapter.store.content.binding_id,'@@WRITES@@':'1' if adapter.store.content.mutations_enabled else '0'}.items():raw=raw.replace(key,html.escape(value,quote=True))
     body=raw.encode();handler.send_response(200);handler._skip_default_csp_report_only_once=True
-    headers={'Content-Type':'text/html; charset=utf-8','Content-Length':str(len(body)),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'SAMEORIGIN','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
+    headers={'Content-Type':'text/html; charset=utf-8','Content-Length':str(len(body)),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'SAMEORIGIN','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
     for name,value in headers.items():handler.send_header(name,value)
     handler.end_headers();handler.wfile.write(body);return True
 
@@ -102,10 +108,17 @@ def handle_owner(handler,parsed,*,post=False):
         query=parse_qs(parsed.query or '',keep_blank_values=True)
         if any(len(values)!=1 or values[0]=='' for values in query.values()):raise ValueError('Invalid content query')
         query={k:v[0] for k,v in query.items()}
+        if parsed.path==PREFIX+'/content/advanced-view':
+            if post or query:raise ValueError('Invalid content view request')
+            return owner_view(handler,adapter,advanced=True)
         if parsed.path in {'/api/biggy/pa/content/view',PREFIX+'/content/view'}:
             if post or query:raise ValueError('Invalid content view request')
             return owner_view(handler,adapter)
         if not parsed.path.startswith(PREFIX+'/content/'):return False
+        if parsed.path==PREFIX+'/content/video':
+            if post:raise ValueError('Video preview is read-only')
+            from api.content_video import VideoIntake
+            return VideoIntake(adapter.store).serve(handler,query)
         body=None;envelope_hash=None
         if post:
             if parsed.path!=PREFIX+'/content/tool' or query:raise ValueError('Invalid content action route')
@@ -128,7 +141,7 @@ def handle_owner(handler,parsed,*,post=False):
         status,payload=adapter.http('POST' if post else 'GET',parsed.path,body,query)
         # Controlled local field/CAS refusal is no-effect for this exact envelope.
         # Profile/Host/auth failures occur outside this classification; 5xx stays unknown.
-        if post and status in {400,409} and isinstance(payload,dict) and isinstance(body.get('operation_id'),str):
+        if post and status in {400,409} and isinstance(payload,dict) and isinstance(body.get('operation_id'),str) and not body.get('tool','').startswith('content.simple.'):
             payload={**payload,'no_effect':True,'operation_id':body['operation_id'],'payload_hash':envelope_hash,'binding_id':adapter.store.content.binding_id}
         if isinstance(payload,dict) and isinstance(payload.get('bytes'),bytes) and isinstance(payload.get('content_type'),str):
             if post:raise ValueError('Unexpected binary action result')

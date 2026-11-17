@@ -1,0 +1,8 @@
+{
+  "state": "enabled_for_original_trace_gate",
+  "before_sha256": "7f5758f8c33763cb7f0656bca58c993c47891e4aeee5cb05f96dc0fe69ad3e28",
+  "at": 1792948072.9870021,
+  "role_intents_before": 26,
+  "purpose": "browser trace original consumed batch; unknown hold blocks fresh diagnostics",
+  "after_sha256": "48892bccadd7b840baf2f2ba04e33fd9fd69ce88961d162fbe4cba25be860452"
+}

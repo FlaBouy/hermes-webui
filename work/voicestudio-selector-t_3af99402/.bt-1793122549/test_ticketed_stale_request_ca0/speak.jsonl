@@ -1,0 +1,5 @@
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "Fresh B.", "pid": 83821, "t": 1793122556.7911339}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "Fresh B.", "pid": 83821, "t": 1793122556.803173}
+{"event": "play_start", "head": "RIFF", "size": 2444, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-1793122549/test_ticketed_stale_request_ca0/tmpdir/biggy-voicestudio-i00m0nu2/tmpqy63263w.wav", "pid": 83821, "t": 1793122556.8040378}
+{"event": "play_end", "pid": 83821, "t": 1793122558.308803}
+{"event": "exit", "pid": 83821, "t": 1793122558.31208}

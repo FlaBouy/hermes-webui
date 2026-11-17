@@ -20,6 +20,8 @@ The iframe contributes only the force-graph canvas and interaction runtime.
 from __future__ import annotations
 
 import json
+import math
+from datetime import datetime, timezone
 import mimetypes
 import os
 import threading
@@ -46,7 +48,7 @@ _LEGACY_REPO_LOCAL_CONFIG = Path(__file__).resolve().parents[1] / "jarvis-v6-wor
 # service indexes.  It is deliberately read-only: ingestion remains owned by
 # the existing watcher and this module merely projects its filesystem state.
 DEFAULT_RAG_LIBRARY_ROOT = "/Users/rick/Mounts/RAG_Pool/Library"
-DEFAULT_RAG_STATUS_URL = "http://127.0.0.1:5004/ingest-status"
+DEFAULT_RAG_STATUS_URL = "http://127.0.0.1:5004/ingest-status?monitor=1"
 DEFAULT_RAG_INGEST_LEDGER = Path.home() / ".jarvis_rag_status" / "ingest_ledger.json"
 MAX_WORLD_DOCUMENTS = 4000
 _WORLD_CACHE_TTL_S = 20.0
@@ -795,6 +797,23 @@ _TRACE_RUNTIME = r'''<script id="biggy-rag-trace-runtime">
     // The parent clears it when the next prompt begins (or explicitly asks
     // for biggy-rag-trace-clear), then the next verified receipt replaces it.
   }
+  const boundWorldGeneration=crypto.randomUUID(),boundFocusSeen=new Set();
+  addEventListener('message',event=>{
+    const d=event.data||{};
+    if(event.origin!==location.origin||event.source!==parent||!['biggy-galaxy-bound-probe','biggy-galaxy-bound-focus'].includes(d.type))return;
+    const scope=d.scope,selected=d.selection;
+    if(!scope||!selected||!['session_id','generation','request_id','client_id'].every(k=>typeof scope[k]==='string'&&scope[k].length>0&&scope[k].length<=200)||!(/^[a-f0-9]{32}$/).test(d.command_id||''))return;
+    const data=window.__os&&window.__os.data,revision=window.__biggyGalaxyDirectoryRevision;
+    const matches=!!(data&&Array.isArray(data.nodes)&&data.nodes.filter(n=>String(n.g)==='document'&&nodePath(n)===selected.source).length===1);
+    const valid=ragGalaxyVisible&&matches&&revision===selected.tree_revision&&/^[a-f0-9]{64}$/.test(selected.content_sha256||'')&&/^[a-f0-9]{64}$/.test(selected.selection_hash||'');
+    if(d.type==='biggy-galaxy-bound-probe'){
+      parent.postMessage({type:'biggy-galaxy-bound-state',command_id:d.command_id,scope,selection:selected,world_generation:boundWorldGeneration,tree_revision:revision,ok:valid},location.origin);return;
+    }
+    let ok=false,reason='stale_world_or_source';
+    if(boundFocusSeen.has(d.command_id))reason='duplicate_command';
+    else if(valid&&d.world_generation===boundWorldGeneration){boundFocusSeen.add(d.command_id);ok=applyDirectoryFilter(selected.source);reason=ok?'focused':'engine_unavailable';}
+    parent.postMessage({type:'biggy-galaxy-bound-focused',command_id:d.command_id,scope,selection:selected,world_generation:boundWorldGeneration,tree_revision:revision,ok,reason},location.origin);
+  });
   addEventListener('message', event => {
     if (event.origin !== location.origin) return;
     const data = event.data || {};
@@ -1124,7 +1143,7 @@ def _rag_pool_graph_data(fallback: bytes) -> bytes:
             return _world_cache[2]
     try:
         graph = _build_rag_pool_graph(ledger)
-        rendered = ("const GRAPH = " + json.dumps(graph, separators=(",", ":")) + ";\n").encode("utf-8")
+        rendered = ("const GRAPH = " + json.dumps(graph, separators=(",", ":")) + ";\nwindow.__biggyGalaxyDirectoryRevision="+json.dumps(directory_projection_revision(graph))+";\n").encode("utf-8")
     except OSError:
         return fallback
     with _world_cache_lock:
@@ -1216,6 +1235,12 @@ def rag_folder_entries(value: object) -> list[dict[str, str]] | None:
     return [entries[name] for name in sorted(entries, key=str.casefold)]
 
 
+def directory_projection_revision(graph):
+    import hashlib
+    rows=sorted((str(n.get('g')),str(n.get('p'))) for n in graph.get('nodes',[]) if n.get('g') in {'folder','document'})
+    return hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+
+
 def rag_directory_tree() -> dict[str, Any]:
     """Return the exact bounded folder/document hierarchy shown by the world.
 
@@ -1290,6 +1315,7 @@ def rag_directory_tree() -> dict[str, Any]:
         "schema": "biggy.rag_tree.v1",
         "root": root,
         "node_count": max(0, len(graph.get("nodes", [])) - 1),
+        "projection_revision": directory_projection_revision(graph),
     }
 
 
@@ -1375,6 +1401,15 @@ def _ingest_action_target(value: object) -> tuple[str, Path, dict[str, Any]]:
     return rel, target, row
 
 
+def _require_ingest_disposition_available(source: str) -> None:
+    """A historical global event cannot clear or replay a current source-review hold."""
+    from api.rag_review_projection import review_snapshot
+    review = review_snapshot().get("rows", {}).get(source, {})
+    if review.get("outcome") in {"review_required", "parked_owner_decision"}:
+        label = "Parked owner decision" if review["outcome"] == "parked_owner_decision" else "Source input required"
+        raise ValueError(label + ": " + str(review.get("required_action") or review.get("reason") or "source review remains held"))
+
+
 def retry_ingest_source(value: object) -> dict[str, str | bool]:
     """Explicitly re-queue one actionable ledger-known ingestion record.
 
@@ -1385,6 +1420,7 @@ def retry_ingest_source(value: object) -> dict[str, str | bool]:
     operator's red-card dialog.
     """
     rel, target, row = _ingest_action_target(value)
+    _require_ingest_disposition_available(rel)
     phase = str((row or {}).get("phase") or "").lower()
     if phase not in {"detected", "queued", "failed", "quarantined", "quarantine", "error"}:
         raise ValueError("ingestion record is not actionable")
@@ -1401,11 +1437,24 @@ def retry_ingest_source(value: object) -> dict[str, str | bool]:
     }
 
 
-def disposition_ingest_source(value: object, action: object) -> dict[str, str | bool]:
+def disposition_ingest_source(value: object, action: object, *, source_hash=None, expected_revision=None, operation_id=None, note="") -> dict[str, Any]:
     """Apply one non-destructive operator disposition to an ingest row."""
+    decision = str(action or "").strip().lower()
+    if decision.startswith("problem-"):
+        from api.rag_problem_actions import perform
+        return perform(value, decision.removeprefix("problem-"), source_hash=source_hash,
+                       expected_revision=expected_revision, operation_id=operation_id, note=note)
+    if decision in {"defer", "restore"}:
+        rel = _safe_rag_rel(value)
+        if not rel:
+            raise ValueError("Invalid source identity")
+        from api.rag_radar_disposition import apply
+        return apply(rel, decision, source_hash=source_hash, expected_revision=expected_revision,
+                     operation_id=operation_id, note=note)
     if str(action or "").strip().lower() != "resolve":
         raise ValueError("unsupported ingestion disposition")
     rel, target, row = _ingest_action_target(value)
+    _require_ingest_disposition_available(rel)
     phase = str(row.get("phase") or "").strip().lower()
     if phase not in {"detected", "queued", "failed", "quarantined", "quarantine", "error"}:
         raise ValueError("ingestion record is not actionable")
@@ -1422,68 +1471,244 @@ def disposition_ingest_source(value: object, action: object) -> dict[str, str | 
     }
 
 
+def _ingest_clock(value: object) -> tuple[str, float | None, str]:
+    """Separate retained event clocks from the live Library heartbeat."""
+    raw = str(value or "")[:80]
+    try:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            epoch = float(value)
+        else:
+            date = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if date.tzinfo is None:
+                return raw, None, "unqualified"
+            epoch = date.timestamp()
+        if not math.isfinite(epoch) or epoch <= 0:
+            return raw, None, "unqualified"
+        if epoch > time.time():
+            return raw, None, "future"
+        return datetime.fromtimestamp(epoch, timezone.utc).isoformat(), epoch, "known"
+    except (ValueError, OverflowError, OSError):
+        return raw, None, "unqualified"
+
+
 def _ingest_overview(ledger_path: Path | None) -> dict[str, Any]:
-    """Return bounded, display-safe RAG counters and the current activity radar."""
-    empty = {"node_count": 0, "link_count": 0, "store_count": 0, "recent": []}
+    """Bounded global Library projection; no ProjectReview watcher records."""
+    empty = {"node_count": None, "link_count": None, "store_count": None,
+             "recent": [], "ledger_available": False, "ledger_scope": "global_library",
+             "ledger_observed_at": None, "attention_count": None,
+             "processing_record_count": None, "indexed_record_count": None,
+             "ledger_coverage": "Library ledger unavailable; queue completeness is unknown"}
     if ledger_path is None:
         return empty
     try:
-        payload = json.loads(ledger_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        with ledger_path.open("rb") as handle:
+            raw = handle.read(32 * 1024 * 1024 + 1)
+            saved_at = os.fstat(handle.fileno()).st_mtime
+        if len(raw) > 32 * 1024 * 1024:
+            return empty
+        payload = json.loads(raw)
+        observed = datetime.fromtimestamp(saved_at, timezone.utc).isoformat()
+    except (OSError, ValueError, OverflowError, UnicodeError):
         return empty
-    records = payload.get("files") if isinstance(payload, dict) else {}
+    records = payload.get("files") if isinstance(payload, dict) else None
     if not isinstance(records, dict):
         return empty
-
-    rows: list[dict[str, str]] = []
+    from api import jarvis_rag_ingest_events as events
+    # Use the existing producer's indexed/sidecar resolution rule, once-loaded metadata.
+    meta = events._load(events.WATCH_META, {})
+    if not isinstance(meta, dict):
+        meta = {}
+    indexed_paths = events._hashed_paths(meta)
+    from api.rag_review_projection import review_snapshot, qualify_global_row
+    review = review_snapshot()
+    by_source = {}
+    malformed = 0
     stored = 0
-    for row in records.values():
-        if not isinstance(row, dict):
+    successes = {"indexed", "indexed_via_sidecar", "duplicate", "resolved"}
+    processing = {"detected", "queued", "indexing", "extracting", "embedding", "active"}
+    attention = {"error", "failed", "quarantined", "quarantine", "needs_review"}
+    for original in records.values():
+        if not isinstance(original, dict):
+            malformed += 1
             continue
-        source = _canonical_source(row.get("source") or row.get("path"))
+        source = _canonical_source(original.get("source") or original.get("path"))
         if not source:
+            malformed += 1
             continue
-        phase = str(row.get("phase") or "unknown").lower()
-        reason = str(row.get("reason") or "")
-        if phase == "indexed" or bool(row.get("indexed")):
+        phase = str(original.get("phase") or "unknown").strip().lower()
+        if phase == "indexed" or bool(original.get("indexed")):
             stored += 1
-        issue = phase in {"error", "failed", "quarantined", "quarantine"} or (bool(reason) and phase != "indexed")
-        activity = "issue" if issue else ("ingesting" if phase in {"detected", "queued", "indexing", "extracting", "embedding", "active"} else "complete")
-        rows.append({
-            "file": Path(source).name,
-            "source": source,
-            "state": activity,
-            "phase": phase,
-            "updated_at": str(row.get("updated_at") or row.get("indexed_at") or row.get("indexing_at") or ""),
-            "reason": reason,
-        })
-
-    # This mirrors the bounded graph population. The root is ARGUS PROMPT;
-    # every other visible tree node contributes exactly one link.
-    rows.sort(key=lambda row: row["updated_at"], reverse=True)
+        reason = str(original.get("reason") or "")[:512]
+        resolved = False
+        if phase in attention:
+            compatible = {"error": "failed", "quarantine": "quarantined"}.get(phase, phase)
+            target = str(original.get("path") or "")
+            if not target:
+                root = resolve_rag_library_root()
+                target = str(root / source) if root is not None else ""
+            if target:
+                resolved = not events.is_actionable_ingest_card({**original, "phase": compatible, "path": target}, meta, hashed_paths=indexed_paths)
+        state = ("complete" if resolved or phase in successes else
+                 "issue" if phase in attention else "ingesting" if phase in processing else "unknown")
+        updated, epoch, clock_state = _ingest_clock(original.get("updated_at") or original.get("indexed_at") or original.get("indexing_at"))
+        row = {"file": Path(source).name, "source": source, "state": state,
+               "phase": phase, "updated_at": updated, "clock_state": clock_state,
+               "reason": reason, "quality_state": str(original.get("quality_state") or "")[:80],
+               "resolution": "indexed_metadata" if resolved else "",
+               "reconciliation_reason": str(original.get("reconciliation_reason") or "")[:512],
+               "_epoch": epoch or 0}
+        row = qualify_global_row(row, review)
+        old = by_source.get(source)
+        if old is None or (row["_epoch"], row["state"] == "issue", row["phase"]) > (old["_epoch"], old["state"] == "issue", old["phase"]):
+            by_source[source] = row
+    # Review receipts can exist without a historical global Library event.
+    # Include every current hold and keep owner-parked decisions separate.
+    for source, item in review.get("rows", {}).items():
+        if item.get("outcome") not in {"review_required", "failed", "parked_owner_decision"}:
+            continue
+        base = by_source.get(source, {"source": source, "file": Path(source).name,
+            "state": "unknown", "phase": "unknown", "updated_at": None,
+            "clock_state": "unavailable", "_epoch": 0, "resolution": ""})
+        by_source[source] = qualify_global_row(base, review)
+    from api.rag_radar_disposition import snapshot as radar_snapshot, qualify as qualify_radar
+    decisions = radar_snapshot()
+    by_source = {source: qualify_radar(row, decisions) for source, row in by_source.items()}
+    from api.rag_problem_actions import projection
+    by_source = projection(by_source)
+    from api.rag_registry_coverage_projection import (
+        apply_registry_coverage_to_overview_counts,
+        load_backlog_cohort_policy,
+        load_review_control_excluded,
+        merge_registry_gaps_into_by_source,
+        resolve_registry_paths,
+    )
+    _reg = resolve_registry_paths()
+    _control_excluded, _control_meta = load_review_control_excluded(_reg.control_path)
+    _cohort_policy, _cohort_meta = load_backlog_cohort_policy(_reg.backlog_cohort_path)
+    _, _ingest_digests = events._indexed_path_snapshot(meta)
+    _jobs_db = _reg.jobs_db if _reg.jobs_db.is_file() else None
+    _coverage_meta = merge_registry_gaps_into_by_source(
+        by_source,
+        generations_db=_reg.generations_db,
+        jobs_db=_jobs_db,
+        lib_root=resolve_rag_library_root(),
+        control_excluded=_control_excluded,
+        cohort_policy=_cohort_policy,
+        ingest_path_digests=_ingest_digests,
+        control_meta=_control_meta,
+        cohort_meta=_cohort_meta,
+    )
+    rows = sorted(by_source.values(), key=lambda row: (-row["_epoch"], row["source"]))
     visible = rows[:MAX_WORLD_DOCUMENTS]
     sources = {row["source"] for row in visible}
-    folders = {
-        "/".join(source.split("/")[:depth])
-        for source in sources
-        for depth in range(1, len(source.split("/")))
-    }
+    folders = {"/".join(source.split("/")[:depth]) for source in sources for depth in range(1, len(source.split("/")))}
     node_count = 1 + len(folders) + len(sources)
-    # Stable partition keeps newest events in order, with unresolved failures
-    # held at the top until they are resolved and become ordinary green rows.
-    recent = sorted(rows, key=lambda row: row["state"] != "issue")[:5]
-    return {
-        "node_count": node_count,
-        "link_count": max(0, node_count - 1),
-        "store_count": stored,
-        "recent": recent,
-    }
+    unknown_count = sum(row["state"] == "unknown" for row in rows)
+    priority = {"issue": 0, "parked": 1, "deferred": 2, "ingesting": 3, "complete": 4, "unknown": 5}
+    ordered = sorted(rows, key=lambda row: (priority[row["state"]], -row["_epoch"], row["source"]))
+    pending = [row for row in ordered if row["state"] in {"issue", "parked", "deferred"}]
+    recent = pending + [row for row in ordered if row["state"] not in {"issue", "parked", "deferred"}][:max(0, 5-len(pending))]
+    rc = review.get("counts", {})
+    review_coverage = ("; Project Review cohort: " + str(rc.get("verified_generation",0)) + " verified, " + str(rc.get("obsolete_excluded",0)) + " obsolete excluded, " + str(rc.get("test_only_excluded",0)) + " TEST ONLY excluded, " + str(rc.get("review_required",0)) + " pending reviews, " + str(rc.get("parked_owner_decision",0)) + " parked decisions, " + str(rc.get("failed",0)) + " failed, " + str(rc.get("processing",0)) + " processing") if review.get("available") else "; Project Review coverage unavailable"
+    _count_patch = apply_registry_coverage_to_overview_counts(rows, malformed=malformed, coverage_meta=_coverage_meta)
+    _partial_note = ""
+    if _count_patch.get("ledger_partial_reasons"):
+        _partial_note = "; partial: " + ",".join(_count_patch["ledger_partial_reasons"])
+    return {"node_count": node_count, "link_count": max(0, node_count - 1),
+            "store_count": stored,
+            "recent": [{key: value for key, value in row.items() if key != "_epoch"} for row in recent],
+            "ledger_available": True, "ledger_scope": "global_library", "ledger_observed_at": observed,
+            "attention_count": _count_patch["attention_count"],
+            "parked_count": sum(row["state"] == "parked" for row in rows),
+            "deferred_count": sum(row["state"] == "deferred" for row in rows),
+            "radar_dispositions_available": decisions["available"],
+            "processing_record_count": sum(row["state"] == "ingesting" for row in rows),
+            "indexed_record_count": sum(row["phase"] in successes - {"resolved"} or row["resolution"] == "indexed_metadata" for row in rows),
+            "project_review": {key:value for key,value in review.items() if key != "rows"},
+            "ledger_coverage": "Global Library ledger qualified by Project Review receipts; retained processing phases do not prove live jobs" + review_coverage + ("; malformed records excluded" if malformed else "") + ("; unknown phases require qualification" if _count_patch["unknown_record_count"] else "") + _partial_note,
+            "ledger_partial": _count_patch["ledger_partial"], "unknown_record_count": _count_patch["unknown_record_count"], "ledger_record_count": len(rows),
+            "ledger_partial_reasons": _count_patch.get("ledger_partial_reasons") or [],
+            **_coverage_meta}
+
+
+# The radar is a read-only projection, not the live heartbeat. Expensive NAS
+# alias checks run one at a time and never occupy foreground request workers.
+_ingest_snapshot_lock = threading.Lock()
+_ingest_snapshot_key = None
+_ingest_snapshot_value = None
+_ingest_snapshot_completed = 0.0
+_ingest_snapshot_attempted = 0.0
+_ingest_snapshot_at = None
+_ingest_snapshot_busy = False
+_ingest_snapshot_error = False
+_ingest_snapshot_thread = None
+
+
+def _cached_ingest_overview(ledger_path):
+    global _ingest_snapshot_key, _ingest_snapshot_value, _ingest_snapshot_completed
+    global _ingest_snapshot_attempted, _ingest_snapshot_at, _ingest_snapshot_busy
+    global _ingest_snapshot_error, _ingest_snapshot_thread
+    from api import jarvis_rag_ingest_events as events
+    registry = str(os.environ.get("ARGUS_REVIEW_STATE_DIR") or Path.home()/".jarvis_rag_status/project-review/registry")
+    key = (str(ledger_path), str(events.WATCH_META), registry)
+    now = time.monotonic()
+    with _ingest_snapshot_lock:
+        if key != _ingest_snapshot_key:
+            # A request for another source cannot see the previous source's
+            # cached counts. Keep a single refresh thread across all sources.
+            if _ingest_snapshot_busy:
+                return {**_ingest_overview(None), "ledger_refreshing": True, "ledger_snapshot_at": None}
+            _ingest_snapshot_key = key
+            _ingest_snapshot_value = None
+            _ingest_snapshot_completed = _ingest_snapshot_attempted = 0.0
+            _ingest_snapshot_at = None
+            _ingest_snapshot_error = False
+        if not _ingest_snapshot_busy and (not _ingest_snapshot_attempted or now - _ingest_snapshot_attempted >= 5.0):
+            _ingest_snapshot_busy = True
+            _ingest_snapshot_attempted = now
+            def refresh():
+                global _ingest_snapshot_value, _ingest_snapshot_completed, _ingest_snapshot_at
+                global _ingest_snapshot_busy, _ingest_snapshot_error
+                try:
+                    value = _ingest_overview(ledger_path)
+                    available = value.get("ledger_available") is True
+                except Exception:
+                    value, available = None, False
+                with _ingest_snapshot_lock:
+                    if available:
+                        _ingest_snapshot_value = value
+                        _ingest_snapshot_completed = time.monotonic()
+                        _ingest_snapshot_at = datetime.now(timezone.utc).isoformat()
+                    _ingest_snapshot_error = not available
+                    _ingest_snapshot_busy = False
+            _ingest_snapshot_thread = threading.Thread(target=refresh, name="rag-radar-snapshot", daemon=True)
+            try:
+                _ingest_snapshot_thread.start()
+            except RuntimeError:
+                _ingest_snapshot_busy = False
+                _ingest_snapshot_error = True
+        value = dict(_ingest_snapshot_value or _ingest_overview(None))
+        age = max(0.0, now - _ingest_snapshot_completed) if _ingest_snapshot_value is not None else None
+        stale = age is not None and age > 90.0
+        if stale:
+            value["ledger_available"] = False
+        return {**value, "ledger_snapshot_at": _ingest_snapshot_at,
+                "ledger_snapshot_age_seconds": round(age, 1) if age is not None else None,
+                "ledger_refreshing": _ingest_snapshot_busy,
+                "ledger_snapshot_stale": stale, "ledger_refresh_error": _ingest_snapshot_error}
 
 
 def ingest_status() -> dict[str, Any]:
     """Return the public RAG state used by the Galaxy and ARGUS overview."""
     started = time.monotonic()
-    overview = _ingest_overview(resolve_rag_ingest_ledger())
+    overview = _cached_ingest_overview(resolve_rag_ingest_ledger())
+    # Existing HAL external Codex assignment; never infer ingestion success.
+    try:
+        from api.rag_repair_assignment import snapshot as repair_assignment
+        assignment = repair_assignment()
+    except Exception:
+        assignment = {"state": "unavailable", "qualified": False}
+    overview = {**overview, "repair_assignment": assignment}
     try:
         with urlopen(DEFAULT_RAG_STATUS_URL, timeout=2.5) as response:
             raw = response.read(64 * 1024)
@@ -1501,19 +1726,27 @@ def ingest_status() -> dict[str, Any]:
             "last_error": "",
             "indicator": "amber",
             "monitor_online": False,
+            "monitor_fresh": False,
+            "monitor_clock_state": "unavailable",
             "latency_ms": round((time.monotonic() - started) * 1000, 1),
             **overview,
         }
     if not isinstance(payload, dict):
-        return {"ok": False, "state": "error"}
+        return {"ok": False, "state": "error", "monitor_online": False, "monitor_fresh": False, **overview}
     last_file = str(payload.get("last_file") or "")
     # The watcher sometimes reports only a basename.  Resolve it through its
     # own ledger before emitting a trace target; otherwise the UI would have
     # to guess a branch when duplicate filenames exist.
     if last_file and "/" not in last_file.replace("\\", "/"):
         last_file = _ledger_source_for_basename(last_file) or last_file
+    heartbeat_at, heartbeat_epoch, heartbeat_state = _ingest_clock(payload.get("heartbeat"))
+    heartbeat_age = max(0, time.time() - heartbeat_epoch) if heartbeat_epoch is not None else None
     return {
         "ok": True,
+        "monitor_heartbeat_at": heartbeat_at or None,
+        "monitor_age_seconds": round(heartbeat_age, 1) if heartbeat_age is not None else None,
+        "monitor_clock_state": heartbeat_state,
+        "monitor_fresh": heartbeat_age is not None and heartbeat_age <= 90,
         "state": str(payload.get("status") or "unknown"),
         "phase": str(payload.get("current_phase") or ""),
         "last_file": last_file,

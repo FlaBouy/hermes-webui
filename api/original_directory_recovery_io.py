@@ -50,6 +50,8 @@ class BoundJournal:
         self.chain = []
         self.lock_fd = None
         self.leaf_fd = None
+        self.leaf_name = "conversation.json"
+        self.row_store = False
 
     def _own(self, fd):
         self.stack.callback(os.close, fd)
@@ -156,8 +158,11 @@ class BoundJournal:
 
     def _guard_original_leaf(self):
         self.guard()
+        if self.row_store:
+            from api.original_directory_row_recovery import _format_guard
+            _format_guard(self)
         named = os.stat(
-            "conversation.json", dir_fd=self.directory_fd, follow_symlinks=False
+            self.leaf_name, dir_fd=self.directory_fd, follow_symlinks=False
         )
         regular(named)
         if (
@@ -166,17 +171,17 @@ class BoundJournal:
         ):
             raise PermissionError("shelf_journal_leaf_changed")
 
-    def read_json(self):
+    def _read_bytes(self):
         self.guard()
         before = os.stat(
-            "conversation.json", dir_fd=self.directory_fd, follow_symlinks=False
+            self.leaf_name, dir_fd=self.directory_fd, follow_symlinks=False
         )
         regular(before)
         if not 0 <= before.st_size <= MAX_JOURNAL_BYTES:
             raise ValueError("shelf_journal_size_bound")
         self.leaf_fd = self._own(
             os.open(
-                "conversation.json",
+                self.leaf_name,
                 os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                 dir_fd=self.directory_fd,
             )
@@ -197,6 +202,19 @@ class BoundJournal:
             raise ValueError("shelf_journal_size_bound")
         self._guard_original_leaf()
 
+        return raw
+
+    def read_json(self):
+        before=os.stat("conversation.json",dir_fd=self.directory_fd,follow_symlinks=False)
+        if stat.S_ISDIR(before.st_mode):
+            from api.original_directory_row_recovery import read_bound
+            self.row_store=True
+            self.leaf_name="conversation.sqlite3"
+            return read_bound(self)
+        return self._read_legacy_json()
+
+    def _read_legacy_json(self):
+        raw=self._read_bytes()
         def pairs(items):
             result = {}
             for key, value in items:
@@ -220,10 +238,13 @@ class BoundJournal:
 
     def revalidate_committed(self):
         self.guard()
+        if self.row_store:
+            from api.original_directory_row_recovery import _format_guard
+            _format_guard(self)
         if (
             file_identity(
                 os.stat(
-                    "conversation.json", dir_fd=self.directory_fd, follow_symlinks=False
+                    self.leaf_name, dir_fd=self.directory_fd, follow_symlinks=False
                 )
             )
             != self.committed_leaf
@@ -231,12 +252,13 @@ class BoundJournal:
             raise PermissionError("shelf_journal_postcommit_changed")
 
     def replace_json(self, store):
-        """Same fsync+replace journal algorithm, entirely directory-relative.
+        if self.row_store:
+            from api.original_directory_row_recovery import replace_bound
+            return replace_bound(self,store)
+        raw=json.dumps(store,ensure_ascii=False,allow_nan=False).encode("utf-8")
+        return self._replace_bytes(raw)
 
-        No recovery/rollback overwrites a name after identity drift. An error
-        after rename leaves the attempt uncertain; callers must not retry RPC.
-        """
-        raw = json.dumps(store, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    def _replace_bytes(self,raw):
         if len(raw) > MAX_JOURNAL_BYTES:
             raise ValueError("shelf_journal_size_bound")
         self._guard_original_leaf()
@@ -272,7 +294,7 @@ class BoundJournal:
                 raise PermissionError("shelf_journal_temp_changed")
             os.replace(
                 temp,
-                "conversation.json",
+                self.leaf_name,
                 src_dir_fd=self.directory_fd,
                 dst_dir_fd=self.directory_fd,
             )
@@ -294,7 +316,7 @@ class BoundJournal:
                 b"".join(committed) != raw
                 or file_identity(
                     os.stat(
-                        "conversation.json",
+                        self.leaf_name,
                         dir_fd=self.directory_fd,
                         follow_symlinks=False,
                     )
@@ -309,7 +331,7 @@ class BoundJournal:
             if (
                 file_identity(
                     os.stat(
-                        "conversation.json",
+                        self.leaf_name,
                         dir_fd=self.directory_fd,
                         follow_symlinks=False,
                     )

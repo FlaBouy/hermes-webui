@@ -1,0 +1,200 @@
+Running 56 items in this shard
+........................................................                 [100%]
+==================================== PASSES ====================================
+_________________ test_new_elevenlabs_request_after_stop_plays _________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Hello after stop.'
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+[rag-api] "POST /speak HTTP/1.1" 200 -
+________________ test_new_voicestudio_request_after_stop_plays _________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Local hello after stop.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+____________ test_legacy_speak_and_wait_after_stop_plays_elevenlabs ____________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+___________________ test_legacy_speak_async_after_stop_plays ___________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+___________ test_legacy_speak_async_queued_before_stop_is_cancelled ____________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+__________ test_stop_while_request_waits_before_launch_prevents_spawn __________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Queued words.'
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] "POST /speak HTTP/1.1" 503 -
+_______________ test_stop_racing_popen_kills_the_published_child _______________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Race words.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+_________________ test_stop_while_playing_kills_process_group __________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Long words.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+_________ test_request_sent_before_stop_but_arriving_after_is_rejected _________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Late arrival.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Fresh words.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+____________ test_stale_request_does_not_barge_in_on_current_speech ____________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Current speech.'
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Stale.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+[rag-api] "POST /speak HTTP/1.1" 200 -
+______________ test_biggy_voicestudio_skips_while_alistar_speaks _______________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=jarvis voice_id=rvugSNzdY0NcpG2PKe4B tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Alistar speaking.'
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Biggy words.'
+[rag-api] speak skip barge-in on in-flight Jarvis voice_id=DEFAULT_AUSTIN
+[rag-api] "POST /speak HTTP/1.1" 503 -
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+[rag-api] "POST /speak HTTP/1.1" 200 -
+__________________ test_jarvis_ownership_rechecked_at_launch ___________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=jarvis voice_id=rvugSNzdY0NcpG2PKe4B tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Alistar now.'
+[rag-api] speak skip barge-in on in-flight Jarvis voice_id=DEFAULT_AUSTIN
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+[rag-api] "POST /speak HTTP/1.1" 200 -
+___________________ test_alistar_preempts_biggy_voicestudio ____________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Biggy long words.'
+[rag-api] /speak assistant_identity=jarvis voice_id=rvugSNzdY0NcpG2PKe4B tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Alistar interrupts.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+[rag-api] "POST /speak HTTP/1.1" 200 -
+__________________ test_voicestudio_refused_for_alistar_voice __________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak HTTP/1.1" 409 -
+________________ test_voicestudio_refused_for_smedley_identity _________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak HTTP/1.1" 409 -
+_________________ test_voicestudio_allowed_for_explicit_austin _________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=Bj9UqZbhQsanLzgalpEG tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Austin slot.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+____________ test_unknown_voicestudio_voice_rejected_without_launch ____________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak HTTP/1.1" 400 -
+_________ test_missing_helper_keeps_elevenlabs_and_refuses_voicestudio _________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] VoiceStudio provider helper unavailable: ModuleNotFoundError
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Default speech.'
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+[rag-api] "POST /speak HTTP/1.1" 200 -
+[rag-api] "POST /speak HTTP/1.1" 503 -
+__________ test_voicestudio_unavailable_is_typed_and_never_falls_back __________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Local words.'
+[rag-api] speak rc=1 stderr=speak_on_smedley error: VOICESTUDIO_UNAVAILABLE
+[rag-api] "POST /speak HTTP/1.1" 503 -
+_______________ test_voicestudio_starting_and_non_wav_are_typed ________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='a'
+[rag-api] speak rc=1 stderr=speak_on_smedley error: VOICESTUDIO_STARTING
+[rag-api] "POST /speak HTTP/1.1" 503 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='b'
+[rag-api] speak rc=1 stderr=speak_on_smedley error: VOICESTUDIO_SYNTHESIS_FAILED
+[rag-api] "POST /speak HTTP/1.1" 503 -
+__________ test_absent_provider_is_elevenlabs_and_ignores_parent_env ___________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Default words.'
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+[rag-api] "POST /speak HTTP/1.1" 200 -
+________ test_voicestudio_selection_does_not_leak_to_later_legacy_calls ________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Local first.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+__________________ test_stop_mid_playback_leaves_no_local_wav __________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Stop me mid sentence.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+__________ test_completed_and_failed_voicestudio_leave_no_local_files __________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Done cleanly.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Fails cleanly.'
+[rag-api] speak rc=1 stderr=speak_on_smedley error: VOICESTUDIO_UNAVAILABLE
+[rag-api] "POST /speak HTTP/1.1" 503 -
+_________________ test_alistar_preemption_leaves_no_biggy_wav __________________
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Biggy long words.'
+[rag-api] /speak assistant_identity=jarvis voice_id=rvugSNzdY0NcpG2PKe4B tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Alistar interrupts.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+[rag-api] speak rc=0 stderr=speak_on_smedley ack cache unavailable: FileNotFoundError
+[rag-api] "POST /speak HTTP/1.1" 200 -
+______ test_long_voicestudio_speech_is_complete_ordered_and_starts_early _______
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Sentence 0 carries part of a long Biggy answer for ordering checks. Sentence 1 c'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+=========================== short test summary info ============================
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_default_request_is_production_elevenlabs_shape
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_voicestudio_selection_changes_only_provider_fields
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_argus_and_alistar_stay_on_elevenlabs_when_voicestudio_selected
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_voicestudio_error_is_visible_and_stops_without_fallback[VOICESTUDIO_HELPER_UNAVAILABLE]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_voicestudio_error_is_visible_and_stops_without_fallback[VOICESTUDIO_UNAVAILABLE]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_network_loss_is_visible_and_not_retried
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_cancelled_by_stop_is_silent
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_elevenlabs_failures_keep_production_silence
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_old_server_without_provider_confirmation_is_refused
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_long_text_is_complete_ordered_and_one_request_at_a_time[False]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_long_text_is_complete_ordered_and_one_request_at_a_time[True]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_stop_controls_cancel_inflight_and_queue_new_speech_after_stop[stopTTS]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_stop_controls_cancel_inflight_and_queue_new_speech_after_stop[stopResponse]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_speech_synthesis_cancel_is_not_a_stop
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_saved_selection_survives_reload_end_to_end
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_session_control_saves_through_settings_api_then_speaks_locally
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_session_control_save_failure_keeps_elevenlabs[http]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_session_control_save_failure_keeps_elevenlabs[unconfirmed]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_config_settings_roundtrip.py::test_default_is_elevenlabs_and_not_persisted
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_config_settings_roundtrip.py::test_selection_persists_across_processes_and_partial_saves
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_config_settings_roundtrip.py::test_invalid_values_are_rejected_and_previous_kept
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_config_settings_roundtrip.py::test_switching_back_to_elevenlabs_persists
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_provider_transport.py::test_redirect_is_not_followed
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_provider_transport.py::test_environment_proxy_is_never_used
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_provider_transport.py::test_only_loopback_3900_is_accepted[http://192.168.0.15:3900]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_provider_transport.py::test_only_loopback_3900_is_accepted[http://127.0.0.1:3901]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_provider_transport.py::test_only_loopback_3900_is_accepted[https://127.0.0.1:3900]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_provider_transport.py::test_only_loopback_3900_is_accepted[http://user@127.0.0.1:3900]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_provider_transport.py::test_only_loopback_3900_is_accepted[http://127.0.0.1:3900/v1]
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_provider_transport.py::test_first_chunk_bounded_and_text_preserved
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_new_elevenlabs_request_after_stop_plays
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_new_voicestudio_request_after_stop_plays
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_legacy_speak_and_wait_after_stop_plays_elevenlabs
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_legacy_speak_async_after_stop_plays
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_legacy_speak_async_queued_before_stop_is_cancelled
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_stop_while_request_waits_before_launch_prevents_spawn
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_stop_racing_popen_kills_the_published_child
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_stop_while_playing_kills_process_group
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_request_sent_before_stop_but_arriving_after_is_rejected
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_stale_request_does_not_barge_in_on_current_speech
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_biggy_voicestudio_skips_while_alistar_speaks
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_jarvis_ownership_rechecked_at_launch
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_alistar_preempts_biggy_voicestudio
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_voicestudio_refused_for_alistar_voice
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_voicestudio_refused_for_smedley_identity
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_voicestudio_allowed_for_explicit_austin
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_unknown_voicestudio_voice_rejected_without_launch
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_missing_helper_keeps_elevenlabs_and_refuses_voicestudio
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_voicestudio_unavailable_is_typed_and_never_falls_back
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_voicestudio_starting_and_non_wav_are_typed
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_absent_provider_is_elevenlabs_and_ignores_parent_env
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_voicestudio_selection_does_not_leak_to_later_legacy_calls
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_stop_mid_playback_leaves_no_local_wav
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_completed_and_failed_voicestudio_leave_no_local_files
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_alistar_preemption_leaves_no_biggy_wav
+PASSED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_long_voicestudio_speech_is_complete_ordered_and_starts_early
+56 passed in 27.23s

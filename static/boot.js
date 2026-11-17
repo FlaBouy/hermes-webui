@@ -15,6 +15,7 @@
 // See docs/rfcs/webui-run-state-consistency-contract.md (Invariants #2, #4)
 // for the owner-aware + terminal-settle rationale.
 async function cancelStream(reason){
+  window.dispatchEvent(new CustomEvent('biggy:cancel-olympus'));
   const sid = S.session && S.session.session_id;
   const streamId = S.activeStreamId;
   if(!streamId) return;
@@ -685,11 +686,68 @@ function _micToastKeyForRecognitionError(error){
   // _stopMic / onstop act on the backend that actually started, even if the
   // raw-audio toggle changes mid-recording (#3169 Codex review).
   let _activeCaptureMode = null;
+  let _dictationOwner = null;
+  let _dictationMicToken = null;
+  let _dictationPermissionPending=false;
+  const _dictationOpenOwners=new Set();
+  function _releaseDictationMic(){if(_dictationPermissionPending||_dictationOpenOwners.size||window.BiggyInputCapture?.current?.lease)return;window.BiggyCapture?.release(_dictationMicToken);_dictationMicToken=null;}
+  let _transcriptionAbort = null;
+  function _dictationContext(){return {sid:String(S.session?.session_id||''),profile:String(S.activeProfile||S.session?.profile||'default')}}
+  function _ownsDictation(owner){const context=_dictationContext();return !!owner&&owner===_dictationOwner&&owner.sid===context.sid&&owner.profile===context.profile}
+  function _guardDictation(owner){
+    if(_ownsDictation(owner))return true;
+    if(owner&&!owner.reported){owner.reported=true;showToast('Conversation changed. Dictation was not attached or sent; your current draft is preserved.',6000,'error')}
+    return false;
+  }
+  async function _reserveDictationInput(owner){
+    if(owner.profile!=='biggy')return;
+    if(!window.BiggyInputCapture)throw Error('Input permission is not ready. No microphone was opened.');
+    owner.permit=await window.BiggyInputCapture.reserve({session_id:owner.sid||null,isCurrent:()=>_ownsDictation(owner)&&(owner.started||owner.startSeq===_micStartSeq),stop:()=>{
+      if(_ownsDictation(owner)){window._micPendingSend=false;window.__biggyV6VoicePending=false;_transcriptionAbort?.abort();}
+      try{owner.stopActual?.();}catch(_){}
+    },changed:message=>showToast(message,6000,'error')});
+  }
+  async function _settleDictationInput(owner){
+    if(!owner?.permit)return true;
+    await owner.permit.release();_releaseDictationMic();return true;
+  }
+  function _markDictationInputStopped(owner){
+    try{owner?.permit?.hardwareStopped();return true;}
+    catch(error){owner?.permit?.fail('Input stop bookkeeping is unconfirmed. Nothing was sent.');showToast(error.message||'Input stop is unconfirmed.',6000,'error');return false;}
+  }
+  function _cancelDictationForSessionChange(sid){
+    window.__biggyCancelHandsfreeForSessionChange?.(sid);
+    if(_dictationOwner&&(String(sid)!==_dictationOwner.sid||!_ownsDictation(_dictationOwner))){
+      const previous=_dictationOwner;_dictationOwner=null;
+      _transcriptionAbort?.abort();_transcriptionAbort=null;
+      window._micPendingSend=false;window.__biggyV6VoicePending=false;
+      try{_stopMic();}catch(_){}finally{
+        try{_stopTracks();}catch(_){}
+        _isRecording=false;_activeCaptureMode=null;recognition=null;mediaRecorder=null;
+        _setRecording(false);_releaseDictationMic();void _releaseMicWakeLock();_guardDictation(previous);_renderInputRecovery();
+      }
+    }
+  }
+  window.__biggyCancelDictationForSessionChange=_cancelDictationForSessionChange;
+  const _priorInputStop=window.__biggyStopOwnedInputCapture;
+  window.__biggyStopOwnedInputCapture=captureId=>{
+    _priorInputStop?.(captureId);
+    for(const owner of _dictationOpenOwners){
+      if(owner.permit?.record.capture_id!==captureId)continue;
+      if(_ownsDictation(owner)){window._micPendingSend=false;window.__biggyV6VoicePending=false;_transcriptionAbort?.abort();}
+      try{owner.stopActual?.();}catch(_){}
+    }
+  };
+  // The hook is defined later in this boot file; register after synchronous boot.
+  queueMicrotask(()=>window.registerHermesSessionOpenHandler?.((sid,_data,options)=>{
+    if(options?.preload)_cancelDictationForSessionChange(sid);
+  }));
 
   const btn=$('btnMic');
   const status=$('micStatus');
   const ta=$('msg');
-  const statusText=status?status.querySelector('.status-text'):null;
+  const _micDefaultAria=btn.getAttribute('aria-label')||'Dictate';
+  const statusText=status?status.querySelector('.status-text, [data-i18n="voice_listening"]'):null;
   btn.style.display=''; // Show button — browser supports speech recognition or recording fallback
 
   let recognition=null;
@@ -729,13 +787,15 @@ function _micToastKeyForRecognitionError(error){
 
   function _setRecording(on){
     window._micActive=on;
+    if(on)delete status.dataset.inputPermissionUnknown;
     btn.classList.toggle('recording',on);
     // Active-state title flips so the tooltip is honest about what
     // pressing the button will do (#1488).
     _setButtonTooltipAndKey(btn, on ? (_rawAudioMode ? 'voice_recording_active' : 'voice_dictate_active') : (_rawAudioMode ? 'voice_send_raw' : 'voice_dictate'));
     status.style.display=on?'':'none';
     if(statusText) statusText.textContent=on?'Listening':'Listening';
-    if(!on){ _finalText=''; _prefix=''; }
+    if(!on){ _releaseDictationMic();_finalText=''; _prefix=''; }
+    _renderInputRecovery();
   }
 
   function _updateMicTooltip(){
@@ -761,7 +821,10 @@ function _micToastKeyForRecognitionError(error){
   }
   window._applyDictationAppendPreference=_applyDictationAppendPreference;
 
-  async function _sendRawAudio(blob){
+  async function _sendRawAudio(blob,owner){
+    if(!_guardDictation(owner)||owner?.permit?.failure)return;
+    try{await _settleDictationInput(owner);}catch(error){showToast(error.message,6000,'error');return;}
+    if(!_guardDictation(owner)||owner?.permit?.failure)return;
     const ext=(blob.type&&blob.type.includes('ogg'))?'ogg':'webm';
     const file=new File([blob],`voice-input-${Date.now()}.${ext}`,{type:blob.type||`audio/${ext}`});
     S.pendingFiles.push(file);
@@ -782,6 +845,7 @@ function _micToastKeyForRecognitionError(error){
   }
 
   function _submitPendingDictation(committed){
+    if(String(S.activeProfile||S.session?.profile||'default')==='biggy'&&window.BiggyInputCapture?.current?.lease){showToast('Input cleanup is still pending. Your draft was not sent.',6000,'error');return;}
     window._micPendingSend=false;
     if(window.__biggyV6VoicePending&&typeof window.__biggyV6VoiceSubmit==='function'){
       Promise.resolve(window.__biggyV6VoiceSubmit(String(committed||ta.value||''))).catch((err)=>{
@@ -792,7 +856,14 @@ function _micToastKeyForRecognitionError(error){
     send();
   }
 
-  function _commitTranscript(text, prefixOverride){
+  // Final same-origin dictation uses the normal draft debounce, not input/autocomplete side effects.
+  function _saveFinalDictationDraft(owner){
+    if(!_ownsDictation(owner)||owner.permit?.failure||!owner.sid||S.session?.read_only||typeof _saveComposerDraft!=='function')return;
+    if(owner.profile==='biggy'&&(!window.BiggyInputCapture||window.BiggyInputCapture.state().pending))return;
+    _saveComposerDraft(owner.sid,ta.value,S.pendingFiles?[...S.pendingFiles]:[]);
+  }
+
+  function _commitTranscript(text, prefixOverride,owner){
     // `prefixOverride` is the composer content captured at recording start,
     // passed only by the async server-STT path (recorder.onstop → _transcribeBlob).
     // The sync browser-SR path doesn't call this function — it commits inline
@@ -827,6 +898,7 @@ function _micToastKeyForRecognitionError(error){
     }
     ta.value=committed;
     autoResize();
+    if(clean)_saveFinalDictationDraft(owner);
     if(window._micPendingSend){
       _submitPendingDictation(committed);
     }
@@ -848,7 +920,10 @@ function _micToastKeyForRecognitionError(error){
     return !!(window.__biggyV6VoicePending&&SpeechRecognition&&!_rawAudioMode);
   }
 
-  async function _transcribeBlob(blob, prefixSnapshot){
+  async function _transcribeBlob(blob, prefixSnapshot,owner){
+    if(!_guardDictation(owner))return;
+    const controller=new AbortController();_transcriptionAbort=controller;
+    const deadline=setTimeout(()=>controller.abort(),45000);
     const ext=(blob.type&&blob.type.includes('ogg'))?'ogg':'webm';
     const form=new FormData();
     form.append('file',new File([blob],`voice-input.${ext}`,{type:blob.type||`audio/${ext}`}));
@@ -856,15 +931,19 @@ function _micToastKeyForRecognitionError(error){
     // BEFORE _setRecording(false) clears _prefix (async server STT path).
     setComposerStatus('Transcribing…');
     try{
-      const res=await fetch('api/transcribe',{method:'POST',body:form});
+      const res=await fetch('api/transcribe',{method:'POST',body:form,headers:owner?.permit?.headers()||{},signal:controller.signal});
       const data=await res.json().catch(()=>({}));
       if(!res.ok){
         const err=new Error(data.error||'Transcription failed');
         err.status=res.status;
         throw err;
       }
-      _commitTranscript(data.transcript||'', prefixSnapshot);
+      if(controller.signal.aborted||owner?.permit?.failure)return;
+      await _settleDictationInput(owner);
+      if(!controller.signal.aborted&&!owner?.permit?.failure&&_guardDictation(owner))_commitTranscript(data.transcript||'', prefixSnapshot,owner);
     }catch(err){
+      if(!_guardDictation(owner))return;
+      if(controller.signal.aborted){window._micPendingSend=false;showToast('Transcription timed out or was cancelled. Nothing was resent; your draft is preserved.',6000,'error');return;}
       if(_isServerSttUnavailable(err)&&_allowBrowserSttFallback()){
         window._micPendingSend=false;
         localStorage.setItem(_micForceMediaRecorderKey,'0');
@@ -876,15 +955,20 @@ function _micToastKeyForRecognitionError(error){
       window._micPendingSend=false;
       showToast(err.message||t('mic_network'));
     }finally{
-      setComposerStatus('');
+      if(owner?.permit?.lease&&owner.permit.stopped){try{await _settleDictationInput(owner);}catch(error){showToast(error.message,6000,'error');}}
+      clearTimeout(deadline);
+      if(_transcriptionAbort===controller){_transcriptionAbort=null;setComposerStatus('');}
     }
   }
 
   function _stopTracks(stream=mediaStream){
     if(stream){
-      stream.getTracks().forEach(track=>track.stop());
-      if(mediaStream===stream) mediaStream=null;
+      const tracks=stream.getTracks();tracks.forEach(track=>{try{track.stop();}catch(_){}});
+      const closed=tracks.every(track=>track.readyState==='ended');
+      if(closed){for(const owner of _dictationOpenOwners)if(owner.stream===stream)_dictationOpenOwners.delete(owner);if(mediaStream===stream)mediaStream=null;}
+      return closed;
     }
+    return true;
   }
 
   // Gate continuous dictation to MOBILE so desktop stays one-shot (single
@@ -962,18 +1046,18 @@ function _micToastKeyForRecognitionError(error){
   function _stopMic(){
     _micStartSeq+=1;
     _isRecording=false;
-    if(!window._micActive) return;
+    if(!window._micActive){_releaseDictationMic();return;}
     // Stop the backend that was ACTIVE WHEN RECORDING STARTED — not whatever
     // _rawAudioMode says now. The user can toggle Settings → Sound mid-recording,
     // which would otherwise make us stop the wrong backend and orphan the other
     // (#3169 Codex review). _activeCaptureMode is pinned at start.
     if(recognition && _activeCaptureMode==='speech'){
       _speechStopRequested=true;
-      recognition.stop();
+      try{recognition.stop();}catch(_){_dictationOwner?.permit?.fail('Microphone stop is unconfirmed. Input permission was retired; nothing was sent.');showToast('Microphone stop is unconfirmed. Stop the original capture before starting another.',6000,'error');}
       return;
     }
     if(mediaRecorder&&mediaRecorder.state!=='inactive'){
-      mediaRecorder.stop();
+      try{mediaRecorder.stop();}catch(_){_dictationOwner?.permit?.fail('Microphone stop is unconfirmed. Input permission was retired; nothing was sent.');showToast('Microphone stop is unconfirmed. Stop the original capture before starting another.',6000,'error');}
       return;
     }
     _setRecording(false);
@@ -981,18 +1065,21 @@ function _micToastKeyForRecognitionError(error){
   }
   window._stopMic=_stopMic; // expose for send-guard above
 
-  function _ensureSpeechRecognition(){
+  function _ensureSpeechRecognition(owner=_dictationOwner){
     if(!SpeechRecognition) return null;
-    const sr=recognition||new SpeechRecognition();
+    // Each run owns immutable context; late events cannot borrow a new capture.
+    const sr=new SpeechRecognition();
     // Desktop dictation stays one-shot (single utterance); mobile / opt-in
     // devices run continuous so a natural pause doesn't end the session (#5294).
     sr.continuous=_micDictationContinuous();
     sr.interimResults=true;
     sr.lang=(typeof _locale!=='undefined'&&_locale._speech)||'en-US';
 
-    sr.onstart=()=>{ _finalText=''; };
+    sr.onstart=()=>{ if(_guardDictation(owner)&&(!owner?.permit||owner.permit.owns()))_finalText=''; };
 
     sr.onresult=(event)=>{
+      if(!_guardDictation(owner))return;
+      if(owner?.permit&&!owner.permit.owns())return;
       // #5294: a real result means the continuity restarts are PRODUCTIVE, not a
       // stolen-audio-session tight loop — reset the restart budget so a long
       // dictation with many natural pauses isn't silently capped at
@@ -1011,32 +1098,28 @@ function _micToastKeyForRecognitionError(error){
       autoResize();
     };
 
-    sr.onend=()=>{
-      const committed=_finalText
-        ? (_prefix&&!_prefix.endsWith(' ')&&!_prefix.endsWith('\n')
-            ? _prefix+' '+_finalText.trimStart()
-            : _prefix+_finalText)
-        : ta.value;
+    sr.onend=async()=>{
+      const draftAtEnd=ta.value;
+      const committedAtEnd=_finalText
+        ? (_prefix&&!_prefix.endsWith(' ')&&!_prefix.endsWith('\n')?_prefix+' '+_finalText.trimStart():_prefix+_finalText)
+        : draftAtEnd;
+      _dictationOpenOwners.delete(owner);
+      if(owner?.permit){if(!_markDictationInputStopped(owner))return;try{await _settleDictationInput(owner);}catch(error){showToast(error.message,6000,'error');return;}}
+      if(owner?.permit?.failure){if(_ownsDictation(owner)){window._micPendingSend=false;_isRecording=false;_setRecording(false);}return;}
+      if(!_guardDictation(owner)){_releaseDictationMic();return;}
+      if(ta.value!==draftAtEnd){window._micPendingSend=false;_isRecording=false;_setRecording(false);showToast('Your draft changed while dictation stopped. Nothing was sent; your edit was preserved.',6000,'info');return;}
+      const committed=committedAtEnd;
       ta.value=committed;
       autoResize();
+      if(_finalText.trim())_saveFinalDictationDraft(owner);
       // Mobile / opt-in continuity: a natural pause ends this recognition run but
       // the user is still dictating, so restart to keep the session alive. Desktop
       // (one-shot) and intentional stops (_speechStopRequested) skip this and
       // finalize. Bounded by _micMaxRestarts so a stolen audio session can't loop.
       if(_micShouldRestartDictation()){
-        _prefix=committed&&!committed.endsWith(' ')&&!committed.endsWith('\n')
-          ? committed+' '
-          : committed;
-        _finalText='';
-        _micRestartCount++;
-        try{
-          sr.start();
-          return;
-        }catch(err){
-          // Restart failed (e.g. the audio session was taken by another app).
-          // Surface it instead of silently dropping to idle (Greptile P2).
-          showToast(t('mic_error')+String((err&&err.message)||'restart'));
-        }
+        const restarts=_micRestartCount+1;
+        _isRecording=false;_setRecording(false);
+        await _startMicCapture();_micRestartCount=restarts;return;
       }
       _speechStopRequested=false;
       _isRecording=false;
@@ -1050,6 +1133,7 @@ function _micToastKeyForRecognitionError(error){
     };
 
     sr.onerror=(event)=>{
+      if(!_guardDictation(owner))return;
       // While dictating with continuity on, a no-speech/aborted error is a normal
       // pause or transient audio-session hiccup — swallow it and let onend restart
       // (bounded by _micMaxRestarts). Desktop one-shot still surfaces the toast.
@@ -1102,6 +1186,12 @@ function _micToastKeyForRecognitionError(error){
       // passive capability probe fails.
     }
   }
+
+  window.addEventListener('pagehide',()=>{
+    _dictationOwner=null;_transcriptionAbort?.abort();_transcriptionAbort=null;
+    window._micPendingSend=false;window.__biggyV6VoicePending=false;
+    _stopMic();_stopTracks();void _releaseMicWakeLock();
+  });
 
   // If the capability probe resolved WHILE a session was active, the flip to
   // server STT was deferred to protect that in-flight session. Apply it once the
@@ -1164,7 +1254,19 @@ function _micToastKeyForRecognitionError(error){
       _stopMic();
       return;
     }
+    if(_micOriginNeedsSecureContext()){window._micPendingSend=false;showToast(t('mic_insecure_origin'));return;}
+    const captureMicToken=window.BiggyCapture?.acquire('dictation');
+    if(!captureMicToken){showToast('Another microphone or voice output is active. Stop it before dictating.',6000,'error');return;}
+    _dictationMicToken=captureMicToken;
     _isRecording=true;
+    _transcriptionAbort?.abort();_transcriptionAbort=null;
+    _dictationOwner=_dictationContext();
+    const captureOwner=_dictationOwner;
+    captureOwner.startSeq=startSeq;captureOwner.started=false;
+    try{await _reserveDictationInput(captureOwner);}catch(error){_isRecording=false;_releaseDictationMic();showToast(error.message,6000,'error');return;}
+    if(startSeq!==_micStartSeq||!_ownsDictation(captureOwner)||(holdRequired&&!_micHoldActive)){
+      captureOwner.permit?.hardwareStopped();try{await _settleDictationInput(captureOwner);}catch(_){}return;
+    }
     _finalText='';
     _prefix=ta.value;
     if(_micOriginNeedsSecureContext()){
@@ -1177,7 +1279,8 @@ function _micToastKeyForRecognitionError(error){
     if(biggyLiveStt&&!recognition){
       recognition=_ensureSpeechRecognition();
     }
-    if(recognition && (biggyLiveStt||!_forceMediaRecorder) && !_rawAudioMode){
+    if(SpeechRecognition && (biggyLiveStt||!_forceMediaRecorder) && !_rawAudioMode){
+      recognition=_ensureSpeechRecognition(captureOwner);
       _activeCaptureMode='speech';
       _speechStopRequested=false;
       _micRestartCount=0;
@@ -1185,21 +1288,32 @@ function _micToastKeyForRecognitionError(error){
       // effect for this session (desktop stays one-shot, mobile stays continuous).
       recognition.continuous=_micDictationContinuous();
       recognition.lang=(typeof _locale!=='undefined'&&_locale._speech)||'en-US';
-      recognition.start();
+      captureOwner.stopActual=()=>{_speechStopRequested=true;try{sr.stop();}catch(_){}};
+      const sr=recognition;
+      try{captureOwner.permit?.start();captureOwner.started=true;_dictationOpenOwners.add(captureOwner);recognition.start();}catch(error){
+        _dictationOpenOwners.delete(captureOwner);
+        if(!_markDictationInputStopped(captureOwner))return;try{await _settleDictationInput(captureOwner);}catch(_){}
+        _isRecording=false;_setRecording(false);_releaseDictationMic();
+        showToast('Dictation could not start. Your draft is preserved.',6000,'error');return;
+      }
       void _acquireMicWakeLock();
       _setRecording(true);
       return;
     }
     if(!_canRecordAudio){
-      _isRecording=false;
+      captureOwner.permit?.hardwareStopped();try{await _settleDictationInput(captureOwner);}catch(_){}
+      _releaseDictationMic();_isRecording=false;
       showToast(t('mic_network'));
       return;
     }
     try{
-      const captureStream=await navigator.mediaDevices.getUserMedia({audio:true});
-      if(startSeq!==_micStartSeq||!_micButtonAvailable()||(holdRequired&&!_micHoldActive)){
-        _isRecording=false;
-        _stopTracks(captureStream);
+      let captureStream;_dictationPermissionPending=true;
+      try{captureOwner.permit?.start();captureOwner.started=true;captureStream=await navigator.mediaDevices.getUserMedia({audio:true});captureOwner.stream=captureStream;_dictationOpenOwners.add(captureOwner);}
+      finally{if(_dictationMicToken===captureMicToken)_dictationPermissionPending=false;}
+      if(startSeq!==_micStartSeq||!_ownsDictation(captureOwner)||(captureOwner.permit&&!captureOwner.permit.owns())||!_micButtonAvailable()||(holdRequired&&!_micHoldActive)){
+        if(_ownsDictation(captureOwner))_isRecording=false;
+        if(_stopTracks(captureStream)){captureOwner.permit?.hardwareStopped();try{await _settleDictationInput(captureOwner);}catch(_){}if(_dictationMicToken===captureMicToken)_releaseDictationMic();}
+        else captureOwner.permit?.fail('Microphone track stop is unconfirmed. Nothing was sent.');
         return;
       }
       mediaStream=captureStream;
@@ -1207,10 +1321,14 @@ function _micToastKeyForRecognitionError(error){
       const mimeType=preferredTypes.find(type=>window.MediaRecorder.isTypeSupported?.(type))||'';
       const captureMode=_rawAudioMode?'media-raw':'media-transcribe';
       const recorder=new MediaRecorder(captureStream,mimeType?{mimeType}:undefined);
+      captureOwner.stopActual=()=>{if(recorder.state!=='inactive')recorder.stop();else _stopTracks(captureStream);};
       audioChunks=[];
       const captureChunks=audioChunks;
       recorder.ondataavailable=e=>{if(e.data&&e.data.size)captureChunks.push(e.data);};
-      recorder.onerror=()=>{
+      recorder.onerror=async()=>{
+        if(!_stopTracks(captureStream)){captureOwner.permit?.fail('Microphone track stop is unconfirmed. Nothing was sent.');showToast('Microphone track stop is unconfirmed.',6000,'error');return;}
+        if(!_markDictationInputStopped(captureOwner))return;try{await _settleDictationInput(captureOwner);}catch(_){}
+        if(!_ownsDictation(captureOwner)){_stopTracks(captureStream);_guardDictation(captureOwner);return;}
         const isCurrentCapture=mediaRecorder===recorder||mediaStream===captureStream;
         _isRecording=false;
         if(mediaRecorder===recorder) mediaRecorder=null;
@@ -1220,6 +1338,9 @@ function _micToastKeyForRecognitionError(error){
         showToast(t('mic_network'));
       };
       recorder.onstop=async()=>{
+        if(!_stopTracks(captureStream)){captureOwner.permit?.fail('Microphone track stop is unconfirmed. Nothing was sent.');showToast('Microphone track stop is unconfirmed.',6000,'error');return;}
+        if(!_markDictationInputStopped(captureOwner))return;
+        if(!_ownsDictation(captureOwner)){try{await _settleDictationInput(captureOwner);}catch(_){}_guardDictation(captureOwner);return;}
         const isCurrentCapture=mediaRecorder===recorder||mediaStream===captureStream;
         if(mediaRecorder===recorder) mediaRecorder=null;
         _isRecording=false;
@@ -1234,14 +1355,15 @@ function _micToastKeyForRecognitionError(error){
         _stopTracks(captureStream);
         if(blob.size){
           if(captureMode==='media-raw'){
-            await _sendRawAudio(blob);
+            await _sendRawAudio(blob,captureOwner);
           }else{
-            await _transcribeBlob(blob, prefixSnapshot);
+            await _transcribeBlob(blob, prefixSnapshot,captureOwner);
           }
         }
         else if(window._micPendingSend){
           window._micPendingSend=false;
         }
+        if(captureOwner.permit?.lease){try{await _settleDictationInput(captureOwner);}catch(error){showToast(error.message,6000,'error');}}
         _applyDeferredServerSttFlip();
       };
       _activeCaptureMode=captureMode;
@@ -1249,9 +1371,11 @@ function _micToastKeyForRecognitionError(error){
       recorder.start();
       _setRecording(true);
     }catch(err){
-      if(startSeq!==_micStartSeq) return;
+      if(!captureOwner.stream||_stopTracks(captureOwner.stream)){captureOwner.permit?.hardwareStopped();try{await _settleDictationInput(captureOwner);}catch(_){}}
+      else captureOwner.permit?.fail('Microphone track stop is unconfirmed. Nothing was sent.');
+      if(startSeq!==_micStartSeq){if(_dictationMicToken===captureMicToken)_releaseDictationMic();return;}
       _isRecording=false;
-      window._micPendingSend=false;
+      _releaseDictationMic();window._micPendingSend=false;
       _stopTracks();
       showToast(t(_micToastKeyForRecognitionError('not-allowed')||'mic_denied'));
     }
@@ -1266,6 +1390,39 @@ function _micToastKeyForRecognitionError(error){
     await _startMicCapture();
   }
   window._toggleMicCapture=_toggleMicCapture;
+  let _inputRecoveryGesture=false,_inputRecoveryBusy=false;
+  function _renderInputRecovery(detail={}){
+    if(String(S.activeProfile||S.session?.profile||'default')!=='biggy'||!window.BiggyInputCapture)return;
+    const state=window.BiggyInputCapture.state();
+    if(String(detail.message||'').includes('permission revoked'))status.dataset.inputPermissionUnknown='1';
+    const unresolved=state.pending&&(!state.live||state.phase==='stopped_pending_cleanup')
+      &&(!window._micActive||!!window.BiggyInputCapture.current?.failure)&&!window.BiggyInputCapture.starting;
+    if(unresolved){
+      btn.dataset.inputRecovery='1';_setButtonTooltip(btn,'Stop unresolved input permission');btn.setAttribute('aria-label','Stop unresolved input permission');
+      status.style.display='';if(statusText)statusText.textContent=state.phase==='stopped_pending_cleanup'?'Input stopped; cleanup pending':'Input permission unresolved; microphone state unknown';
+    }else{
+      delete btn.dataset.inputRecovery;btn.setAttribute('aria-label',_micDefaultAria);_updateMicTooltip();
+      if(status.dataset.inputPermissionUnknown==='1'){status.style.display='';if(statusText)statusText.textContent='Input permission revoked; microphone state unknown';}
+      else if(!window._micActive&&state.pending===false&&state.phase==='idle'&&!window.BiggyInputCapture.starting){status.style.display='none';}
+    }
+  }
+  async function _recoverInputPermission(event){
+    if(_inputRecoveryBusy)return;
+    if(event?.isTrusted!==true){showToast('Use the explicit Stop unresolved input control. No microphone was opened.',6000,'error');return;}
+    _inputRecoveryBusy=true;
+    try{
+      const manager=window.BiggyInputCapture,state=manager.state();
+      if(!manager.current&&['stopped_pending_cleanup','reserve_pending'].includes(state.phase))await manager.settleStopped();
+      else await manager.revokePermission(event,id=>window.__biggyStopOwnedInputCapture?.(id));
+      showToast('Input permission retired. Other-tab microphone state is unknown. Start a new capture only with another explicit gesture.',7000,'info');
+    }catch(error){showToast(error.message||'Input permission recovery is unconfirmed. Nothing was resumed.',7000,'error');}
+    finally{_inputRecoveryBusy=false;_renderInputRecovery();}
+  }
+  window.addEventListener('biggy-input-capture-state',event=>_renderInputRecovery(event.detail));
+  queueMicrotask(()=>_renderInputRecovery());
+  btn.addEventListener('pointerdown',event=>{if(btn.dataset.inputRecovery!=='1')return;event.preventDefault();event.stopImmediatePropagation();_resetMicHoldState();_inputRecoveryGesture=true;void _recoverInputPermission(event);},true);
+  btn.addEventListener('pointerup',event=>{if(!_inputRecoveryGesture)return;event.preventDefault();event.stopImmediatePropagation();_inputRecoveryGesture=false;},true);
+  btn.addEventListener('click',event=>{if(btn.dataset.inputRecovery!=='1')return;event.preventDefault();event.stopImmediatePropagation();if(event.detail===0)void _recoverInputPermission(event);},true);
 
   btn.addEventListener('pointerdown',e=>{
     if(e.button!==0) return;
@@ -1531,6 +1688,9 @@ window.renderTranscript=function(container, messages, opts){
     catch(_){ return false; }
   }
   let _voiceModeActive=false;
+  let _handsfreeMicToken=null;
+  let _handsfreeCaptureOwner=null;
+  let _handsfreeStarting=false,_handsfreeStartSerial=0;
 
   function _applyVoiceModePref(){
     const enabled = _voiceModePrefEnabled();
@@ -1606,104 +1766,88 @@ window.renderTranscript=function(container, messages, opts){
     bar.style.display=_voiceModeActive?(state==='idle'?'none':''):'none';
   }
 
-  function _startListening(){
-    if(!_voiceModeActive) return;
-    if(_micOriginNeedsSecureContext()){
-      _deactivate();
-      showToast(t('mic_insecure_origin'));
-      return;
-    }
-    _clearBrowserTtsRecovery();
-    _setState('listening');
-
-    _recognition=new SpeechRecognition();
-    _recognition.continuous=localStorage.getItem('hermes-voice-continuous')==='true';
-    _recognition.interimResults=true;
-    _recognition.lang=(typeof _locale!=='undefined'&&_locale._speech)||'en-US';
-
-    let _finalText='';
-
-    _recognition.onstart=()=>{ _finalText=''; };
-
-    _recognition.onresult=(event)=>{
-      // Reset silence timer on any result
-      clearTimeout(_silenceTimer);
-      let interim='';
-      let final=_finalText;
-      for(let i=event.resultIndex;i<event.results.length;i++){
-        const txt=event.results[i][0].transcript;
-        if(event.results[i].isFinal){ final+=txt; _finalText=final; }
-        else{ interim+=txt; }
+  let _handsfreeRun=null,_handsfreeListenPending=false,_handsfreeListenSerial=0;
+  const _handsfreeContextSerial=()=>typeof window.__biggyPromptSelectionSerial==='function'?'selection:'+window.__biggyPromptSelectionSerial():'load:'+(typeof _loadSessionGeneration==='number'?_loadSessionGeneration:0);
+  const _priorHandsfreeInputStop=window.__biggyStopOwnedInputCapture;
+  window.__biggyStopOwnedInputCapture=captureId=>{
+    _priorHandsfreeInputStop?.(captureId);
+    if(_handsfreeRun?.permit?.record.capture_id===captureId){clearTimeout(_silenceTimer);try{_handsfreeRun.recognition.abort();}catch(_){};_deactivate();}
+  };
+  function _handsfreeOwns(owner){return _voiceModeActive&&owner===_handsfreeCaptureOwner&&owner?.sid===String(S.session?.session_id||'')&&owner?.profile===String(S.activeProfile||S.session?.profile||'default');}
+  function _releaseHandsfreeMic(){if(_handsfreeListenPending||(_handsfreeRun&&!_handsfreeRun.stopped))return;window.BiggyCapture?.release(_handsfreeMicToken);_handsfreeMicToken=null;}
+  async function _startListening(){
+    if(!_voiceModeActive||_handsfreeListenPending||(_handsfreeRun&&!_handsfreeRun.stopped))return;
+    if(window.BiggyCapture?.externalBusy('handsfree')){_deactivate();showToast('Voice output is still active or unresolved. Stop it before listening.',6000,'error');return;}
+    if(_micOriginNeedsSecureContext()){_deactivate();showToast(t('mic_insecure_origin'));return;}
+    const owner=_handsfreeCaptureOwner,ticket=++_handsfreeListenSerial;
+    _handsfreeListenPending=true;let permit=null,run=null;
+    try{
+      if(owner?.profile==='biggy'){
+        if(!window.BiggyInputCapture)throw Error('Input permission is not ready. No microphone was opened.');
+        permit=await window.BiggyInputCapture.reserve({session_id:owner.sid,isCurrent:()=>_handsfreeOwns(owner)&&ticket===_handsfreeListenSerial,stop:()=>{
+          clearTimeout(_silenceTimer);try{run?.recognition.abort();}catch(_){};
+        },changed:message=>showToast(message,6000,'error')});
       }
-      ta.value=final||interim;
-      autoResize();
-
-      // Auto-send on silence after final result
-      if(_finalText){
-        _silenceTimer=setTimeout(()=>{
-          _voiceModeSend();
-        },_voiceSilenceMs());
-      }
-    };
-
-    _recognition.onend=()=>{
-      clearTimeout(_silenceTimer);
-      // If we have text and haven't sent yet, send it
-      if(_finalText&&_voiceModeActive&&_voiceModeState==='listening'){
-        _voiceModeSend();
-      } else if(_voiceModeActive&&_voiceModeState==='listening'){
-        // No speech detected — restart listening
-        setTimeout(()=>{ if(_voiceModeActive) _startListening(); },500);
-      }
-    };
-
-    _recognition.onerror=(event)=>{
-      clearTimeout(_silenceTimer);
-      if(event.error==='no-speech'||event.error==='aborted'){
-        // Restart if still active
-        if(_voiceModeActive){
-          setTimeout(()=>{ if(_voiceModeActive) _startListening(); },800);
-        }
-        return;
-      }
-      if(event.error==='not-allowed'||event.error==='service-not-allowed'||event.error==='audio-capture'){
-        _deactivate();
-        const messageKey=_micToastKeyForRecognitionError(event.error);
-        showToast(messageKey?t(messageKey):t('mic_error')+event.error);
-        return;
-      }
-      // Other errors — try to restart
-      if(_voiceModeActive){
-        setTimeout(()=>{ if(_voiceModeActive) _startListening(); },1500);
-      }
-    };
-
-    try{ _recognition.start(); }catch(e){
-      // Already started or other error — retry shortly
-      setTimeout(()=>{ if(_voiceModeActive) _startListening(); },1000);
-    }
+      if(!_handsfreeOwns(owner)||ticket!==_handsfreeListenSerial){permit?.hardwareStopped();if(permit)await permit.release();return;}
+      _clearBrowserTtsRecovery();_setState('listening');
+      const recognition=new SpeechRecognition();_recognition=recognition;
+      let settledResolve;run={recognition,permit,owner,stopped:false,settled:new Promise(resolve=>settledResolve=resolve)};_handsfreeRun=run;
+      const owns=()=>_handsfreeOwns(owner)&&recognition===_recognition;
+      recognition.continuous=localStorage.getItem('hermes-voice-continuous')==='true';recognition.interimResults=true;
+      recognition.lang=(typeof _locale!=='undefined'&&_locale._speech)||'en-US';let finalText='';
+      recognition.onstart=()=>{if(owns())finalText='';};
+      recognition.onresult=event=>{
+        if(!owns()||(permit&&!permit.owns()))return;
+        clearTimeout(_silenceTimer);let interim='',final=finalText;
+        for(let i=event.resultIndex;i<event.results.length;i++){const txt=event.results[i][0].transcript;if(event.results[i].isFinal){final+=txt;finalText=final;}else interim+=txt;}
+        ta.value=final||interim;autoResize();
+        if(finalText)_silenceTimer=setTimeout(()=>{if(owns())void _voiceModeSend();},_voiceSilenceMs());
+      };
+      recognition.onend=async()=>{
+        if(run.stopped)return;run.stopped=true;clearTimeout(_silenceTimer);
+        let cleaned=true;
+        try{permit?.hardwareStopped();if(permit)await permit.release();}catch(error){cleaned=false;permit?.fail('Input stop cleanup is unconfirmed. Nothing was sent.');showToast(error.message,6000,'error');}
+        settledResolve(cleaned);
+        if(!_voiceModeActive)_releaseHandsfreeMic();
+        if(!owns())return;
+        if(!cleaned||permit?.failure){_deactivate();return;}
+        if(finalText&&_voiceModeState==='listening')void _voiceModeSend();
+        else if(_voiceModeState==='listening')setTimeout(()=>{if(owns())void _startListening();},500);
+      };
+      recognition.onerror=event=>{
+        if(!owns())return;clearTimeout(_silenceTimer);
+        // onend supplies the actual stop boundary before any new reservation.
+        if(event.error==='no-speech'||event.error==='aborted')return;
+        _deactivate();const key=_micToastKeyForRecognitionError(event.error);showToast(key?t(key):t('mic_error')+event.error);
+      };
+      try{permit?.start();recognition.start();}
+      catch(error){run.stopped=true;permit?.hardwareStopped();try{if(permit)await permit.release();}catch(_){}settledResolve(false);throw error;}
+    }catch(error){if(_handsfreeOwns(owner)){_deactivate();showToast(error.message,6000,'error');}}
+    finally{_handsfreeListenPending=false;if(!_voiceModeActive)_releaseHandsfreeMic();}
   }
 
-  function _voiceModeSend(){
-    if(!_voiceModeActive) return;
-    const text=(ta.value||'').trim();
-    if(!text){
-      ta.value='';
-      setTimeout(()=>{ if(_voiceModeActive) _startListening(); },300);
-      return;
-    }
-    _setState('thinking');
-    // Pin the active session id so the TTS callback won't speak a different
-    // session's reply if the user navigates away mid-stream.
-    _voiceModeThinkingSid=(typeof S!=='undefined'&&S.session)?S.session.session_id:null;
-    try{ if(_recognition) _recognition.abort(); }catch(_){}
-    _recognition=null;
-    // send() is global from boot.js
-    if(typeof send==='function') send();
+  async function _voiceModeSend(){
+    if(!_voiceModeActive)return;
+    if(_voiceModeState!=='listening'){showToast('Hands-free is finishing the current turn. Your draft was preserved.',4000,'info');return;}
+    const owner=_handsfreeCaptureOwner;
+    if(!_handsfreeOwns(owner)){_deactivate();return;}
+    if((S.pendingFiles||[]).length){_deactivate();showToast('Your files and draft were preserved. Use ordinary Send to choose how to submit them.',6000,'error');return;}
+    const text=ta.value||'';
+    if(!text.trim()){setTimeout(()=>{if(_handsfreeOwns(owner))void _startListening();},300);return;}
+    _setState('thinking');_voiceModeThinkingSid=owner.sid;
+    const run=_handsfreeRun;
+    if(run&&!run.stopped){try{run.recognition.abort();}catch(error){showToast('Microphone stop is unconfirmed. Nothing was sent.',6000,'error');return;}}
+    if(run&&(!await run.settled||run.permit?.failure)){_deactivate();return;}
+    if(!_handsfreeOwns(owner)||ta.value!==text||(S.pendingFiles||[]).length){_deactivate();showToast('Conversation or draft changed. Nothing was sent; your current draft is preserved.',6000,'error');return;}
+    if(_recognition===run?.recognition)_recognition=null;
+    if(typeof send==='function')send();
   }
 
   function _speakResponse(){
-    if(!_voiceModeActive) return;
+    const owner=_handsfreeCaptureOwner;
+    const ownsOutput=()=>_voiceModeActive&&owner===_handsfreeCaptureOwner&&owner?.sid===String(S.session?.session_id||'')
+      &&owner?.profile===String(S.activeProfile||S.session?.profile||'default');
+    if(!ownsOutput())return;
     // Bail out if the user navigated to a different session between send and
     // stream completion. The patched autoReadLastAssistant fires globally;
     // without this guard it would TTS-read the wrong session's last assistant
@@ -1716,6 +1860,15 @@ window.renderTranscript=function(container, messages, opts){
     }
     _voiceModeThinkingSid=null;
     _setState('speaking');
+    if(owner?.profile==='biggy'){
+      if(typeof window.__biggySpeakRetainedNative!=='function'){_deactivate();showToast('Output permission is not ready. Nothing was played.',6000,'error');return;}
+      void window.__biggySpeakRetainedNative(null,'auto_read',{latest:true,allowedCaptureToken:_handsfreeMicToken,isCurrent:ownsOutput}).then(state=>{
+        if(!ownsOutput())return;
+        if(state==='completed'&&!window.BiggyRetainedOutput?.state().pending)void _startListening();
+        else {_deactivate();showToast('Voice output did not complete. Listening remains off; nothing was replayed.',6000,'error');}
+      }).catch(error=>{if(ownsOutput()){_deactivate();showToast(error.message,6000,'error');}});
+      return;
+    }
 
     // Find last assistant message
     const rows=document.querySelectorAll('.msg-row[data-role="assistant"], .assistant-segment[data-raw-text]');
@@ -1752,32 +1905,37 @@ window.renderTranscript=function(container, messages, opts){
       };
       Promise.resolve(window._hermesTtsSynth(engine, clean, _opts))
         .then(function(buf){
+          if(!ownsOutput())return;
           const blob=new Blob([buf]);
           const url=URL.createObjectURL(blob);
           const audio=new Audio(url);
           _playingEdgeAudio=audio;
           audio.onended=function(){
+            if(!ownsOutput()){URL.revokeObjectURL(url);return;}
             _ttsSpeaking=false;
             if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
             URL.revokeObjectURL(url);
-            if(_voiceModeActive) setTimeout(function(){_startListening();},500);
+            if(ownsOutput()) setTimeout(function(){if(ownsOutput())_startListening();},500);
           };
           audio.onerror=function(){
+            if(!ownsOutput()){URL.revokeObjectURL(url);return;}
             _ttsSpeaking=false;
             if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
             URL.revokeObjectURL(url);
-            if(_voiceModeActive) setTimeout(function(){_startListening();},1000);
+            if(ownsOutput()) setTimeout(function(){if(ownsOutput())_startListening();},1000);
           };
           audio.play().catch(function(){
+          if(!ownsOutput())return;
             _ttsSpeaking=false;
             if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
             URL.revokeObjectURL(url);
-            if(_voiceModeActive) setTimeout(function(){_startListening();},1000);
+            if(ownsOutput()) setTimeout(function(){if(ownsOutput())_startListening();},1000);
           });
         })
         .catch(function(){
+          if(!ownsOutput())return;
           _ttsSpeaking=false;
-          if(_voiceModeActive) setTimeout(function(){_startListening();},1000);
+          if(ownsOutput()) setTimeout(function(){if(ownsOutput())_startListening();},1000);
         });
       return;
     }
@@ -1789,35 +1947,41 @@ window.renderTranscript=function(container, messages, opts){
         body: JSON.stringify({text: clean, engine: 'elevenlabs'})
       })
       .then(r => {
+          if(!ownsOutput())return;
         if(!r.ok) throw new Error('TTS request failed: ' + r.status);
         return r.blob();
       })
       .then(blob => {
+          if(!ownsOutput())return;
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         _playingEdgeAudio=audio;
         audio.onended = () => {
+            if(!ownsOutput()){URL.revokeObjectURL(url);return;}
           _ttsSpeaking=false;
           if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
           URL.revokeObjectURL(url);
-          if(_voiceModeActive) setTimeout(()=>_startListening(),500);
+          if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},500);
         };
         audio.onerror = () => {
+            if(!ownsOutput()){URL.revokeObjectURL(url);return;}
           _ttsSpeaking=false;
           if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
           URL.revokeObjectURL(url);
-          if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+          if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
         };
         audio.play().catch(e => {
+          if(!ownsOutput())return;
           _ttsSpeaking=false;
           if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
           URL.revokeObjectURL(url);
-          if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+          if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
         });
       })
       .catch(() => {
+          if(!ownsOutput())return;
         _ttsSpeaking=false;
-        if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+        if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
       });
       return;
     }
@@ -1829,35 +1993,41 @@ window.renderTranscript=function(container, messages, opts){
         body: JSON.stringify({text: clean, engine: 'openai'})
       })
       .then(r => {
+          if(!ownsOutput())return;
         if(!r.ok) throw new Error('TTS request failed: ' + r.status);
         return r.blob();
       })
       .then(blob => {
+          if(!ownsOutput())return;
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         _playingEdgeAudio=audio;
         audio.onended = () => {
+            if(!ownsOutput()){URL.revokeObjectURL(url);return;}
           _ttsSpeaking=false;
           if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
           URL.revokeObjectURL(url);
-          if(_voiceModeActive) setTimeout(()=>_startListening(),500);
+          if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},500);
         };
         audio.onerror = () => {
+            if(!ownsOutput()){URL.revokeObjectURL(url);return;}
           _ttsSpeaking=false;
           if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
           URL.revokeObjectURL(url);
-          if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+          if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
         };
         audio.play().catch(() => {
+          if(!ownsOutput())return;
           _ttsSpeaking=false;
           if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
           URL.revokeObjectURL(url);
-          if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+          if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
         });
       })
       .catch(() => {
+          if(!ownsOutput())return;
         _ttsSpeaking=false;
-        if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+        if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
       });
       return;
     }
@@ -1875,10 +2045,12 @@ window.renderTranscript=function(container, messages, opts){
         body: JSON.stringify({text: clean, voice, rate, pitch})
       })
       .then(r => {
+          if(!ownsOutput())return;
         if(!r.ok) throw new Error('TTS request failed: ' + r.status);
         return r.blob();
       })
       .then(blob => {
+          if(!ownsOutput())return;
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         // Register with the shared handle (declared in ui.js, same global scope;
@@ -1887,26 +2059,30 @@ window.renderTranscript=function(container, messages, opts){
         // Edge playback. Without this the audio is local here and unstoppable.
         _playingEdgeAudio=audio;
         audio.onended = () => {
+            if(!ownsOutput()){URL.revokeObjectURL(url);return;}
           _ttsSpeaking=false;
           if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
           URL.revokeObjectURL(url);
-          if(_voiceModeActive) setTimeout(()=>_startListening(),500);
+          if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},500);
         };
         audio.onerror = () => {
+            if(!ownsOutput()){URL.revokeObjectURL(url);return;}
           _ttsSpeaking=false;
           if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
           URL.revokeObjectURL(url);
-          if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+          if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
         };
         audio.play().catch(e => {
+          if(!ownsOutput())return;
           _ttsSpeaking=false;
           if(_playingEdgeAudio===audio) _playingEdgeAudio=null;
-          if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+          if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
         });
       })
       .catch(() => {
+          if(!ownsOutput())return;
         _ttsSpeaking=false;
-        if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+        if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
       });
       return;
     }
@@ -1925,18 +2101,20 @@ window.renderTranscript=function(container, messages, opts){
     if(!isNaN(savedPitch)) utter.pitch=Math.min(2,Math.max(0,savedPitch));
 
     utter.onend=()=>{
+          if(!ownsOutput())return;
       _browserTtsSuppressNextErrorRearm=false;
       _clearBrowserTtsRecovery();
       // After speaking, go back to listening
-      if(_voiceModeActive&&_voiceModeState==='speaking') setTimeout(()=>_startListening(),500);
+      if(_voiceModeActive&&_voiceModeState==='speaking') setTimeout(()=>{if(ownsOutput())_startListening();},500);
     };
     utter.onerror=()=>{
+          if(!ownsOutput())return;
       _clearBrowserTtsRecovery();
       if(_browserTtsSuppressNextErrorRearm){
         _browserTtsSuppressNextErrorRearm=false;
         return;
       }
-      if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+      if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
     };
 
     _armBrowserTtsRecovery(clean, utter.rate);
@@ -1944,7 +2122,7 @@ window.renderTranscript=function(container, messages, opts){
       speechSynthesis.speak(utter);
     }catch(_){
       _clearBrowserTtsRecovery();
-      if(_voiceModeActive) setTimeout(()=>_startListening(),1000);
+      if(ownsOutput()) setTimeout(()=>{if(ownsOutput())_startListening();},1000);
     }
   }
 
@@ -1976,6 +2154,8 @@ window.renderTranscript=function(container, messages, opts){
   // own speak-and-resume flow instead of the default auto-read.
   const _origAutoRead=(typeof autoReadLastAssistant==='function')?autoReadLastAssistant:null;
   window.autoReadLastAssistant=function(){
+    const latestAssistant=Array.isArray(S.messages)?S.messages.findLast(item=>item?.role==='assistant'):null;
+    if(latestAssistant&&(latestAssistant.tts_final_queue_failed||latestAssistant.suppress_speech))return;
     if(typeof window.selectSmedleyVoiceEmitter==='function' && window.selectSmedleyVoiceEmitter({})==='none'){
       return;
     }
@@ -1986,27 +2166,58 @@ window.renderTranscript=function(container, messages, opts){
     if(_origAutoRead) _origAutoRead.apply(this,arguments);
   };
 
-  function _activate(){
-    if(_micOriginNeedsSecureContext()){
-      showToast(t('mic_insecure_origin'));
-      return;
+  window.__biggyCancelHandsfreeForSessionChange=(sid)=>{
+    if(_voiceModeActive&&_handsfreeCaptureOwner&&(String(sid)!==_handsfreeCaptureOwner.sid
+      ||String(S.activeProfile||S.session?.profile||'default')!==_handsfreeCaptureOwner.profile))_deactivate();
+  };
+
+  async function _activate(event){
+    if(event?.isTrusted!==true)return;
+    if(_voiceModeActive||_handsfreeStarting)return;
+    if(S.busy||S.activeStreamId||S.session?.read_only||S.session?.readonly||S.session?.is_read_only
+      ||(typeof _newSessionInFlight!=='undefined'&&_newSessionInFlight)||(typeof _loadingSessionId!=='undefined'&&_loadingSessionId)){
+      showToast('Wait for the current conversation or ownership check before starting hands-free mode.',6000,'error');return;
     }
-    _voiceModeActive=true;
-    modeBtn.classList.add('active');
-    _setButtonTooltip(modeBtn, t('voice_mode_toggle_active'));
-    showToast(t('voice_mode_active'),1500);
-    // If the agent is busy, wait — state will be 'thinking' and we'll detect completion
-    if(typeof S!=='undefined'&&S.busy){
-      _setState('thinking');
-      return;
+    if(_micOriginNeedsSecureContext()){showToast(t('mic_insecure_origin'));return;}
+    if(ta.value.trim()||(S.pendingFiles||[]).length){showToast('Your draft is preserved. Send or clear it before starting hands-free mode.',6000,'error');return;}
+    const token=window.BiggyCapture?.acquire('handsfree');
+    if(!token){showToast('Another microphone or voice output is active. Stop it before starting hands-free mode.',6000,'error');return;}
+    const ticket=++_handsfreeStartSerial,profile=String(S.activeProfile||S.session?.profile||'default');
+    const selectionGeneration=_handsfreeContextSerial();
+    _handsfreeStarting=true;_handsfreeMicToken=token;
+    try{
+      if(!S.session){
+        if(typeof newSession!=='function')throw Error('Prepare a conversation before starting hands-free mode.');
+        let adopted='',adoptedSerial=selectionGeneration;
+        await newSession(false,{worktree:false,shouldAdoptNewSession:created=>{
+          const current=ticket===_handsfreeStartSerial&&!S.session&&String(S.activeProfile||'default')===profile&&!ta.value.trim()&&!(S.pendingFiles||[]).length
+            &&_handsfreeContextSerial()===selectionGeneration;
+          if(!current||!created?.session_id)return false;adopted=String(created.session_id);return true;
+        },onAdoptedNewSession:created=>{if(created.session_id===adopted)adoptedSerial=_handsfreeContextSerial();}});
+        if(!adopted||S.session?.session_id!==adopted||_handsfreeContextSerial()!==adoptedSerial)throw Error('Conversation preparation was superseded. Your current draft was preserved.');
+      }
+      if(ticket!==_handsfreeStartSerial)return;
+      if(!S.session?.session_id||String(S.activeProfile||S.session.profile||'default')!==profile||ta.value.trim()||(S.pendingFiles||[]).length)throw Error('Conversation or draft changed. Review it before starting hands-free mode.');
+      _handsfreeCaptureOwner={sid:String(S.session.session_id),profile};
+      _voiceModeActive=true;
+      modeBtn.classList.add('active');
+      _setButtonTooltip(modeBtn,t('voice_mode_toggle_active'));
+      showToast(t('voice_mode_active'),1500);
+      if(S.busy){_setState('thinking');return;}
+      _startListening();
+    }catch(error){
+      window.BiggyCapture?.release(token);if(_handsfreeMicToken===token)_handsfreeMicToken=null;
+      if(ticket===_handsfreeStartSerial)showToast(error.message||'Hands-free mode could not start. Your draft is preserved.',6000,'error');
+    }finally{
+      if(ticket===_handsfreeStartSerial){_handsfreeStarting=false;if(!_voiceModeActive){window.BiggyCapture?.release(token);if(_handsfreeMicToken===token)_handsfreeMicToken=null;}}
     }
-    // Cancel any existing TTS
-    if(typeof stopTTS==='function') stopTTS();
-    _startListening();
   }
 
   function _deactivate(){
+    _handsfreeStartSerial++;_handsfreeStarting=false;
+    _handsfreeListenSerial++;_handsfreeCaptureOwner=null;
     _voiceModeActive=false;
+    window.BiggyInputCapture?.notify('Hands-free stopped; any unresolved input permission remains visible.');
     _voiceModeState='idle';
     _voiceModeThinkingSid=null;
     _browserTtsSuppressNextErrorRearm=false;
@@ -2016,21 +2227,20 @@ window.renderTranscript=function(container, messages, opts){
     clearTimeout(_silenceTimer);
     _clearBrowserTtsRecovery();
     try{ if(_recognition) _recognition.abort(); }catch(_){}
-    _recognition=null;
+    _recognition=null;_releaseHandsfreeMic();
     if(typeof stopTTS==='function') stopTTS();
     // Restore original autoReadLastAssistant
     if(_origAutoRead) window.autoReadLastAssistant=_origAutoRead;
-    // Clear textarea if it was only voice input
-    ta.value='';
+    // Stop/forced retirement preserves the current draft, including partial voice input.
     autoResize();
   }
 
-  modeBtn.onclick=()=>{
-    if(_voiceModeActive){
+  modeBtn.onclick=(event)=>{
+    if(_voiceModeActive||_handsfreeStarting){
       _deactivate();
       showToast(t('voice_mode_off'),1500);
     }else{
-      _activate();
+      _activate(event);
     }
   };
 
@@ -2051,7 +2261,14 @@ function _currentSessionIsReusableEmptyChat(){
 }
 
 $('fileInput').onchange=e=>{addFiles(Array.from(e.target.files));e.target.value='';};
-$('btnNewChat').onclick=async()=>{
+let _titlebarNewChatIntent = null;
+window.__biggyNewChatFromTitlebar = (event) => {
+  if(event?.isTrusted!==true)return;
+  _titlebarNewChatIntent=window.__biggyCreateSelectionIntent?.(event,{kind:'new-conversation'})||null;
+  try{$('btnNewChat')?.click();}finally{_titlebarNewChatIntent=null;}
+};
+$('btnNewChat').onclick=async(event)=>{
+  const selectionIntent=_titlebarNewChatIntent||window.__biggyCreateSelectionIntent?.(event,{kind:'new-conversation'})||null;
   // If the current session has no messages AND nothing is in flight, just focus
   // the composer rather than creating another empty session that will clutter the
   // sidebar list (#1171).
@@ -2064,13 +2281,15 @@ $('btnNewChat').onclick=async()=>{
   // `_restoreSettledSession()` in messages.js: an active stream id or a queued
   // pending user message means the session is real, not empty.
   if(_currentSessionIsReusableEmptyChat()){
+    if(selectionIntent)await window.__biggyLinkSelectedPttSession?.(selectionIntent);
     $('msg').focus();closeMobileSidebar();return;
   }
   if(typeof _restoreRememberedNewChatDraftSession==='function'
      && await _restoreRememberedNewChatDraftSession()){
+    if(selectionIntent)await window.__biggyLinkSelectedPttSession?.(selectionIntent);
     await renderSessionList();closeMobileSidebar();$('msg').focus();return;
   }
-  await newSession();await renderSessionList();closeMobileSidebar();$('msg').focus();
+  await newSession(undefined,{selectionIntent});await renderSessionList();closeMobileSidebar();$('msg').focus();
 };
 $('btnDownload').onclick=()=>{
   if(!S.session)return;
@@ -2445,11 +2664,13 @@ document.addEventListener('keydown',async e=>{
     const isText=t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable);
     if(isText) return;
     e.preventDefault();
+    const selectionIntent=window.__biggyCreateSelectionIntent?.(e,{kind:'new-conversation'})||null;
     // If the current session has no messages AND nothing is in flight, just focus
     // the composer rather than creating another empty session that will clutter
     // the sidebar list (#1171). See the matching guard in $('btnNewChat').onclick
     // and bug #1432 for why the in-flight check is needed.
     if(_currentSessionIsReusableEmptyChat()){
+      if(selectionIntent)await window.__biggyLinkSelectedPttSession?.(selectionIntent);
       $('msg').focus();return;
     }
     // Cmd/Ctrl+K should always create a new conversation, even while the current
@@ -2457,7 +2678,7 @@ document.addEventListener('keydown',async e=>{
     // a long generation to finish before they could start something new — exactly
     // the moment they want to switch context. newSession() leaves the in-flight
     // stream running on its own session; the user just gets a fresh blank one.
-    await newSession();await renderSessionList();closeMobileSidebar();$('msg').focus();
+    await newSession(undefined,{selectionIntent});await renderSessionList();closeMobileSidebar();$('msg').focus();
   }
   // Cmd/Ctrl+, opens/closes Settings (VS Code convention).
   // Fire globally — like VS Code, don't skip text inputs.
@@ -2577,6 +2798,7 @@ function applyEmptyStatePanelPref(){
 window.addEventListener('resize',()=>{
   _syncWorkspacePanelInlineWidth();
   syncWorkspacePanelState();
+  if(typeof scheduleComposerAutoResize==='function') scheduleComposerAutoResize();
   if(!window.visualViewport) _forceMobileViewportReflow();
 });
 

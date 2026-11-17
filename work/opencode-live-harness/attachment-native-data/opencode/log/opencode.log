@@ -1,0 +1,30 @@
+timestamp=2026-10-27T14:46:59.273Z level=INFO run=bc9f98b1 message=loading path=/Users/rick/.config/opencode/config.json
+timestamp=2026-10-27T14:46:59.275Z level=INFO run=bc9f98b1 message=loading path=/Users/rick/.config/opencode/opencode.json
+timestamp=2026-10-27T14:46:59.279Z level=INFO run=bc9f98b1 message=loading path=/Users/rick/.config/opencode/opencode.jsonc
+timestamp=2026-10-27T14:48:25.411Z level=INFO run=bc9f98b1 message="creating instance" directory=/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace
+timestamp=2026-10-27T14:48:25.416Z level=INFO run=bc9f98b1 message=fromDirectory directory=/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace
+timestamp=2026-10-27T14:48:25.595Z level=INFO run=bc9f98b1 message=bootstrapping directory=/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace
+timestamp=2026-10-27T14:48:25.601Z level=INFO run=bc9f98b1 message=loading path=/Users/rick/.config/opencode/config.json
+timestamp=2026-10-27T14:48:25.602Z level=INFO run=bc9f98b1 message=loading path=/Users/rick/.config/opencode/opencode.json
+timestamp=2026-10-27T14:48:25.604Z level=INFO run=bc9f98b1 message=loading path=/Users/rick/.config/opencode/opencode.jsonc
+timestamp=2026-10-27T14:48:25.605Z level=INFO run=bc9f98b1 message=loading path=/Users/rick/hermes-webui/work/opencode-live-harness/tool-8192-config/opencode.json
+timestamp=2026-10-27T14:48:25.641Z level=INFO run=bc9f98b1 message="all LSPs are disabled"
+timestamp=2026-10-27T14:48:25.642Z level=INFO run=bc9f98b1 message="all formatters are disabled"
+timestamp=2026-10-27T14:48:25.642Z level=INFO run=bc9f98b1 message=init
+timestamp=2026-10-27T14:48:25.647Z level=INFO run=bc9f98b1 message=created id=ses_e822a82d0ffexOzCXt7ZIeSH7g slug=lucky-moon version=1.19.4 projectID=e6d010ac8db499b6fe017d14f67441622e130a32 directory=/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace path=work/opencode-live-harness/native-workspace workspaceID=undefined parentID=undefined title="Read the attached text file and report the code shown in it." agent=undefined model=undefined metadata=undefined permission=undefined cost=0 tokens.input=0 tokens.output=0 tokens.reasoning=0 tokens.cache.read=0 tokens.cache.write=0 time.created=1793112505647 time.updated=1793112505647
+timestamp=2026-10-27T14:48:25.673Z level=INFO run=bc9f98b1 message="event connected"
+timestamp=2026-10-27T14:48:25.731Z level=INFO run=bc9f98b1 message=loop session.id=ses_e822a82d0ffexOzCXt7ZIeSH7g step=0
+timestamp=2026-10-27T14:48:26.477Z level=INFO run=bc9f98b1 message=initialized
+timestamp=2026-10-27T14:48:26.669Z level=INFO run=bc9f98b1 message=tracking hash=3cc084f8e284a9c10fe144a013de77e7c6c5120c cwd=/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace git=/Users/rick/hermes-webui/work/opencode-live-harness/attachment-native-data/opencode/snapshot/e6d010ac8db499b6fe017d14f67441622e130a32/03264c6fddf76def4e4c9aa090c29971948c8e84
+timestamp=2026-10-27T14:48:26.675Z level=INFO run=bc9f98b1 message="shell tool using shell" shell=/bin/zsh
+timestamp=2026-10-27T14:48:26.819Z level=INFO run=bc9f98b1 message="watcher backend" directory=/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace platform=darwin backend=fs-events
+timestamp=2026-10-27T14:48:26.823Z level=INFO run=bc9f98b1 message="project copy refresh started" projectID=e6d010ac8db499b6fe017d14f67441622e130a32
+timestamp=2026-10-27T14:48:27.118Z level=INFO run=bc9f98b1 message="project copy refresh done" projectID=e6d010ac8db499b6fe017d14f67441622e130a32 updated="[\"/Users/rick/hermes-webui-cockpit-rebuild\",\"/Users/rick/Projects/hermes-webui-egs-camera-bg\"]" removed=[]
+timestamp=2026-10-27T14:48:27.193Z level=INFO run=bc9f98b1 message="booting location services" directory=/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace workspaceID=undefined
+timestamp=2026-10-27T14:48:27.198Z level=INFO run=bc9f98b1 message=process session.id=ses_e822a82d0ffexOzCXt7ZIeSH7g messageID=msg_17dd57ef7001dNr9WwsDn1bL3o
+timestamp=2026-10-27T14:48:27.199Z level=INFO run=bc9f98b1 message=stream providerID=lmstudio modelID=qwen/qwen3.5-35b-a3b session.id=ses_e822a82d0ffexOzCXt7ZIeSH7g small=false agent=build mode=primary
+timestamp=2026-10-27T14:48:27.204Z level=INFO run=bc9f98b1 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=lmstudio llm.model=qwen/qwen3.5-35b-a3b
+timestamp=2026-10-27T14:48:33.401Z level=INFO run=bc9f98b1 message=tracking hash=3cc084f8e284a9c10fe144a013de77e7c6c5120c cwd=/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace git=/Users/rick/hermes-webui/work/opencode-live-harness/attachment-native-data/opencode/snapshot/e6d010ac8db499b6fe017d14f67441622e130a32/03264c6fddf76def4e4c9aa090c29971948c8e84
+timestamp=2026-10-27T14:48:33.516Z level=INFO run=bc9f98b1 message=loop session.id=ses_e822a82d0ffexOzCXt7ZIeSH7g step=1
+timestamp=2026-10-27T14:48:33.518Z level=INFO run=bc9f98b1 message="exiting loop" session.id=ses_e822a82d0ffexOzCXt7ZIeSH7g
+timestamp=2026-10-27T14:48:33.584Z level=INFO run=bc9f98b1 message="event disconnected"

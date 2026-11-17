@@ -16,7 +16,7 @@ class ScopedChatBody(io.BytesIO):
      text=packet[key]
      if not isinstance(text,str)or len(text.encode())>10000:raise Rejected('bounded_scoped_chat_text')
      result[key]=text
-  for key in ['delivery_state','backend','status','conversation_direct','error_code','error']:
+  for key in ['delivery_state','backend','status','conversation_direct','error_code','error','accepted_request','native_journal_submission','final_answer']:
    if key in packet:result[key]=packet[key]
   grant=packet.get('core_admission_receipt')
   if isinstance(grant,dict):result['core_admission_receipt']={k:grant[k]for k in ['request_id','scope_hash','input_hash','status','native_rpc_allowed','core_execution_id','correlation_id']if k in grant}

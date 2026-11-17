@@ -1,0 +1,12 @@
+{
+  "preimage": {
+    "api/managed_launchagents.py": "4f67f4ec9c634266a8caefda77c19a0ece02fd208d5fc56f7be8703fd8f9af32",
+    "static/panels.js": "870eb406ed02042e7c4cd78cd1ca5d41dcc7f541103af00603f488b47d36e1e2",
+    "tests/test_managed_launchagents.py": "4cc58cc6821473b4ca175a44d35899ff6ec34c990ffa0ca9188b7b2f38dab057",
+    "docs/managed-launchagents.md": "cfa3fdb46ca8be9e638a52329c09e6341ab561cf69d2500eea0fc239047daf5b"
+  },
+  "registries": [
+    "/Users/rick/.hermes/webui/managed-launchagents.json",
+    "/Users/rick/.hermes/profiles/biggy/webui-state/managed-launchagents.json"
+  ]
+}

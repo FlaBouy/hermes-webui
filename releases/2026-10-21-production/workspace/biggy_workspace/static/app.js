@@ -3740,18 +3740,69 @@
     return true;
   }
 
+  function showWorkspaceAskError(message) {
+    showError(message);
+    let inline = document.getElementById('workspace-ask-error');
+    if (!inline) {
+      inline = document.createElement('div');
+      inline.id = 'workspace-ask-error';
+      inline.setAttribute('role', 'alert');
+      inline.style.cssText = 'color:#f87171;padding:6px 0;white-space:pre-wrap';
+      document.getElementById('command-form')?.after(inline);
+    }
+    inline.hidden = !message;
+    inline.textContent = message || '';
+  }
+
+  let workspaceAskPreparing = false;
   async function runTopChiefAsk(prompt, options = {}) {
+    if (workspaceAskPreparing || ideaUi.topChiefBusy || ideaUi.outboxBusy) return;
+    const question = String(prompt || '').trim();
+    const input = document.getElementById(options.followup ? 'chief-top-followup' : 'command-input');
+    const draft = input?.value;
+    const epoch = Number(ideaUi.uiGeneration) || 0;
+    const scope = workspaceDiscussionScopeKey();
+    let sourceFingerprint;
+    try { sourceFingerprint = JSON.stringify(captureTaskSourcesContext()); }
+    catch (err) { showWorkspaceAskError(err?.message || String(err)); return; }
+    if (!question || question.length > (options.followup ? 2000 : 400)) {
+      showWorkspaceAskError('Enter a question within the input limit.'); return;
+    }
+    workspaceAskPreparing = true;
+    const button = document.getElementById('ai-command-btn');
+    if (button) button.disabled = true;
+    showWorkspaceAskError('');
+    try {
+      if (!parentBiggyConversationSessionId()) {
+        if (!EMBED_ROOT || typeof window.parent.biggyPrepareWorkspaceParent !== 'function')
+          throw new Error('Biggy conversation preparation is unavailable. Your draft is retained.');
+        await window.parent.biggyPrepareWorkspaceParent();
+      }
+      if (!window.frameElement?.isConnected || !window.frameElement.getBoundingClientRect().width || epoch !== (Number(ideaUi.uiGeneration) || 0)
+          || scope !== workspaceDiscussionScopeKey() || input?.value !== draft
+          || sourceFingerprint !== JSON.stringify(captureTaskSourcesContext()))
+        throw new Error('Workspace or your draft changed while preparing. Review your question and Ask again. Nothing was sent.');
+      return await runPreparedTopChiefAsk(question, options);
+    } catch (err) {
+      showWorkspaceAskError(err?.message || String(err));
+    } finally {
+      workspaceAskPreparing = false;
+      if (button) button.disabled = !!(ideaUi.topChiefBusy || ideaUi.outboxBusy);
+    }
+  }
+
+  async function runPreparedTopChiefAsk(prompt, options = {}) {
     const question=String(prompt||"").trim();
     const maxChars=options.followup ? 2000 : 400;
-    if(!question || question.length>maxChars) { showError(`Enter a question of up to ${maxChars} characters.`); return; }
+    if(!question || question.length>maxChars) { showWorkspaceAskError(`Enter a question of up to ${maxChars} characters.`); return; }
     if(ideaUi.topChiefBusy || ideaUi.outboxBusy) return;
     if(!EMBED_ROOT || typeof window.parent.biggyWorkspaceDiscuss!=="function") {
-      showError("Open Workspace in Biggy to ask the current Biggy conversation. Your draft is retained."); return;
+      showWorkspaceAskError("Open Workspace in Biggy to ask the current Biggy conversation. Your draft is retained."); return;
     }
     const selected=currentWorkspaceTaskOrNull();
     let taskSourcesContext;
     try { taskSourcesContext=captureTaskSourcesContext(); }
-    catch(err) { showError(err?.message || String(err));return; }
+    catch(err) { showWorkspaceAskError(err?.message || String(err));return; }
     const fingerprint={id:selected?.id || null,revision:selected?.revision || null,taskSources:JSON.stringify(taskSourcesContext)};
     const epoch=Number(ideaUi.uiGeneration)||0;
     const button=document.getElementById("ai-command-btn");
@@ -3770,14 +3821,14 @@
               "Choose an idle Biggy conversation in the sidebar, then return to Workspace.",
           };
     if (!sessionGate.ok) {
-      showError(sessionGate.error || sessionGate.message || "No Biggy conversation selected.");
+      showWorkspaceAskError(sessionGate.error || sessionGate.message || "No Biggy conversation selected.");
       return;
     }
     const conversationSessionId = sessionGate.conversationSessionId;
     const submissionId=crypto.randomUUID();
     const submissionTicket=captureWorkspaceSubmission(document.getElementById(options.followup?'chief-top-followup':'command-input'),submissionId,conversationSessionId,question);
     ideaUi.topChiefBusy=true;if(button)button.disabled=true;
-    showError("");
+    showWorkspaceAskError("");
     dispatchBiggyDiscussion({
       type: "ask_start",
       scopeKey: askScopeKey,
@@ -3882,7 +3933,7 @@
         dispatchBiggyDiscussion({type:'bind_scope'});return;
       }
       const msg=err?.message||String(err);
-      showError(msg);
+      showWorkspaceAskError(msg);
       dispatchBiggyDiscussion({
         type: "ask_error",
         scopeKey: askScopeKey,

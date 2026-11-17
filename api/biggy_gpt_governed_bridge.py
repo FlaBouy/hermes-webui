@@ -56,11 +56,14 @@ def _gpt_planning_from_native_receipt(row: dict[str, Any], plan: dict[str, Any],
         "weather_parameters",
         "owner_request_verbatim",
         "calendar_window",
+        "clock_parameters",
         "route_parameters",
         "record_read",
         "document_read",
         "notes_action",
         "shared_call",
+        "rail_read",
+        "task_preview_navigation",
     ):
         if plan.get(key) is not None:
             body[key] = plan[key]
@@ -328,7 +331,7 @@ def native_output_for_core_disposition(
         if native_plan.get("provenance"):
             plan["provenance"] = native_plan["provenance"]
         # Same existing native plan fields; Core chooses the data source/executor.
-        output = {"decision_kind": (("shared_backend_action" if plan["shared_call"]["access"]=="write" else "shared_backend_read") if plan.get("shared_call") else "notes_action" if plan.get("notes_action") else "governed_read"), "gpt_planning":
+        output = {"decision_kind": ("task_preview_navigation" if plan.get("task_preview_navigation") else "local_rail_read" if plan.get("rail_read") else ("shared_backend_action" if plan["shared_call"]["access"]=="write" else "shared_backend_read") if plan.get("shared_call") else "notes_action" if plan.get("notes_action") else "governed_read"), "gpt_planning":
                   _gpt_planning_from_native_receipt(row, plan, inference_tier="ordinary")}
     else:
         reply = row.get("reply")

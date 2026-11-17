@@ -37,7 +37,7 @@ from api.config import (
 
 # ── Profile-aware path resolution ───────────────────────────────────────────
 
-def _profile_state_dir() -> Path:
+def _profile_state_dir(*, create=True) -> Path:
     """Return the webui_state directory for the active profile.
 
     For the default profile, returns the global STATE_DIR (respects
@@ -49,7 +49,8 @@ def _profile_state_dir() -> Path:
         name = get_active_profile_name()
         if name and name != 'default':
             d = get_active_hermes_home() / 'webui_state'
-            d.mkdir(parents=True, exist_ok=True)
+            if create:
+                d.mkdir(parents=True, exist_ok=True)
             return d
     except ImportError:
         logger.debug("Failed to import profiles module, using global state dir")
@@ -334,13 +335,13 @@ def _migrate_global_workspaces() -> list:
         return []
 
 
-def load_workspaces() -> list:
-    ws_file = _workspaces_file()
+def load_workspaces(*, read_only=False) -> list:
+    ws_file = _profile_state_dir(create=False) / 'workspaces.json' if read_only else _workspaces_file()
     if ws_file.exists():
         try:
             raw = json.loads(ws_file.read_text(encoding='utf-8'))
             cleaned = _clean_workspace_list(raw)
-            if len(cleaned) != len(raw):
+            if not read_only and len(cleaned) != len(raw):
                 # Persist the cleaned version so stale entries don't keep reappearing
                 try:
                     ws_file.write_text(
@@ -350,6 +351,8 @@ def load_workspaces() -> list:
                     logger.debug("Failed to persist cleaned workspace list")
             return cleaned or [{'path': _profile_default_workspace(), 'name': 'Home'}]
         except Exception:
+            if read_only:
+                raise
             logger.debug("Failed to load workspaces from %s", ws_file)
     # No profile-local file yet.
     # For the DEFAULT profile: migrate from the legacy global file (one-time cleanup).
@@ -359,7 +362,7 @@ def load_workspaces() -> list:
         is_default = get_active_profile_name() in ('default', None)
     except ImportError:
         is_default = True
-    if is_default:
+    if is_default and not read_only:
         migrated = _migrate_global_workspaces()
         if migrated:
             return migrated

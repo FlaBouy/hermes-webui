@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <base href="/">
+  <title>ARGUS nowCOAST map harness</title>
+  <link rel="stylesheet" href="static/biggy-brand.css">
+  <link rel="stylesheet" href="static/vendor/leaflet/1.9.4/leaflet.css">
+  <style>body{margin:0;background:#0b1220}#mainChat.biggy-brand-iwo{min-height:100vh}</style>
+</head>
+<body>
+  <div id="mainChat" class="biggy-brand-iwo biggy-brand">
+    <div class="biggy-top-rail-group" style="position:fixed;top:0;left:0;right:0;height:56px;background:#111827;z-index:10"></div>
+    <button type="button" id="openNowcoastHarness" data-testid="harness-open-nowcoast">Open Gulf map</button>
+  </div>
+  <script src="static/argus-nowcoast-map.js"></script>
+  <script>
+    document.getElementById('openNowcoastHarness').addEventListener('click', () => {
+      window.ArgusNowcoastMap.open({});
+    });
+  </script>
+</body>
+</html>

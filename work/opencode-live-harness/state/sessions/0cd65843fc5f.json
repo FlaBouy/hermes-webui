@@ -1,0 +1,227 @@
+{
+  "session_id": "0cd65843fc5f",
+  "title": "Without tools, describe a quiet meadow in two sentences.",
+  "workspace": "/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace",
+  "model": "openai/gpt-5.4-mini",
+  "model_provider": null,
+  "model_explicit_pick_signature": null,
+  "created_at": 1793108853.601461,
+  "updated_at": 1793108870.812414,
+  "pinned": false,
+  "archived": false,
+  "project_id": null,
+  "profile": "default",
+  "input_tokens": 3594,
+  "output_tokens": 59,
+  "estimated_cost": null,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "personality": null,
+  "active_stream_id": null,
+  "agent_runtime": "opencode",
+  "harness_session_id": null,
+  "harness_effective_settings": null,
+  "opencode_session_id": "ses_e82620dcbffekDy3LCfaCqnuEN",
+  "opencode_effective_settings": {
+    "model": "qwen/qwen3.5-35b-a3b",
+    "provider": "lmstudio",
+    "base_url": "http://127.0.0.1:1234/v1",
+    "context": 32768,
+    "profile_home": "/Users/rick/hermes-webui/work/opencode-live-harness/home"
+  },
+  "pending_user_message": null,
+  "pending_attachments": [],
+  "pending_started_at": null,
+  "pending_user_source": "webui",
+  "compression_anchor_visible_idx": null,
+  "compression_anchor_message_key": null,
+  "compression_anchor_summary": null,
+  "pre_compression_snapshot": false,
+  "context_engine": null,
+  "compression_anchor_engine": null,
+  "compression_anchor_mode": null,
+  "compression_anchor_details": {},
+  "context_engine_state": {},
+  "context_length": 32768,
+  "threshold_tokens": null,
+  "last_prompt_tokens": null,
+  "post_compression_context_tokens_estimate": null,
+  "compression_recovery": {},
+  "recommended_recovery_action": null,
+  "compression_recovery_source_session_id": null,
+  "compression_recovery_action": null,
+  "truncation_watermark": null,
+  "truncation_boundary": null,
+  "clear_generation": null,
+  "gateway_routing": null,
+  "gateway_routing_history": [],
+  "llm_title_generated": false,
+  "manual_title": false,
+  "parent_session_id": null,
+  "worktree_path": null,
+  "worktree_branch": null,
+  "worktree_repo_root": null,
+  "worktree_created_at": null,
+  "is_cli_session": false,
+  "source_tag": null,
+  "raw_source": null,
+  "session_source": null,
+  "source_label": null,
+  "read_only": false,
+  "enabled_toolsets": null,
+  "composer_draft": {
+    "text": "",
+    "files": []
+  },
+  "process_wakeup_pause": {},
+  "share_token": null,
+  "share_created_at": null,
+  "message_count": 2,
+  "anchor_scene_index": {
+    "6de68023a1351141a14b7a534834214ec68cccc03206231ed279ceebf1b99ea3": 1793108870.889712
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Without tools, describe a quiet meadow in two sentences.",
+      "timestamp": 1793108865
+    },
+    {
+      "role": "assistant",
+      "content": "A gentle breeze rustles through tall grasses painted gold by the afternoon sun, while wildflowers nod lazily in the warm light. Somewhere in the distance, a single bird calls out, its song echoing softly before settling into the peaceful hum of insects and whispering leaves.",
+      "reasoning": "The user is asking me to describe a quiet meadow in exactly two sentences without using any tools. This is a creative writing task that doesn't require any tool usage. I should provide a concise, evocative description.\n",
+      "timestamp": 1793108870.808387
+    }
+  ],
+  "tool_calls": [],
+  "anchor_activity_scenes": {
+    "6de68023a1351141a14b7a534834214ec68cccc03206231ed279ceebf1b99ea3": {
+      "version": "anchor_activity_scene_record_v1",
+      "message_index": 1,
+      "message_ref": "6de68023a1351141a14b7a534834214ec68cccc03206231ed279ceebf1b99ea3",
+      "stream_id": "5b5dc1fedf8d4481ab601768e643003c",
+      "scene": {
+        "version": "activity_scene_v1",
+        "mode": "compact_worklog",
+        "identity": {
+          "session_id": "0cd65843fc5f",
+          "turn_id": "local:0cd65843fc5f:5b5dc1fedf8d4481ab601768e643003c:assistant",
+          "run_id": "5b5dc1fedf8d4481ab601768e643003c",
+          "stream_id": "5b5dc1fedf8d4481ab601768e643003c",
+          "source_message_refs": [
+            "{\"role\":\"assistant\",\"content\":\"A gentle breeze rustles through tall grasses painted gold by the afternoon sun, while wildflowers nod lazily in the warm light. Somewhere in the distance, a single bird calls out, its song echoing softly before settling into the peaceful hum of insects and whispering leaves.\",\"timestamp\":1793108870.808387}"
+          ]
+        },
+        "lifecycle": {
+          "status": "completed",
+          "terminal_state": "completed",
+          "started_at": 1793108870.842,
+          "completed_at": 1793108870.86
+        },
+        "final_answer": "A gentle breeze rustles through tall grasses painted gold by the afternoon sun, while wildflowers nod lazily in the warm light. Somewhere in the distance, a single bird calls out, its song echoing softly before settling into the peaceful hum of insects and whispering leaves.",
+        "final_message_ref": "{\"role\":\"assistant\",\"content\":\"A gentle breeze rustles through tall grasses painted gold by the afternoon sun, while wildflowers nod lazily in the warm light. Somewhere in the distance, a single bird calls out, its song echoing softly before settling into the peaceful hum of insects and whispering leaves.\",\"timestamp\":1793108870.808387}",
+        "terminal_state": "completed",
+        "activity_rows": [
+          {
+            "row_id": "settled:0cd65843fc5f:5b5dc1fedf8d4481ab601768e643003c:thinking:1:0",
+            "order_index": 0,
+            "kind": "reasoning",
+            "role": "thinking",
+            "display_hint": "collapsed_thinking",
+            "display_hints": {
+              "compact_worklog": "collapsed_thinking",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "reasoning",
+            "event_id": null,
+            "local_id": null,
+            "run_id": null,
+            "stream_id": "5b5dc1fedf8d4481ab601768e643003c",
+            "seq": 0,
+            "status": "completed",
+            "created_at": null,
+            "identity": {
+              "event_id": null,
+              "local_id": null,
+              "run_id": null,
+              "stream_id": "5b5dc1fedf8d4481ab601768e643003c",
+              "seq": 0
+            },
+            "group": {
+              "group_key": "assistant:1",
+              "activity_burst_id": null,
+              "activity_segment_seq": null,
+              "assistant_msg_idx": 1
+            },
+            "text": "The user is asking me to describe a quiet meadow in exactly two sentences without using any tools. This is a creative writing task that doesn't require any tool usage. I should provide a concise, evocative description.\n",
+            "thinking": {
+              "text": "The user is asking me to describe a quiet meadow in exactly two sentences without using any tools. This is a creative writing task that doesn't require any tool usage. I should provide a concise, evocative description.\n",
+              "preview": "The user is asking me to describe a quiet meadow in exactly two sentences without using any tools. This is a creative writing task that doesn't require any tool usage. I should ...",
+              "dedupe_key": "thinking:the user is asking me to describe a quiet meadow in exactly two sentences without using any tools. this is a creative writing task that doesn't require any tool usage. i should provide a concise, evocative description."
+            },
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "assistant_msg_idx": 1,
+              "text": "The user is asking me to describe a quiet meadow in exactly two sentences without using any tools. This is a creative writing task that doesn't require any tool usage. I should provide a concise, evocative description.\n"
+            }
+          },
+          {
+            "row_id": "5b5dc1fedf8d4481ab601768e643003c:3",
+            "order_index": 1,
+            "kind": "terminal_status",
+            "role": "terminal",
+            "display_hint": "terminal_status_row",
+            "display_hints": {
+              "compact_worklog": "terminal_status_row",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "done",
+            "event_id": "5b5dc1fedf8d4481ab601768e643003c:3",
+            "local_id": "0cd65843fc5f:local:0cd65843fc5f:5b5dc1fedf8d4481ab601768e643003c:assistant:done:3",
+            "run_id": "5b5dc1fedf8d4481ab601768e643003c",
+            "stream_id": "5b5dc1fedf8d4481ab601768e643003c",
+            "seq": 1,
+            "status": "completed",
+            "created_at": 1793108870.86,
+            "identity": {
+              "event_id": "5b5dc1fedf8d4481ab601768e643003c:3",
+              "local_id": "0cd65843fc5f:local:0cd65843fc5f:5b5dc1fedf8d4481ab601768e643003c:assistant:done:3",
+              "run_id": "5b5dc1fedf8d4481ab601768e643003c",
+              "stream_id": "5b5dc1fedf8d4481ab601768e643003c",
+              "seq": 3
+            },
+            "group": {
+              "group_key": "segment:1",
+              "activity_burst_id": 0,
+              "activity_segment_seq": 1,
+              "assistant_msg_idx": null
+            },
+            "text": "",
+            "thinking": null,
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "activityBurstId": 0,
+              "activitySegmentSeq": 1,
+              "status": "completed",
+              "usage": {
+                "input_tokens": 3594,
+                "output_tokens": 59
+              }
+            }
+          }
+        ],
+        "artifacts": [],
+        "side_effects": []
+      },
+      "updated_at": 1793108870.889712
+    }
+  },
+  "context_messages": [],
+  "active_document": null,
+  "last_usage": {
+    "input_tokens": 3594,
+    "output_tokens": 59
+  }
+}

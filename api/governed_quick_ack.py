@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 GOVERNED_QUICK_ACK_SPOKEN = "On it."
 LANE_SMEDLEY = "smedley_server"
 LANE_BROWSER = "browser_client"
+LANE_VISIBLE = "visible_only"
 
 
 def resolve_governed_ack_delivery_lane(*, pedal_owned: bool, server_speak: bool) -> str:
@@ -86,10 +87,11 @@ def read_governed_quick_ack_journal_unlocked(
     if not rid:
         return {}
     path = _biggy_gpt_state_root(state_dir) / "conversation.json"
-    if not path.is_file():
+    if not path.exists():
         return {}
     try:
-        store = json.loads(path.read_text(encoding="utf-8"))
+        from api.native_journal_store import load as load_journal
+        store = load_journal(path, conversation_scope)
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return {}
     row = (store.get("requests") or {}).get(rid)
@@ -113,6 +115,7 @@ def journal_ack_already_owned(store: dict, request_id: str) -> bool:
         "dispatch_failed",
         "playback_complete",
         "client_dispatched",
+        "audio_not_requested",
     }
 
 
@@ -168,16 +171,38 @@ def queue_governed_native_accept_ack(
         "spoken_text": GOVERNED_QUICK_ACK_SPOKEN,
     }
     try:
-        if lane == LANE_SMEDLEY:
+        if lane == LANE_VISIBLE:
+            payload={**base,'spoken_text':'','display_text':GOVERNED_QUICK_ACK_SPOKEN,'queued':False,'state':'audio_not_requested','client_playback':False,'playback_complete':False,'ack_audio_state':'audio_not_requested'}
+            if sid:
+                from api import biggy_sync_progress
+                biggy_sync_progress.start(sid)
+                biggy_sync_progress.set_governed_quick_ack(sid,payload)
+        elif lane == LANE_SMEDLEY:
             from api.argus_route import queue_biggy_austin_ack, timing_path_for
+            from api.biggy_realtime import OWNER
+            from api.voice_managed_authority import existing_physical_ack
 
-            result = queue_biggy_austin_ack(
-                correlation_id=rid,
-                timing_path=timing_path_for(rid),
-                spoken_text=GOVERNED_QUICK_ACK_SPOKEN,
-            )
+            result=existing_physical_ack(OWNER,sid,rid) if sid else None
+            if result is None:
+                if str(conversation_scope or '') == 'biggy:' + sid and sid:
+                    from api.argus_route import austin_voice_id
+                    submit=getattr(OWNER,'native_ack_submit',None)
+                    row=(store.get('requests') or {}).get(rid) if isinstance(store,dict) else None
+                    if not callable(submit) or not isinstance(row,dict):
+                        result={'queued':False,'reason':'managed_native_ack_unavailable'}
+                    else:
+                        result=submit(session_id=sid,request_id=rid,conversation_scope=conversation_scope,row=row,
+                            spoken_text=GOVERNED_QUICK_ACK_SPOKEN,voice_id=austin_voice_id())
+                else:
+                    result = queue_biggy_austin_ack(
+                        correlation_id=rid,
+                        timing_path=timing_path_for(rid),
+                        spoken_text=GOVERNED_QUICK_ACK_SPOKEN,
+                    )
             payload = dict(result) if isinstance(result, dict) else {"queued": False}
             payload.update(base)
+            # This means an ACK is already owned, not that a second one started.
+            if payload.get("prior_queued"):payload["queued"] = True
             payload["state"] = "queued_smedley" if payload.get("queued") else "dispatch_failed"
             payload["client_playback"] = False
             if not payload.get("queued"):

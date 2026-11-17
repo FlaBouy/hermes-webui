@@ -1,0 +1,22 @@
+{
+  "backup": "/Users/rick/hermes-webui/backups/shield-inventory-20260927T080148",
+  "source": "abc6546428501474743428f74d8ff19f7ddab62e",
+  "files": {
+    "media_control/shield.py": {
+      "prior_exists": true,
+      "sha256": "89e10a3f2d6c978d307a63c6e4cfb1834744bc12661e596c5a57223890013e53"
+    },
+    "media_control/shield_apps.py": {
+      "prior_exists": false,
+      "sha256": "3945112a87a08f1f8fb2cc73177db695abe9b2d8bbdc35b49c28d289fc9b1b95"
+    },
+    "media_control/static/app.js": {
+      "prior_exists": true,
+      "sha256": "17d103759e63492e00a808ad00b62877506c3b4592443744c1ac0608c307dc5d"
+    },
+    "media_control/static/style.css": {
+      "prior_exists": true,
+      "sha256": "0d9e081e5af3cf939f4c684c2e03ad864b1cee932b7cc3a04d9f619b927b999e"
+    }
+  }
+}

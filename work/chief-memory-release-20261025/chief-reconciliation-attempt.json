@@ -1,0 +1,27 @@
+{
+  "request_id": "bb9cb617-90d3-4e20-92df-eaa6e3e8b07e",
+  "attempted_at": "2026-10-25T12:36:23.467779+00:00",
+  "operation": "reconcile_existing_prequeue_receipt_only",
+  "resend": false,
+  "submission": "responded",
+  "http": 200,
+  "result": {
+    "schema": "chief.historical-prequeue-proof.v1",
+    "request_id": "bb9cb617-90d3-4e20-92df-eaa6e3e8b07e",
+    "validated": true,
+    "queue_entered": false,
+    "original_row_hash": "5527a15e2013b67c46ee7478d319cab72fab19e5210eb5665bde51d31d4900a1",
+    "original_source_hashes": {
+      "api/chief_gui/local_runtime.py": "cc13cae01ab12824b5b0d1cf6037cd8a3ef89d26e6a995394a2c3a3d3141c2eb",
+      "api/chief_gui/gui_relay.py": "766b83059935fe9c7bbeee4d9e6118f492d7138552d7ef58294c3936a1b72f3d"
+    },
+    "prior_request_id": "823f126e-056d-4bdf-a660-07119ffca71b",
+    "prior_job_hash": "95ac8c84b43ebf027b7477a3d8190eac105b4c170ac25c0cac3fc1f59e0e5d02",
+    "prior_archive_hash": "7cc0bc429f11057832111af3845fb7a24cccd633b15df2de93ce3c9efbf52754",
+    "prior_gui_binding_hash": "75709d5f7e07f02961bdf358a4e1b04a81f34fb08b3be3d6f57b94ef2f97f50a",
+    "recorded_at_ms": 1792181396117,
+    "reason": "reviewed_owner_identity_conflict_before_queue",
+    "delivery_status": "not_dispatched",
+    "work_status": "unconfirmed"
+  }
+}

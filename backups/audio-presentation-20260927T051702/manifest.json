@@ -1,0 +1,32 @@
+[
+  {
+    "path": "/Users/rick/hermes-webui/static/biggy-brand.js",
+    "backup": "/Users/rick/hermes-webui/backups/audio-presentation-20260927T051702/0/biggy-brand.js",
+    "before_sha256": "7d398c77eaa992d44b03ae75f895c68300b25178c6754a6c6ce2cbcf9c85db4a",
+    "after_sha256": "623ba5dfeb6f0a0b37661c410825f2b2de7992d168c600ef27cfd733470542af"
+  },
+  {
+    "path": "/Users/rick/hermes-webui/static/biggy-brand.css",
+    "backup": "/Users/rick/hermes-webui/backups/audio-presentation-20260927T051702/1/biggy-brand.css",
+    "before_sha256": "5b1ad754641f23f191d198822d0373c39645b5aed057d71751ee0bcda9cda8a5",
+    "after_sha256": "dc697da091352de8d32d47e01f7a3fd2d1759d143fffec10e3b98ae921eb2a15"
+  },
+  {
+    "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/static/index.html",
+    "backup": "/Users/rick/hermes-webui/backups/audio-presentation-20260927T051702/2/index.html",
+    "before_sha256": "3637cc587bb39969f037e2e883dd9afba02d6653e75ae05f471b8100c618b209",
+    "after_sha256": "495dcff84a6ff0384eb2536ab0cff4df2453ed2f5d4d9232511275b33dea9c7f"
+  },
+  {
+    "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/static/app.js",
+    "backup": "/Users/rick/hermes-webui/backups/audio-presentation-20260927T051702/3/app.js",
+    "before_sha256": "665fe4027c07d75d6ff0b9b18fd97d24792c9e6b9322c4da8d1bbe4f0d114f0e",
+    "after_sha256": "46b499bc94e11a7e24d1ec7bf5b2949c782aac24b880634a8f3fc6e08902dcc6"
+  },
+  {
+    "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/static/style.css",
+    "backup": "/Users/rick/hermes-webui/backups/audio-presentation-20260927T051702/4/style.css",
+    "before_sha256": "65deeb68e03ff258186284a473ff553d0d54cdeab6b33e81d1badc51abc3add0",
+    "after_sha256": "b81250d49f99eb7538e0aaf55712155ecd541e727a3069cedaae1fbdd4ef6e7f"
+  }
+]

@@ -1,0 +1,5 @@
+{"event": "start", "provider_env": "elevenlabs", "voicestudio_voice_env": null, "voice_id_env": null, "text": "Legacy caller text.", "pid": 85088, "t": 1793122634.888928}
+{"event": "synth", "provider": "elevenlabs", "url": "https://api.elevenlabs.io/v1/text-to-speech/Bj9UqZbhQsanLzgalpEG", "text": "Legacy caller text.", "pid": 85088, "t": 1793122634.895097}
+{"event": "play_start", "head": "ID3-", "size": 18, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full1-1793122624/test_legacy_speak_and_wait_aft0/tmpdir/tmp3qrr8xbd.mp3", "pid": 85088, "t": 1793122634.896872}
+{"event": "play_end", "pid": 85088, "t": 1793122634.8970282}
+{"event": "exit", "pid": 85088, "t": 1793122634.897347}

@@ -59,26 +59,7 @@ def _local(value):
 
 
 def _notes():
-    from api import routes
-
-    vault = routes._obsidian_vault_path()
-    rows = []
-    for path in routes._obsidian_markdown_files():
-        try:
-            rows.append((path.stat().st_mtime, path))
-        except OSError:
-            continue
-    rows.sort(reverse=True)
-    notes = []
-    for mtime, path in rows:
-        try:
-            title, _ = routes._obsidian_note_title_and_body(path)
-        except ValueError:
-            continue
-        notes.append({"id": path.relative_to(vault).as_posix(), "title": title, "updated": mtime, "path": str(path)})
-    lines = [f"Obsidian vault {vault} ({len(notes)} notes; full text readable with the file tool). Most recent:"]
-    lines += [f"- {n['title']} ({n['id']}, edited {_local(n['updated'])})" for n in notes[:12]]
-    return "\n".join(lines), notes
+    return "Biggy Notes is the first-party Planner notes store. Read current note contents through the notes tools; cached note bodies are not evidence. Explicit Obsidian routes remain separate.", []
 
 
 def _calendar():

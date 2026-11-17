@@ -1239,6 +1239,11 @@ class Session:
         self.title = title
         self.workspace = str(Path(workspace).expanduser().resolve())
         self.model = model
+        self.agent_runtime = kwargs.get("agent_runtime") or ("opencode" if profile == "biggy" and not messages else "hermes")
+        self.opencode_session_id = kwargs.get("opencode_session_id") or None
+        self.opencode_effective_settings = kwargs.get("opencode_effective_settings") or None
+        self.harness_session_id = kwargs.get("harness_session_id") or None
+        self.harness_effective_settings = kwargs.get("harness_effective_settings") or None
         self.model_provider = str(model_provider).strip().lower() if model_provider else None
         # #5979: signature of the model the user DELIBERATELY picked this session
         # (``"<model>\x1f<provider>"``), or None. Used by the streaming resolver
@@ -1376,6 +1381,8 @@ class Session:
             'input_tokens', 'output_tokens', 'estimated_cost',
             'cache_read_tokens', 'cache_write_tokens',
             'personality', 'active_stream_id',
+            'agent_runtime', 'harness_session_id', 'harness_effective_settings',
+            'opencode_session_id', 'opencode_effective_settings',
             'pending_user_message', 'pending_attachments', 'pending_started_at', 'pending_user_source',
             'compression_anchor_visible_idx', 'compression_anchor_message_key',
             'compression_anchor_summary', 'pre_compression_snapshot',
@@ -1724,6 +1731,10 @@ class Session:
             'workspace': self.workspace,
             'model': self.model,
             'model_provider': self.model_provider,
+            'agent_runtime': self.agent_runtime,
+            'opencode_session_id': self.opencode_session_id,
+            'opencode_effective_settings': self.opencode_effective_settings,
+            'harness_effective_settings': self.harness_effective_settings,
             'message_count': message_count,
             'created_at': self.created_at,
             'updated_at': self.updated_at,
@@ -2146,7 +2157,7 @@ _INTERRUPTED_PENDING_RETRY_WORDING = (
     '**Response interrupted.**\n\n'
     'The live response stream stopped before this turn finished. '
     'Recovering the partial output from the run journal — '
-    'reload this session to retry.'
+    'check the original work before sending again.'
 )
 # Neutral wording used when the lazy retry path gives up (max attempts reached
 # or the marker has been pending longer than _JOURNAL_RETRY_GIVEUP_SECONDS).
@@ -2216,7 +2227,7 @@ def _interrupted_content_for(
     elif pending_retry:
         outcome = (
             'Recovering the partial output from the run journal — '
-            'reload this session to retry.'
+            'check the original work before sending again.'
         )
     else:
         outcome = 'The user message above was preserved, but no agent output was recovered.'
@@ -4660,7 +4671,7 @@ def _profile_default_model_state(profile=None):
     return default_model or get_effective_default_model(), default_provider
 
 
-def new_session(workspace=None, model=None, profile=None, model_provider=None, project_id=None, worktree_info=None, enabled_toolsets=None):
+def new_session(workspace=None, model=None, profile=None, model_provider=None, project_id=None, worktree_info=None, enabled_toolsets=None, agent_runtime=None):
     """Create a new in-memory session.
 
     The session lives in the SESSIONS dict only — no disk write happens until
@@ -4714,6 +4725,7 @@ def new_session(workspace=None, model=None, profile=None, model_provider=None, p
         worktree_repo_root=wt.get('repo_root') if wt else None,
         worktree_created_at=wt.get('created_at') if wt else None,
         enabled_toolsets=enabled_toolsets,
+        agent_runtime=agent_runtime,
     )
     # #4985: defensive — auto-generated uuids don't collide with the
     # tombstone, but if a future caller ever passes an explicit id that

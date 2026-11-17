@@ -1,0 +1,130 @@
+{
+  "source_url": "https://commons.wikimedia.org/w/api.php?action=query&format=json&titles=File%3ABach%2C+JS+-+Italian+Concerto+Mvt-2+%28Piano+Performance+by+eld%C3%BCendes%C3%BCarez%29.wav%7CFile%3ACole+Porter%E2%80%99s+%E2%80%9CI+Love+You%E2%80%9D+-+JMC%2C+Han%27s+Piano+Edition.ogg%7CFile%3AEsta+tarde+vi+llover+-+Solo+Piano+Arragement+by+Mike+Luisi.wav&prop=imageinfo&iiprop=url%7Cmime%7Cmediatype%7Csize%7Csha1%7Cextmetadata&maxlag=5",
+  "observed_at": "2026-10-23T15:38:29.624791+00:00",
+  "sanitization": "Only relevant returned metadata keys retained; value text unchanged except 6000-character bound. No media bytes.",
+  "pages": [
+    {
+      "title": "File:Bach, JS - Italian Concerto Mvt-2 (Piano Performance by eld\u00fcendes\u00fcarez).wav",
+      "imageinfo": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/c/ce/Bach%2C_JS_-_Italian_Concerto_Mvt-2_%28Piano_Performance_by_eld%C3%BCendes%C3%BCarez%29.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "mime": "audio/wav",
+          "size": 48849276,
+          "sha1": "21c5a66c9d996e90686685980b925dc6be74abf4",
+          "extmetadata": {
+            "ObjectName": {
+              "value": "Bach, JS - Italian Concerto Mvt-2 (Piano Performance by eld\u00fcendes\u00fcarez)"
+            },
+            "ImageDescription": {
+              "value": "Bach, JS - Italian Concerto Mvt-2 (Piano Performance by eld\u00fcendes\u00fcarez)"
+            },
+            "Credit": {
+              "value": "(Piano Performance by eld\u00fcendes\u00fcarez)"
+            },
+            "Artist": {
+              "value": "Bach, JS"
+            },
+            "LicenseShortName": {
+              "value": "CC BY-SA 4.0"
+            },
+            "UsageTerms": {
+              "value": "Creative Commons Attribution-Share Alike 4.0"
+            },
+            "LicenseUrl": {
+              "value": "https://creativecommons.org/licenses/by-sa/4.0"
+            },
+            "Copyrighted": {
+              "value": "True"
+            },
+            "Restrictions": {
+              "value": ""
+            }
+          },
+          "mediatype": "AUDIO"
+        }
+      ]
+    },
+    {
+      "title": "File:Cole Porter\u2019s \u201cI Love You\u201d - JMC, Han's Piano Edition.ogg",
+      "imageinfo": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/4/42/Cole_Porter%E2%80%99s_%E2%80%9CI_Love_You%E2%80%9D_-_JMC%2C_Han%27s_Piano_Edition.ogg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "mime": "application/ogg",
+          "size": 766004,
+          "sha1": "29ec2d0693a8a1ef03dc2e4bd5e252d9240333dc",
+          "extmetadata": {
+            "ObjectName": {
+              "value": "Cole Porter\u2019s \u201cI Love You\u201d - JMC, Han's Piano Edition"
+            },
+            "ImageDescription": {
+              "value": "Cole Porter's <i> I Love You</i> was a well-known Jazz &amp;blues with the specially sorrow missing in love... as a romanticism piece... \n<p>Following Goldsmiths' Jazz standards, I re-edited it into piano, especially the running of major or minor seventh arpeggios (including flatten 5th and flatten 9th, sometimes) ...  in left hand, its rhythm and matching way with melodic right hand... Meanwhile, I gave pedalling to bass for making  a play-along effect and somehow, polyphonic layers... \n</p><p>I like this piano task- its tune, though didn't know the particular 'you' is whom... Two people's fates were twinning and weaving each other, like two trees... like my left hand and right hand... So luck... If it's Cole Porter... let us give him a best wish... \n</p>\nHopefully, you enjoy my edition... have a hear? Thanks!"
+            },
+            "Credit": {
+              "value": "<span class=\"int-own-work\" lang=\"en\">Own work</span>"
+            },
+            "Artist": {
+              "value": "<a href=\"//commons.wikimedia.org/wiki/User:Jason_M._C.,_Han\" title=\"User:Jason M. C., Han\">Jason M. C., Han</a>"
+            },
+            "LicenseShortName": {
+              "value": "CC BY-SA 4.0"
+            },
+            "UsageTerms": {
+              "value": "Creative Commons Attribution-Share Alike 4.0"
+            },
+            "LicenseUrl": {
+              "value": "https://creativecommons.org/licenses/by-sa/4.0"
+            },
+            "Copyrighted": {
+              "value": "True"
+            },
+            "Restrictions": {
+              "value": ""
+            }
+          },
+          "mediatype": "AUDIO"
+        }
+      ]
+    },
+    {
+      "title": "File:Esta tarde vi llover - Solo Piano Arragement by Mike Luisi.wav",
+      "imageinfo": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/c/c3/Esta_tarde_vi_llover_-_Solo_Piano_Arragement_by_Mike_Luisi.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "mime": "audio/wav",
+          "size": 65045906,
+          "sha1": "a5e1e5942c1aefddfca07cce7a2ceed04f448957",
+          "extmetadata": {
+            "ObjectName": {
+              "value": "Esta tarde vi llover - Solo Piano Arragement by Mike Luisi"
+            },
+            "ImageDescription": {
+              "value": "Esta tarde vi llover - Solo Piano Arragement by Mike Luisi"
+            },
+            "Credit": {
+              "value": "<span class=\"int-own-work\" lang=\"en\">Own work</span>"
+            },
+            "Artist": {
+              "value": "<a rel=\"mw:WikiLink\" href=\"https://commons.wikimedia.org/wiki/User:Mikeluisi?action=edit&amp;redlink=1\" title=\"User:Mikeluisi (page does not exist)\" class=\"new\" typeof=\"mw:LocalizedAttrs\" data-mw-i18n='{\"title\":{\"lang\":\"x-page\",\"key\":\"red-link-title\",\"params\":[\"User:Mikeluisi\"]}}'>Mikeluisi</a>"
+            },
+            "LicenseShortName": {
+              "value": "CC0"
+            },
+            "UsageTerms": {
+              "value": "Creative Commons Zero, Public Domain Dedication"
+            },
+            "LicenseUrl": {
+              "value": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+            },
+            "Copyrighted": {
+              "value": "True"
+            },
+            "Restrictions": {
+              "value": ""
+            }
+          },
+          "mediatype": "AUDIO"
+        }
+      ]
+    }
+  ]
+}

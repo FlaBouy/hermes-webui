@@ -1,0 +1,5 @@
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "Local hello after stop.", "pid": 85079, "t": 1793122634.348267}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "Local hello after stop.", "pid": 85079, "t": 1793122634.362564}
+{"event": "play_start", "head": "RIFF", "size": 2444, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full1-1793122624/test_new_voicestudio_request_a0/tmpdir/biggy-voicestudio-i2c2sxw6/tmp9xha0j3a.wav", "pid": 85079, "t": 1793122634.363282}
+{"event": "play_end", "pid": 85079, "t": 1793122634.363364}
+{"event": "exit", "pid": 85079, "t": 1793122634.3635461}

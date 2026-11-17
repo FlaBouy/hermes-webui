@@ -57,9 +57,11 @@ PUBLIC_PATHS = frozenset({
     # route handler; it must be reachable without a browser session cookie.
     '/api/jarvis-ii/document-resolve',
     '/api/jarvis-ii/pa-context',
+    '/api/jarvis-ii/security-gate/research',
     '/api/jarvis-ii/pa-travel',
     '/api/jarvis-ii/pa-weather',
     '/api/jarvis-ii/pa-calendar',
+    '/api/jarvis-ii/pa-mail',
     '/api/jarvis-ii/pa-football',
     '/share',
     '/manifest.json', '/manifest.webmanifest',

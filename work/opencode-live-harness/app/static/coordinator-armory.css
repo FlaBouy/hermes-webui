@@ -1,0 +1,19 @@
+.coordinator-armory {font:14px/1.5 system-ui,sans-serif; padding:16px; overflow-wrap:anywhere;}
+.coordinator-armory h2 {font-size:20px;margin:12px 0;}
+.coordinator-armory h3 {font-size:16px;margin:24px 0 10px;}
+.coordinator-armory section {margin-bottom:24px;}
+.coordinator-armory p {margin:10px 0;}
+.coordinator-armory button,.coordinator-armory input,.coordinator-armory textarea,.coordinator-armory select {
+  font:inherit;color:inherit;background:var(--bg-input,rgba(127,127,127,.08));
+  border:1px solid var(--border,rgba(127,127,127,.35));border-radius:6px;padding:9px 12px;box-sizing:border-box;
+}
+.coordinator-armory button {cursor:pointer;margin:4px 8px 4px 0;}
+.coordinator-armory button:hover {background:rgba(127,127,127,.18);}
+.coordinator-armory button:disabled {opacity:.5;cursor:default;}
+.coordinator-armory textarea {resize:vertical;min-height:90px;}
+.coordinator-armory input[type=checkbox] {min-height:20px;}
+.coordinator-armory details {border-bottom:1px solid rgba(127,127,127,.2);padding:10px 0;}
+.coordinator-armory summary {cursor:pointer;}
+.coordinator-armory pre {font:12px/1.5 ui-monospace,monospace;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:rgba(127,127,127,.06);}
+.coordinator-armory a {color:inherit;text-decoration:underline;}
+@media(max-width:480px){.coordinator-armory{padding:12px;}.coordinator-armory button{max-width:100%;}}

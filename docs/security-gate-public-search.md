@@ -1,0 +1,17 @@
+# Reviewed public search — DuckDuckGo
+
+The owner selected DuckDuckGo with no new API account. This explicit GUI purpose accepts one typed public query, never email selections, attachments or conversation history. Native/Core, automatic WebUI web tools and unreviewed remote model requests remain held by the existing containment stage. This is not a whole-system privacy wall.
+
+Open Settings → Security Gate → Review, sign in using the existing Biggy password, then select Public web search. Prepare locally, review the **exact masked query** and fixed destination, acknowledge, and confirm the existing password. Approval lasts 60 seconds. A separate Send exact query to DuckDuckGo action consumes it once. Changes to session, profile/account generation, model, scanner code, connector or enrollment invalidate the candidate. Detection is not permission. Secrets, engineering material and private network addresses are held even when detected. The detector can miss private details; the owner must read the full query.
+
+Enrollment is a private 0600 `public-search.json` beside the existing local gate configuration, with exact schema `biggy.public-search.enrollment.v1`, provider `duckduckgo-html`, endpoint `https://html.duckduckgo.com/html/`, and method `POST`. Missing or malformed enrollment denies the purpose. No global Hermes provider is changed. The installed multi-engine DDGS plugin is not used.
+
+Only form field `q` containing the approved masked text is sent, using verified TLS to that fixed endpoint. No cookies, credentials, Referer, chat or source metadata is attached. Environment proxies, redirects, retries and provider fallback are disabled. A sanitized short-lived child has a 35-second total ceiling; response HTML is bounded to 1 MiB. At most five result titles, snippets and URLs are displayed as inert text. No result pages, images, scripts or external model are opened. Provider challenges/refusals are reported without bypass or fallback.
+
+A separate domain-keyed local ledger stores masked candidates, source hashes, consent and attempt receipts, never the original query. Reservation is durably committed before network work. A lost or invalid receipt leaves the attempt UNCERTAIN and consumed; Check retained attempt is read-only, not a retry. A known provider challenge/refusal is a completed attempt with no results. A new query is an explicit new operation. Local email review uses its separate ledger and can never create a public-search or email-export grant.
+
+The overlay declares reviewed DuckDuckGo query coverage separately from the four held outbound boundaries. Its `enforcing` flag remains false; this implementation does not qualify fleet-wide enforcement. The public search UI is a separate explicit lane; automatic Hermes/native/Core execution does not yet consume these search results.
+
+Verification uses disposable owner credentials and synthetic data for approval, expiry, changed context, concurrent send, replay, unknown receipt, cross-purpose isolation and browser flow. One harmless real query, “DuckDuckGo privacy policy,” returned five results through the fixed connector; this was provider qualification, not a real owner-mail approval. Existing warm tests require `BIGGY_GATE_TEST_PYTHON` set to the installed detector runtime containing psutil.
+
+DuckDuckGo documents its HTML/lite interfaces at https://safe.duckduckgo.com/duckduckgo-help-pages/features/non-javascript .

@@ -1,0 +1,5 @@
+{"event": "start", "provider_env": "elevenlabs", "voicestudio_voice_env": null, "voice_id_env": "rvugSNzdY0NcpG2PKe4B", "text": "Alistar speaking.", "pid": 85644, "t": 1793122675.630265}
+{"event": "synth", "provider": "elevenlabs", "url": "https://api.elevenlabs.io/v1/text-to-speech/rvugSNzdY0NcpG2PKe4B", "text": "Alistar speaking.", "pid": 85644, "t": 1793122675.635372}
+{"event": "play_start", "head": "ID3-", "size": 18, "jarvis": true, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-full2-1793122660/test_biggy_voicestudio_skips_w0/tmpdir/tmpkai3ori6.mp3", "pid": 85644, "t": 1793122675.6361752}
+{"event": "play_end", "pid": 85644, "t": 1793122677.13695}
+{"event": "exit", "pid": 85644, "t": 1793122677.1374238}

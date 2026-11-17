@@ -1,0 +1,100 @@
+{
+  "schema": "biggy.fleet-nats.status.v1",
+  "machines": [
+    {
+      "id": "SMEDLEY",
+      "label": "SMEDLEY",
+      "transport": "nats",
+      "expected_offline": false
+    },
+    {
+      "id": "HAL9000",
+      "label": "HAL",
+      "transport": "nats",
+      "expected_offline": false
+    },
+    {
+      "id": "PLATO",
+      "label": "PLATO",
+      "transport": "ssh",
+      "expected_offline": false
+    },
+    {
+      "id": "THUNDERDOME",
+      "label": "TD",
+      "transport": "nats",
+      "expected_offline": false
+    },
+    {
+      "id": "PROMETHEUS",
+      "label": "PROMETHEUS",
+      "transport": "nats",
+      "expected_offline": true
+    }
+  ],
+  "snapshot_at": 1793525500,
+  "request_id": "47f9f667-1883-466b-a016-7b1c658b5ee3",
+  "request_roles": [
+    "SMEDLEY",
+    "HAL9000",
+    "PLATO",
+    "THUNDERDOME",
+    "PROMETHEUS"
+  ],
+  "state": "completed",
+  "running": false,
+  "unknown_hold": false,
+  "can_refresh": true,
+  "can_trace": false,
+  "observations": [
+    {
+      "role": "SMEDLEY",
+      "state": "completed",
+      "acknowledged": true,
+      "freshness": "stale",
+      "age_ms": 3600000,
+      "elapsed_ms": 17,
+      "report": null
+    },
+    {
+      "role": "HAL9000",
+      "state": "completed",
+      "acknowledged": true,
+      "freshness": "stale",
+      "age_ms": 3600000,
+      "elapsed_ms": 17,
+      "report": null
+    },
+    {
+      "role": "PLATO",
+      "state": "completed",
+      "acknowledged": false,
+      "freshness": "stale",
+      "age_ms": 3600000,
+      "elapsed_ms": 17,
+      "report": {
+        "unhealthy_services": 0,
+        "pool_count": 1,
+        "pools_online": 1
+      }
+    },
+    {
+      "role": "THUNDERDOME",
+      "state": "completed",
+      "acknowledged": true,
+      "freshness": "stale",
+      "age_ms": 3600000,
+      "elapsed_ms": 17,
+      "report": null
+    },
+    {
+      "role": "PROMETHEUS",
+      "state": "completed",
+      "acknowledged": true,
+      "freshness": "stale",
+      "age_ms": 3600000,
+      "elapsed_ms": 17,
+      "report": null
+    }
+  ]
+}

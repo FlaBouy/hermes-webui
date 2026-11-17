@@ -1,0 +1,103 @@
+{
+  "package": "edge-tts",
+  "version": "7.3.1",
+  "official_wheel_sha256": "2a3c79d6235a7a736d681233823ce5492e829b43eb47beae49aa181237a8f9a4",
+  "pypi_metadata_sha256": "8fb4d6ad85c01d34a21b2f8a6beb2dd0972d45aa0c81b9a6c7782d9c4dba4684",
+  "namespace": "api.vendor_edge_tts_731",
+  "runtime_modules": [
+    {
+      "relative_path": "api/vendor_edge_tts_731/__init__.py",
+      "original_wheel_path": "edge_tts/__init__.py",
+      "sha256": "81588b78d7a2decf86b1eb2063f788f5684e8c6ce45b306049ea90f74bf41a56",
+      "bytes": 468,
+      "upstream_bytes_unchanged": true
+    },
+    {
+      "relative_path": "api/vendor_edge_tts_731/communicate.py",
+      "original_wheel_path": "edge_tts/communicate.py",
+      "sha256": "2944b7de57a49a6dc828186a8465e03fd0936102da2e717b9dce45c40c993bb9",
+      "bytes": 24038,
+      "upstream_bytes_unchanged": true
+    },
+    {
+      "relative_path": "api/vendor_edge_tts_731/constants.py",
+      "original_wheel_path": "edge_tts/constants.py",
+      "sha256": "6c987fafa0a10aad81d8d5fc3447a14f2bca2eb86b4f97296c384253d3906c94",
+      "bytes": 1777,
+      "upstream_bytes_unchanged": true
+    },
+    {
+      "relative_path": "api/vendor_edge_tts_731/data_classes.py",
+      "original_wheel_path": "edge_tts/data_classes.py",
+      "sha256": "d30989fe8ef82a51d248cf7a5afaa181e1fe76cb27a8c04bb52cb5018b98c6a4",
+      "bytes": 2815,
+      "upstream_bytes_unchanged": true
+    },
+    {
+      "relative_path": "api/vendor_edge_tts_731/drm.py",
+      "original_wheel_path": "edge_tts/drm.py",
+      "sha256": "b29c37e2a0c11284adb2a1ffc04f0f231e1ba2d921494a912797218b05d64c4a",
+      "bytes": 18490,
+      "upstream_bytes_unchanged": true
+    },
+    {
+      "relative_path": "api/vendor_edge_tts_731/exceptions.py",
+      "original_wheel_path": "edge_tts/exceptions.py",
+      "sha256": "104eab67ad802b55e0dea73a06823cea7a172c8f0d72106feb619db31c25c6d0",
+      "bytes": 798,
+      "upstream_bytes_unchanged": true
+    },
+    {
+      "relative_path": "api/vendor_edge_tts_731/srt_composer.py",
+      "original_wheel_path": "edge_tts/srt_composer.py",
+      "sha256": "96fc9ce2596db287cd0b8a4180dfa7650a5af07ad74270f5c7ca38f8463460ce",
+      "bytes": 10155,
+      "upstream_bytes_unchanged": true
+    },
+    {
+      "relative_path": "api/vendor_edge_tts_731/submaker.py",
+      "original_wheel_path": "edge_tts/submaker.py",
+      "sha256": "3d288fd6c2b2c7f98c1a2da3ce3b9f7285b65b59cb1ff62ca074b4594bdb70bb",
+      "bytes": 1757,
+      "upstream_bytes_unchanged": true
+    },
+    {
+      "relative_path": "api/vendor_edge_tts_731/typing.py",
+      "original_wheel_path": "edge_tts/typing.py",
+      "sha256": "27d1fa863e03b4fa44b8e6420fd802bad1fbd5ce8a5f46d35cd22bd349b10510",
+      "bytes": 1558,
+      "upstream_bytes_unchanged": true
+    },
+    {
+      "relative_path": "api/vendor_edge_tts_731/version.py",
+      "original_wheel_path": "edge_tts/version.py",
+      "sha256": "16ccf4f100fb21a9d287958695da674a94b75e16d155ac4fb7915bbbcc9f4eb8",
+      "bytes": 144,
+      "upstream_bytes_unchanged": true
+    },
+    {
+      "relative_path": "api/vendor_edge_tts_731/voices.py",
+      "original_wheel_path": "edge_tts/voices.py",
+      "sha256": "b8a254a32929fab83fd56d4ee90b208e93f23a07aec088764d0366979c9cc894",
+      "bytes": 3999,
+      "upstream_bytes_unchanged": true
+    }
+  ],
+  "excluded": [
+    "edge_playback/*",
+    "edge_tts/__main__.py",
+    "edge_tts/util.py",
+    "edge_tts/progress.py",
+    "console entry_points registration",
+    "installer metadata/hooks"
+  ],
+  "dependencies": "Use existing verified compatible dependencies; no installation/global path/module replacement",
+  "license": {
+    "lgpl": "Exact original combined wheel LICENSE: full MIT permission/disclaimer for Christopher Down and rany first, followed by full LGPLv3.",
+    "srt_mit": {
+      "source": "https://raw.githubusercontent.com/cdown/srt/develop/LICENSE",
+      "sha256": "23fc2fec09b621a22699a1fa8685b5b21c64fde7f9385ca6e5f2f29d0a4bc776",
+      "note": "Separate LICENSE-MIT filename is absent, but original combined wheel LICENSE already includes the full required MIT text and both copyright notices. Extra primary cdown MIT file is redundant; original source notices and combined LICENSE stay unchanged."
+    }
+  }
+}

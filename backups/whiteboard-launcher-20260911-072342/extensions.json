@@ -1,0 +1,20 @@
+{
+  "extensions": [
+    {
+      "id": "biggy-brand",
+      "name": "Biggy Brand",
+      "enabled": true,
+      "scripts": [
+        "/static/biggy-brand.js?v=auto"
+      ],
+      "stylesheets": [
+        "/static/biggy-brand.css?v=auto"
+      ],
+      "sidecar": {
+        "type": "loopback",
+        "origin": "http://127.0.0.1:5004",
+        "health_path": "/health"
+      }
+    }
+  ]
+}

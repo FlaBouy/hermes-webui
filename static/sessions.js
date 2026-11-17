@@ -1382,6 +1382,13 @@ async function newSession(flash, options={}){
     if(typeof showToast==='function') showToast(_newSessionPendingText(),1500);
     return _newSessionInFlight;
   }
+  const _nativeSelectionChange=typeof window.__beginNativeSelectionChange==='function'?await window.__beginNativeSelectionChange():null;
+  if(_nativeSelectionChange===false)return;
+  try{
+  if(_newSessionInFlight){
+    if(typeof showToast==='function') showToast(_newSessionPendingText(),1500);
+    return await _newSessionInFlight;
+  }
   _setNewSessionPending(true);
   _newSessionInFlight=(async()=>{
     // Starting a brand-new chat must not carry named context blocks selected in
@@ -1483,11 +1490,17 @@ async function newSession(flash, options={}){
         ||null;
     }
     const data=await api('/api/session/new',{method:'POST',body:JSON.stringify(reqBody)});
+    if(typeof options.shouldAdoptNewSession==='function'&&options.shouldAdoptNewSession(data.session)!==true){
+      if(typeof showToast==='function')showToast('Conversation preparation completed after your selection changed. Your current draft was preserved.',6000,'info');
+      return;
+    }
     if(data.home_warning && typeof showToast==='function') showToast(data.home_warning,6000);
     if(consumedExplicitModelOverride&&typeof _clearEmptyComposerModelOverride==='function'){
       _clearEmptyComposerModelOverride();
     }
     S.session=data.session;S.messages=data.session.messages||[];
+    window.dispatchEvent(new CustomEvent('biggy:session-adopted',{detail:{sessionId:S.session.session_id,fresh:true}}));
+    window.__biggyCancelDictationForSessionChange?.(S.session.session_id);
     S._pendingSessionToolsets=null;
     if(_sessionSourceFilter==='cli') _sessionSourceFilter='webui';
     if(typeof _hydrateTodosFromSession==='function') _hydrateTodosFromSession(S.session);
@@ -1497,9 +1510,10 @@ async function newSession(flash, options={}){
     try{localStorage.setItem('hermes-webui-session',S.session.session_id);}catch(_){}
     _setActiveSessionUrl(S.session.session_id);
     if(typeof startSessionStream==='function') startSessionStream(S.session.session_id);
-    if(typeof window.__biggyBindVisibleSession==='function'){
-      await window.__biggyBindVisibleSession(S.session.session_id,{fresh:true});
-    }
+    const pendingSessionBinding=typeof window.__biggyBindVisibleSession==='function'
+      ? window.__biggyBindVisibleSession(S.session.session_id,{fresh:true,selectionIntent:options.selectionIntent||null}) : null;
+    if(typeof options.onAdoptedNewSession==='function')options.onAdoptedNewSession(data.session);
+    if(pendingSessionBinding)await pendingSessionBinding;
     _setSessionViewedCount(S.session.session_id, S.session.message_count || 0);
     // Sync chat-header dropdown to the session's model/provider so the UI reflects
     // the default route the server actually used (#872). Compare provider state too:
@@ -1572,6 +1586,7 @@ async function newSession(flash, options={}){
     _newSessionInFlight=null;
     _setNewSessionPending(false);
   }
+  }finally{if(_nativeSelectionChange)window.__endNativeSelectionChange?.(_nativeSelectionChange);}
 }
 
 /**
@@ -1635,6 +1650,10 @@ async function _switchProfileForSessionLoad(profile){
   const name=String(profile||'').trim();
   if(!name) throw new Error('missing profile');
   if(name===S.activeProfile) return;
+  const _nativeSelectionChange=typeof window.__beginNativeSelectionChange==='function'?await window.__beginNativeSelectionChange():null;
+  if(_nativeSelectionChange===false)throw new Error('Previous voice output is unconfirmed.');
+  try{
+  window.__biggyLiveDialogue?.clearWatchPresentation?.();
   if(typeof _invalidateSessionListRenders==='function') _invalidateSessionListRenders();
   if(typeof _setProfileSwitchListEmbargo==='function') _setProfileSwitchListEmbargo(true);
   if(typeof showSessionListSkeleton==='function') showSessionListSkeleton(name);
@@ -1669,6 +1688,7 @@ async function _switchProfileForSessionLoad(profile){
     if(typeof renderSessionListFromCache==='function') renderSessionListFromCache();
     throw switchErr;
   }
+  }finally{if(_nativeSelectionChange)window.__endNativeSelectionChange?.(_nativeSelectionChange);}
 }
 
 async function loadSession(sid){
@@ -1680,6 +1700,10 @@ async function loadSession(sid){
     const resolvedSid=_resolveSessionIdFromSidebarLineage(sid);
     if(resolvedSid&&resolvedSid!==sid) sid=resolvedSid;
   }
+  const currentSid = S.session ? S.session.session_id : null;
+  const _nativeSelectionChange=currentSid!==sid&&typeof window.__beginNativeSelectionChange==='function'?await window.__beginNativeSelectionChange():null;
+  if(_nativeSelectionChange===false)return;
+  try{
   // Extension pre-open hook — fires once per sidebar click, not on every call.
   // _openSidebarSession passes _preloadNotified:true so the hook isn't re-fired
   // when loadSession runs the actual navigation inside it.
@@ -1690,7 +1714,6 @@ async function loadSession(sid){
     }
   }
   const forceReload = !!opts.force;
-  const currentSid = S.session ? S.session.session_id : null;
   const sameSessionForceReload = forceReload && currentSid===sid;
   // Clicking the already-open session in the sidebar is a no-op. Reloading it
   // tears down active pane state and can reset the long-session scroll window
@@ -1973,7 +1996,9 @@ async function loadSession(sid){
     _loadingSessionId=null;
     return loadSession(continuationSid,{...opts,skipLineageResolve:true,skipContinuationResolve:true,force:true,_preloadNotified:true});
   }
+  const _previousVisibleSessionId=S.session?.session_id;
   S.session=data.session;
+  if(_previousVisibleSessionId!==S.session.session_id)window.dispatchEvent(new CustomEvent('biggy:session-adopted',{detail:{sessionId:S.session.session_id,fresh:false}}));
   if(typeof _clearEmptyComposerModelOverride==='function') _clearEmptyComposerModelOverride();
   // Loading a real existing session abandons any pre-session toolset override
   // staged on the empty composer before any deferred refresh work runs.
@@ -2050,8 +2075,9 @@ async function loadSession(sid){
   try{localStorage.setItem('hermes-webui-session',S.session.session_id);}catch(_){}
   _setActiveSessionUrl(S.session.session_id);
   if(typeof startSessionStream==='function') startSessionStream(S.session.session_id);
+  window.__biggyCancelDictationForSessionChange?.(S.session.session_id);
   if(typeof window.__biggyBindVisibleSession==='function'){
-    await window.__biggyBindVisibleSession(S.session.session_id,{fresh:false});
+    await window.__biggyBindVisibleSession(S.session.session_id,{fresh:false,selectionIntent:opts.selectionIntent||null});
   }
 
 
@@ -2412,6 +2438,7 @@ async function loadSession(sid){
   if(!opts.skipExtHooks && typeof _hermesNotifySessionOpen==='function'){
     try{ _hermesNotifySessionOpen(sid, S.session, {loaded:true, opts:opts}); }catch(_){}
   }
+  }finally{if(_nativeSelectionChange)window.__endNativeSelectionChange?.(_nativeSelectionChange);}
 }
 
 // ── Handoff hint logic ──────────────────────────────────────────────────────
@@ -2494,6 +2521,10 @@ async function _ensureSidebarSessionProfile(session){
 
 async function _openSidebarSession(session, loadOpts={}){
   if(!session||!session.session_id) return;
+  const intendedSid = !loadOpts.skipLineageResolve && typeof _resolveSessionIdFromSidebarLineage==='function'
+    ? (_resolveSessionIdFromSidebarLineage(session.session_id)||session.session_id) : session.session_id;
+  const selectionIntent = window.__biggyCreateSelectionIntent?.(loadOpts.selectionEvent, {session_id:intendedSid,kind:'sidebar'}) || null;
+  loadOpts = {...loadOpts,selectionIntent};
   // Extension pre-open hook — before any side-effects (external import, profile switching).
   // Handler returns {cancel:true} to prevent the open.
   if(!loadOpts.skipExtHooks && typeof _hermesNotifySessionOpen==='function'){
@@ -2510,6 +2541,7 @@ async function _openSidebarSession(session, loadOpts={}){
   // Tell loadSession to skip its pre-hook — we already ran it above.
   await loadSession(session.session_id, Object.assign({}, loadOpts, {_preloadNotified:true}));
   renderSessionListFromCache();
+  if(S.session?.session_id===intendedSid)window.dispatchEvent(new CustomEvent('biggy:session-opened',{detail:{sessionId:intendedSid,profile:S.activeProfile}}));
 }
 
 function _isReadOnlySession(session) {
@@ -6063,6 +6095,7 @@ function ensureSessionEventsSSE(){
     // Same-origin relative URL preserves subpath mounts and normal WebUI cookies.
     _sessionEventsSSE = new EventSource('api/sessions/events');
     _sessionEventsSSE.onopen = () => {
+      window.dispatchEvent(new CustomEvent('biggy:dialogue-reconcile'));
       _sessionEventsReconnectAttempt = 0;
       if(!_sessionEventsNeedsRefreshOnOpen) return;
       _sessionEventsNeedsRefreshOnOpen = false;
@@ -6082,6 +6115,7 @@ function ensureSessionEventsSSE(){
         // Non-JSON payload (or transient malformed event). Keep legacy behavior:
         // refresh once event was seen.
       }
+      window.dispatchEvent(new CustomEvent('biggy:dialogue-reconcile'));
       _scheduleSessionEventsRefresh(eventTargetsActiveSession?'event-active-session':'event', {force:true, refreshActive:true});
     });
     _sessionEventsSSE.onerror = () => {
@@ -7530,10 +7564,12 @@ function _attachProjectQuickCreateButton(chip, project){
       }
       return;
     }
+    const selectionIntent = !document.hidden
+      ? window.__biggyCreateSelectionIntent?.(e, {kind:'new-conversation'}) || null : null;
     const previousProject=(typeof _activeProject!=='undefined')?_activeProject:NO_PROJECT_FILTER;
     _setActiveProjectFilter(project.project_id);
     try{
-      await newSession(false,{project_id:project.project_id});
+      await newSession(false,{project_id:project.project_id,selectionIntent});
       // newSession() does not repaint the sidebar (callers own that — see the
       // newSession contract). Repaint from the post-create state so the new
       // project-assigned session appears deterministically.
@@ -8192,7 +8228,7 @@ function renderSessionListFromCache(){
         row.title=t('session_lineage_segment_open');
         row.onclick=async(e)=>{
           e.stopPropagation();
-          await _openSidebarSession(seg, {skipLineageResolve:true});
+          await _openSidebarSession(seg, {skipLineageResolve:true,selectionEvent:e});
         };
         lineageList.appendChild(row);
       }
@@ -8203,8 +8239,8 @@ function renderSessionListFromCache(){
       childList.className='session-child-sessions';
       ['pointerdown','pointerup','click','touchstart','touchmove','touchend','touchcancel'].forEach(ev=>childList.addEventListener(ev,e=>e.stopPropagation()));
       const sortedChildren=[...s._child_sessions].sort((a,b)=>_sessionTimestampMs(b)-_sessionTimestampMs(a));
-      const openChildSession=async(childSession)=>{
-        await _openSidebarSession(childSession, {skipLineageResolve:true});
+      const openChildSession=async(childSession,event)=>{
+        await _openSidebarSession(childSession, {skipLineageResolve:true,selectionEvent:event});
       };
       const childLabelFor=(child)=>{
         const childTitle=_sessionDisplayTitle(child)||'Untitled child session';
@@ -8437,7 +8473,7 @@ function renderSessionListFromCache(){
               return;
             }
             e.stopPropagation();
-            await openChildSession(child);
+            await openChildSession(child,e);
           };
           row._startRename=_buildSessionRenameStarter(child, mainBtn, ()=>{
             mainBtn.textContent=childLabelFor(child);
@@ -8499,7 +8535,7 @@ function renderSessionListFromCache(){
         row.title='Open child session';
         row.onclick=async(e)=>{
           e.stopPropagation();
-          await openChildSession(child);
+          await openChildSession(child,e);
         };
         childList.appendChild(row);
       }
@@ -8788,7 +8824,7 @@ function renderSessionListFromCache(){
         _clearDragTimer=setTimeout(()=>{_settleSessionSwipePaint();_clearDragTimer=null;},50);
       }
     };
-    const _finishSessionGesture=(clientX,clientY,target,pointerType)=>{
+    const _finishSessionGesture=(clientX,clientY,target,pointerType,event)=>{
       if(_gestureState==='idle') return false;  // press never began on this row
       const wasDragging=_gestureState==='dragging'||_swipeTracking;
       _clearLongPressTimer();
@@ -8831,7 +8867,7 @@ function renderSessionListFromCache(){
         if(_renamingSid) return;
         try{
           if(($('sessionSearch').value||'').trim()) _hideSearchPreviewsAfterSelect=true;
-          await _openSidebarSession(s);
+          await _openSidebarSession(s,{selectionEvent:event});
         }finally{
           el.classList.remove('loading');
         }
@@ -8864,7 +8900,7 @@ function renderSessionListFromCache(){
     el.onpointerup=(e)=>{
       if(e.pointerType==='touch') return;
       if(e.pointerType==='mouse' && e.button!==0) return;  // ignore right/middle click
-      if(_finishSessionGesture(e.clientX,e.clientY,e.target,e.pointerType)) e.stopPropagation();
+      if(_finishSessionGesture(e.clientX,e.clientY,e.target,e.pointerType,e)) e.stopPropagation();
     };
     // Add ondblclick for more reliable double-click detection
     el.ondblclick=(e)=>{
@@ -8892,7 +8928,7 @@ function renderSessionListFromCache(){
     el.addEventListener('touchend',(e)=>{
       const touch=e.changedTouches&&e.changedTouches[0];
       if(!touch) return;
-      if(_finishSessionGesture(touch.clientX,touch.clientY,e.target,'touch')) e.stopPropagation();
+      if(_finishSessionGesture(touch.clientX,touch.clientY,e.target,'touch',e)) e.stopPropagation();
     },{passive:true});
     return el;
   }
@@ -9010,6 +9046,12 @@ async function removeWorktree(session){
 
 async function deleteSession(sid, beforeDelete=null){
   const session=_sessionSnapshotById(sid);
+  // Check before offering deletion; the server checks again while holding the
+  // admission lock, so a new start cannot race this user-facing check.
+  try{
+    const recovery=await api('/api/opencode/start-reservation?session_id='+encodeURIComponent(sid),{retries:0,timeoutMs:8000,timeoutToast:false});
+    if(recovery.held){showToast('Check the original OpenCode work before deleting this conversation.',6000,'error');return false;}
+  }catch(_){showToast('OpenCode status is unavailable; the conversation was not deleted.',6000,'error');return false;}
   const ok=await showConfirmDialog({
     message:session&&session.worktree_path?t('session_delete_worktree_confirm',session.worktree_path):t('session_delete_confirm'),
     confirmLabel:t('delete_title'),

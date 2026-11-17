@@ -1,0 +1,118 @@
+{
+  "schema": "biggy.reviewed-lessons.v1",
+  "lessons": [
+    {
+      "lesson_id": "biggy-audio",
+      "title": "biggy-audio",
+      "status": "accepted",
+      "revision": "ee546784639c8f066612239bb9a42891584c2988ab22583e76b1b8072a3af4dc",
+      "provenance_sha256": "b1eeac5f51e3cea083788bd37c9f3739a9a90939d9b19f84cb039de04fa93317",
+      "material_sources": {
+        "api/biggy_gui_control.py": "e4c1fde1fed54880b78e0714ddacba949c1caf11a4053f934654710430ca182e",
+        "api/biggy_media.py": "f4b9973e263fd976a080f1da13aee2024d00d5dddf78d2c72f47fcb599e63b06",
+        "api/biggy_music.py": "164d48b151fd2f8bbf3ceefe01e9f31ac8d071848a4e9e4c41a4c4e0580f5bd2",
+        "api/pa_audio_agent.py": "626622ae889be9042c079ac68c919bc78a4fef87605a46eb5c13c20fb1ff9bb3",
+        "api/shared_backend_contract.py": "23e9031006262ff163d1f2a054b73e1d2be99d3fab81a8432911eb699b142af6",
+        "static/biggy-audio-youtube.js": "136f830674ceb753489f99d6a5672962854f74e71a821973d3e2095c05aca546",
+        "static/biggy-brand.js": "676934cc559357205c9a96f69a11c2012c7f94885641e71b77f640413e4ea9af",
+        "static/biggy-find-music.js": "ac307eb0d7726fad0ecc047ca566592cc9e0b7d0f8a98b88c2b1824e928b0d55",
+        "static/biggy-gui-executor.js": "7f5dc2db0afb4ba55f7d030f290cb89e2547102f28d04d705fa4c5c8c8e1f3b1",
+        "static/biggy-phone-view.js": "f798b96a6eb0fd2b2303e9904d8b4e391ca3a689af49b4efb3e23c4b5c77710f"
+      }
+    },
+    {
+      "lesson_id": "biggy-luminous",
+      "title": "biggy-luminous",
+      "status": "accepted",
+      "revision": "1ac40b03ea69505a82ad0fd000fc5871cb1e87582851ac61150ab1f91a1c4d7e",
+      "provenance_sha256": "188e504486fb51c52bc3c93330fbec710edccb3e50071d9b424cb4331b84090f",
+      "material_sources": {
+        "api/biggy_gui_control.py": "e4c1fde1fed54880b78e0714ddacba949c1caf11a4053f934654710430ca182e",
+        "api/shared_backend_contract.py": "23e9031006262ff163d1f2a054b73e1d2be99d3fab81a8432911eb699b142af6",
+        "static/biggy-photometrics.js": "d633248012861bb0562414f7ca92b6f743cde4e5b5aa2f3d85398b5cecd61abd",
+        "static/biggy-photometrics-engine.js": "2ee3aefc68dab0c0b627a83604514ef4cd7f7263839a634c6b4512981f2f122c"
+      }
+    },
+    {
+      "lesson_id": "biggy-olympus",
+      "title": "biggy-olympus",
+      "status": "accepted",
+      "revision": "e3c74e20716499c2dcf05ac15fdd64bab1b5c020b05353d30b17d80d2306ebd6",
+      "provenance_sha256": "eb69bc537f2681502ee3d948dac4e1324212b5e41c38400e5d82ad8a313d00db",
+      "material_sources": {
+        "api/olympus_control.py": "fe00b5aacb9a2281c56f83970c32e37509b18d74f23349d7c684b0c672672c5a",
+        "api/shared_backend_contract.py": "23e9031006262ff163d1f2a054b73e1d2be99d3fab81a8432911eb699b142af6",
+        "api/voice_olympus_control.py": "f7738aa55f42893a0cc06a7755272c17e73f4a1c572ea6c0604cd35b51647ca9",
+        "static/biggy-native-config.js": "8615cbfca0996bd312d0956dd21022528b74988580139ed1387cbf8152e8bef5",
+        "static/biggy-native-instrument.js": "ef6590d5c8ed4396744e5bfc673fb8618342f89e19c8c6f7109ac7427dde52f2"
+      }
+    },
+    {
+      "lesson_id": "biggy-phaseworks",
+      "title": "biggy-phaseworks",
+      "status": "accepted",
+      "revision": "432e3dd1adf4d7e63463d7f3755aa70d70e0c2d112f3a92fbb2757dee0a27e9d",
+      "provenance_sha256": "2a5865c8c093539e96f3f07e1b0162ad822cc685b35a04058c285e1dcd89b3d0",
+      "material_sources": {
+        "api/biggy_gui_control.py": "e4c1fde1fed54880b78e0714ddacba949c1caf11a4053f934654710430ca182e",
+        "api/shared_backend_contract.py": "23e9031006262ff163d1f2a054b73e1d2be99d3fab81a8432911eb699b142af6",
+        "api/phaseworks_continuation.py": "e68219deca59c23b7671fe856c4d614c3dc5bf24774839db51c05ee0dbd17359",
+        "api/core_native_governance.py": "f580bcd280d5e615e41c894ce874709fb2e9c2f16c8dbb63e12c02330a492a75",
+        "static/biggy-brand.js": "676934cc559357205c9a96f69a11c2012c7f94885641e71b77f640413e4ea9af",
+        "static/biggycalc.js": "4644f9d5032344b9c21e3b1a0e70c4e180a8c30586269ad44d75959fb871f5e3",
+        "static/biggycalc-engine.js": "21468030818df3890b687cc69016e876b40651d3ea0f786050d35da22279efed"
+      }
+    },
+    {
+      "lesson_id": "biggy-rea",
+      "title": "biggy-rea",
+      "status": "accepted",
+      "revision": "4d086255a746e4a3e94ebe1b78080740686ac9d4699954c02d26ca80d54252d3",
+      "provenance_sha256": "97e93dd7c62d3897d791f0f0f03b06652f75034c91fd25346fa1fe54324a201a",
+      "material_sources": {
+        "api/biggy_gui_control.py": "e4c1fde1fed54880b78e0714ddacba949c1caf11a4053f934654710430ca182e",
+        "api/shared_backend_contract.py": "23e9031006262ff163d1f2a054b73e1d2be99d3fab81a8432911eb699b142af6",
+        "api/realtime_rea.py": "7bde31005bf711406925594286d348878c9f173948642e6e45d8eb3db4228b12"
+      }
+    },
+    {
+      "lesson_id": "biggy-sentinel",
+      "title": "biggy-sentinel",
+      "status": "accepted",
+      "revision": "d146c36dc46101c0c4cad6acd0f7fc0d7f90e9062427f695ec8881c45d6550a7",
+      "provenance_sha256": "fd5f16c69a932566e045e12c7062c13f6c10b2cd60fcac716653822a7316c565",
+      "material_sources": {
+        "api/biggy_gui_control.py": "e4c1fde1fed54880b78e0714ddacba949c1caf11a4053f934654710430ca182e",
+        "api/sentinel.py": "48c17b36098bd570d4c2d8e590124019655130d0e8ab0e9621d255d08212a7a9",
+        "static/biggy-gui-executor.js": "7f5dc2db0afb4ba55f7d030f290cb89e2547102f28d04d705fa4c5c8c8e1f3b1",
+        "static/sentinel-host.js": "85bdd0ee2b90439e024057ab4ddca98b3fc30f8bd34110173ff4c76a4046e5f8",
+        "api/shared_backend_contract.py": "23e9031006262ff163d1f2a054b73e1d2be99d3fab81a8432911eb699b142af6"
+      }
+    },
+    {
+      "lesson_id": "biggy-tools",
+      "title": "Biggy Tools and safe native operations",
+      "status": "accepted",
+      "revision": "3e5bf92be77f0d97aabacd813a3dd7e0c63d43ede065067b064703012b7c3f0c",
+      "provenance_sha256": "dcbfae8df1f715b119a32e0391140e713c8f4b4457bce2b39db287a6aa8695fc",
+      "material_sources": {
+        "api/biggy_task_preview.py": "51dcab20348df6e4df04e58481c630c782ba70aa810dfc64498e73da74da1a46",
+        "api/biggy_task_preview_browser.py": "7f66fb73f0a3944886af5c456361aed19f940667dbb659a1931cdf4893d26a0e",
+        "api/biggy_rail_reads.py": "014ce36e0a5e5c95cb9b0c68a192b0dbadb8bad2621706bfadd78605aa0f395c",
+        "static/biggy-armory.js": "b0756b3d71f52eef3deec8b47a38c971dc86bde3500e3eff63c5f43f6ab984b4"
+      }
+    },
+    {
+      "lesson_id": "biggy-vision",
+      "title": "biggy-vision",
+      "status": "accepted",
+      "revision": "16c8dde005074b7df2218f1b1fbeec7423e72ec9978b3439430bf23ab47ebcef",
+      "provenance_sha256": "d0dc2cfbbe8d30e20be10be38df6f5b325ea798a1e235fdb5a1af4fbeaa34308",
+      "material_sources": {
+        "api/biggy_gui_control.py": "e4c1fde1fed54880b78e0714ddacba949c1caf11a4053f934654710430ca182e",
+        "api/shared_backend_contract.py": "23e9031006262ff163d1f2a054b73e1d2be99d3fab81a8432911eb699b142af6",
+        "static/biggy-brand.js": "676934cc559357205c9a96f69a11c2012c7f94885641e71b77f640413e4ea9af"
+      }
+    }
+  ]
+}

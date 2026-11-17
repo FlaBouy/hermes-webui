@@ -1,0 +1,7 @@
+{
+  "raw_message_bytes": 1048576,
+  "raw_thread_bytes": 2097152,
+  "scan_text_bytes": 4194304,
+  "pipe_bytes": 8388736,
+  "aggregate_tokens": 512000
+}

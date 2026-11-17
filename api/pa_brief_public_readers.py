@@ -43,6 +43,7 @@ def existing_clients():
     """Server-owned existing functions only, imported after retained permission."""
     from api.pa_public_source_reads import read_json,WEATHER_CACHE,POINT_ALERTS,AUBURN_SCHEDULE
     from .pa_brief_news_feed import read_news_feed
+    from .pa_brief_tropical import read_nhc
     def forecast():
         point=_nws_json(POINT)
         properties=point.get('properties')
@@ -52,7 +53,7 @@ def existing_clients():
         raw=_nws_json(url)
         return {'raw':raw,'source_url':url},datetime.now(timezone.utc)
     return {'station':lambda:read_json(WEATHER_CACHE),
-            'forecast':forecast,'weather_alerts':lambda:read_json(POINT_ALERTS),
+            'forecast':forecast,'tropical':read_nhc,'weather_alerts':lambda:read_json(POINT_ALERTS),
             'football':lambda:read_json(AUBURN_SCHEDULE),'news':read_news_feed}
     # Optional Firecrawl stays unbound; fixed official RSS requires no keys.
     # No true-spot getter exists to substitute.
@@ -61,8 +62,9 @@ def existing_clients():
 def _binding(request,profile,session_id):
     if not isinstance(request,dict) or request.get('namespace')!='daily_brief' or request.get('operation')!='current_refresh' or request.get('profile')!=profile or profile!='biggy' or request.get('session_id')!=session_id or request.get('timezone')!='America/Chicago' or not request.get('request_id') or request.get('refresh_id')!=request.get('request_id') or not request.get('operation_id'):
         raise ValueError('exact retained daily_brief scope required')
-    expected=[{'source_id':name,'contract_revision':'brief-current-v1'} for name in sorted(['planner','calendar','mail','weather','weather_alerts','projects_gui','football','silver','news','phone','subscriptions','oura','media'])]
-    if request.get('source_contracts')!=expected:raise ValueError('exact server recipes required')
+    from .core_brief_source import SOURCE_CONTRACTS, LEGACY_SOURCE_CONTRACTS, ACCEPTED_SOURCE_CONTRACTS
+    if request.get('source_contracts') not in ACCEPTED_SOURCE_CONTRACTS:
+        raise ValueError('exact server recipes required')
 
 
 def build_public_readers(request, *, profile, session_id, verify_disposition, clients_factory=existing_clients):
@@ -107,13 +109,20 @@ def build_public_readers(request, *, profile, session_id, verify_disposition, cl
                         if not isinstance(raw,dict) or set(raw)!={'raw','source_url'}:raise ValueError('raw forecast envelope required')
                         parts[component]=nws_forecast(raw['raw'],fetched,url=raw['source_url'])
                 except Exception:gaps.append(component+'_source_unavailable')
-            if not parts:return {'state':'unavailable','reason':'source_refresh_unavailable','coverage':{'complete':False,'gaps':gaps}}
+            from .pa_brief_tropical import project_nhc, unavailable
+            try:
+                raw,fetched=await call('tropical')
+                tropical=project_nhc(raw,fetched)
+            except Exception:
+                tropical=unavailable()
+            if not tropical['coverage']['complete']:gaps.append('tropical_source_unqualified')
+            if not parts and tropical['state']=='unavailable':return {'state':'unavailable','reason':'source_refresh_unavailable','coverage':{'complete':False,'gaps':gaps}}
             clocks={component:part['observed_at'].isoformat() for component,part in parts.items()}
-            digest=hashlib.sha256(json.dumps({key:part['revision'] for key,part in parts.items()},sort_keys=True).encode()).hexdigest()
+            digest=hashlib.sha256(json.dumps({**{key:part['revision'] for key,part in parts.items()},'tropical':tropical.get('revision',tropical['coverage'])},sort_keys=True).encode()).hexdigest()
             return {'state':'stale' if any(part['state']=='stale' for part in parts.values()) else 'verified',
-                    'observation_kind':'source','observed_at':parts.get('station',parts.get('forecast'))['observed_at'],
-                    'revision':digest,'coverage':{'complete':not gaps,'collection_success':True,'component_source_clocks':clocks,'component_states':{key:part['state'] for key,part in parts.items()},'gaps':gaps,'alerts_separate':True},
-                    'rows':[row for part in parts.values() for row in part['rows']]}
+                    'observation_kind':'source','observed_at':(parts.get('station') or parts.get('forecast') or {'observed_at':fetched})['observed_at'],
+                    'revision':digest,'coverage':{'complete':not gaps,'collection_success':True,'component_source_clocks':clocks,'component_states':{key:part['state'] for key,part in parts.items()},'gaps':gaps,'tropical':tropical['coverage'],'tropical_covered':tropical['coverage']['complete'],'alerts_separate':True},
+                    'rows':[row for part in parts.values() for row in part['rows'] if not row['source_id'].startswith('glass:tropical:')]+tropical['rows']}
         try:
             raw,fetched=await call(name)
             return {'weather_alerts':nws_point_alerts,'football':auburn_schedule,'news':news_items,'silver':silver_spot}[name](raw,fetched)

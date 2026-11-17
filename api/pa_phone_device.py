@@ -220,7 +220,12 @@ def devices():
         detail = 'The phone is offline. Toggle Wireless debugging off/on or reconnect USB, unlock the phone, then refresh devices.'
     else:
         detail = 'No authorized phone is ready. Check Wireless debugging or USB authorization, then refresh devices.'
-    return {'devices': rows, 'ready': ready, 'detail': detail}
+    from api import pa_phone_link
+    link = pa_phone_link.status()
+    if link.get('checked_at'):
+        detail = f"{detail} {link['detail']}" if ready else link['detail'] if link.get('endpoint') or link.get('mode') != 'none' else detail
+    return {'devices': rows, 'ready': ready, 'detail': detail,
+            'link': {'mode': link.get('mode'), 'armed': bool(link.get('armed')), 'endpoint': link.get('endpoint') or ''}}
 
 
 def wireless_connect(body: dict) -> dict:
@@ -283,7 +288,11 @@ def operate(body):
     if action in ('connect', 'pair', 'reconnect'):
         return wireless_connect(body)
     ident = body.get('device')
-    if not isinstance(ident, str) or ident not in [d['id'] for d in devices()['devices'] if d['state'] == 'device']:
+    connected = [d['id'] for d in devices()['devices'] if d['state'] == 'device']
+    if isinstance(ident, str):
+        from api import pa_phone_link
+        ident = pa_phone_link.resolve(ident, connected)
+    if not isinstance(ident, str) or ident not in connected:
         raise ValueError('Choose a connected, authorized device')
     action = body.get('action')
     if action in ('screen', 'tap', 'swipe', 'close_app') or (body.get('visual') is True and action in ('home', 'back', 'recents')):
@@ -342,7 +351,13 @@ def operate(body):
 def handle(handler, parsed, post=False):
     from api.helpers import j
     try:
+        from api import pa_phone_link
+        pa_phone_link.ensure_started()
         if not post:
+            if 'view=1' in (getattr(parsed, 'query', '') or '').split('&'):
+                from api import pa_phone_agent
+                from api import pa_audio_agent
+                return j(handler, {**pa_phone_agent.view_state(), 'audio': pa_audio_agent.state()}, extra_headers={'Cache-Control': 'no-store'})
             return j(handler, devices())
         length = int(handler.headers.get('Content-Length', '0'))
         if not 0 < length <= 4096:

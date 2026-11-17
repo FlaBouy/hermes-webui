@@ -1,7 +1,13 @@
 """Profile-local phone transports for Biggy's cockpit.
 
-Google Messages is the primary SMS transport. Twilio is the SMS fallback and
-the voice bridge. The browser never receives either transport's credentials.
+Two lines, never mixed silently:
+- "rick": Rick's own number. The linked handset places the call or sends the text
+  (api/pa_phone_handset.py). This is the line used when none is named.
+- "biggy": Biggy's own Twilio number, for texts and the click-to-call voice bridge.
+A request uses exactly one line. If that line cannot do it, nothing is sent or dialled and the
+error says why; the other number is never used in its place. Every result says which number
+it left from. The browser never receives Twilio's credentials.
+(The Google Messages web bridge was retired on 2026-11-12.)
 """
 
 from __future__ import annotations
@@ -11,6 +17,8 @@ import json
 import os
 import re
 import subprocess
+import time
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -39,30 +47,79 @@ def _load_config() -> dict[str, Any]:
     return value if isinstance(value, dict) else {"_config_error": "Phone profile config must be an object."}
 
 
+_CHECKS: dict[str, tuple[float, Any]] = {}
+
+
+def _cached(key: str, loader, ttl: float = 30.0):
+    """The status checks start helper programs; do not repeat them on every panel refresh."""
+    hit = _CHECKS.get(key)
+    if hit and time.monotonic() - hit[0] < ttl:
+        return hit[1]
+    value = loader()
+    _CHECKS[key] = (time.monotonic(), value)
+    return value
+
+
+def _handset():
+    try:
+        from api import pa_phone_handset
+        return pa_phone_handset if pa_phone_handset.enabled() else None
+    except Exception:
+        return None
+
+
+def _line(body: dict[str, Any]) -> str:
+    value = str(body.get("line") or "").strip().casefold()
+    if value in ("rick", "mine", "my", "me"):
+        return "rick"
+    if value in ("biggy", "twilio"):
+        return "biggy"
+    if value:
+        raise ValueError("line must be rick or biggy")
+    return "rick"
+
+
 def _safe_identity(cfg: dict[str, Any]) -> dict[str, str]:
+    handset = _handset()
+    linked = handset.device_name() if handset else ""
     return {
-        "device_label": str(cfg.get("device_label") or "Galaxy S25 Ultra"),
+        "device_label": linked or str(cfg.get("device_label") or "Phone"),
         "carrier": str(cfg.get("carrier") or "Verizon"),
     }
 
 
+def _work_contact(person: dict) -> bool:
+    text = " ".join([str(person.get("org") or ""), *[str(l) for l in person.get("labels") or []]]).casefold()
+    return bool(re.search(r"\begs\b|engineering group", text))
+
+
 def _safe_contacts(cfg: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
-    raw_groups = cfg.get("contacts")
-    raw_groups = raw_groups if isinstance(raw_groups, dict) else {}
+    """The panel's contact list, from Google Contacts (the Rolodex) and nowhere else.
+
+    A person is EGS when their card carries an EGS label or names the company; everyone else is Personal.
+    Each person is listed once, with the first dialable number on their card. The hand-kept list in the
+    phone profile was retired on 2026-11-12. If Google Contacts cannot be read the list is empty, not stale.
+    """
     result: dict[str, list[dict[str, str]]] = {"EGS": [], "Personal": []}
-    for label in result:
-        raw_items = raw_groups.get(label)
-        if not isinstance(raw_items, list):
-            continue
-        for item in raw_items[:100]:
-            if not isinstance(item, dict):
-                continue
-            name = str(item.get("name") or "").strip()
+    if _handset() is None:              # same switch that keeps test runs off real services
+        return result
+    try:
+        from api import pa_rolodex
+        people = pa_rolodex.people_with_phones()
+    except Exception:
+        people = None
+    for person in people or []:
+        number = ""
+        for phone in person["phones"]:
             try:
-                number = _phone(item.get("number"), "contact number")
+                number = _phone(phone.get("number"), "contact number")
+                break
             except ValueError:
                 continue
-            result[label].append({"name": name or number, "number": number})
+        if number:
+            result["EGS" if _work_contact(person) else "Personal"].append({"name": person["name"], "number": number})
+    for items in result.values():
+        items.sort(key=lambda item: item["name"].casefold())
     return result
 
 
@@ -84,22 +141,26 @@ def phone_status() -> dict[str, Any]:
     cfg = _load_config()
     twilio_ready, missing = _readiness(cfg)
     twilio_sms_ready = twilio_ready and cfg.get("twilio_sms_enabled") is True
-    try:
-        from api.google_messages_bridge import google_messages_status
-
-        google = google_messages_status()
-    except Exception:
-        google = {"ready": False, "paired": False, "connected": False, "detail": "Google Messages local bridge is unavailable"}
     identity = _safe_identity(cfg)
     config_error = str(cfg.get("_config_error") or "")
-    sms_ready = bool(google.get("ready")) or twilio_sms_ready
+    handset = _handset()
+    own = handset.status() if handset else {"ready": False, "detail": "Handset link is off."}
+    own_ready = bool(own.get("ready"))
+    sms_ready = own_ready or twilio_sms_ready
     try:
         _phone(cfg.get("bridge_device_number"), "bridge device number")
         bridge_ready = True
     except ValueError:
         bridge_ready = False
-    voice_ready = twilio_ready and bridge_ready
+    twilio_voice_ready = twilio_ready and bridge_ready
+    voice_ready = twilio_voice_ready or own_ready
     state = "error" if config_error else ("ready" if (sms_ready or voice_ready) else "disconnected")
+    lines = {
+        "rick": {"label": "My number", "sms_ready": own_ready, "voice_ready": own_ready,
+                 "via": "handset" if own_ready else None, "detail": str(own.get("detail") or "")},
+        "biggy": {"label": "Biggy's number", "sms_ready": twilio_sms_ready, "voice_ready": twilio_voice_ready, "via": "twilio" if twilio_ready else None,
+                  "detail": _biggy_line_detail(cfg, twilio_ready, twilio_sms_ready, twilio_voice_ready)},
+    }
     return {
         "schema": "biggy.phone.status.v1",
         "state": state,
@@ -107,24 +168,37 @@ def phone_status() -> dict[str, Any]:
         **identity,
         "sms_ready": sms_ready,
         "voice_ready": voice_ready,
-        "history_ready": twilio_ready,
-        "conversation": conversation_review(cfg),
-        "sms_primary": "google_messages",
-        "sms_transport": "google_messages" if google.get("ready") else ("twilio_fallback" if twilio_sms_ready else "unavailable"),
-        "google_messages": google,
-        "twilio_fallback_ready": twilio_sms_ready,
+        "history_ready": twilio_ready or bool(handset and handset.history(1)),
+        "conversation": _cached("conversation", lambda: conversation_review(cfg)),
+        "lines": lines,
+        "sms_transport": "handset" if own_ready else ("twilio" if twilio_sms_ready else "unavailable"),
         "twilio_configured": twilio_ready,
-        "twilio_fallback_detail": (
-            "ready"
-            if twilio_sms_ready
-            else str(cfg.get("twilio_sms_block_reason") or "Twilio SMS is waiting for carrier registration.")
-        ),
-        "voice_transport": "twilio_click_to_call" if voice_ready else "unavailable",
+        "voice_transport": "handset" if own_ready else ("twilio_click_to_call" if twilio_voice_ready else "unavailable"),
         "contacts": _safe_contacts(cfg),
         "missing": missing,
         "error": config_error or None,
         "config_path_hint": "~/.hermes/profiles/biggy/biggy-phone.json",
     }
+
+
+def _sms_block_reason(cfg: dict[str, Any]) -> str:
+    return str(cfg.get("twilio_sms_block_reason") or "Twilio SMS is waiting for carrier registration.")
+
+
+def _biggy_line_detail(cfg: dict[str, Any], configured: bool, sms: bool, voice: bool) -> str:
+    if not configured:
+        return "Biggy's line is not configured."
+    notes = []
+    if not sms:
+        notes.append("Texts are blocked: " + _sms_block_reason(cfg))
+    if not voice:
+        notes.append("Calls need the bridge device number in the phone profile.")
+    return " ".join(notes) or "ready"
+
+
+def _plain(exc: Exception) -> str:
+    text = str(exc).strip().rstrip(".")[:200] or "the phone did not respond"
+    return text[:1].upper() + text[1:]
 
 
 def _require_ready(cfg: dict[str, Any]) -> None:
@@ -135,8 +209,12 @@ def _require_ready(cfg: dict[str, Any]) -> None:
 
 def _phone(value: Any, field: str = "phone number") -> str:
     text = re.sub(r"[^\d+]", "", str(value or "").strip())
-    if len(re.sub(r"\D", "", text)) == 10 and not text.startswith("+"):
-        text = "+1" + text
+    digits = re.sub(r"\D", "", text)
+    if not text.startswith("+"):
+        if len(digits) == 10:
+            text = "+1" + digits
+        elif len(digits) == 11 and digits.startswith("1"):      # US number saved with its leading 1
+            text = "+" + digits
     if not _E164.fullmatch(text):
         raise ValueError(f"{field} must be a valid E.164 number")
     return text
@@ -169,11 +247,16 @@ def _twilio_request(cfg: dict[str, Any], resource: str, *, method: str = "GET", 
 
 def phone_history(limit: int = 20) -> dict[str, Any]:
     cfg = _load_config()
-    _require_ready(cfg)
     page_size = max(1, min(int(limit or 20), 50))
-    messages = _twilio_request(cfg, f"Messages.json?PageSize={page_size}").get("messages", [])
-    calls = _twilio_request(cfg, f"Calls.json?PageSize={page_size}").get("calls", [])
-    items: list[dict[str, Any]] = []
+    handset = _handset()
+    items: list[dict[str, Any]] = list(handset.history(page_size)) if handset else []
+    if not _readiness(cfg)[0]:
+        if not items:
+            _require_ready(cfg)
+        messages, calls = [], []
+    else:
+        messages = _twilio_request(cfg, f"Messages.json?PageSize={page_size}").get("messages", [])
+        calls = _twilio_request(cfg, f"Calls.json?PageSize={page_size}").get("calls", [])
     for message in messages if isinstance(messages, list) else []:
         if not isinstance(message, dict):
             continue
@@ -198,7 +281,12 @@ def phone_history(limit: int = 20) -> dict[str, Any]:
             "duration": str(call.get("duration") or ""),
             "date": str(call.get("start_time") or call.get("date_created") or ""),
         })
-    items.sort(key=lambda item: str(item.get("date") or ""), reverse=True)
+    def _when(item):
+        try:
+            return parsedate_to_datetime(str(item.get("date") or "")).timestamp()
+        except Exception:
+            return 0.0
+    items.sort(key=_when, reverse=True)      # by time, not by the text of the date
     return {"schema": "biggy.phone.history.v1", "items": items[:page_size]}
 
 
@@ -212,21 +300,21 @@ def send_sms(body: dict[str, Any]) -> dict[str, Any]:
     if len(text) > 1600:
         raise ValueError("message body is too long")
     recipient = _phone(body.get("to"), "recipient")
-    google_error = ""
-    try:
-        from api.google_messages_bridge import send_google_message
-
-        result = send_google_message(recipient, text)
-        return {"schema": "biggy.phone.sms.v1", **result}
-    except Exception as exc:
-        google_error = str(exc).strip() or "Google Messages failed"
+    if _line(body) == "rick":
+        # Rick's own number: the handset sends it or nothing does. Never Biggy's number.
+        handset = _handset()
+        if handset is None:
+            raise RuntimeError("Nothing was sent. Your phone is not linked. Biggy's number is a separate choice.")
+        try:
+            return {"schema": "biggy.phone.sms.v1", **handset.text(recipient, text)}
+        except (PermissionError, RuntimeError) as exc:
+            raise RuntimeError(f"Nothing was sent. {_plain(exc)}. Biggy's number is a separate choice.") from exc
 
     ready, _missing = _readiness(cfg)
     if not ready:
-        raise RuntimeError(f"Google Messages failed and Twilio fallback is unavailable: {google_error}")
+        raise RuntimeError("Nothing was sent. Biggy's number is not set up.")
     if cfg.get("twilio_sms_enabled") is not True:
-        reason = str(cfg.get("twilio_sms_block_reason") or "Twilio SMS is waiting for carrier registration.")
-        raise RuntimeError(f"Google Messages failed and Twilio fallback is blocked: {reason}")
+        raise RuntimeError(f"Nothing was sent. Biggy's number cannot text yet: {_sms_block_reason(cfg)}")
     data = {
         "To": recipient,
         "From": _phone(cfg.get("from_number"), "Twilio number"),
@@ -239,10 +327,11 @@ def send_sms(body: dict[str, Any]) -> dict[str, Any]:
     return {
         "schema": "biggy.phone.sms.v1",
         "ok": True,
-        "transport": "twilio_fallback",
+        "transport": "twilio",
         "sid": str(payload.get("sid") or ""),
         "status": str(payload.get("status") or "queued"),
-        "primary_error": google_error[:300],
+        "line": "biggy",
+        "detail": f"Text {str(payload.get('status') or 'queued')} to {recipient} from Biggy's number, not yours.",
     }
 
 
@@ -299,6 +388,14 @@ def start_call(body: dict[str, Any]) -> dict[str, Any]:
         result = _conversation_admin(cfg, "call-owner")
         return {"schema": "biggy.phone.call.v1", "transport": "biggy_conversation", **result}
     target = _phone(body.get("to"), "recipient")
+    if _line(body) == "rick":
+        handset = _handset()
+        if handset is None:
+            raise RuntimeError("Nothing was dialled. Your phone is not linked. Biggy's number is a separate choice.")
+        try:
+            return {"schema": "biggy.phone.call.v1", **handset.call(target)}
+        except (PermissionError, RuntimeError) as exc:
+            raise RuntimeError(f"Nothing was dialled. {_plain(exc)}. Biggy's number is a separate choice.") from exc
     bridge_device = _phone(cfg.get("bridge_device_number"), "bridge device number")
     from_number = _phone(cfg.get("voice_from_number") or cfg.get("from_number"), "Twilio number")
     # Click-to-call: Twilio rings Rick's Galaxy first. Once he answers, Twilio
@@ -321,4 +418,6 @@ def start_call(body: dict[str, Any]) -> dict[str, Any]:
         "transport": "twilio_click_to_call",
         "sid": str(payload.get("sid") or ""),
         "status": str(payload.get("status") or "queued"),
+        "line": "biggy",
+        "detail": f"Biggy's number is ringing your phone first, then it will connect {target}. They will see Biggy's number.",
     }

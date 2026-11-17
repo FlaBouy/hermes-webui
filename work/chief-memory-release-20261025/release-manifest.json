@@ -1,0 +1,56 @@
+[
+  {
+    "local": "chief_memory_inspector.py",
+    "path": "api/chief_memory_inspector.py",
+    "sha256": "b69bf4df5ceb7579d69a29d3064e98316246ef2c636292c2d4b32402bfd7e6a9",
+    "baseline_sha256": null
+  },
+  {
+    "local": "routes.py",
+    "path": "api/routes.py",
+    "sha256": "2b552a84641fd01aa9a0ebd426158695ef9a73d3d994b552e7012d8e6028202b",
+    "baseline_sha256": "8eedd5239468ec668514964cc360f702100c7080291a58fc01ee1a51e73cc8c8"
+  },
+  {
+    "local": "panels.js",
+    "path": "static/panels.js",
+    "sha256": "856f158cf8be31cc9b8f734a0f4f8cd9b9928836aeb143b1b635a2850f24630a",
+    "baseline_sha256": "50f6008f9ab10a431e1272818f7a0d18d4b6b894a2f5e833b9688b5711ffa2a1"
+  },
+  {
+    "local": "index.html",
+    "path": "static/index.html",
+    "sha256": "614130781b7ad165359c5bbf63c86d092bd089acedfc8a9bb19c8fa6202a277e",
+    "baseline_sha256": "0e3bc048243d7b70d9b8ae9a960652e75a9c384adfbdbd56d90f9b3224648bf8"
+  },
+  {
+    "local": "chief-memory.html",
+    "path": "static/chief-memory.html",
+    "sha256": "f2e51effe79f1de0a1031aef177c3bfa7fa043f3a4f70372581a731286551bb2",
+    "baseline_sha256": null
+  },
+  {
+    "local": "chief-memory.js",
+    "path": "static/chief-memory.js",
+    "sha256": "90d8080588707f43b15feea3e137179bd0a9ecc87625190ed5220ddbb99ddeb5",
+    "baseline_sha256": null
+  },
+  {
+    "local": "chief-memory.css",
+    "path": "static/chief-memory.css",
+    "sha256": "6081419dd8164395e2023cdd85777ab766e5c44033fa3576d4fd3e6ce5d83b2f",
+    "baseline_sha256": null
+  },
+  {
+    "local": "test_chief_memory_inspector.py",
+    "path": "tests/test_chief_memory_inspector.py",
+    "sha256": "527fe94215bdf143d5d1c98c522ad648102ea471d8f31490af549e5b7dbea08c",
+    "baseline_sha256": null
+  },
+  {
+    "local": "chief-memory-inspector.md",
+    "path": "docs/chief-memory-inspector.md",
+    "sha256": "099bd692907a65c3395fe905463ec2ae21bdbc5100eb7922c2d541a288b33f2c",
+    "baseline_sha256": null
+  }
+]

@@ -1,0 +1,79 @@
+{
+  "task_id": "t_3af99402",
+  "version": "v3-codex-review-fix",
+  "frozen_at": "2026-10-27T17:35:00Z",
+  "candidate_root": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402",
+  "v2_rejected_archive": "preimage/v2-rejected",
+  "publication_map": [
+    {
+      "candidate": "candidate/api/biggy_smedley_tts_provider.py",
+      "target": "/Users/rick/jarvis-pedal/biggy_tts/biggy_smedley_tts_provider.py"
+    },
+    {
+      "candidate": "candidate/api/biggy_smedley_speak_queue.py",
+      "target": "/Users/rick/jarvis-pedal/biggy_tts/biggy_smedley_speak_queue.py"
+    },
+    {
+      "candidate": "candidate/bin/smedley-rag-api.py",
+      "target": "/Users/rick/bin/smedley-rag-api.py"
+    },
+    {
+      "candidate": "candidate/bin/speak_on_smedley.py",
+      "target": "/Users/rick/bin/speak_on_smedley.py"
+    },
+    {
+      "candidate": "candidate/api/config.py",
+      "target": "/Users/rick/hermes-webui/api/config.py"
+    },
+    {
+      "candidate": "candidate/static/biggy-smedley-tts-client.js",
+      "target": "/Users/rick/hermes-webui/static/biggy-smedley-tts-client.js"
+    },
+    {
+      "candidate": "candidate/static/biggy-brand.js",
+      "target": "/Users/rick/hermes-webui/static/biggy-brand.js"
+    },
+    {
+      "candidate": "candidate/static/panels.js",
+      "target": "/Users/rick/hermes-webui/static/panels.js"
+    },
+    {
+      "candidate": "candidate/static/index.html",
+      "target": "/Users/rick/hermes-webui/static/index.html"
+    }
+  ],
+  "env": {
+    "BIGGY_SMEDLEY_TTS_PROVIDER_DIR": "/Users/rick/jarvis-pedal/biggy_tts",
+    "VOICESTUDIO_BASE_URL": "http://127.0.0.1:3900",
+    "VOICESTUDIO_TTS_MODEL": "kittentts (server default when VoiceStudio selected)"
+  },
+  "runtime_service": {
+    "binary": "/Users/rick/bin/smedley-rag-api.py",
+    "listen": "127.0.0.1:5004",
+    "restart": "Owner reload of smedley-rag LaunchAgent/service after file promotion — label discovered via `ps aux | rg smedley-rag-api` (not PID-pinned)"
+  },
+  "tests": {
+    "pytest": "./scripts/test.sh work/voicestudio-selector-t_3af99402/tests/ -q → 28 passed",
+    "node": "node work/voicestudio-selector-t_3af99402/tests/test_biggy_smedley_tts_client.mjs → ok",
+    "v2_regression": "test_regression_v2_argus_route.py documents v2 Argus→VoiceStudio bug vs v3 lock"
+  },
+  "preimage_sha256": {
+    "smedley-rag-api.py": "8ed7d3412e2672cf07c97e2cc100ca4237abed90f7ae0b6b8de063c407cf1f72",
+    "speak_on_smedley.py": "6b54a08bf77271c98407efc4a65e4349739ad80faa4c7e340a8fbfa6afd51cb3",
+    "biggy-brand.js": "567dda0df37789a9d50610b820ef4ffda308cfa64c4f15f7e0a70273849a23eb",
+    "panels.js": "8c971876dcfa8db484258a08a1e3fb1d31635a70cbb388c11dc6b1af33c95ccf",
+    "index.html": "d2c68f7551de86af1b4bae5644447f1a435ec43ce7795e869f335945406b367a",
+    "config.py": "daa52f88364b3b72957f39130ff3e63b0c00c9f1343fa52cd266d1fee160319a"
+  },
+  "candidate_sha256": {
+    "biggy_smedley_speak_queue.py": "8d77b609583f1bc65169f7577863a6b639a51713308321982ead4a4b8db4d45f",
+    "biggy_smedley_tts_provider.py": "22ab9bf0b71f383148fe0a77c7d8bd90102e7f4e6ca5557a8155614b847b37ab",
+    "config.py": "588d659e87da2a473d2b1fdc9c80b4aff0b9728d437a4a260936770b32332187",
+    "smedley-rag-api.py": "fc217477333f5ca41910da7ceff533100c36e4a9a7cf9dc87f0ae5f2c0412011",
+    "speak_on_smedley.py": "fa9626c1f0aa408606cec80243bdff74c955ed73a146fa7243975710f63ce12f",
+    "biggy-smedley-tts-client.js": "7610d982a7c3432bc6071d47278241cd97f996a19f8f05fdfcbabb0ba232eb81",
+    "biggy-brand.js": "ae4fec41e94d85e3cb7b828087ed4fbf930a31f1c4665d947c7690f81d50ea5d",
+    "panels.js": "f80914638b90139da2eba9a2aab9b5301c769b11bf98a7d5285cc376b481eb82",
+    "index.html": "79f35113241151d570cb5ee434271cc01ff78bedc64cbdd6b24e3fa3bebbec59"
+  }
+}

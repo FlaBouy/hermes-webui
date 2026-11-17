@@ -1,0 +1,10 @@
+{
+  "state": "deployed",
+  "health": "ok",
+  "hashes": {
+    "api/chief_gui/coordination_relay.py": "6097b72fe3e50b7817ab80d98fb7b735ec5c820b2b695cb465619261c55a28a3",
+    "api/chief_agent_operations/output_verification.py": "f37ce09e2d7ecacaadc3b3f461c5cbcffb4e46c53ecaad0c7557e05a602273a0"
+  },
+  "receipts_bytes_unchanged": true,
+  "no_native_execution": true
+}

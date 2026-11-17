@@ -1,0 +1,31 @@
+--- /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/preimage/index.html	2026-10-27 11:27:30
++++ /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/static/index.html	2026-10-27 11:26:46
+@@ -1253,6 +1253,28 @@
+                 <span data-i18n="settings_label_tts_auto_read">Auto-read responses aloud</span>
+               </label>
+               <div style="font-size:11px;color:var(--muted);margin-top:4px" data-i18n="settings_desc_tts_auto_read">Automatically speak each new assistant response when it finishes. Pauses when you start typing.</div>
++            </div>
++            <div class="settings-field">
++              <label for="settingsBiggySmedleyTtsProvider">Smedley room TTS provider (desktop)</label>
++              <select id="settingsBiggySmedleyTtsProvider" style="width:100%;padding:8px;background:var(--code-bg);color:var(--text);border:1px solid var(--border2);border-radius:6px">
++                <option value="elevenlabs">ElevenLabs (default)</option>
++                <option value="voicestudio">VoiceStudio (local)</option>
++              </select>
++              <div style="font-size:11px;color:var(--muted);margin-top:4px">Routes Biggy auto-read and Smedley /speak sink. No automatic fallback if VoiceStudio is unavailable.</div>
++            </div>
++            <div class="settings-field">
++              <label for="settingsBiggyVoicestudioVoice">VoiceStudio voice preset</label>
++              <input type="text" id="settingsBiggyVoicestudioVoice" placeholder="expr-voice-2-m" style="width:100%;padding:8px;background:var(--code-bg);color:var(--text);border:1px solid var(--border2);border-radius:6px">
++              <div style="font-size:11px;color:var(--muted);margin-top:4px">KittenTTS presets (e.g. expr-voice-2-m). Separate from ElevenLabs voice ids.</div>
++            </div>
++            <div class="settings-field">
++              <label for="settingsBiggyVoicestudioModel">VoiceStudio model</label>
++              <select id="settingsBiggyVoicestudioModel" style="width:100%;padding:8px;background:var(--code-bg);color:var(--text);border:1px solid var(--border2);border-radius:6px">
++                <option value="tts-1">tts-1 (active engine alias)</option>
++                <option value="kittentts">kittentts</option>
++                <option value="tts-1-hd">tts-1-hd</option>
++              </select>
++              <div style="font-size:11px;color:var(--muted);margin-top:4px">Local HTTP only (127.0.0.1:3900). No fallback to ElevenLabs.</div>
+             </div>
+             <div class="settings-field">
+               <label style="display:flex;align-items:center;gap:8px;cursor:pointer">

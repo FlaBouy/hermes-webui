@@ -28,6 +28,13 @@ def _run_vm(case: str) -> dict:
 
 class NowcoastDeliverySemanticTests(unittest.TestCase):
     @unittest.skipIf(NODE is None, "node not on PATH")
+    def test_speech_refresh_preserves_map_until_route_changes(self) -> None:
+        out = _run_vm("stable_map_hydration")
+        self.assertEqual(out["stable"], {"invalidations": 1, "mapRenders": 1})
+        self.assertTrue(out["preserved"])
+        self.assertEqual(out["changed"], {"invalidations": 2, "mapRenders": 2})
+
+    @unittest.skipIf(NODE is None, "node not on PATH")
     def test_async_failure_then_retry_success_marks_correlation_once(self) -> None:
         out = _run_vm("retry_success")
         self.assertTrue(out["ok"])

@@ -3,7 +3,7 @@
 The caller must first validate its retained Core source disposition. These helpers
 accept source response bytes as decoded objects; they never fetch or infer values.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit
 import hashlib
@@ -77,7 +77,26 @@ def weather_station(raw, fetched):
         raise ValueError('station/build/fetch clocks inconsistent')
     rows = [{'kind': 'fact', 'source_id': 'station:KFLLYNNH60',
              'text': f'KFLLYNNH60 station temperature {temp:g} F; observed {observed.astimezone(ZONE).isoformat()}. Cache build {built.isoformat()}; read {fetched.isoformat()}. Forecast and alert coverage are separate sources.'}]
-    return envelope(raw, fetched, observed, rows, {'complete': True, 'scope': 'station_temperature_only', 'forecast_covered': False, 'alerts_covered': False}, max_age=900)
+    forecast_days = payload.get('forecast')
+    glass_forecast = 0
+    if isinstance(forecast_days, list):
+        for index, day_row in enumerate(forecast_days[:5]):
+            if not isinstance(day_row, dict):
+                continue
+            label = text(day_row.get('day'), 40)
+            hi = number(day_row.get('hi'), -100, 150)
+            lo = number(day_row.get('lo'), -100, 150)
+            pop = number(day_row.get('pop'), 0, 100)
+            short = text(day_row.get('short'), 120)
+            rows.append({'kind': 'fact', 'source_id': f'glass:forecast:{index}',
+                         'text': f'Glass daily forecast {label}: hi {hi:g} F, lo {lo:g} F, {pop:g}% precip, {short}; HAL glass_weather_v1 cache build {built.isoformat()}.'})
+            glass_forecast += 1
+    from .pa_brief_tropical import project_cache
+    tropical = project_cache(raw, fetched)
+    rows.extend(tropical['rows'])
+    coverage = {'tropical_covered': tropical['coverage']['tropical_covered'], 'tropical': tropical['coverage'], 'complete': glass_forecast >= 1 and tropical['coverage']['complete'], 'scope': 'station_and_glass_daily_forecast' if glass_forecast else 'station_temperature_only',
+                'forecast_covered': glass_forecast >= 1, 'glass_forecast_days': glass_forecast, 'alerts_covered': False}
+    return envelope(raw, fetched, observed, rows, coverage, max_age=900)
 
 
 def nws_forecast(raw, fetched, *, url):
@@ -112,6 +131,8 @@ def auburn_schedule(raw, fetched):
     events=raw.get('events') if isinstance(raw,dict) else None
     if not isinstance(events,list) or len(events)>100: raise ValueError('bounded schedule required')
     rows=[]; seen=set()
+    today=fetched.astimezone(ZONE).date()
+    recent_cutoff=today - timedelta(days=21)
     for event in events:
         if not isinstance(event,dict): raise ValueError('schedule event required')
         ident=text(event.get('id'),100)
@@ -122,12 +143,36 @@ def auburn_schedule(raw, fetched):
         competition=comps[0]; competitors=competition.get('competitors')
         if not isinstance(competitors,list) or not any(isinstance(c,dict) and isinstance(c.get('team'),dict) and c['team'].get('id')=='2' for c in competitors): raise ValueError('Auburn team binding required')
         when=stamp(event.get('date')); local=when.astimezone(ZONE)
-        # ESPN's unconfirmed default midnight is a date, not a known kickoff.
         day=local.date() if competition.get('timeValid') is True else when.date()
-        if day<fetched.astimezone(ZONE).date(): continue
+        status=(competition.get('status') or {}).get('type') or {}
+        status_name=text(status.get('name'),64) if isinstance(status,dict) else ''
         kickoff=local.strftime('%I:%M %p %Z').lstrip('0') if competition.get('timeValid') is True else 'TBD (time unconfirmed)'
-        rows.append({'kind':'fact','source_id':'espn:auburn:'+ident,'text':f'{text(event.get("name"),300)}: {day.isoformat()}; kickoff {kickoff} America/Chicago. Direct ESPN schedule read {fetched.isoformat()}; schedule-change time unqualified.'})
-    return envelope(raw,fetched,fetched,rows,{'complete':True,'scope':'returned_schedule_only','underlying_schedule_change_time_qualified':False},max_age=900)
+        name=text(event.get('name'),300)
+        if status_name == 'STATUS_FINAL' and recent_cutoff <= day < today:
+            auburn_score=None; opp_score=None
+            for comp in competitors:
+                if not isinstance(comp,dict): continue
+                score=comp.get('score')
+                display=score.get('displayValue') if isinstance(score,dict) else None
+                if comp.get('team',{}).get('id')=='2':
+                    auburn_score=display
+                else:
+                    opp_score=display
+            outcome='score unqualified'
+            if auburn_score and opp_score:
+                try:
+                    outcome='W' if int(auburn_score)>int(opp_score) else 'L' if int(auburn_score)<int(opp_score) else 'T'
+                except ValueError:
+                    outcome='score unqualified'
+            rows.append({'kind':'fact','source_id':'espn:auburn:final:'+ident,
+                         'text':f'RESULT {name}: {day.isoformat()}; final Auburn {auburn_score or "?"} – opponent {opp_score or "?"} ({outcome}); status {status_name}. Direct ESPN schedule read {fetched.isoformat()}.'})
+            continue
+        if day < today:
+            continue
+        rows.append({'kind':'fact','source_id':'espn:auburn:'+ident,'text':f'UPCOMING {name}: {day.isoformat()}; kickoff {kickoff} America/Chicago. Direct ESPN schedule read {fetched.isoformat()}; schedule-change time unqualified.'})
+    if not rows:
+        raise ValueError('no qualified Auburn schedule rows')
+    return envelope(raw,fetched,fetched,rows,{'complete':True,'scope':'recent_results_and_upcoming','underlying_schedule_change_time_qualified':False},max_age=900)
 
 
 def news_items(raw, fetched):

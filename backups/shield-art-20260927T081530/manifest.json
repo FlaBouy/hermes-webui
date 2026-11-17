@@ -1,0 +1,15 @@
+{
+  "backup": "/Users/rick/hermes-webui/backups/shield-art-20260927T081530",
+  "media_commit": "99c9f31",
+  "gui_commit": "a4913c8",
+  "files": [
+    "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/shield_apps.py",
+    "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/server.py",
+    "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/static/app.js",
+    "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/static/style.css",
+    "/Users/rick/hermes-webui/api/biggy_media.py",
+    "/Users/rick/hermes-webui/static/biggy-brand.js"
+  ],
+  "artwork_sha256": "17f8158ab3e46933214a4487e3bc9a08e7b25ca4ba8f816524fbe7e4b5deb72d",
+  "private_artwork": "/Users/rick/Library/Application Support/BiggyMediaControl/shield-living-room/shield-artwork.webp"
+}

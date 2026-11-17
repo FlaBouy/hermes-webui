@@ -104,6 +104,41 @@ def format_calendar_agenda_spoken(
     return header + "\n" + "\n".join(lines)
 
 
+def mail_evidence(query: str, max_results: int = 5) -> dict:
+    """Bounded Gmail metadata using Biggy's existing Google connection only."""
+    from api import biggy_pa_sources as source
+    from datetime import datetime, timezone
+    if (source._hermes_home().name != 'biggy' or not isinstance(query,str)
+            or not 1 <= len(query.strip()) <= 200 or any(ord(c)<32 for c in query)
+            or type(max_results) is not int or not 1 <= max_results <= 10):
+        raise ValueError('Invalid bounded mail read.')
+    try:
+        source._require_scope(source.GMAIL_READ_SCOPE)
+        service=source._google_service('gmail','v1')
+        account=service.users().getProfile(userId='me').execute(num_retries=0)
+        if account.get('emailAddress') != 'flabouy@gmail.com':
+            raise ValueError('Mail account identity mismatch.')
+        listing=service.users().messages().list(userId='me',q=query.strip(),maxResults=max_results).execute(num_retries=0)
+        rows=[]
+        for item in listing.get('messages',[])[:max_results]:
+            ident=source._safe_id(item.get('id'),'message id')
+            value=service.users().messages().get(userId='me',id=ident,format='metadata',metadataHeaders=['From','Subject','Date']).execute(num_retries=0)
+            if value.get('id') != ident:raise ValueError('Mail message identity mismatch.')
+            headers=value.get('payload',{}).get('headers',[])
+            def header(name):
+                return ' '.join(str(next((h.get('value','') for h in headers if h.get('name','').lower()==name.lower()),'')).split())[:240]
+            rows.append({'from':header('From'),'subject':header('Subject'),'date':header('Date'),
+                         'snippet':' '.join(str(value.get('snippet','')).split())[:240]})
+        return {'schema':'jarvis.gmail_readonly_briefing.v1','outcome':'ok' if rows else 'empty',
+                'side_effect':'none','durable_memory_write':False,'messages':rows,
+                'observed_at':datetime.now(timezone.utc).isoformat(),
+                'bounds':{'max_items':max_results,'more_matches':bool(listing.get('nextPageToken')),
+                          'full_bodies':False,'attachments':False,'mutation':'forbidden'}}
+    except Exception:
+        return {'schema':'jarvis.gmail_readonly_briefing.v1','outcome':'unavailable',
+                'side_effect':'none','messages':[],'error':'Existing Biggy Gmail read failed.'}
+
+
 def calendar_evidence(
     start: str,
     end: str,

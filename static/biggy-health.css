@@ -1,0 +1,141 @@
+.biggy-health{box-sizing:border-box;flex:1 1 auto;min-height:0;overflow:auto;padding:var(--space-3,12px) var(--space-4,16px);color:var(--text);background:var(--bg);font:var(--font-size-md,14px)/1.45 var(--font-ui,system-ui)}.biggy-health *{box-sizing:border-box}.biggy-health h1{font-size:18px;line-height:1.2;margin:0}.biggy-health h2{font-size:13px;font-weight:650;margin:0}.biggy-health h3{font-size:var(--font-size-xs,11px);font-weight:550;margin:0;color:var(--muted)}.biggy-health p{margin:5px 0}.biggy-health .health-muted{color:var(--muted);font-size:var(--font-size-xs,11px)}.biggy-health .health-top,.biggy-health .health-section-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.biggy-health .health-top{margin-bottom:16px;flex-wrap:wrap}.biggy-health .health-top>div:first-child{flex:0 0 auto}.biggy-health .health-actions{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap;min-width:0;margin-left:auto}.biggy-health button{min-height:32px;padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius-sm,4px);background:var(--surface);color:inherit;font:inherit;cursor:pointer}.biggy-health button:focus-visible,.biggy-health summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.biggy-health button:disabled{opacity:.45;cursor:default}.biggy-health .health-readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:var(--space-2,8px);margin-top:8px}.biggy-health .health-reading{border:1px solid var(--border);border-radius:var(--radius-card,8px);background:var(--surface);padding:10px 12px;min-width:0}.biggy-health .health-value{font-size:25px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.4;white-space:nowrap}.biggy-health .health-unit{font-size:var(--font-size-xs,11px);font-weight:400;color:var(--muted);margin-left:4px}.biggy-health .health-reading small{font-size:var(--font-size-xs,11px);display:block}.biggy-health .health-stale{color:var(--warning)}.biggy-health .health-missing{font-size:var(--font-size-xs,11px);color:var(--muted);padding-top:5px}.biggy-health .health-trends-head{margin:15px 0 9px}.biggy-health .health-ranges{display:flex;gap:3px}.biggy-health .health-ranges button{min-height:28px;padding:3px 10px;font-size:var(--font-size-xs,11px);background:transparent}.biggy-health .health-ranges button[aria-pressed=true]{background:var(--surface);border-color:var(--accent)}.biggy-health .health-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.biggy-health .health-chart{min-width:0;border:1px solid var(--border);background:var(--surface);border-radius:var(--radius-card,8px);padding:10px 12px 7px}.biggy-health .health-chart h3{font-size:12px;color:inherit;font-weight:600}.biggy-health .health-chart svg{width:100%;height:164px;display:block;overflow:visible}.biggy-health .health-gridline{stroke:var(--border);stroke-width:1}.biggy-health .health-axis{fill:var(--muted);font:var(--font-size-xs,11px) var(--font-ui,system-ui)}.biggy-health .health-legend{display:flex;gap:var(--space-3,12px);min-height:20px;align-items:center;font-size:var(--font-size-xs,11px);color:var(--muted)}.biggy-health .health-legend span::before{content:'';display:inline-block;width:12px;height:2px;background:var(--series-colour);margin-right:5px;vertical-align:middle}.biggy-health .health-chart-caption{font-size:var(--font-size-xs,11px);color:var(--muted);margin:1px 0}.biggy-health .health-chart-empty{min-height:85px}.biggy-health .health-history-empty{padding:24px 16px;border:1px dashed var(--border);border-radius:var(--radius-card,8px);text-align:center;margin-bottom:12px}.biggy-health .health-history-empty strong{font-size:13px;font-weight:500}.biggy-health .health-details{border-top:1px solid var(--border);margin-top:var(--space-3,12px);padding-top:8px}.biggy-health .health-details summary{font-size:var(--font-size-xs,11px);color:var(--muted);cursor:pointer;min-height:28px;line-height:28px}.biggy-health .health-diagnostics{font-size:var(--font-size-xs,11px);color:var(--muted);padding:5px 0;overflow-wrap:anywhere}.biggy-health .health-diagnostics section{margin-bottom:10px}.biggy-health .health-diagnostics h3{color:inherit;font-weight:650}.biggy-health .health-status{font-size:12px;padding:12px 0}.biggy-health .health-status[hidden]{display:none}.biggy-health .health-status[data-state=error]{color:var(--error)}.biggy-health .health-empty-current{padding:10px 0;color:var(--muted)}
+@media(max-width:800px){.biggy-health .health-readings{grid-template-columns:repeat(3,minmax(0,1fr))}.biggy-health .health-value{font-size:22px}.biggy-health .health-chart{padding:9px}.biggy-health .health-chart svg{min-height:100px}}@media(max-width:520px){.biggy-health{padding:12px}.biggy-health .health-readings{grid-template-columns:repeat(2,minmax(0,1fr))}.biggy-health .health-charts{grid-template-columns:minmax(0,1fr)}.biggy-health .health-reading{padding:8px 10px}.biggy-health .health-chart svg{min-height:0}.biggy-health .health-top{margin-bottom:12px}}
+
+@media(pointer:coarse),(max-width:1024px){.biggy-health button{min-width:44px;min-height:44px}.biggy-health summary{min-height:44px;line-height:44px}}
+
+/* Independent metric cards use the established GUI control/palette tokens. */
+.biggy-health .health-charts{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3,12px)}
+.biggy-health .health-chart{padding:var(--space-3,12px)}
+.biggy-health .health-chart-head{display:flex;justify-content:space-between;align-items:center;gap:var(--space-2,8px);margin-bottom:var(--space-2,8px)}
+.biggy-health .health-chart h3{font-size:var(--font-size-md,14px);font-weight:600;color:var(--text)}
+.biggy-health .health-chart-coverage{font-size:var(--font-size-xs,11px);color:var(--muted);text-align:right}
+.biggy-health .health-chart-controls{display:flex;align-items:center;gap:var(--space-2,8px);flex-wrap:wrap;margin-bottom:var(--space-2,8px)}
+.biggy-health .health-chart-controls select{min-height:32px;max-width:100%;padding:4px 6px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm,4px);font:var(--font-size-sm,12px) var(--font-ui,system-ui)}
+.biggy-health .health-axis{font:12px var(--font-ui,system-ui);fill:var(--muted)}
+.biggy-health .health-chart-caption,.biggy-health .health-legend{font-size:var(--font-size-sm,12px);line-height:1.5}
+.biggy-health .health-legend{min-height:22px}
+.biggy-health .health-chart svg{height:164px;max-height:none}
+.biggy-health .health-legend [data-line-style=dashed]::before{height:0;border-top:2px dashed var(--series-colour);background:none}
+@media(max-width:680px){.biggy-health .health-charts{grid-template-columns:minmax(0,1fr)}}
+@media(pointer:coarse),(max-width:1024px){.biggy-health .health-chart-controls select{min-height:44px}.biggy-health .health-ranges button{min-width:44px;min-height:44px}}
+
+@media(min-width:1200px){.biggy-health .health-charts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.biggy-health .health-charts{align-items:start}.biggy-health .health-chart-unavailable .health-chart-empty{min-height:0;padding:var(--space-2,8px) 0;margin:0;color:var(--muted);font-size:var(--font-size-sm,12px);line-height:1.5}
+
+/* Each category stays reachable, while source-specific views keep their clocks. */
+.biggy-health .health-categories{display:flex;flex-wrap:wrap;gap:6px;margin:0;justify-content:flex-end;min-width:0}
+.biggy-health .health-categories button{min-height:30px;font-size:var(--font-size-sm,12px);background:transparent;color:var(--muted)}
+.biggy-health .health-categories button:hover{color:var(--text);border-color:var(--accent)}
+.biggy-health .health-charts{align-items:stretch}
+.biggy-health .health-chart{scroll-margin-top:12px}
+.biggy-health .health-chart:focus{outline:2px solid var(--accent);outline-offset:2px}
+.biggy-health .health-chart-head{align-items:baseline;min-height:24px}
+.biggy-health .health-legend{flex-wrap:wrap}
+.biggy-health .health-bp-observations{margin-top:12px;min-width:0}
+.biggy-health .health-bp-observations h4{font-size:var(--font-size-sm,12px);font-weight:600;margin:0 0 8px}
+.biggy-health .health-table-wrap{max-width:100%;overflow:auto}
+.biggy-health .health-bp-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:var(--font-size-sm,12px);text-align:left}
+.biggy-health .health-bp-table th{color:var(--muted);font-size:var(--font-size-xs,11px);font-weight:500;padding:6px 4px;border-bottom:1px solid var(--border);vertical-align:bottom}
+.biggy-health .health-bp-table td{padding:9px 4px;vertical-align:top;border-bottom:1px solid var(--border);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.biggy-health .health-bp-table th:nth-child(1){width:29%}
+.biggy-health .health-bp-table th:nth-child(2){width:37%}
+.biggy-health .health-bp-table strong{display:block;font-size:18px;font-weight:600;white-space:nowrap;letter-spacing:-.4px}
+.biggy-health .health-bp-table small{display:block;color:var(--muted);font-size:var(--font-size-xs,11px);margin-top:2px}
+.biggy-health .health-provenance{color:var(--muted);font-size:var(--font-size-xs,11px);line-height:1.5;margin:9px 0 0}
+.biggy-health .health-report-empty{display:flex;flex-direction:column;justify-content:center;min-height:190px;padding:12px 0;gap:6px}
+.biggy-health .health-report-label{font-size:18px;font-weight:600}
+@media(max-width:680px){.biggy-health .health-chart{padding:12px}.biggy-health .health-legend{gap:8px}.biggy-health .health-actions{flex-wrap:wrap;justify-content:flex-end}.biggy-health .health-top{align-items:flex-start}.biggy-health .health-bp-table strong{font-size:16px}.biggy-health .health-categories button{min-height:40px}.biggy-health .health-report-empty{min-height:130px}}
+
+.biggy-health .health-chart-controls[hidden]{display:none}
+.biggy-health .health-bp-details{color:var(--muted);font-size:var(--font-size-xs,11px);margin-top:7px}
+.biggy-health .health-bp-details summary{cursor:pointer;padding:4px 0;min-height:28px;line-height:20px}
+.biggy-health .health-bp-details p,.biggy-health .health-bp-details ul{margin:5px 0}
+.biggy-health .health-ecg-info{font-size:var(--font-size-sm,12px);color:var(--muted)}
+.biggy-health .health-ecg-card select{width:100%}
+.biggy-health .health-ecg-paging{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.biggy-health .health-ecg-paging button{font-size:var(--font-size-sm,12px)}
+.biggy-health .health-ecg-paging button[hidden]{display:none}
+
+.biggy-health .health-ecg-unit{font-size:var(--font-size-xs,11px);color:var(--muted);margin:3px 0 0}
+@media(pointer:coarse),(max-width:1024px){.biggy-health .health-categories button{min-height:44px}.biggy-health .health-bp-details summary{min-height:44px;line-height:36px}}
+
+.biggy-health .health-bp-observation-plot svg{height:184px}
+.biggy-health .health-bp-observation-plot+.health-bp-observation-plot{margin-top:12px;border-top:1px solid var(--border);padding-top:8px}
+.biggy-health .health-bp-observation-plot .health-muted{margin:0 0 2px}
+.biggy-health .health-bp-observations>.health-legend{margin:3px 0}
+
+/* Natural card heights; technical information lives outside the metric panes. */
+.biggy-health .health-charts{align-items:start}
+.biggy-health .health-pane{display:flex;flex-direction:column;gap:6px}
+.biggy-health .health-pane .health-chart-head{margin:0;min-height:22px}
+.biggy-health .health-pane .health-chart-controls{margin:0;min-height:32px;gap:6px}
+.biggy-health .health-pane .health-chart-controls select{padding:4px;font-size:12px;min-height:32px}
+.biggy-health .health-pane .health-ranges button{padding:3px 6px;min-height:32px}
+.biggy-health .health-pane .health-legend{margin:0;min-height:22px;gap:12px;flex-wrap:wrap}
+.biggy-health .health-plot-unit{margin-left:auto;color:var(--muted);font-size:11px}
+.biggy-health .health-pane-status:empty{display:none}
+.biggy-health .health-pane .health-bp-observations{margin:0}
+.biggy-health .health-pane .health-bp-observation-plots{margin:0}
+.biggy-health .health-pane .health-bp-observations>.health-chart-controls,.biggy-health .health-pane .health-bp-observations>.health-legend{margin-bottom:6px}
+.biggy-health .health-pane .health-bp-details{margin:0}
+.biggy-health .health-pane .health-ecg-paging{margin:0;gap:6px}
+.biggy-health .health-pane .health-report-empty{min-height:0;padding:8px 0}
+.biggy-health .health-pane-technical>section{padding:8px 0;border-bottom:1px solid var(--border)}
+@media(pointer:coarse),(max-width:1024px){.biggy-health .health-pane .health-chart-controls select,.biggy-health .health-pane .health-ranges button{min-height:44px}}
+
+.biggy-health .health-oura-primary{grid-template-columns:repeat(5,minmax(0,1fr))}
+.biggy-health .health-oura-secondary{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:6px}
+.biggy-health .health-oura-secondary .health-reading{padding:6px 10px;background:transparent}
+.biggy-health .health-oura-secondary .health-value{font-size:15px;line-height:1.5;font-weight:500}
+.biggy-health .health-reading-empty .health-value{color:var(--muted);font-weight:400}
+@media(max-width:800px){.biggy-health .health-oura-primary{grid-template-columns:repeat(3,minmax(0,1fr))}.biggy-health .health-oura-secondary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.biggy-health .health-oura-primary{grid-template-columns:repeat(2,minmax(0,1fr))}.biggy-health .health-oura-primary .health-value{font-size:21px}}
+
+@media(min-width:801px)and(max-width:1199px){.biggy-health .health-oura-secondary{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:1200px){.biggy-health .health-oura-secondary{grid-template-columns:repeat(6,minmax(0,1fr))}}
+
+.biggy-health .health-bp-saved-graph{display:flex;flex-direction:column;gap:6px}
+
+.biggy-health .health-dual-metric{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:2px}
+.biggy-health .health-dual-label{display:block;color:var(--muted);font-size:10px;white-space:nowrap}
+.biggy-health .health-dual-missing{color:var(--muted)}
+
+/* HAL glass data colour; labels, stale notices and unavailable values keep their roles. */
+.biggy-health .health-oura-primary .health-reading:not(.health-reading-empty) .health-value,
+.biggy-health .health-oura-secondary .health-reading:not(.health-reading-empty) .health-value{color:var(--data,#3ecf8e)}
+.biggy-health .health-oura-primary .health-value .health-unit,
+.biggy-health .health-oura-secondary .health-value .health-unit{color:inherit}
+.biggy-health .health-oura-secondary .health-reading:not(.health-reading-empty) .health-value.health-dual-missing{color:var(--muted)}
+
+/* Keep category navigation in the header when its controls wrap. */
+@media(max-width:1199px){.biggy-health .health-actions{flex:1 1 100%}.biggy-health .health-categories{flex:1 1 100%}}
+
+.biggy-health .health-charts{margin-top:10px}
+
+/* Same-record BP details, scoped to the Health reading dialog. */
+.health-bp-reading-dialog{box-sizing:border-box;width:min(420px,92vw);padding:16px;border:1px solid var(--border,#305360);border-radius:var(--radius-md,8px);background:var(--surface,#071118);color:var(--text,#d9e9ed);font:var(--font-size-md,14px)/1.45 var(--font-ui,system-ui);box-shadow:0 16px 48px #0006}
+.health-bp-reading-dialog::backdrop{background:#0007}
+.health-bp-reading-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.health-bp-reading-head h3{margin:0;font-size:16px}.health-bp-reading-head button{font:inherit;color:inherit;background:transparent;border:1px solid var(--border,#305360);border-radius:6px;padding:5px 9px;cursor:pointer}
+.health-bp-reading-values{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:12px;margin-bottom:14px}.health-bp-reading-values>div{display:flex;flex-direction:column;gap:3px}
+.health-bp-reading-label,.health-bp-reading-values small{font-size:12px;color:var(--muted,#9aaeb9)}.health-bp-reading-value{font-size:26px;line-height:1.2;color:var(--data,#3ecf8e)}.health-bp-reading-unavailable{font-size:13px;line-height:31px;color:var(--muted,#9aaeb9)}
+.health-bp-reading-time,.health-bp-reading-source{display:block;font-size:12px;line-height:1.5}.health-bp-reading-source{margin:3px 0 0;color:var(--muted,#9aaeb9)}
+.health-source-point[role=button]{cursor:pointer}.health-source-point[role=button]:focus-visible{outline:2px solid var(--data,#3ecf8e);outline-offset:2px}
+
+/* Extended Health uses the same controls, surfaces and chart tokens as the existing panes. */
+.biggy-health .health-full-v2{margin:var(--space-3,12px) 0 var(--space-4,16px)}
+.biggy-health .health-v2-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2,8px);margin:var(--space-2,8px) 0}
+.biggy-health .health-v2-toolbar label{display:flex;align-items:center;gap:var(--space-1,4px);font-size:var(--font-size-xs,11px);color:var(--muted)}
+.biggy-health .health-v2-toolbar input,.biggy-health .health-v2-toolbar select,.biggy-health .health-full-v2 select{min-height:28px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-sm,4px);padding:3px 5px;font:inherit}
+.biggy-health .health-full-v2 .health-reading .health-value{font-size:var(--font-size-lg,18px);white-space:normal;overflow-wrap:anywhere}
+.biggy-health .health-v2-mini svg{width:100%;height:36px;display:block}
+.biggy-health .health-v2-table-scroll{overflow:auto;max-width:100%}
+.biggy-health .health-v2-table-scroll table{width:100%;border-collapse:collapse;font-size:var(--font-size-xs,11px);text-align:left}
+.biggy-health .health-v2-table-scroll caption{text-align:left;padding:var(--space-1,4px) 0}
+.biggy-health .health-v2-table-scroll :is(th,td){border-bottom:1px solid var(--border);padding:var(--space-1,4px) var(--space-2,8px);overflow-wrap:anywhere}
+.biggy-health .health-v2-stage-track{display:flex;height:16px;overflow:hidden;border-radius:var(--radius-sm,4px);margin:var(--space-2,8px) 0;background:var(--bg)}
+.biggy-health .health-v2-stage-track span{flex-basis:0;background:var(--muted);border-inline-end:1px solid var(--bg)}
+.biggy-health .health-v2-stage-track [data-stage=deep]{background:var(--accent)}
+.biggy-health .health-v2-stage-track [data-stage=rem]{background:var(--warning)}
+.biggy-health .health-v2-stage-track [data-stage=awake]{background:var(--text)}

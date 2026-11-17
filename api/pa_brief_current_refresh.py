@@ -11,6 +11,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
 
@@ -42,7 +43,7 @@ def _read(path, config):
     if (
         not isinstance(store, dict)
         or not {"schema", "profile", "routine_id", "revisions", "intents"} <= set(store)
-        or not set(store) <= {"schema", "profile", "routine_id", "revisions", "intents", "interpretation_outcomes", "preadmission_outcomes"}
+        or not set(store) <= {"schema", "profile", "routine_id", "revisions", "intents", "interpretation_outcomes", "preadmission_outcomes", "start_failures"}
         or store["schema"] != "pa.brief.current-journal.v1"
         or store["profile"] != config.profile
         or store["routine_id"] != config.routine_id
@@ -160,8 +161,17 @@ def reserve_current_refresh(config, request_id, session_id, *, prior_request_id=
                 )
         from api.pa_daily_brief import ZONE
         today = datetime.now(timezone.utc).astimezone(ZONE).date().isoformat()
-        unresolved = [rid for rid, intent in store["intents"].items()
-                      if intent.get("local_date") == today and rid not in store["revisions"]]
+        uncommitted = [rid for rid, intent in store["intents"].items()
+                       if intent.get("local_date") == today and rid not in store["revisions"]]
+        # A retained synchronous entry refusal is terminal, not unknown execution.
+        # Reverify native absence; malformed or contradicted receipts fail closed.
+        refused_starts = set()
+        for rid in uncommitted:
+            if rid in store.get('start_failures', {}):
+                terminal = _terminal_view(config, rid, store['intents'][rid], store)
+                if terminal.get('execution') == 'not_started':
+                    refused_starts.add(rid)
+        unresolved = [rid for rid in uncommitted if rid not in refused_starts]
         if unresolved and prior_request_id is None:
             old_id = max(unresolved, key=lambda key: store['intents'][key]['reserved_at'])
             # No invocation was reserved. Return exact old scope, never replay it.
@@ -174,7 +184,8 @@ def reserve_current_refresh(config, request_id, session_id, *, prior_request_id=
                 raise ValueError("brief_independent_distinct_unresolved_scope_required")
             old = store["intents"].get(prior_request_id)
             if (prior_request_id == request_id
-                    or prior_request_id not in unresolved or old["session_id"] == session_id):
+                    or prior_request_id not in set(unresolved) | refused_starts
+                    or (old["session_id"] == session_id and prior_request_id not in refused_starts)):
                 raise ValueError("brief_independent_distinct_unresolved_scope_required")
         elif unresolved:
             raise ValueError("brief_independent_explicit_request_required")
@@ -433,8 +444,7 @@ def current_refresh_request(config, *, committed_only=False):
         eligible = [key for key in eligible if key in store["revisions"]]
     if not eligible:
         return None
-    uncommitted = [key for key in eligible if key not in store["revisions"]]
-    rid = max(uncommitted or eligible, key=lambda key: store["intents"][key]["reserved_at"])
+    rid = max(eligible, key=lambda key: store["intents"][key]["reserved_at"])
     if rid in store["revisions"]:
         _response(config, store["revisions"][rid], rid)
     else:
@@ -655,17 +665,26 @@ def _terminal_binding(config, request_id, proof, native):
 def _read_terminal_native(config):
     root = config.state_root / "biggy-gpt"
     path = root / "conversation.json"
-    if (
-        any(p.is_symlink() for p in (path, *path.parents))
-        or not path.is_file()
-        or path.stat().st_size > 64 * 1024 * 1024
-    ):
-        raise ValueError("brief_terminal_native_journal_unqualified")
-    with path.open("rb") as handle:
-        return json.load(handle)
+    from api.native_journal_store import snapshot
+    return snapshot(path,max_bytes=64*1024*1024)
 
 
 def _terminal_view(config, request_id, intent, store):
+    failure = store.get('start_failures', {}).get(request_id)
+    if failure is not None:
+        from api.biggy_gpt_readiness import scope_readiness
+        check = scope_readiness(config.profile+':'+intent['session_id'], request_id, state_dir=config.state_root/'biggy-gpt')
+        if (failure.get('session_id') != intent['session_id'] or failure.get('request_id') != request_id
+                or failure.get('failure_hash') != canonical_hash(failure.get('proof'))
+                or check.get('request_absent') is not True):
+            raise ValueError('brief_start_failure_contradicted')
+        result = _pending(config, request_id, intent)
+        result.update(state='collection_failed', execution='not_started', final_answer=False,
+            pre_admission_refusal='native_entry_failed', intent_reserved=True, replay_allowed=False,
+            error_code=failure['proof']['error_code'], error_type=failure['proof']['error_type'],
+            new_request_allowed=check.get('clean') is True,
+            progress='This collection did not start. A new explicit request may use an idle, clean conversation; this receipt will not be replayed.')
+        return result
     entry = store.get("interpretation_outcomes", {}).get(request_id)
     if entry is None:
         return _preadmission_view(config, request_id, intent, store)
@@ -807,3 +826,30 @@ def record_preadmission_refusal(config, request_id, session_id, result):
         return _preadmission_view(config, request_id, intent, store)
     finally:
         fcntl.flock(fd,fcntl.LOCK_UN); os.close(fd)
+
+
+def record_start_failure(config, request_id, session_id, error):
+    """Synchronous failed entry plus SELECT-only native absence; never replay this RID."""
+    from api.biggy_gpt_readiness import scope_readiness
+    check = scope_readiness(config.profile+':'+session_id, request_id, state_dir=config.state_root/'biggy-gpt')
+    if check.get('request_absent') is not True or check.get('clean') is not True:
+        raise ValueError('brief_start_failure_native_outcome_uncertain')
+    # Avoid provider text, paths, payloads, or credentials in persistent/UI diagnostics.
+    value = str(error)
+    code = value if re.fullmatch(r'[a-z][a-z0-9_]{2,120}', value) else 'native_entry_binding_rejected'
+    proof = {'error_code':code, 'error_type':type(error).__name__}
+    path = _path(config); lock_path = path.with_suffix('.lock')
+    fd = os.open(lock_path, os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        store = _read(path, config)
+        intent = store.get('intents',{}).get(request_id) if store else None
+        if not intent or intent['session_id'] != session_id or request_id in store['revisions']:
+            raise ValueError('brief_start_failure_intent_unqualified')
+        store.setdefault('start_failures',{}).setdefault(request_id, {
+            'request_id':request_id, 'session_id':session_id, 'proof':proof,
+            'failure_hash':canonical_hash(proof), 'recorded_at':datetime.now(timezone.utc).isoformat()})
+        _save(path,store)
+        return _terminal_view(config,request_id,intent,store)
+    finally:
+        fcntl.flock(fd,fcntl.LOCK_UN);os.close(fd)

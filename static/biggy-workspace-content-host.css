@@ -1,14 +1,11 @@
-/* Only the first-party Content modal host; child content owns its scoped page. */
-#biggy-workspace-content-dialog {
-  box-sizing:border-box; width:min(1400px,calc(100vw - 24px));
-  height:min(940px,calc(100dvh - 24px));max-width:calc(100vw - 24px);
-  max-height:calc(100dvh - 24px);padding:0;border:1px solid #35616a;
-  border-radius:8px;background:#081219;color:#dce9ed;overflow:hidden;
-}
-#biggy-workspace-content-dialog[open] {display:flex;flex-direction:column;}
-#biggy-workspace-content-dialog::backdrop {background:rgba(0,0,0,.65);}
-#biggy-workspace-content-dialog > header {display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;min-width:0;border-bottom:1px solid #35616a;}
-#biggy-workspace-content-dialog h2 {margin:0;font-size:18px;}
-#biggy-workspace-content-dialog button {min-height:44px;min-width:64px;padding:8px 12px;background:#14252d;color:#dce9ed;border:1px solid #477580;border-radius:5px;}
-#biggy-workspace-content-dialog button:focus-visible {outline:2px solid #71e0c5;outline-offset:2px;}
-#biggy-workspace-content-dialog > iframe {display:block;flex:1 1 auto;width:100%;height:100%;min-width:0;min-height:0;border:0;background:#081219;}
+/* Content host geometry only; the child mirrors the active GUI's canonical
+   tokens and standard control values into this one first-party dialog. */
+#biggy-workspace-content-dialog{box-sizing:border-box;width:min(1400px,calc(100vw - 24px));height:min(940px,calc(100dvh - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--border,currentColor);border-radius:var(--radius-lg,inherit);background:var(--surface,inherit);color:var(--text,inherit);font-family:var(--font-ui,inherit);overflow:hidden}
+#biggy-workspace-content-dialog[open]{display:flex;flex-direction:column}
+#biggy-workspace-content-dialog::backdrop{background:color-mix(in srgb,var(--bg,CanvasText) 72%,transparent)}
+#biggy-workspace-content-dialog>header{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;min-width:0;border-bottom:1px solid var(--border,currentColor)}
+#biggy-workspace-content-dialog h2{margin:0;font-size:16px;font-weight:700;color:var(--text,inherit)}
+#biggy-workspace-content-dialog button{min-height:44px;min-width:104px;padding:10px 14px;background:var(--content-control-bg,var(--input-bg,transparent));color:var(--text,inherit);border:1px solid var(--border2,currentColor);border-radius:var(--content-control-radius,var(--radius-md,inherit));font-family:var(--content-control-font,var(--font-ui,inherit));font-size:13px;font-weight:600;cursor:pointer}
+#biggy-workspace-content-dialog button:hover{background:var(--hover-bg,transparent)}
+#biggy-workspace-content-dialog button:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:2px}
+#biggy-workspace-content-dialog>iframe{display:block;flex:1 1 auto;width:100%;height:100%;min-width:0;min-height:0;border:0;background:var(--bg,inherit)}

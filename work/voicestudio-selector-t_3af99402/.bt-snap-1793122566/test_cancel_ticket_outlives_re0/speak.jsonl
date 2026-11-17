@@ -1,0 +1,5 @@
+{"event": "start", "provider_env": "elevenlabs", "voicestudio_voice_env": null, "voice_id_env": null, "text": "Delayed in transit.", "pid": 84024, "t": 1793122570.443771}
+{"event": "synth", "provider": "elevenlabs", "url": "https://api.elevenlabs.io/v1/text-to-speech/Bj9UqZbhQsanLzgalpEG", "text": "Delayed in transit.", "pid": 84024, "t": 1793122570.4500449}
+{"event": "play_start", "head": "ID3-", "size": 18, "jarvis": false, "path": "/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/.bt-snap-1793122566/test_cancel_ticket_outlives_re0/tmpdir/tmp0sx2_bo6.mp3", "pid": 84024, "t": 1793122570.451317}
+{"event": "play_end", "pid": 84024, "t": 1793122570.451744}
+{"event": "exit", "pid": 84024, "t": 1793122570.452179}

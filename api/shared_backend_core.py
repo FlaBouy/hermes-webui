@@ -10,6 +10,13 @@ from api.shared_backend_projection import bounded_result
 def expected_request(binding,admission,output,*,retained=False):
     value=output.get('gpt_planning',{}).get('shared_call')
     call=validate_retained_call(value,admission=admission) if retained else validate_call(value)
+    if call['tool']=='pa_gui_control' and call['arguments']['action']=='galaxy_focus_selected_document':
+        from api.core_document_source import validate_document_capability
+        docs=[c for c in admission.get('source_capabilities',[]) if c.get('namespace')=='library_document']
+        if len(docs)!=1:raise ValueError('GUI selected document capability missing')
+        doc=validate_document_capability(docs[0]);selected=doc['selected_document']
+        if doc['session_id']!=binding['session_id'] or doc['profile']!='biggy' or selected is None or not selected['content_sha256']:
+            raise ValueError('GUI selected document identity/hash missing')
     kind='shared_backend_action' if call['access']=='write' else 'shared_backend_read'
     if output.get('decision_kind')!=kind:raise ValueError('Shared decision capability mismatch')
     matches=[c for c in admission.get('source_capabilities',[]) if c.get('namespace')=='shared_backend']
@@ -58,6 +65,9 @@ def read_qualified(tool,result):
     """Known adapter read shapes, checked before bounded projection. No write inference."""
     if tool=='pa_records_backlinks':return isinstance(result,list) and all(isinstance(v,dict) and isinstance(v.get('id'),str) and type(v.get('revision')) is int for v in result)
     if not isinstance(result,dict) or result.get('error'):return False
+    if tool=='pa_rolodex_lookup':
+        from api.shared_rolodex_read import qualified
+        return qualified(result)
     if tool=='pa_workspace_catalog':return isinstance(result.get('binding'),str) and isinstance(result.get('tasks'),list) and isinstance(result.get('projects'),list) and isinstance(result.get('pagination'),dict)
     if tool=='pa_workspace_receipt':return result.get('state') in {'committed','not_found','identity_mismatch'}
     if tool=='pa_records_catalog':return all(isinstance(result.get(k),list) for k in ('collections','views','templates'))
@@ -101,13 +111,14 @@ def validate_result(decision,native,binding,admission,output,payload):
 
 def complete(primary,binding,admission,output,decision,*,conversation_scope,sources,submit,state_dir=None):
     from api.biggy_gpt import _state_dir_path,_save,begin_governed_handoff,consume_governed_handoff
+    from api.native_journal_store import load
     from api.core_disposition_journal import _validate_native,_validate_decision,resolve_core_phase
     request=validate_disposition(decision,binding,admission,output);root=_state_dir_path(state_dir);path=root/'conversation.json'
     runtime=getattr(sources,'shared_backend',None)
     if runtime is None or runtime.capability not in admission.get('source_capabilities',[]):raise PermissionError('Actual shared source admission missing')
     def transaction(change):
         with (root/'conversation.lock').open('a+') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX);store=json.loads(path.read_text());native=_validate_native(store,binding,admission,output)
+            fcntl.flock(lock,fcntl.LOCK_EX);store=load(path);native=_validate_native(store,binding,admission,output)
             retained=native.get('core_disposition',{})
             if retained.get('state')!='action_requested' or retained.get('receipt')!=decision or _validate_decision(decision,binding,admission,output)!='action_requested':raise ValueError('Shared authorization not retained')
             result,modified=change(native)
@@ -123,10 +134,23 @@ def complete(primary,binding,admission,output,decision,*,conversation_scope,sour
     row,first=transaction(reserve);receipt=row.get('receipt')
     if receipt is None:
         call=output['gpt_planning']['shared_call']
-        try:result=runtime.dispatch(call) if first else runtime.recover(call) if call['access']=='write' else {'state':'outcome_unknown','resend':False}
-        except Exception:result={'state':'outcome_unknown','resend':False}
+        try:
+            if first and call['tool']=='pa_gui_control':
+                result=runtime.dispatch_gui(call,request_id=binding['request_id'],objective=binding['objective'],**({'admission':admission} if call['arguments']['action']=='galaxy_focus_selected_document' else {}))
+            elif first and call['tool']=='pa_olympus_control':
+                result=runtime.dispatch_olympus(call,request_id=binding['request_id'],objective=binding['objective'])
+            else:
+                result=runtime.dispatch(call) if first else runtime.recover(call) if call['access']=='write' else {'state':'outcome_unknown','resend':False}
+        except ValueError as exc:
+            # GUI validation raises before any effect: a deterministic refusal, not an uncertain outcome.
+            import logging;logging.getLogger(__name__).warning('shared dispatch refused tool=%s reason=%s',call.get('tool'),exc)
+            result={'state':'rejected','reason':str(exc)[:120]} if first and call.get('tool')=='pa_gui_control' else {'state':'outcome_unknown','resend':False}
+        except Exception:
+            import logging;logging.getLogger(__name__).exception('shared dispatch fault tool=%s',call.get('tool'))
+            result={'state':'outcome_unknown','resend':False}
         outcome=('read_complete' if read_qualified(call['tool'],result) else 'unknown') if call['access']=='read' else result_outcome(result)
-        projected=bounded_result(call['tool'],call['arguments'],result)
+        workspace_view = (call['tool']=='pa_workspace_catalog' and output.get('gpt_planning',{}).get('structured_intent',{}).get('kind') in {'workspace_tasks_list','workspace_task_create_preflight'})
+        projected=bounded_result(call['tool'],call['arguments'],result,workspace_view=workspace_view)
         if outcome in {'unknown','pending'}:
             return {**copy.deepcopy(primary),'agent_handoff':False,'reply':'The shared operation is unconfirmed. The original request is retained for receipt-only recovery; it was not resent.','delivery_state':'completed','execution_backend':'governed_pa','shared_backend_status':outcome,'shared_backend_result':projected,'core_action_final_uncertain':True}
         receipt={'schema':'biggy.shared.action.receipt.v1',**{k:request[k] for k in ('operation_id','tool','access','payload_hash','account_id','actor')},'result':projected,'result_hash':hashed(projected),'outcome':outcome}
@@ -147,5 +171,28 @@ def complete(primary,binding,admission,output,decision,*,conversation_scope,sour
             begin_governed_handoff(binding['request_id'],conversation_scope=conversation_scope,state_dir=state_dir);consume_governed_handoff(binding['request_id'],conversation_scope=conversation_scope,state_dir=state_dir)
         except Exception:pass
     reply={'committed':'The shared change was saved.','queued':'The export request was queued; rendering is not yet complete.','read_complete':'The shared read completed.','rejected':'The authority rejected this change without saving it.','failed':'The shared operation returned a failed outcome.'}.get(outcome,'The shared operation is unconfirmed. Its original identity is retained; it was not resent.')
-    if outcome=='read_complete':reply+='\n'+json.dumps(receipt['result'],ensure_ascii=False)
+    if outcome=='read_complete':
+        from api.workspace_catalog_projection import catalog_reply
+        task_reply = catalog_reply(receipt['result'], binding.get('objective', '')) if request['tool']=='pa_workspace_catalog' else None
+        reply = task_reply or reply+'\n'+json.dumps(receipt['result'],ensure_ascii=False)
+    if request['tool']=='pa_rolodex_lookup':
+        from api.shared_rolodex_read import reply as rolodex_reply
+        reply=rolodex_reply(receipt['result'],final is not None)
+    from api.biggy_gui_control import SCREEN_ACTIONS,screen_reply,PHASEWORKS_ACTIONS,phaseworks_reply
+    if request['tool']=='pa_gui_control' and request['arguments'].get('action') in SCREEN_ACTIONS:
+        # Audio pane and Visual Phone: say what was opened, or the plain reason it was not.
+        inner=receipt['result'].get('result') if isinstance(receipt.get('result'),dict) else None
+        reply=(phaseworks_reply(request['arguments'],outcome,final is not None and receipt['result'].get('complete') is True,inner) if request['arguments'].get('action') in PHASEWORKS_ACTIONS else screen_reply(request['arguments'],outcome,final is not None,inner.get('reason') if isinstance(inner,dict) else None))
+    elif request['tool']=='pa_gui_control':
+        reply=('The requested GUI view is open.' if final is not None and outcome=='committed' else
+               'The GUI action is not confirmed by the active receiver and Core.' if final is None else
+               'The GUI action was refused or could not complete safely.')
+    if request['tool']=='pa_olympus_control':
+        if final is None:
+            reply='OLYMPUS returned a result, but its Core receipt is unconfirmed.'
+        elif outcome=='committed':
+            from api.olympus_control import action_reply
+            reply=action_reply(request['arguments']['action'], receipt['result'].get('result'))
+        else:
+            reply='OLYMPUS could not confirm that command on the active display.'
     return {**copy.deepcopy(primary),'agent_handoff':False,'reply':reply,'delivery_state':'completed','execution_backend':'governed_pa','shared_backend_result':receipt,'core_action_final_uncertain':final is None,'core_disposition_receipt':final,'shared_backend_status':outcome}

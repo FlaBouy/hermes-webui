@@ -75,6 +75,20 @@ def _capabilities(receipt, binding):
                 and _hash_scope(cap['profile'],cap['session_id'])==binding['conversation_scope_hash'],'rea_capability_binding')
             seen.add(cap['namespace'])
             continue
+        if isinstance(cap, dict) and cap.get('namespace') == 'profile_lessons':
+            from api.profile_lesson_source import validate_capability
+            validate_capability(cap)
+            _require(cap['namespace'] not in seen and cap['session_id'] == binding['session_id']
+                and _hash_scope(cap['profile'], cap['session_id']) == binding['conversation_scope_hash'], 'catalog_capability_binding')
+            seen.add(cap['namespace'])
+            continue
+        if isinstance(cap, dict) and cap.get('namespace') == 'paperclip_retained':
+            from api.core_retained_source import validate_capability
+            validate_capability(cap)
+            _require(cap['namespace'] not in seen and cap['session_id'] == binding['session_id']
+                and _hash_scope(cap['profile'], cap['session_id']) == binding['conversation_scope_hash'], 'catalog_capability_binding')
+            seen.add(cap['namespace'])
+            continue
         if isinstance(cap, dict) and cap.get('namespace') == 'tool_catalog':
             from api.tool_armory import validate_catalog_capability
             validate_catalog_capability(cap)
@@ -237,6 +251,34 @@ def _approved_packet(evidence, disposition, binding, caps):
             'source_complete':packet['complete'],'source_gaps':packet['gaps'],'source_row_count':len(packet['rows'])}.items():
             _require(evidence.get(key)==value,'rea_source_summary')
         _require(evidence.get('owner_approval_coverage')=='not_an_approval_queue','rea_approval_coverage')
+        return packet
+    if isinstance(packet, dict) and packet.get('namespace') == 'profile_lessons':
+        from api.profile_lesson_source import validate_request, validate_envelope
+        request = disposition.get('source_request')
+        _require(isinstance(disposition.get('full_native_plan'), dict), 'catalog_native_plan')
+        validate_request(request, caps, plan=disposition['full_native_plan'], binding=binding,
+                                 operation_id=disposition['operation_id'])
+        validate_envelope(evidence, request, caps)
+        for key, value in {'namespace': packet['namespace'], 'profile': packet['profile'],
+                'source_revision': packet['source_revision'], 'source_observed_at': packet['source_observed_at'],
+                'source_complete': packet['complete'], 'source_gaps': packet['gaps'],
+                'source_row_count': len(packet['rows'])}.items():
+            _require(evidence.get(key) == value, 'catalog_source_summary')
+        _require(evidence.get('owner_approval_coverage') == 'not_an_approval_queue', 'catalog_approval_coverage')
+        return packet
+    if isinstance(packet, dict) and packet.get('namespace') == 'paperclip_retained':
+        from api.core_retained_source import validate_request, validate_envelope
+        request = disposition.get('source_request')
+        _require(isinstance(disposition.get('full_native_plan'), dict), 'catalog_native_plan')
+        validate_request(request, caps, plan=disposition['full_native_plan'], binding=binding,
+                                 operation_id=disposition['operation_id'])
+        validate_envelope(evidence, request, caps)
+        for key, value in {'namespace': packet['namespace'], 'profile': packet['profile'],
+                'source_revision': packet['source_revision'], 'source_observed_at': packet['source_observed_at'],
+                'source_complete': packet['complete'], 'source_gaps': packet['gaps'],
+                'source_row_count': len(packet['rows'])}.items():
+            _require(evidence.get(key) == value, 'catalog_source_summary')
+        _require(evidence.get('owner_approval_coverage') == 'not_an_approval_queue', 'catalog_approval_coverage')
         return packet
     if isinstance(packet, dict) and packet.get('namespace') == 'tool_catalog':
         from api.core_tool_catalog import validate_catalog_request, validate_catalog_envelope
@@ -516,7 +558,7 @@ def _record_citations(result, packet):
         return []
     if packet.get('namespace')=='original_armory':
         return []
-    if packet.get('namespace') == 'tool_catalog':
+    if packet.get('namespace') in {'profile_lessons','tool_catalog','paperclip_retained'}:
         # Catalog IDs/SHA revisions remain in retained evidence; never fabricate task citations.
         return []
     if packet.get('namespace') == 'daily_brief':
@@ -655,7 +697,7 @@ def adapt_core_record_final_result(
             and r.get("status")
             == ("COMPLETED" if packet["complete"] else "PARTIAL_EVIDENCE")
             and r.get("final_answer") is packet["complete"]
-            and r.get("answer_scope") == ("qualified_original_armory_registry_discovery_only" if packet["namespace"]=="original_armory_registry" else "qualified_original_armory_directory_only" if packet["namespace"]=="original_armory" else "qualified_tool_catalog_metadata_only"
+            and r.get("answer_scope") == ("qualified_profile_lesson_knowledge_only" if packet["namespace"]=="profile_lessons" else "qualified_paperclip_retained_evidence_only" if packet["namespace"]=="paperclip_retained" else "qualified_original_armory_registry_discovery_only" if packet["namespace"]=="original_armory_registry" else "qualified_original_armory_directory_only" if packet["namespace"]=="original_armory" else "qualified_tool_catalog_metadata_only"
                 if packet['namespace'] == 'tool_catalog' else ("qualified_library_documents_only"
                 if packet['namespace'] == 'library_document' else ("qualified_daily_brief_sources_only"
                 if packet['namespace'] == 'daily_brief' else ("canonical_task_sources_only"
@@ -811,6 +853,8 @@ def adapt_core_record_final_result(
         "citations": _record_citations(r, packet) if completed else [],
         "error": None if completed else "NO_VERIFIED_EVIDENCE",
     }
+    if packet['namespace'] == 'library_document':
+        out['capability_owners']={'rag':'argus'}
     if completed and packet['namespace'] == 'library_document' and len(packet['rows']) == 1:
         row=packet['rows'][0]
         provenance=row['provenance']
@@ -819,7 +863,7 @@ def adapt_core_record_final_result(
             'content_sha256':row['content_sha256']}
         if row['document_revision'] is not None:
             out['active_document']['revision']=row['document_revision']
-    if packet['namespace'] in {'daily_brief', 'tool_catalog', 'original_armory', 'original_armory_registry'}:
+    if packet['namespace'] in {'profile_lessons','paperclip_retained','daily_brief', 'tool_catalog', 'original_armory', 'original_armory_registry'}:
         out['source_packet']=copy.deepcopy(packet)
         out['source_packet_canonical_json']=_canonical(packet)
         out['source_revision']=packet['source_revision']

@@ -1,0 +1,26 @@
+{
+  "baseline_failures": [
+    "FAILED tests/test_trusted_header_auth.py::test_invalid_trusted_header_name_fails_closed",
+    "FAILED tests/test_trusted_header_auth.py::test_allowlisted_peer_header_creates_trusted_session",
+    "FAILED tests/test_trusted_header_auth.py::test_bound_profile_mismatch_rejected",
+    "FAILED tests/test_trusted_header_auth.py::test_existing_trusted_session_rotates_for_current_identity",
+    "FAILED tests/test_trusted_header_auth.py::test_trusted_reconciliation_cache_resets_between_requests",
+    "FAILED tests/test_trusted_header_auth.py::test_existing_trusted_session_without_header_is_invalidated",
+    "FAILED tests/test_trusted_header_auth.py::test_trusted_session_rehydrates_bound_profile_cookie",
+    "FAILED tests/test_trusted_header_auth.py::test_first_trusted_shell_response_includes_csrf_token",
+    "FAILED tests/test_trusted_header_auth.py::test_sign_out_uses_trusted_logout_url_with_login_fallback"
+  ],
+  "after_failures": [
+    "FAILED tests/test_trusted_header_auth.py::test_invalid_trusted_header_name_fails_closed",
+    "FAILED tests/test_trusted_header_auth.py::test_allowlisted_peer_header_creates_trusted_session",
+    "FAILED tests/test_trusted_header_auth.py::test_bound_profile_mismatch_rejected",
+    "FAILED tests/test_trusted_header_auth.py::test_existing_trusted_session_rotates_for_current_identity",
+    "FAILED tests/test_trusted_header_auth.py::test_trusted_reconciliation_cache_resets_between_requests",
+    "FAILED tests/test_trusted_header_auth.py::test_existing_trusted_session_without_header_is_invalidated",
+    "FAILED tests/test_trusted_header_auth.py::test_trusted_session_rehydrates_bound_profile_cookie",
+    "FAILED tests/test_trusted_header_auth.py::test_first_trusted_shell_response_includes_csrf_token",
+    "FAILED tests/test_trusted_header_auth.py::test_sign_out_uses_trusted_logout_url_with_login_fallback"
+  ],
+  "new_failures": [],
+  "unchanged": true
+}

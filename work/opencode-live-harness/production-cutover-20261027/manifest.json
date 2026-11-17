@@ -1,0 +1,75 @@
+{
+  "created_utc": "2026-10-27T15:22:40.718558+00:00",
+  "files": {
+    "api/deepseek_harness.py": {
+      "exists": true,
+      "sha256": "0e0bcc2754403107fdff79e9f7770f0ee49b6d15cf902d14a11bf353cac63898"
+    },
+    "api/helpers.py": {
+      "exists": true,
+      "sha256": "a6cca070b1ce6f78fe2fd51ded16783043c88a10e53260bd5add727ad4a9abaa"
+    },
+    "api/models.py": {
+      "exists": true,
+      "sha256": "53d7737e7e7aa78db1f39221ce6795bb0589083509996bac209b8f26dd5a4ed8"
+    },
+    "api/opencode_recovery.py": {
+      "exists": true,
+      "sha256": "45a2c58f1ada3aac4d1c4fea88e5801f6127a7252361a4220f95b427cef30226"
+    },
+    "api/opencode_runtime.py": {
+      "exists": true,
+      "sha256": "4d13d99f4a68b0c5673d783b12a4a63e84f7cbe76ea393099c52f9b17dad6c18"
+    },
+    "api/opencode_start_fence.py": {
+      "exists": false
+    },
+    "api/opencode_start_gate.py": {
+      "exists": false
+    },
+    "api/routes.py": {
+      "exists": true,
+      "sha256": "ab298412ac9d9265847a870d3b0c1482a6e8ded6c98a3b9daa46c9192dc42ce1"
+    },
+    "static/index.html": {
+      "exists": true,
+      "sha256": "5b44bcb3f18a1f4106d963a4456101765c7d59c04d0cafd07a877bbaff6ea0f7"
+    },
+    "static/messages.js": {
+      "exists": true,
+      "sha256": "c2311743d1ab9c4d6b29225ff7b3ea2ad45d6c9b6f537c090897159e1eceabb0"
+    },
+    "static/opencode-start-recovery.js": {
+      "exists": false
+    },
+    "static/sessions.js": {
+      "exists": true,
+      "sha256": "e3f72ffc85cfdb4fa3e458737b428e82741afa92adbd2b6e857d7f6b16b23e80"
+    },
+    "static/ui.js": {
+      "exists": true,
+      "sha256": "03913767385499b77c69c6fad564f7fea9d8407c7a5c961f55b482eb92df4fa4"
+    },
+    "static/workspace.js": {
+      "exists": true,
+      "sha256": "e244ec99c3c64974521acebe8fb373fa290e3ad5a27eed1b680853d370b84d48"
+    }
+  },
+  "recovery_copied": true,
+  "installed": {
+    "api/deepseek_harness.py": "5634f8f33d60c7934c8d36b98de6b754e0d274703aa916e9e8bbb740feca9536",
+    "api/helpers.py": "9a04c4e1f591cc049b232bc772b5a623bafcf7d5d079d7499b45329513634fb6",
+    "api/models.py": "5e2667003fc2da5684f259c30c0af045648ce275e90c37e91b758229ab290d89",
+    "api/opencode_recovery.py": "e6cf52222c6bc9785ac49d9214104e61c01e381900638cd3c60bd090e2c7913e",
+    "api/opencode_runtime.py": "f50de730c9ae5dbc75bf5feaf6b0385b1f2f032c7f515bdc506aae15db223a6e",
+    "api/opencode_start_fence.py": "836cb687aa524ab41c6e039b44209be9eb47b131a02b8f88b373f18135c42c85",
+    "api/opencode_start_gate.py": "1198d9e6966da001723c0e89e18168cfa54b24bdb5666538699ad0bf667a2d38",
+    "api/routes.py": "f679a7293d3a732a3c4ea30aea81e33973e38c4e136be9fe5128e9bbf36ada09",
+    "static/index.html": "d2c68f7551de86af1b4bae5644447f1a435ec43ce7795e869f335945406b367a",
+    "static/messages.js": "22c762f592ac5d2c733be50ef36bea224eced8ce548be6dc5adbd66017b34c5d",
+    "static/opencode-start-recovery.js": "d980688f7c40068dada0436983ebb34c4d1f2ee282becad472fdf88338c3c349",
+    "static/sessions.js": "04bdec3cfffe86ea3762f502c95f984b670f72f55490c4da0f71ba4191bc7e52",
+    "static/ui.js": "aebd8ed5aee947badd8778bbd927d0db55805083945f0a63e2c0973a5b02a78a",
+    "static/workspace.js": "95f9238fbca5a07ff3bf960b2026c2de51fa594119a8976e6552c73874095135"
+  }
+}

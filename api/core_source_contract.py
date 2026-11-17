@@ -21,6 +21,7 @@ def canonical_hash(value):
 def describe_record_sources(bindings, *, profile, session_id):
     descriptions = {
         'office_planner': ('Existing profile-local Office Planner records', 'version', ['source','created','updated']),
+        'biggy_notes': ('First-party Biggy Notes shared with Planner', 'version', ['source','created','updated']),
         'workspace_task': ('Existing captured Workspace tasks', 'revision', ['provenance','source_key','created_at','updated_at']),
     }
     out=[];seen=set()
@@ -32,7 +33,7 @@ def describe_record_sources(bindings, *, profile, session_id):
         seen.add(binding.namespace)
         description,revision,provenance=descriptions[binding.namespace]
         out.append({'namespace':binding.namespace,'profile':profile,'session_id':session_id,
-                    'qualified':True,'description':description,'operations':['list','detail'],
+                    'qualified':True,'description':description,'operations':(['list','detail','create','update','delete','restore'] if binding.namespace=='biggy_notes' else ['list','detail']),
                     'revision_field':revision,'provenance_fields':provenance,
                     'owner_approval_coverage':'not_an_approval_queue'})
     return sorted(out,key=lambda row:row['namespace'])
@@ -41,7 +42,7 @@ def describe_record_sources(bindings, *, profile, session_id):
 RECORD_READ_SCHEMA = {
     'type':'object','additionalProperties':False,
     'properties':{
-        'namespace':{'type':'string','enum':['office_planner','workspace_task']},
+        'namespace':{'type':'string','enum':['office_planner','workspace_task','biggy_notes']},
         'record_id':{'type':'string','pattern':'^[A-Za-z0-9_-]{1,128}$'},
         'expected_revision':{'type':'integer','minimum':1,'maximum':9007199254740991},
         'limit':{'type':'integer','minimum':1,'maximum':100},
@@ -65,10 +66,19 @@ from api.original_v8_directory import SELECTION_SCHEMA as REA_RECORD_READ_SCHEMA
 
 from api.core_original_registry import REGISTRY_RECORD_READ_SCHEMA
 
-RECORD_READ_SCHEMA = {'oneOf': [REGISTRY_RECORD_READ_SCHEMA, REA_RECORD_READ_SCHEMA, CATALOG_RECORD_READ_SCHEMA, TASK_RECORD_READ_SCHEMA, BRIEF_RECORD_READ_SCHEMA,
+from api.profile_lesson_source import selection_schema as _lesson_schema
+from api.core_retained_source import selection_schema as _retained_schema
+
+RECORD_READ_SCHEMA = {'oneOf': [_lesson_schema(), _retained_schema(), REGISTRY_RECORD_READ_SCHEMA, REA_RECORD_READ_SCHEMA, CATALOG_RECORD_READ_SCHEMA, TASK_RECORD_READ_SCHEMA, BRIEF_RECORD_READ_SCHEMA,
                               TASK_SOURCES_READ_SCHEMA]}
 
 def validate_record_selection(value):
+    if isinstance(value,dict) and value.get("namespace")=="profile_lessons":
+        from api.profile_lesson_source import selection
+        return selection(value)
+    if isinstance(value,dict) and value.get('namespace')=='paperclip_retained':
+        from api.core_retained_source import selection
+        return selection(value)
     if isinstance(value,dict) and value.get("namespace")=="original_armory_registry":
         from api.original_v8_registry_contract import selection
         return selection(value)
@@ -94,7 +104,7 @@ def validate_record_selection(value):
         from api.core_brief_source import validate_brief_selection
         return validate_brief_selection(value)
     if (not isinstance(value,dict) or set(value)-set(TASK_RECORD_READ_SCHEMA['properties'])
-            or value.get('namespace') not in {'office_planner','workspace_task'}):
+            or value.get('namespace') not in {'office_planner','workspace_task','biggy_notes'}):
         raise ValueError('record_selection_invalid')
     ident=value.get('record_id');revision=value.get('expected_revision')
     if (ident is not None and (not isinstance(ident,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',ident)

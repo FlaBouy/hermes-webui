@@ -9,6 +9,7 @@ try: import fcntl
 except ImportError: fcntl=None
 APP_ID=0x4247434f
 MAX_DB=64*1024*1024
+CAPACITY_COUNTS={"records":50,"revisions":500,"jobs":8,"approvals":500}
 MAX_ASSET=4*1024*1024
 MAX_ARTIFACT=6*1024*1024
 MAX_REQUEST=65536
@@ -58,14 +59,14 @@ def composition_values(value):
  integer(value['font_size'],16,36);color(value['text_color']);return dict(value)
 def source_reference(ref):
  exact(ref,'namespace account_id id observed_revision')
- if ref['namespace'] not in {'biggy_note','fixture_note'} or not isinstance(ref['id'],str) or not re.fullmatch('[A-Za-z0-9_:.-]{1,128}',ref['id']) or not isinstance(ref['account_id'],str) or not re.fullmatch('profile:[a-f0-9]{24}',ref['account_id']) or not isinstance(ref['observed_revision'],str) or not re.fullmatch('version:[1-9][0-9]{0,14}',ref['observed_revision']): raise ValueError('Invalid synthetic source reference')
+ if ref['namespace'] not in {'biggy_note','fixture_note','content_brief'} or not isinstance(ref['id'],str) or not re.fullmatch('[A-Za-z0-9_:.-]{1,128}',ref['id']) or not isinstance(ref['account_id'],str) or not re.fullmatch('profile:[a-f0-9]{24}',ref['account_id']) or not isinstance(ref['observed_revision'],str) or not re.fullmatch('version:[1-9][0-9]{0,14}',ref['observed_revision']): raise ValueError('Invalid synthetic source reference')
  return ref
 
 def source_refs(values):
  if not isinstance(values,list) or len(values)!=1: raise ValueError('Exactly one qualified synthetic source reference required')
  for value in values:
   exact(value,'reference source_time observed_at qualification historical_evidence');source_reference(value['reference'])
-  if value['qualification'] not in {'verified_current','isolated_fixture'} or (value['historical_evidence']!=HISTORICAL_EVIDENCE and not (value['qualification'] in {'isolated_fixture','verified_current'} and value['historical_evidence'] is None)): raise ValueError('Invalid source evidence')
+  if value['qualification'] not in {'verified_current','isolated_fixture','owner_statement'} or (value['historical_evidence']!=HISTORICAL_EVIDENCE and not (value['qualification'] in {'isolated_fixture','verified_current','owner_statement'} and value['historical_evidence'] is None)): raise ValueError('Invalid source evidence')
   for field in ('source_time','observed_at'):
    if value[field] is None and field=='source_time':continue
    date=datetime.fromisoformat(value[field].replace('Z','+00:00'))
@@ -177,7 +178,7 @@ class Content:
     expected_notnull=0 if i==0 and table!='revisions' or r[1]=='artifact' else 1
     expected_pk=(i+1 if i<2 else 0) if table=='revisions' else (1 if i==0 else 0)
     if r[2]!=expected_type or r[3]!=expected_notnull or r[4] is not None or r[5]!=expected_pk:raise Unavailable('Unknown content column constraints')
-  if db.execute('SELECT count(*) FROM records').fetchone()[0]>50 or db.execute('SELECT count(*) FROM revisions').fetchone()[0]>500 or db.execute('SELECT count(*) FROM jobs').fetchone()[0]>8 or db.execute('SELECT count(*) FROM approvals').fetchone()[0]>500: raise Unavailable('Content capacity reached')
+  if any(db.execute('SELECT count(*) FROM '+table).fetchone()[0]>limit for table,limit in CAPACITY_COUNTS.items()): raise Unavailable('Content capacity reached')
   try:
    for rid,raw in db.execute('SELECT id,payload FROM records'):
     row=validate_record(json.loads(raw))
@@ -469,7 +470,7 @@ class Content:
 
 def captured():
  from api.content_runtime import captured_adapter
- return captured_adapter(mode='owner',actor='authenticated_owner').store
+ return captured_adapter(mode='owner',actor='authenticated_owner').store.content
 
 def _bytes(handler,raw,mime,filename=None):
  handler.send_response(200);handler.send_header('Content-Type',mime);handler.send_header('Content-Length',str(len(raw)));handler.send_header('Cache-Control','no-store');handler.send_header('X-Content-Type-Options','nosniff')

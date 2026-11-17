@@ -11,6 +11,7 @@ import fcntl
 import html
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 from urllib.parse import parse_qs
@@ -124,6 +125,13 @@ class PreviewService:
         return result if result.get('accepted') is True else None
 
     def preview(self,request):
+        from api.smedley_brief_display import compose
+        original=self._saved_preview(request)
+        try:return compose(original,self.config.profile_home,now=self.clock.now(),refresh_tasks=True)
+        except (ValueError,OSError,sqlite3.Error):
+            return dict(original,smedley_contribution_gap='Dated contribution unavailable; saved collection retained')
+
+    def _saved_preview(self,request):
         request_identity(request);c=self.config.validate()
         from api.pa_brief_auto_prepare import attach_auto_prepare_metadata
         from api.pa_brief_current_refresh import lookup_current_refresh
@@ -358,9 +366,21 @@ def collect_current_refresh(config, data, *, session_loader=None, core_voice=Non
             'Preserve every section and truthful individual source clocks, gaps and restrictions. '
             'Oura may include only the admitted HAL cache wellness summary, with unknown metric sample clocks; otherwise keep it restricted. YouTube includes only newest public uploads from current subscriptions through the admitted media contract; missing connection and partial coverage remain explicit. No messages, scheduling or source writes.')
         generation=getattr(session,'_home_generation',0)
-        result=core_voice(session,objective,history=getattr(session,'messages',None),
-            personality='biggy',system_context='Daily Brief current_refresh '+day+'; original request UUID '+rid,
-            conversation_request_id=rid,conversation_scope=scope,structured_native_governed_plan=True)
+        try:
+            result=core_voice(session,objective,history=getattr(session,'messages',None),
+                personality='biggy',system_context='Daily Brief current_refresh '+day+'; original request UUID '+rid,
+                conversation_request_id=rid,conversation_scope=scope,structured_native_governed_plan=True,
+                _daily_brief_refresh=(rid,sid))
+        except (ValueError,TypeError,KeyError,OverflowError) as exc:
+            from api.pa_brief_current_refresh import record_start_failure
+            try:
+                failure=record_start_failure(config,rid,sid,exc)
+            except (ValueError,OSError):
+                # Some native state may exist. Preserve uncertainty and do not replay.
+                logging.getLogger(__name__).warning('Brief native entry failed after reservation; request=%s type=%s outcome=uncertain',rid,type(exc).__name__)
+                return uncertain()
+            logging.getLogger(__name__).warning('Brief native entry rejected; request=%s type=%s code=%s',rid,failure['error_type'],failure['error_code'])
+            return failure
         if (getattr(session,'session_id',None)!=sid or getattr(session,'profile',None)!='biggy'
                 or getattr(session,'_home_generation',0)!=generation):
             raise ValueError('Brief refresh session changed')
@@ -369,6 +389,17 @@ def collect_current_refresh(config, data, *, session_loader=None, core_voice=Non
         return record_preadmission_refusal(config,rid,sid,result)
     if isinstance(result,dict) and result.get('delivery_state') in {'pending','delivery_uncertain','submitting','submitted','in_progress','awaiting_governed_handoff'}:
         return uncertain()
+    if isinstance(result,dict) and result.get('backend')=='gpt' and result.get('delivery_state') not in (None,'completed'):
+        from api.pa_brief_current_refresh import record_start_failure
+        # A returned routing refusal used to be converted into a generic HTTP 400.
+        # Never infer failure from a routing label if the native journal contains this request.
+        reason=result.get('brief_error_code') or result.get('delivery_state')
+        try:
+            failure=record_start_failure(config,rid,sid,ValueError(str(reason)))
+        except (ValueError,OSError):
+            return uncertain()
+        logging.getLogger(__name__).warning('Brief native start refused; request=%s code=%s',rid,failure['error_code'])
+        return failure
     if not isinstance(result,dict):raise ValueError('Brief refresh result missing')
     receipt=result.get('core_disposition_receipt');packet=result.get('source_packet')
     if (not isinstance(receipt,dict) or receipt.get('phase')!='final_disposition'
@@ -451,6 +482,9 @@ def handle(handler,parsed,post=False,*,service=None,responder=None,csrf_resolver
         if parsed.path==BASE+'/preview' and query=={'inbox':['1']}:
             from api.pa_brief_inbox_display import read_inbox_display
             return responder(handler,read_inbox_display(service.config),extra_headers={'Cache-Control':'no-store'})
+        if parsed.path==BASE+'/preview' and query=={'mail_watch':['1']}:
+            from .pa_existing_mail_read import read_mail_watch_display
+            return responder(handler,read_mail_watch_display(service.config),extra_headers={'Cache-Control':'no-store'})
         if parsed.path==BASE+'/preview' and query=={'owner_captures':['1']}:
             from api.pa_brief_owner_captures import read_owner_captures
             return responder(handler,read_owner_captures(service.config),extra_headers={'Cache-Control':'no-store'})

@@ -1,0 +1,55 @@
+Running 18 items in this shard
+F.F..FFFF.FFF.FFFF                                                       [100%]
+=================================== FAILURES ===================================
+E   KeyError: 'speech_ticket'
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:45: KeyError: 'speech_ticket'
+E   AssertionError: assert 'tts_provider' not in {'text': 'Argus speaks.', 'wait': True, 'tts_provider': 'elevenlabs', 'utterance_id': 'utt-1793121716497-d3nf614l', ...}
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:63: AssertionError: assert 'tts_provider' not in {'text': 'Argus speaks.', 'wait': True, 'tts_provider': 'elevenlabs', 'utterance_id': 'utt-1793121716497-d3nf614l', ...}
+E   AssertionError: assert 'VoiceStudio' in 'Smedley room TTS failed (The response was lost. This action may have completed; check its result before trying again.).'
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:83: AssertionError: assert 'VoiceStudio' in 'Smedley room TTS failed (The response was lost. This action may have completed; check its result before trying again.).'
+E   AssertionError: assert [{'kind': 'to...el': 'error'}] == []
+      
+      Left contains one more item: {'kind': 'toast', 'message': 'Smedley room TTS failed (SPEECH_STOPPED).', 'level': 'error'}
+      Use -v to get more diff
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:87: AssertionError: assert [{'kind': 'to...el': 'error'}] == []
+E   AssertionError: assert (1 == 1 and [{'kind': 'to...el': 'error'}] == []
+     +  where 1 = len([{'kind': 'fetch', 'seq': 0, 'path': '/api/extensions/biggy-brand/sidecar/speak', 'origin': 'http://biggy.test', ...}])
+      
+      Left contains one more item: {'kind': 'toast', 'message': 'Smedley room TTS failed (speak failed).', 'level': 'error'}
+      Use -v to get more diff)
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:92: AssertionError: assert (1 == 1 and [{'kind': 'to...el': 'error'}] == []
+E   IndexError: list index out of range
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:98: IndexError: list index out of range
+E   AssertionError: assert 1 >= 3
+     +  where 1 = len(['Sentence 0 is part of a long Biggy answer that must arrive complete and in order. Sentence 1 is part of a long Biggy...must arrive complete and in order. Sentence 29 is part of a long Biggy answer that must arrive complete and in order.'])
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:105: AssertionError: assert 1 >= 3
+E   ValueError: not enough values to unpack (expected 1, got 0)
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:115: ValueError: not enough values to unpack (expected 1, got 0)
+E   ValueError: not enough values to unpack (expected 1, got 0)
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:115: ValueError: not enough values to unpack (expected 1, got 0)
+E   KeyError: 'voicestudio_voice'
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:142: KeyError: 'voicestudio_voice'
+E   AssertionError: SESSION_CONTROL_ABSENT
+    assert 'fixture_error' not in {'fixture_error': 'SESSION_CONTROL_ABSENT'}
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:29: AssertionError: SESSION_CONTROL_ABSENT
+E   AssertionError: SESSION_CONTROL_ABSENT
+    assert 'fixture_error' not in {'fixture_error': 'SESSION_CONTROL_ABSENT'}
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:29: AssertionError: SESSION_CONTROL_ABSENT
+E   AssertionError: SESSION_CONTROL_ABSENT
+    assert 'fixture_error' not in {'fixture_error': 'SESSION_CONTROL_ABSENT'}
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py:29: AssertionError: SESSION_CONTROL_ABSENT
+=========================== short test summary info ============================
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_default_request_is_production_elevenlabs_shape
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_argus_and_alistar_stay_on_elevenlabs_when_voicestudio_selected
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_network_loss_is_visible_and_not_retried
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_cancelled_by_stop_is_silent
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_elevenlabs_failures_keep_production_silence
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_old_server_without_provider_confirmation_is_refused
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_long_text_is_complete_ordered_and_one_request_at_a_time[True]
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_stop_controls_cancel_inflight_and_queue_new_speech_after_stop[stopTTS]
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_stop_controls_cancel_inflight_and_queue_new_speech_after_stop[stopResponse]
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_saved_selection_survives_reload_end_to_end
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_session_control_saves_through_settings_api_then_speaks_locally
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_session_control_save_failure_keeps_elevenlabs[http]
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_brand_speech_client.py::test_session_control_save_failure_keeps_elevenlabs[unconfirmed]
+13 failed, 5 passed in 4.61s

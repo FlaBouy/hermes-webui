@@ -1,0 +1,18 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const src=fs.readFileSync(process.argv[2],'utf8');
+const start=src.indexOf('function autoReadLastAssistant(){');
+const end=src.indexOf('// ── Reconnect banner',start);
+assert.ok(start>=0&&end>start);
+const calls=[];
+const ctx={S:{messages:[]},localStorage:{getItem:k=>k==='hermes-tts-engine'?'elevenlabs':'true'},window:{speechSynthesis:{}},document:{querySelectorAll:()=>[{dataset:{rawText:'Ordinary Biggy answer'}}]},_stripForTTS:s=>s,_playElevenLabsTts:(...a)=>calls.push(a)};
+vm.createContext(ctx);vm.runInContext(src.slice(start,end),ctx);
+const argus=process.argv[3]?JSON.parse(fs.readFileSync(process.argv[3],'utf8')):{role:'assistant',content:'Verified ARGUS route',spoken_text:'Verified route and exact calendar window',argus_response:true,voice_personality:'argus',dialog_speaker:'argus',ask_argus_hard_bind:true,ask_jarvis_hard_bind:true,jarvis_response:true,tts_voice_id:'rvugSNzdY0NcpG2PKe4B'};
+const expectedSpoken=argus.spoken_text;
+ctx.S.messages=[{...argus,suppress_speech:false}];ctx.autoReadLastAssistant();assert.equal(calls.length,1);assert.equal(calls[0][2].voice_id,argus.tts_voice_id);assert.equal(calls[0][0],argus.spoken_text);
+calls.length=0;ctx.S.messages=[{...argus,suppress_speech:true,argus_server_owned:true}];ctx.autoReadLastAssistant();assert.equal(calls.length,0,'server-owned Alistar must not auto-synthesize a second clip');
+ctx.S.messages=[{...argus,suppress_speech:true}];ctx.autoReadLastAssistant();assert.equal(calls.length,0,'explicit silence must not fall back to Austin');
+ctx.S.messages=[{...argus,spoken_text:null,spoken_reply:null,server_spoken_text:argus.spoken_text,suppress_speech:false}];ctx.autoReadLastAssistant();assert.equal(calls.length,0,'cached browser receives no second synthesis text for server-owned speech');
+ctx.S.messages=[{role:'assistant',content:'Ordinary Biggy answer'}];ctx.autoReadLastAssistant();assert.equal(calls.length,1);assert.equal(calls[0][2],undefined,'ordinary default voice unchanged');
+console.log('PASS: real autoReadLastAssistant selects Alistar metadata; prevents server-owned/silent duplicate synthesis; ordinary default unchanged. All speech functions mocked.');

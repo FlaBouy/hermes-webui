@@ -1,0 +1,26 @@
+{
+  "source": "02c402d",
+  "media_source": "4d4fb6c",
+  "backup": "/Users/rick/hermes-webui/backups/shield-apps-20260927T073228",
+  "files": [
+    {
+      "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/shield.py",
+      "backup": "/Users/rick/hermes-webui/backups/shield-apps-20260927T073228/0",
+      "before": "f1595f92101815d54bbbf0e54ec51d9505eea961fe726e2edd6697cb804491cc",
+      "after": "176b5488913040bdafd9fea98fdb071ebd224f3d798135678673715116ed554f"
+    },
+    {
+      "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/static/app.js",
+      "backup": "/Users/rick/hermes-webui/backups/shield-apps-20260927T073228/1",
+      "before": "205a195b2d3509eae3a5a8b677afa607faadeeacccd23f89a0e517637766df4e",
+      "after": "fa8e0958e437039cbb11d3b18af38e7f6152c2566439783f0416c1ca0832bc07"
+    },
+    {
+      "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/static/style.css",
+      "backup": "/Users/rick/hermes-webui/backups/shield-apps-20260927T073228/2",
+      "before": "59f5875509b6578ab09a679b2a89964c1f4384ea96f8e061ac2b316370a7cb47",
+      "after": "f9ba56c571b2ce717f59be55e9c5054105f1a9af00269dd97f96cce0a3ee367b"
+    }
+  ],
+  "physical_acceptance": "pending: new app and remote actions; previous Home physically accepted"
+}

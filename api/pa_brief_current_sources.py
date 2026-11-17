@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 def make_current_brief_sources(config, *, source_request, verify_disposition):
-    from .core_brief_source import REQUEST_KEYS, SOURCE_CONTRACTS, valid_uuid, valid_day
+    from .core_brief_source import REQUEST_KEYS, SOURCE_CONTRACTS, LEGACY_SOURCE_CONTRACTS, ACCEPTED_SOURCE_CONTRACTS, valid_uuid, valid_day
 
     request = deepcopy(source_request)
     config.validate()
@@ -28,7 +28,7 @@ def make_current_brief_sources(config, *, source_request, verify_disposition):
         or not valid_day(request.get("local_date"))
         or not isinstance(request.get("operation_id"), str)
         or not request["operation_id"]
-        or request.get("source_contracts") != SOURCE_CONTRACTS
+        or request.get("source_contracts") not in ACCEPTED_SOURCE_CONTRACTS
     ):
         raise ValueError("brief_recipe_server_binding_invalid")
 
@@ -108,6 +108,9 @@ def make_current_brief_sources(config, *, source_request, verify_disposition):
         session_id=request["session_id"],
         verify_disposition=guard,
     )
+    from .pa_hal_dashboard_brief import hal_owner_feed_adapters
+
+    hal_silver, hal_oura = hal_owner_feed_adapters(config.profile)
     expected_projects = {
         "source": "projects_gui",
         "source_contract": "brief-current-v1",
@@ -129,15 +132,21 @@ def make_current_brief_sources(config, *, source_request, verify_disposition):
     )
     from .pa_daily_brief import SourceSpec
 
-    policy = (
-        SourceSpec("oura", "owner_feeds", None, restricted=True),
-        SourceSpec("media", "owner_feeds", None),
-    )
+    if request["source_contracts"] == SOURCE_CONTRACTS:
+        from .pa_brief_youtube import media_spec
+        policy = (media_spec(config, request, guard),)
+    else:
+        policy = (SourceSpec("media", "owner_feeds", None),)
+    # Choose HAL owner feeds in place of public/policy entries. The authenticated
+    # source executor intentionally rejects duplicate identities before any read.
     return (
         planner,
         *mail_agenda,
-        *public,
+        *(spec for spec in public if spec.name not in {"silver", "oura"}),
         projects,
         *make_unavailable_local_specs(),
+        hal_silver.source_spec(),
+        hal_oura.source_spec() if request["source_contracts"] != LEGACY_SOURCE_CONTRACTS
+        else SourceSpec("oura", "owner_feeds", None, restricted=True),
         *policy,
     )

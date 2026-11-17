@@ -108,6 +108,9 @@ def validate_task_sources_context(value: Any) -> dict[str, Any] | None:
 
 
 def validate_workspace_snapshot(snapshot: Any) -> dict[str, Any] | None:
+    if isinstance(snapshot, dict) and snapshot.get("schema") == "briefing-source-context-v1":
+        from api.briefing_discussion import validate
+        return validate(snapshot)
     limits = {"task_id": 100, "title": 240, "notes": 4000, "provenance": 200}
     required = set(limits) | {"revision"}
     if (not isinstance(snapshot, dict) or not required <= set(snapshot)
@@ -189,18 +192,20 @@ def workspace_context_for_core(session, request_id: str, conversation_scope: str
     if not sid or profile != "biggy" or conversation_scope != f"{profile}:{sid}":
         raise ValueError("workspace_core_scope_mismatch")
     snapshot = validate_workspace_snapshot(turn.get("snapshot"))
-    if snapshot is None or not snapshot["task_id"].strip():
+    if snapshot is None:
         raise ValueError("workspace_core_snapshot_invalid")
     frozen = json.loads(json.dumps(snapshot, sort_keys=True, ensure_ascii=False))
     digest = hashlib.sha256(json.dumps(frozen, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     if turn.get("snapshot_hash") != digest:
         raise ValueError("workspace_core_snapshot_changed")
     origin = frozen.get("module_context") or {"module": "workspace", "source": "workspace"}
+    typed = frozen.get("schema") == "briefing-source-context-v1"
+    record_id, revision = (frozen["ref"]["id"], frozen["ref"]["observed_revision"]) if typed else (frozen["task_id"], frozen["revision"])
     return {"schema": "biggy.module_context.v1", "module": origin["module"], "source": origin["source"],
             "request_id": request_id, "session_id": sid,
             "conversation_scope_hash": hashlib.sha256(conversation_scope.encode()).hexdigest(),
-            "record_kind": "workspace_general" if snapshot["task_id"] == "workspace_general" else "captured_task",
-            "record_id": snapshot["task_id"], "record_revision": snapshot["revision"],
+            "record_kind": "captured_briefing_source" if typed else "workspace_general" if snapshot["task_id"] == "workspace_general" else "captured_task",
+            "record_id": record_id, "record_revision": revision,
             "snapshot_hash": digest, "snapshot": frozen,
             "context_authority": "admitted_workspace_snapshot_data_only"}
 
@@ -218,15 +223,17 @@ def validate_workspace_core_context(context: Any, session, request_id: str, scop
             or context["conversation_scope_hash"] != hashlib.sha256(scope.encode()).hexdigest()):
         raise ValueError("workspace_core_context_identity_mismatch")
     snapshot = validate_workspace_snapshot(context["snapshot"])
-    if snapshot is None or not snapshot["task_id"].strip():
+    if snapshot is None:
         raise ValueError("workspace_core_snapshot_invalid")
     digest = hashlib.sha256(json.dumps(snapshot, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    kind = "workspace_general" if snapshot["task_id"] == "workspace_general" else "captured_task"
+    typed = snapshot.get("schema") == "briefing-source-context-v1"
+    kind = "captured_briefing_source" if typed else "workspace_general" if snapshot["task_id"] == "workspace_general" else "captured_task"
+    record_id, revision = (snapshot["ref"]["id"], snapshot["ref"]["observed_revision"]) if typed else (snapshot["task_id"], snapshot["revision"])
     origin = snapshot.get("module_context") or {"module": "workspace", "source": "workspace"}
     if (context["schema"] != "biggy.module_context.v1" or context["module"] != origin["module"]
-            or context["source"] != origin["source"] or context["record_id"] != snapshot["task_id"]
-            or not isinstance(context["record_revision"], int) or isinstance(context["record_revision"], bool)
-            or context["record_revision"] != snapshot["revision"] or context["record_kind"] != kind
+            or context["source"] != origin["source"] or context["record_id"] != record_id
+            or (not typed and type(context["record_revision"]) is not int)
+            or context["record_revision"] != revision or context["record_kind"] != kind
             or context["snapshot_hash"] != digest
             or context["context_authority"] != "admitted_workspace_snapshot_data_only"):
         raise ValueError("workspace_core_context_invalid")
@@ -355,14 +362,22 @@ def stamp_assistant_receipt(assistant_row: dict[str, Any], turn: dict[str, Any])
             "workspace_discussion": True,
         }
     )
+    if snapshot.get("schema") == "briefing-source-context-v1":
+        timing.pop("workspace_item_id", None)
+        timing.pop("workspace_item_revision", None)
+        timing["workspace_source_ref"] = dict(snapshot["ref"])
     assistant_row["voice_timing"] = timing
     assistant_row["workspace_discussion"] = True
 
 
 def tag_user_turn_row(user_row: dict[str, Any], turn: dict[str, Any]) -> None:
     user_row["workspace_discussion_request_id"] = turn.get("request_id")
-    user_row["workspace_discussion_item_id"] = (turn.get("snapshot") or {}).get("task_id")
-    user_row["workspace_discussion_item_revision"] = (turn.get("snapshot") or {}).get("revision")
+    snapshot = turn.get("snapshot") or {}
+    if snapshot.get("schema") == "briefing-source-context-v1":
+        user_row["workspace_discussion_source_ref"] = dict(snapshot["ref"])
+    else:
+        user_row["workspace_discussion_item_id"] = snapshot.get("task_id")
+        user_row["workspace_discussion_item_revision"] = snapshot.get("revision")
 
 
 def stamp_latest_assistant_receipt(session) -> bool:
@@ -384,6 +399,12 @@ def stamp_latest_assistant_receipt(session) -> bool:
 def find_assistant_reply(messages: list[dict[str, Any]], record: dict[str, Any]) -> dict[str, Any] | None:
     snapshot = record.get("snapshot") if isinstance(record.get("snapshot"), dict) else {}
     request_id = str(record.get("request_id") or "")
+    if snapshot.get("schema") == "briefing-source-context-v1":
+        exact = [row for row in messages if isinstance(row, dict) and row.get("role") == "assistant"
+                 and (row.get("voice_timing") or {}).get("request_id") == request_id
+                 and (row.get("voice_timing") or {}).get("workspace_source_ref") == snapshot.get("ref")
+                 and (row.get("voice_timing") or {}).get("workspace_snapshot_hash") == record.get("snapshot_hash")]
+        return exact[0] if len(exact) == 1 else None
     task_id = str(snapshot.get("task_id") or "")
     revision = snapshot.get("revision")
     exact = [

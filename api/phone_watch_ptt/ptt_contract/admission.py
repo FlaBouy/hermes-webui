@@ -13,10 +13,11 @@ import sqlite3
 import struct
 import uuid
 import wave
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 MAX_WAV_BYTES = 1_100_000
+MAX_FUTURE_SKEW = timedelta(milliseconds=250)
 ACTIVE = ("accepted", "dispatch_intent", "uncertain", "cancel_requested")
 
 
@@ -91,9 +92,9 @@ def validate(manifest, audio, now):
     if not 4000 <= frames <= 480000 or manifest["duration_ms"] * 16 != frames:
         raise Rejected("invalid_duration")
     created, expires = utc(manifest.get("created_at_utc")), utc(manifest.get("expires_at_utc"))
-    if created > now or not created < expires or (expires - created).total_seconds() > 120:
+    if created > now + MAX_FUTURE_SKEW or not created < expires or (expires - created).total_seconds() > 120:
         raise Rejected("invalid_freshness")
-    return expires
+    return min(expires, now + timedelta(seconds=120))
 
 
 class Ledger:

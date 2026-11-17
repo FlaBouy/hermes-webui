@@ -1,0 +1,23 @@
+{
+  "at": "2026-10-27T17:33:32.286157+00:00",
+  "reason": "63 tests passed independently but real stale request can preempt fresh after Stop",
+  "files": {
+    "tests-v4/conftest.py": "b2a6570400d2ba3e432aab56cd16cab8ecf839fe9cbdaac09d0515c8722dc7a1",
+    "tests-v4/test_provider_transport.py": "1e2e80567ffc24e5e47e48ad9b2a6fcd5140262944c464141c0bf80ccbf5a598",
+    "tests-v4/test_config_settings_roundtrip.py": "8dcb669771294e6fc06fe4375dd5d8824523eb80eb34dd4993edefe55a81ddba",
+    "tests-v4/test_brand_speech_client.py": "099a74a1527807e07a63dcae8d5b84df0606d21edd1289586ab751a8d08b439f",
+    "tests-v4/test_rag_speak_lifecycle.py": "2301b407a04a98a30168c1030fbcb2600c9d7141260123d60726acf117042068",
+    "tests-v4/fixtures/run_brand_speech_vm.mjs": "da43da3fd7a501824a16e430a5d12c52ab411db3e31e74a55f2af5a188ebf005",
+    "tests-v4/fixtures/speak_child_shim.py": "083b82ec5b6b05b7e0ea601f4953c4fed9ac7acd3fdf3ec0a65777bd3e82ad74",
+    "tests-v4/fixtures/child_stubs/ptt_audio_route.py": "ccb5c77fd438831c4df23d6c5e2c8a74a2d2e7afca631bd450dc25933f938b1b",
+    "tests-v4/fixtures/child_stubs/audio_playback.py": "e2f531d3ba341f61e7399523e36e64b44587cd7ada9fa2d3f84abcb14a873225",
+    "candidate-v4/bin/speak_on_smedley.py": "4a66926a4faeb77d067f8e5e23ae7d3391de5fdcfefc35ee3fc30015942ace5e",
+    "candidate-v4/bin/smedley-rag-api.py": "53397954b07e3b24f918726598c3bfd3291caf6d77615630c80e1b1cb4cd6b27",
+    "candidate-v4/bin/biggy_smedley_tts_provider.py": "6bb120906ac68dc61cc34a6bd7b352ff1ca86d3a69d7627c4ebf83e8dfe67eb2",
+    "candidate-v4/static/boot.js": "4dfb294a2619819a507055d41dd666acaaf62db33053beba6145f6b35f139488",
+    "candidate-v4/static/index.html": "d2c68f7551de86af1b4bae5644447f1a435ec43ce7795e869f335945406b367a",
+    "candidate-v4/static/biggy-brand.js": "7b763d849c5ce35a6fc65de6932faa78cfcfe1b99ec4686a04337ba47f370cb3",
+    "candidate-v4/static/panels.js": "8c971876dcfa8db484258a08a1e3fb1d31635a70cbb388c11dc6b1af33c95ccf",
+    "candidate-v4/api/config.py": "c09f7ec6c7db2cc725f9efac984c917e67695bcb1a9d0d849bd460310bcfc2b6"
+  }
+}

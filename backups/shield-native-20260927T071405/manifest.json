@@ -1,0 +1,38 @@
+[
+  {
+    "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/server.py",
+    "backup": "/Users/rick/hermes-webui/backups/shield-native-20260927T071405/0",
+    "before": "91515046176cb46ded7a2054e68e7f344c3953c4d946ebe0b354ce1715d945cd",
+    "after": "a62ea603edfcd74575b5a7638b810ec09474c25c90d1e7aa01e2f935c39bfa1f"
+  },
+  {
+    "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/shield.py",
+    "backup": null,
+    "before": null,
+    "after": "f1595f92101815d54bbbf0e54ec51d9505eea961fe726e2edd6697cb804491cc"
+  },
+  {
+    "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/media_control/static/app.js",
+    "backup": "/Users/rick/hermes-webui/backups/shield-native-20260927T071405/2",
+    "before": "5d7b60abd08548984ded8b3411884ba4f6f855e8cd833622dd16ce50aec782d5",
+    "after": "205a195b2d3509eae3a5a8b677afa607faadeeacccd23f89a0e517637766df4e"
+  },
+  {
+    "path": "/Users/rick/Projects/BiggyMediaAudioControl/Service/pyproject.toml",
+    "backup": "/Users/rick/hermes-webui/backups/shield-native-20260927T071405/3",
+    "before": "e8e3d47700ba9cdc13988088a14c15e143576c9c09317fa34dba4a3f73ceedab",
+    "after": "a793fbf0841c7ffc24db7c53060227e4a02515dbff70a496ce6fcb356554a69b"
+  },
+  {
+    "path": "/Users/rick/hermes-webui/api/biggy_media.py",
+    "backup": "/Users/rick/hermes-webui/backups/shield-native-20260927T071405/4",
+    "before": "2f1719cf03dbc211d02bd9ad56fe656046ea19555ac43b015bdc35965c25ff92",
+    "after": "86620d23f24cef066ec728af91306e3f379a58cc71a5e2e28120b7e116ab1596"
+  },
+  {
+    "path": "/Users/rick/Library/LaunchAgents/com.rick.biggy-media-control.plist",
+    "backup": "/Users/rick/hermes-webui/backups/shield-native-20260927T071405/5",
+    "before": "85a6552de7f7bfeeb696397a08dea55938a56d14a71f07455ae5b4e9dd9ff1f9",
+    "after": "28627d2f50b9cb07846f4e4848d124232902bee1a93dcbf2df45aca527b706c9"
+  }
+]

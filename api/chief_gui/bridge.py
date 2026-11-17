@@ -29,6 +29,11 @@ class Relay:
                 self.wfile.write(body)
             def do_GET(self):
                 if not self.authorized(): return
+                if self.path == '/connect/poll':
+                    service=getattr(relay,'connect_service',None)
+                    try:return self.reply(200,service.poll(self.headers) if service else {'connect':None})
+                    except PermissionError:return self.reply(403,{'error':'Connect binding refused'})
+                    except (ValueError,RuntimeError,OSError):return self.reply(409,{'error':'Connection unavailable'})
                 if self.path == '/control/poll':
                     service=getattr(relay,'control_service',None)
                     try:return self.reply(200,service.poll(self.headers) if service else {'command':None})
@@ -55,6 +60,16 @@ class Relay:
                     return self.reply(404, {'error':'Unknown route'})
             def do_POST(self):
                 if not self.authorized(): return
+                if self.path in ('/connect/result','/connect/claim-create','/connect/bind-observer'):
+                    try:
+                        size=int(self.headers.get('Content-Length','0'))
+                        if not 0<size<=2048:raise ValueError('body_size')
+                        service=getattr(relay,'connect_service',None)
+                        if service is None:raise ValueError('No connect coordinator')
+                        method=service.claim_create if self.path=='/connect/claim-create' else service.bind_observer if self.path=='/connect/bind-observer' else service.result
+                        return self.reply(200,method(self.headers,json.loads(self.rfile.read(size))))
+                    except PermissionError:return self.reply(403,{'error':'Connect binding refused'})
+                    except (ValueError,TypeError,KeyError,RuntimeError,OSError):return self.reply(409,{'error':'Connect remains unavailable'})
                 if self.path == '/control/result':
                     try:
                         size=int(self.headers.get('Content-Length','0'))
@@ -100,6 +115,14 @@ class Relay:
                     data = json.loads(self.rfile.read(length))
                     if isinstance(data,dict):
                         kind=data.get('kind') if data.get('kind') in ('row_shape_diagnostic','observer_health_diagnostic') else 'transcript' if 'messages' in data else 'unknown'
+                    bootstrap = getattr(relay, 'observer_identity_bootstrap', None)
+                    if callable(bootstrap) and bootstrap(data, self.headers.get('X-Chief-Tab')):
+                        # Identity metadata only. Never refresh last accepted transcript,
+                        # call state, tab owner, job or delivery receipts on this path.
+                        note('BOOTSTRAP_IDENTITY_ONLY', 200)
+                        return self.reply(200, {'ok': True,
+                            'observation_accepted': False, 'identity_bootstrap_only': True,
+                            'delivery': None, 'native_call_ended': None})
                     relay.observe(data, self.headers.get('X-Chief-Tab'))
                     service=getattr(relay,'native_call_service',None)
                     if service is not None:service.observe_snapshot(self.headers.get('X-Chief-Tab'))

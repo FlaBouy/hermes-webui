@@ -1,0 +1,227 @@
+{
+  "session_id": "3c11d206479f",
+  "title": "Without using tools, write a concise 200-word description of a p",
+  "workspace": "/Users/rick/hermes-webui/work/opencode-live-harness/native-workspace",
+  "model": "openai/gpt-5.4-mini",
+  "model_provider": null,
+  "model_explicit_pick_signature": null,
+  "created_at": 1793108631.3489852,
+  "updated_at": 1793108705.527402,
+  "pinned": false,
+  "archived": false,
+  "project_id": null,
+  "profile": "default",
+  "input_tokens": 3600,
+  "output_tokens": 277,
+  "estimated_cost": null,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "personality": null,
+  "active_stream_id": null,
+  "agent_runtime": "opencode",
+  "harness_session_id": null,
+  "harness_effective_settings": null,
+  "opencode_session_id": "ses_e82649d9affeLOFrgHAVCiONf6",
+  "opencode_effective_settings": {
+    "model": "qwen/qwen3.5-35b-a3b",
+    "provider": "lmstudio",
+    "base_url": "http://127.0.0.1:1234/v1",
+    "context": 32768,
+    "profile_home": "/Users/rick/hermes-webui/work/opencode-live-harness/home"
+  },
+  "pending_user_message": null,
+  "pending_attachments": [],
+  "pending_started_at": null,
+  "pending_user_source": "webui",
+  "compression_anchor_visible_idx": null,
+  "compression_anchor_message_key": null,
+  "compression_anchor_summary": null,
+  "pre_compression_snapshot": false,
+  "context_engine": null,
+  "compression_anchor_engine": null,
+  "compression_anchor_mode": null,
+  "compression_anchor_details": {},
+  "context_engine_state": {},
+  "context_length": 32768,
+  "threshold_tokens": null,
+  "last_prompt_tokens": null,
+  "post_compression_context_tokens_estimate": null,
+  "compression_recovery": {},
+  "recommended_recovery_action": null,
+  "compression_recovery_source_session_id": null,
+  "compression_recovery_action": null,
+  "truncation_watermark": null,
+  "truncation_boundary": null,
+  "clear_generation": null,
+  "gateway_routing": null,
+  "gateway_routing_history": [],
+  "llm_title_generated": false,
+  "manual_title": false,
+  "parent_session_id": null,
+  "worktree_path": null,
+  "worktree_branch": null,
+  "worktree_repo_root": null,
+  "worktree_created_at": null,
+  "is_cli_session": false,
+  "source_tag": null,
+  "raw_source": null,
+  "session_source": null,
+  "source_label": null,
+  "read_only": false,
+  "enabled_toolsets": null,
+  "composer_draft": {
+    "text": "",
+    "files": []
+  },
+  "process_wakeup_pause": {},
+  "share_token": null,
+  "share_created_at": null,
+  "message_count": 2,
+  "anchor_scene_index": {
+    "7def17ab3b24f0f8adf6dcc118bbfb03219e748b916fd5944e58606d41374a3a": 1793108705.809064
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Without using tools, write a concise 200-word description of a peaceful landscape.",
+      "timestamp": 1793108697
+    },
+    {
+      "role": "assistant",
+      "content": "A silver lake mirrors the sky, its surface unbroken save for the gentle ripples from falling mist. Ancient pines stand sentinel along the shore, their needles carpeting the forest floor in emerald green. A narrow stream winds through moss-covered rocks, its crystal waters singing a quiet melody as they dance toward distant waterfalls.\n\nSunlight filters through the canopy in golden shafts, illuminating dancing dust motes and awakening wildflowers that dot the meadow like scattered jewels. Butterflies drift lazily on warm currents while bees hum their industrious songs among lavender and clover. The air carries the sweet scent of pine resin and damp earth, mingled with the faint perfume of blooming jasmine.\n\nA wooden bridge arches over the stream, its weathered planks creaking softly under a deer's careful steps as it pauses to drink. Birds call from hidden perches—songbirds, hawks, owls—all contributing to nature's symphony that rises and falls with the wind. Clouds drift slowly across an endless blue expanse, casting moving shadows over rolling hills where sheep graze contentedly.\n\nTime seems suspended here. The world breathes in rhythm with rustling leaves and flowing water. There is only peace—deep, profound, and complete—a sanctuary where every element exists in perfect harmony, untouched by chaos or haste.",
+      "reasoning": "The user is asking me to write a creative piece without using any tools. This is a straightforward writing task that doesn't require any tool usage - I should just provide the descriptive text directly.\n",
+      "timestamp": 1793108705.5221272
+    }
+  ],
+  "tool_calls": [],
+  "anchor_activity_scenes": {
+    "7def17ab3b24f0f8adf6dcc118bbfb03219e748b916fd5944e58606d41374a3a": {
+      "version": "anchor_activity_scene_record_v1",
+      "message_index": 1,
+      "message_ref": "7def17ab3b24f0f8adf6dcc118bbfb03219e748b916fd5944e58606d41374a3a",
+      "stream_id": "66292134d5754ba281f8dd9a6ef470c4",
+      "scene": {
+        "version": "activity_scene_v1",
+        "mode": "compact_worklog",
+        "identity": {
+          "session_id": "3c11d206479f",
+          "turn_id": "local:3c11d206479f:66292134d5754ba281f8dd9a6ef470c4:assistant",
+          "run_id": "66292134d5754ba281f8dd9a6ef470c4",
+          "stream_id": "66292134d5754ba281f8dd9a6ef470c4",
+          "source_message_refs": [
+            "{\"role\":\"assistant\",\"content\":\"A silver lake mirrors the sky, its surface unbroken save for the gentle ripples from falling mist. Ancient pines stand sentinel along the shore, their needles carpeting the forest floor in emerald green. A narrow stream winds through moss-covered rocks, its crystal waters singing a quiet melody as they dance toward distant waterfalls. Sunlight filters through the canopy in golden shafts, illuminating dancing dust motes and awakening wildflowers that dot the meadow like scattered jewels. Butterflies drift lazily on warm currents while bees hum their industrious songs among lavender and clover. The air carries the sweet scent of pine resin and damp earth, mingled with the faint perfume of blooming jasmine. A wooden bridge arches over the stream, its weathered planks creaking softly under a deer's careful steps as it pauses to drink. Birds call from hidden perches—songbirds, hawks, owls—all contributing to nature's symphony that rises and falls with the wind. Clouds drift slowly across an endless blue expanse, casting moving shadows over rolling hills where sheep graze contentedly. Time seems suspended here. The world breathes in rhythm with rustling leaves and flowing water. There is only peace—deep, profound, and complete—a sanctuary where every element exists in perfect harmony, untouched by chaos or haste.\",\"timestamp\":1793108705.5221272}"
+          ]
+        },
+        "lifecycle": {
+          "status": "completed",
+          "terminal_state": "completed",
+          "started_at": 1793108705.588,
+          "completed_at": 1793108705.744
+        },
+        "final_answer": "A silver lake mirrors the sky, its surface unbroken save for the gentle ripples from falling mist. Ancient pines stand sentinel along the shore, their needles carpeting the forest floor in emerald green. A narrow stream winds through moss-covered rocks, its crystal waters singing a quiet melody as they dance toward distant waterfalls.\n\nSunlight filters through the canopy in golden shafts, illuminating dancing dust motes and awakening wildflowers that dot the meadow like scattered jewels. Butterflies drift lazily on warm currents while bees hum their industrious songs among lavender and clover. The air carries the sweet scent of pine resin and damp earth, mingled with the faint perfume of blooming jasmine.\n\nA wooden bridge arches over the stream, its weathered planks creaking softly under a deer's careful steps as it pauses to drink. Birds call from hidden perches—songbirds, hawks, owls—all contributing to nature's symphony that rises and falls with the wind. Clouds drift slowly across an endless blue expanse, casting moving shadows over rolling hills where sheep graze contentedly.\n\nTime seems suspended here. The world breathes in rhythm with rustling leaves and flowing water. There is only peace—deep, profound, and complete—a sanctuary where every element exists in perfect harmony, untouched by chaos or haste.",
+        "final_message_ref": "{\"role\":\"assistant\",\"content\":\"A silver lake mirrors the sky, its surface unbroken save for the gentle ripples from falling mist. Ancient pines stand sentinel along the shore, their needles carpeting the forest floor in emerald green. A narrow stream winds through moss-covered rocks, its crystal waters singing a quiet melody as they dance toward distant waterfalls. Sunlight filters through the canopy in golden shafts, illuminating dancing dust motes and awakening wildflowers that dot the meadow like scattered jewels. Butterflies drift lazily on warm currents while bees hum their industrious songs among lavender and clover. The air carries the sweet scent of pine resin and damp earth, mingled with the faint perfume of blooming jasmine. A wooden bridge arches over the stream, its weathered planks creaking softly under a deer's careful steps as it pauses to drink. Birds call from hidden perches—songbirds, hawks, owls—all contributing to nature's symphony that rises and falls with the wind. Clouds drift slowly across an endless blue expanse, casting moving shadows over rolling hills where sheep graze contentedly. Time seems suspended here. The world breathes in rhythm with rustling leaves and flowing water. There is only peace—deep, profound, and complete—a sanctuary where every element exists in perfect harmony, untouched by chaos or haste.\",\"timestamp\":1793108705.5221272}",
+        "terminal_state": "completed",
+        "activity_rows": [
+          {
+            "row_id": "settled:3c11d206479f:66292134d5754ba281f8dd9a6ef470c4:thinking:1:0",
+            "order_index": 0,
+            "kind": "reasoning",
+            "role": "thinking",
+            "display_hint": "collapsed_thinking",
+            "display_hints": {
+              "compact_worklog": "collapsed_thinking",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "reasoning",
+            "event_id": null,
+            "local_id": null,
+            "run_id": null,
+            "stream_id": "66292134d5754ba281f8dd9a6ef470c4",
+            "seq": 0,
+            "status": "completed",
+            "created_at": null,
+            "identity": {
+              "event_id": null,
+              "local_id": null,
+              "run_id": null,
+              "stream_id": "66292134d5754ba281f8dd9a6ef470c4",
+              "seq": 0
+            },
+            "group": {
+              "group_key": "assistant:1",
+              "activity_burst_id": null,
+              "activity_segment_seq": null,
+              "assistant_msg_idx": 1
+            },
+            "text": "The user is asking me to write a creative piece without using any tools. This is a straightforward writing task that doesn't require any tool usage - I should just provide the descriptive text directly.\n",
+            "thinking": {
+              "text": "The user is asking me to write a creative piece without using any tools. This is a straightforward writing task that doesn't require any tool usage - I should just provide the descriptive text directly.\n",
+              "preview": "The user is asking me to write a creative piece without using any tools. This is a straightforward writing task that doesn't require any tool usage - I should just provide the d...",
+              "dedupe_key": "thinking:the user is asking me to write a creative piece without using any tools. this is a straightforward writing task that doesn't require any tool usage - i should just provide the descriptive text directly."
+            },
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "assistant_msg_idx": 1,
+              "text": "The user is asking me to write a creative piece without using any tools. This is a straightforward writing task that doesn't require any tool usage - I should just provide the descriptive text directly.\n"
+            }
+          },
+          {
+            "row_id": "66292134d5754ba281f8dd9a6ef470c4:3",
+            "order_index": 1,
+            "kind": "terminal_status",
+            "role": "terminal",
+            "display_hint": "terminal_status_row",
+            "display_hints": {
+              "compact_worklog": "terminal_status_row",
+              "transparent_stream": "chronological_activity"
+            },
+            "source_event_type": "done",
+            "event_id": "66292134d5754ba281f8dd9a6ef470c4:3",
+            "local_id": "3c11d206479f:local:3c11d206479f:66292134d5754ba281f8dd9a6ef470c4:assistant:done:3",
+            "run_id": "66292134d5754ba281f8dd9a6ef470c4",
+            "stream_id": "66292134d5754ba281f8dd9a6ef470c4",
+            "seq": 1,
+            "status": "completed",
+            "created_at": 1793108705.744,
+            "identity": {
+              "event_id": "66292134d5754ba281f8dd9a6ef470c4:3",
+              "local_id": "3c11d206479f:local:3c11d206479f:66292134d5754ba281f8dd9a6ef470c4:assistant:done:3",
+              "run_id": "66292134d5754ba281f8dd9a6ef470c4",
+              "stream_id": "66292134d5754ba281f8dd9a6ef470c4",
+              "seq": 3
+            },
+            "group": {
+              "group_key": "segment:1",
+              "activity_burst_id": 0,
+              "activity_segment_seq": 1,
+              "assistant_msg_idx": null
+            },
+            "text": "",
+            "thinking": null,
+            "tool_call_id": null,
+            "tool": null,
+            "payload": {
+              "activityBurstId": 0,
+              "activitySegmentSeq": 1,
+              "status": "completed",
+              "usage": {
+                "input_tokens": 3600,
+                "output_tokens": 277
+              }
+            }
+          }
+        ],
+        "artifacts": [],
+        "side_effects": []
+      },
+      "updated_at": 1793108705.809064
+    }
+  },
+  "context_messages": [],
+  "active_document": null,
+  "last_usage": {
+    "input_tokens": 3600,
+    "output_tokens": 277
+  }
+}

@@ -1,7 +1,7 @@
 """Persistent extraction process; caches Docling pipelines within one lane."""
 import json
 import sys
-from review_pdf import extract_pdf
+from review_adjudication import extract_reviewed as extract_pdf
 
 for line in sys.stdin:
     try:

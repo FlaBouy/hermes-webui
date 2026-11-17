@@ -1,0 +1,17 @@
+{
+  "state": "deployed",
+  "hashes": {
+    "api/chief_gui/local_runtime.py": "ffe83af89f16553a169655845cc539a23bc512d375edd7ab9dfa53b260c35d7a"
+  },
+  "rollback": "/Users/rick/hermes-webui/work/chief-terminal-unknown-20261025-preservation",
+  "rollback_hashes": {
+    "api/chief_gui/local_runtime.py": "9bd67ec20ce9684dc3aa1a8006ca28591eb847cbae90c6ac6f0053b73cfd07b3"
+  },
+  "health": "ok",
+  "receipt_file_sha256": "91aef9c459594b1f2ab52adfc8e771496dab1469be24106175372b55e1e57a32",
+  "receipt_bytes_unchanged": true,
+  "server_started_at": 1792946496.1392808,
+  "browser_reloaded": false,
+  "chief_message_sent": false,
+  "task_dispatched": false
+}

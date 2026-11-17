@@ -18,6 +18,20 @@ from api import content_poc as core
 MAX_UPLOAD = 4 * 1024 * 1024
 MAX_WIRE = 6 * 1024 * 1024
 TOOLS = {
+    'content.simple.editor_save':'approve', 'content.simple.storage':'read', 'content.simple.editor_status':'read',
+    'content.video.publication_capabilities':'read','content.video.publication_status':'read',
+    'content.video.publish_preview':'approve','content.video.publish':'approve','content.video.publish_prepared':'approve',
+    'content.video.publication_reconcile':'approve','content.video.publication_stop':'approve','content.video.manual_report':'approve',
+    'content.video.destinations':'read','content.video.invalidate':'approve','content.video.capabilities':'read','content.video.status':'read',
+    'content.video.start':'approve','content.video.chunk':'approve','content.video.cancel':'approve',
+    'content.video.folder_save':'approve','content.video.finalize':'approve','content.video.review':'approve','content.video.approve':'approve',
+    'content.simple.draft_prepare':'approve','content.simple.draft_status':'read','content.simple.draft_reconcile':'approve',
+    'content.simple.history':'read','content.simple.seed':'read', 'content.simple.capabilities':'read', 'content.simple.outcome':'read',
+    'content.simple.publisher_status':'read', 'content.simple.publication_connection':'approve', 'content.simple.publication_connection_status':'read',
+    'content.simple.accept_recover':'approve','content.simple.preview':'approve', 'content.simple.accept':'approve',
+    'content.simple.publication_restore':'approve','content.simple.publication_archive':'approve','content.simple.publication_begin':'approve','content.simple.publication_resume':'approve','content.simple.publication_finish':'approve','content.simple.publication_status':'read','content.simple.publication_cancel':'approve','content.simple.publication_reconcile':'approve',
+    'content.simple.selection_save':'approve', 'content.simple.publication_review':'approve', 'content.simple.publish':'approve',
+    'content.brief.save':'approve',
     'content.source.adopt': 'write', 'content.library.initialize':'approve', 'content.create': 'write', 'content.library': 'read', 'content.asset.add': 'approve',
     'content.brand.save': 'write', 'content.template.save': 'write',
     'content.populate': 'write', 'content.compose': 'write',
@@ -35,6 +49,18 @@ def strict(obj, keys):
 
 def scalar(value, low, high):
     return core.integer(value, low, high)
+
+MAX_LIBRARY_BYTES=4*1024*1024*1024
+MAX_LIBRARY_OBJECTS=5000
+
+class BoundedConnection(sqlite3.Connection):
+    def __exit__(self, kind, value, trace):
+        if kind is None and self.in_transaction:
+            size=self.execute('PRAGMA page_count').fetchone()[0]*self.execute('PRAGMA page_size').fetchone()[0]
+            if size>MAX_LIBRARY_BYTES:
+                self.rollback()
+                raise core.Unavailable('Artifact library capacity reached; nothing was saved')
+        return super().__exit__(kind,value,trace)
 
 class Artifacts:
     def __init__(self, content, *, after_content_commit=None):
@@ -73,10 +99,10 @@ PRAGMA application_id=1111966034;PRAGMA user_version=1;''')
             from api.pa_planner_passive_cache import _safe_path
             _safe_path(self.path)
             info = self.path.lstat()
-            if info.st_size > 256*1024*1024:raise core.Unavailable('Artifact library capacity reached')
+            # Daily use outgrew the proof-of-concept bound (256 MB) in three weeks; nothing is pruned, the bound is raised.
             if not self.path.is_file() or info.st_mode & 0o777 != 0o600 or info.st_uid != os.getuid():
                 raise core.Unavailable('Private artifact store required')
-            db = sqlite3.connect(self.path, timeout=10)
+            db = sqlite3.connect(self.path, timeout=10, factory=BoundedConnection)
             db.execute('PRAGMA trusted_schema=OFF')
             try:
                 if db.execute('PRAGMA application_id').fetchone()[0] != 1111966034 or db.execute('PRAGMA user_version').fetchone()[0] != 1:
@@ -86,7 +112,11 @@ PRAGMA application_id=1111966034;PRAGMA user_version=1;''')
                 if tables!=set(expected):raise core.Unavailable('Unknown artifact schema; original bytes preserved')
                 for table,columns in expected.items():
                     if [r[1] for r in db.execute('PRAGMA table_info('+table+')')]!=columns:raise core.Unavailable('Unknown artifact columns; original bytes preserved')
+                db.execute('PRAGMA max_page_count='+str(MAX_LIBRARY_BYTES//db.execute('PRAGMA page_size').fetchone()[0]))
                 yield db
+            except sqlite3.OperationalError as exc:
+                if getattr(exc,'sqlite_errorcode',None)==sqlite3.SQLITE_FULL:raise core.Unavailable('Artifact library capacity reached; nothing was saved') from exc
+                raise
             finally:
                 db.close()
 
@@ -100,9 +130,10 @@ PRAGMA application_id=1111966034;PRAGMA user_version=1;''')
 
     def _put(self, db, kind, value, raw=None):
         identity = core.digest({'kind': kind, 'value': value})
+        if not db.in_transaction:db.execute('BEGIN IMMEDIATE')
         retained=db.execute('SELECT payload FROM objects WHERE id=?',(identity,)).fetchone()
         if retained:return json.loads(retained[0])
-        if db.execute('SELECT count(*) FROM objects').fetchone()[0]>=200:raise core.Unavailable('Artifact library capacity reached')
+        if db.execute('SELECT count(*) FROM objects').fetchone()[0]>=MAX_LIBRARY_OBJECTS:raise core.Unavailable('Artifact library capacity reached')
         now=core.stamp()
         obj = dict(value, id=identity, kind=kind, revision=1, created_at=now, updated_at=now,
                    provenance={'kind':'local_tool_input','qualification':'owner_approved_local_asset' if kind=='asset' else 'manual_style_or_layout','actor':getattr(self.content,'actor',None) or 'legacy_content_tool'},
@@ -180,6 +211,8 @@ PRAGMA application_id=1111966034;PRAGMA user_version=1;''')
         with self.db() as db:
             item = db.execute('SELECT payload FROM operations WHERE id=?', (op,)).fetchone()
             intent = json.loads(item[0]) if item else None
+        if intent and intent.get('kind') in {'content_queue_archive','content_queue_restore'}:
+            return dict(intent,state='complete')  # Non-composition receipts are terminal; never replay them.
         if not intent or intent['state'] in {'complete','failed'}: return intent
         receipt = self.content.receipt(intent['core_request']['operation_id'], core.digest(intent['core_request']))
         if receipt is None: return intent
@@ -246,7 +279,7 @@ PRAGMA application_id=1111966034;PRAGMA user_version=1;''')
                 with self.db() as db:
                     item=db.execute('SELECT payload FROM operations WHERE id=?',(op,)).fetchone()
                     intent=json.loads(item[0]) if item else None
-            if intent and intent['state']=='intent' and intent['core_request']['id']==identity:
+            if intent and intent.get('state')=='intent' and intent['core_request']['id']==identity:
                 raise core.Conflict('Composition save has an unresolved intent; retry its exact operation before approval/export')
         with self.db() as db:
             found = db.execute('SELECT payload FROM scenes WHERE record_id=? AND version<=? ORDER BY version DESC LIMIT 1', (core.ident(identity), core.integer(version))).fetchone()
@@ -397,6 +430,15 @@ def execute(store, tool, values, *, capability, operation_id=None):
     if capability not in {'read','write','approve'} or required == 'approve' and capability != 'approve' or required == 'write' and capability not in {'write','approve'}:
         raise PermissionError('Content tool authority is insufficient')
     if not isinstance(values, dict): raise ValueError('Tool arguments must be an object')
+    if tool.startswith('content.video.'):
+        from api.content_video import VideoIntake
+        return VideoIntake(store).dispatch(tool,values,operation_id)
+    if tool.startswith('content.simple.'):
+        from api.content_simple import dispatch
+        return dispatch(store,tool,values,operation_id,capability)
+    if tool == 'content.brief.save':
+        from api.content_briefs import BriefSources
+        return BriefSources(store).save(values)
     if tool == 'content.library.initialize':
         strict(values,'confirmed')
         if values['confirmed'] is not True:raise ValueError('Explicit initialization required')

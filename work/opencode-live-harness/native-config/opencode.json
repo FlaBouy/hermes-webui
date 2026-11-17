@@ -1,0 +1,1 @@
+{"$schema":"https://opencode.ai/config.json","provider":{"lmstudio":{"npm":"@ai-sdk/openai-compatible","name":"LM Studio isolated test","options":{"baseURL":"http://127.0.0.1:1234/v1","apiKey":"local"},"models":{"qwen/qwen3.5-35b-a3b":{"name":"Qwen local test","limit":{"context":16384,"output":2048}}}}},"permission":"deny"}

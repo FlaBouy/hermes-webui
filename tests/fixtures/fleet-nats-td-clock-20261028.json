@@ -1,0 +1,93 @@
+{
+  "request_id": "fcb01fa1-2295-42a3-b4b6-ef15b0498e87",
+  "batch_issued_at": 1793197093.915924,
+  "correlation": "BIGGY-STATUS-39256b12-4a6d-41a6-b9ef-f1496a7d92c2",
+  "trace": {
+    "task_id": "BIGGY-STATUS-39256b12-4a6d-41a6-b9ef-f1496a7d92c2",
+    "statuses": [
+      {
+        "detail": null,
+        "message_id": "6366183a-4824-4f6e-9793-d3724b773419",
+        "recipient": "SMEDLEY",
+        "sender": "TD",
+        "state": "DELIVERED",
+        "task_id": "BIGGY-STATUS-39256b12-4a6d-41a6-b9ef-f1496a7d92c2",
+        "timestamp": "2026-10-28T14:18:14.251612Z"
+      },
+      {
+        "detail": null,
+        "message_id": "16ad557f-440f-4c53-ac08-d01f613233c2",
+        "recipient": "SMEDLEY",
+        "sender": "TD",
+        "state": "ACKNOWLEDGED",
+        "task_id": "BIGGY-STATUS-39256b12-4a6d-41a6-b9ef-f1496a7d92c2",
+        "timestamp": "2026-10-28T14:18:14.254856Z"
+      },
+      {
+        "detail": null,
+        "message_id": "c4c18eaf-33c6-4d14-b118-6673dd99eefd",
+        "recipient": "SMEDLEY",
+        "sender": "TD",
+        "state": "RUNNING",
+        "task_id": "BIGGY-STATUS-39256b12-4a6d-41a6-b9ef-f1496a7d92c2",
+        "timestamp": "2026-10-28T14:18:14.269715Z"
+      },
+      {
+        "detail": null,
+        "message_id": "9c83184b-ca59-4d26-9b2a-6546d5959031",
+        "recipient": "SMEDLEY",
+        "sender": "TD",
+        "state": "COMPLETED",
+        "task_id": "BIGGY-STATUS-39256b12-4a6d-41a6-b9ef-f1496a7d92c2",
+        "timestamp": "2026-10-28T14:18:14.272502Z"
+      },
+      {
+        "detail": null,
+        "message_id": "8a8c3bec-87db-4f68-8734-8b2e49c0353e",
+        "recipient": "TD",
+        "sender": "SMEDLEY",
+        "state": "CREATED",
+        "task_id": "BIGGY-STATUS-39256b12-4a6d-41a6-b9ef-f1496a7d92c2",
+        "timestamp": "2026-10-28T14:18:14.284736Z"
+      },
+      {
+        "detail": null,
+        "message_id": "9145674a-9f3e-4e6c-bfce-9cd035723b62",
+        "recipient": "TD",
+        "sender": "SMEDLEY",
+        "state": "QUEUED",
+        "task_id": "BIGGY-STATUS-39256b12-4a6d-41a6-b9ef-f1496a7d92c2",
+        "timestamp": "2026-10-28T14:18:14.312070Z"
+      }
+    ],
+    "receipts": [
+      {
+        "completed_at": null,
+        "created_at": "2026-10-28T14:18:14.258385Z",
+        "error": null,
+        "message_id": "84d97a60-573d-4fc8-84a5-807d481d61dd",
+        "recipient": "SMEDLEY",
+        "result": null,
+        "sender": "TD",
+        "status": "ACKNOWLEDGED",
+        "task_id": "BIGGY-STATUS-39256b12-4a6d-41a6-b9ef-f1496a7d92c2"
+      },
+      {
+        "completed_at": "2026-10-28T14:18:14.276598Z",
+        "created_at": "2026-10-28T14:18:14.276598Z",
+        "error": null,
+        "message_id": "969167a8-ec7a-408d-bb14-76645e60fc3e",
+        "recipient": "SMEDLEY",
+        "result": {
+          "hostname": "ThunderDome",
+          "platform": "Windows-11-10.0.26300-SP0",
+          "worker_status": "healthy",
+          "worker_uptime_seconds": 181030.609
+        },
+        "sender": "TD",
+        "status": "COMPLETED",
+        "task_id": "BIGGY-STATUS-39256b12-4a6d-41a6-b9ef-f1496a7d92c2"
+      }
+    ]
+  }
+}

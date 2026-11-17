@@ -1,0 +1,110 @@
+{
+  "schema": "glass_weather_v1",
+  "source": "wu+nhc",
+  "state": "ok",
+  "updated": "2026-10-19T10:40:59Z",
+  "observed_at": "2026-10-19T10:40:59Z",
+  "stale_after_s": 150,
+  "payload": {
+    "demo": false,
+    "location": "Lynn Haven, FL",
+    "lat": 30.2461,
+    "lon": -85.6477,
+    "sources": {
+      "local": "Weather Underground PWS KFLLYNNH60 + TWC 5-day",
+      "tropical": "NHC CurrentStorms.json + MIATWOAT",
+      "alerts": "NWS alerts",
+      "radar_embed": "RainViewer (TWC radar tiles not on PWS Contributors key)"
+    },
+    "current": {
+      "temp": 55,
+      "cond": "Sunny",
+      "wind_mph": 1,
+      "wind_dir": "N",
+      "humidity": 73,
+      "precip_chance": 1,
+      "observed_at": "2026-10-19T10:30:00Z",
+      "station_id": "KFLLYNNH60",
+      "neighborhood": "Lynn Haven",
+      "heat_index": 55.4,
+      "source": "Weather Underground PWS"
+    },
+    "forecast": [
+      {
+        "day": "Today",
+        "hi": 77,
+        "lo": 53,
+        "pop": 1,
+        "short": "Sunny"
+      },
+      {
+        "day": "Tue",
+        "hi": 77,
+        "lo": 50,
+        "pop": 3,
+        "short": "Sunny"
+      },
+      {
+        "day": "Wed",
+        "hi": 80,
+        "lo": 50,
+        "pop": 3,
+        "short": "Sunny"
+      },
+      {
+        "day": "Thu",
+        "hi": 81,
+        "lo": 50,
+        "pop": 3,
+        "short": "Sunny"
+      },
+      {
+        "day": "Fri",
+        "hi": 80,
+        "lo": 53,
+        "pop": 3,
+        "short": "Sunny"
+      },
+      {
+        "day": "Sat",
+        "hi": 78,
+        "lo": 54,
+        "pop": 2,
+        "short": "Sunny"
+      }
+    ],
+    "alerts": [],
+    "tropical": {
+      "status": "quiet",
+      "not_expected": true,
+      "outlook_days": 7,
+      "active_source": "NHC CurrentStorms.json",
+      "formation_source": "NHC Atlantic TWO MIATWOAT",
+      "active": [],
+      "formation": [],
+      "areas": [],
+      "error": null
+    },
+    "links": {
+      "wunderground_10day": "https://www.wunderground.com/forecast/us/fl/lynn-haven/32444",
+      "wunderground_radar": "https://www.wunderground.com/wundermap?lat=30.2461&lon=-85.6477&zoom=8",
+      "wunderground_pws": "https://www.wunderground.com/dashboard/pws/KFLLYNNH60",
+      "myradar_protocol": "radar://open",
+      "myradar_web": "https://www.myradar.com/",
+      "nhc": "https://www.nhc.noaa.gov/",
+      "embed_radar": true,
+      "embed_provider": "RainViewer",
+      "embed_reason": "Embedded radar uses RainViewer tiles; WU/TWC radar mosaic APIs return 401 on the PWS Contributors key. WU WunderMap remains the operator deep-link."
+    },
+    "partial": {
+      "local_error": null,
+      "tropical_error": null
+    },
+    "refresh": {
+      "status": "ok",
+      "last_success": "2026-10-19T10:40:59Z"
+    }
+  },
+  "error": null,
+  "mock": false
+}

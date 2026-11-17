@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Operations · Biggy</title><link rel="stylesheet" href="/static/agent_operations.css?v=20261025v2">
+<main id="agent-operations"><header><div><p class="eyebrow">MASTER CHIEF / OPERATOR GLASS</p><h1>Agent Operations</h1></div><span class="badge" id="connection">READING SOURCES</span></header>
+<p class="boundary">Current worker reports and authoritative assignments. Coordination owns task state.</p>
+<section class="toolbar"><button id="refresh">Refresh observations</button><label>Provider <select id="provider"><option value="all">All providers</option></select></label><a href="/" target="_top" style="color:var(--accent);padding:10px">Back to Biggy</a></section>
+<p id="source" role="status">Reading current sources…</p><p id="error" role="alert"></p>
+<div class="layout"><section><h2>Assignments</h2><div id="tasks"></div><h2>Worker observations</h2><div id="workers"></div><h2>Provider qualification</h2><div id="providers" class="provider-grid"></div></section>
+<aside><h2>Assignment evidence</h2><div id="details"><p>Select an assignment to inspect its evidence and retained operation IDs.</p></div><h2>Recovery review</h2><p>Trace the existing operation before taking further action. Missing receipts never authorize another submission.</p><label>Review reason <textarea id="reason" maxlength="2000" placeholder="Describe the missing evidence or requested disposition"></textarea></label><button id="trace" disabled>Prepare trace proposal</button><p class="muted">Review text only. Execution and cancellation stay with the existing task owner. No agent-control adapter is qualified here.</p><pre id="proposal" tabindex="0" aria-label="Recovery review proposal"></pre></aside></div>
+<footer>Registration ≠ qualification · tracking ≠ execution · lease expiry ≠ termination · evidence ≠ owner close</footer>
+</main><script src="/static/agent_operations_live.js?v=c3877983"></script></html>

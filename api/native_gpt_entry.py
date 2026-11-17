@@ -125,9 +125,17 @@ def _invoke_composer_gpt_primary_turn(
     request_fast_voice_reply: Callable[..., dict[str, Any]],
     record_pending_gpt_handoff: Callable[..., None],
     body: dict | None = None,
+    ack_delivery_lane: str | None = None,
+    native_principal_bind=None,
 ) -> dict[str, Any]:
     if isinstance(body, dict) and body.get("attachments"):
         return {"status": "routing_error", "light": native_attachment_routing_error(request_id)}
+
+    from api.biggy_pa_ownership import mixed_exact_document, DOCUMENT_PA_SEPARATION
+    if mixed_exact_document(message):
+        from api.biggy_gpt import _routing_error
+        light = _routing_error(str(request_id or ""), "document_pa_separate_requests", DOCUMENT_PA_SEPARATION)
+        return {"status": "routing_error", "light": {**light, "error": DOCUMENT_PA_SEPARATION}}
 
     from api.realtime_tool_handoff import try_turn as try_realtime_handoff
     public = try_realtime_handoff(session, message, request_id)
@@ -144,7 +152,8 @@ def _invoke_composer_gpt_primary_turn(
         conversation_request_id=request_id,
         conversation_scope=conversation_scope_for(session),
         structured_native_governed_plan=True,
-        ack_delivery_lane=resolve_governed_ack_delivery_lane_from_chat_body(body),
+        ack_delivery_lane=ack_delivery_lane or resolve_governed_ack_delivery_lane_from_chat_body(body),
+        **({'native_principal_bind':native_principal_bind} if callable(native_principal_bind) else {}),
     )
     if light.get("agent_handoff"):
         timing = light.get("timing") if isinstance(light.get("timing"), dict) else {}
@@ -172,6 +181,8 @@ def run_sync_composer_gpt_primary_gate(
     voice_personality: str,
     request_fast_voice_reply: Callable[..., dict[str, Any]],
     record_pending_gpt_handoff: Callable[..., None],
+    ack_delivery_lane: str | None = None,
+    native_principal_bind=None,
 ) -> dict[str, Any]:
     if not composer_needs_native_gpt_sync_entry(session, message, body=body):
         return {"status": "not_applicable"}
@@ -184,6 +195,8 @@ def run_sync_composer_gpt_primary_gate(
         request_fast_voice_reply=request_fast_voice_reply,
         record_pending_gpt_handoff=record_pending_gpt_handoff,
         body=body,
+        ack_delivery_lane=ack_delivery_lane,
+        native_principal_bind=native_principal_bind,
     )
 
 
@@ -198,6 +211,8 @@ def execute_sync_composer_gpt_primary_turn(
     request_fast_voice_reply: Callable[..., dict[str, Any]],
     record_pending_gpt_handoff: Callable[..., None],
     complete_sync_governed_handoff_fn: Callable[..., dict[str, Any]] | None = None,
+    ack_delivery_lane: str | None = None,
+    native_principal_bind=None,
 ) -> dict[str, Any]:
     """Sync /api/chat GPT-primary orchestration (testable without importing routes)."""
     from api.pa_parallel_live_trial import try_turn
@@ -214,6 +229,8 @@ def execute_sync_composer_gpt_primary_turn(
         voice_personality=voice_personality,
         request_fast_voice_reply=request_fast_voice_reply,
         record_pending_gpt_handoff=record_pending_gpt_handoff,
+        ack_delivery_lane=ack_delivery_lane,
+        native_principal_bind=native_principal_bind,
     )
     if gate.get("status") == "not_applicable":
         return {"status": "not_applicable"}
@@ -249,6 +266,7 @@ def run_composer_gpt_primary_gate(
     voice_personality: str,
     request_fast_voice_reply: Callable[..., dict[str, Any]],
     record_pending_gpt_handoff: Callable[..., None],
+    native_principal_bind=None,
 ) -> dict[str, Any]:
     """Invoke native GPT before Argus hard-bind for governed composer turns.
 
@@ -268,6 +286,7 @@ def run_composer_gpt_primary_gate(
         request_fast_voice_reply=request_fast_voice_reply,
         record_pending_gpt_handoff=record_pending_gpt_handoff,
         body=body,
+        native_principal_bind=native_principal_bind,
     )
 
 
@@ -391,6 +410,10 @@ def core_admission_for_native_journal(payload: dict[str, Any], receipt: dict[str
     return copy.deepcopy(receipt)
 
 
+from api.native_journal_read_scope import journal_read_scope
+
+
+@journal_read_scope
 def run_core_admitted_native_call(
     messages: list[dict[str, Any]],
     *,
@@ -405,6 +428,9 @@ def run_core_admitted_native_call(
     conversation_first: bool = False,
     source_capabilities: list[dict[str, Any]] | None = None,
     finish_read: Callable | None = None,
+    finish_paperclip_plan: Callable | None = None,
+    finish_rail_read: Callable | None = None,
+    finish_task_preview: Callable | None = None,
 ) -> dict[str, Any]:
     """Offline-stage Architecture A seam; callbacks require Root/updater's paired release.
 
@@ -428,12 +454,12 @@ def run_core_admitted_native_call(
     capabilities = copy.deepcopy(source_capabilities)
     if capabilities is not None:
         from api.core_source_contract import canonical_json, canonical_hash
-        if not isinstance(capabilities,list) or len(capabilities)>7:
+        if not isinstance(capabilities,list) or len(capabilities)>9:
             raise ValueError('core_capabilities_invalid')
         seen=set()
         for capability in capabilities:
             if (not isinstance(capability,dict) or capability.get('qualified') is not True
-                    or capability.get('namespace') not in {'office_planner','workspace_task','library_document','daily_brief','tool_catalog','original_armory','original_armory_registry','biggy_notes','shared_backend'}
+                    or capability.get('namespace') not in {'office_planner','workspace_task','library_document','daily_brief','profile_lessons','paperclip_retained','tool_catalog','original_armory','original_armory_registry','biggy_notes','shared_backend'}
                     or capability.get('namespace') in seen
                     or capability.get('profile') != conversation_scope.split(':',1)[0]
                     or capability.get('session_id') != sid):
@@ -449,6 +475,12 @@ def run_core_admitted_native_call(
                 from api.original_v8_directory import Binding,describe_capability,canonical
                 expected=describe_capability(Binding(conversation_scope.split(':',1)[0],sid,True))
                 if len(capabilities)!=1 or canonical(capability)!=canonical(expected):raise ValueError('rea_capabilities_scoped_only')
+            if capability['namespace'] == 'profile_lessons':
+                from api.profile_lesson_source import validate_capability
+                validate_capability(capability)
+            if capability['namespace'] == 'paperclip_retained':
+                from api.core_retained_source import validate_capability
+                validate_capability(capability)
             if capability['namespace'] == 'tool_catalog':
                 from api.tool_armory import validate_catalog_capability
                 validate_catalog_capability(capability)
@@ -465,6 +497,8 @@ def run_core_admitted_native_call(
                 'namespace daily_brief with request_id and refresh_id both the ORIGINAL current UUID '+request_id+
                 ', and the supplied Chicago local_date. No task ID/revision/status/limit applies. '
                 'If a resumed tool schema cannot accept this selector, emit the full JSON plan before AGENT_TURN; do not drop the selector. '
+                'For profile_lessons, when the owner names a finite lesson_id or a prior source result identifies it, select operation:detail with that lesson_id directly. Use operation:list only to discover lessons when no lesson identifier is known. This turn executes one source read; do not promise a list followed by detail in the same turn. It is profile knowledge only, not permission; never invent currentness when source drift is reported. A detail selector does not need a task ID or preview lease. '
+                'For paperclip_retained use task_ids (up to four exact owned identifiers or UUIDs) OR query, and include_artifacts/include_ecc booleans. Factual acceptance is separate from execution verification. '
                 'For tool_catalog, use a separate list or detail selector; detail uses catalog_id and SHA-string expected_revision. '
                 'Catalog metadata does not permit connection, tool invocation or installation. '
                 'Do not infer owner approval from task status. '
@@ -539,6 +573,10 @@ def run_core_admitted_native_call(
     if primary.get("delivery_state") != "completed":
         return primary  # Uncertain/error is not an answer and never runs a tool.
     if conversation_first and primary.get('conversation_direct') is True:
+        if finish_task_preview is not None:
+            raise ValueError('task_preview_native_plan_required')
+        if finish_rail_read is not None:
+            raise ValueError('rail_read_native_plan_required')
         output=native_output(copy.deepcopy(primary),copy.deepcopy(binding))
         if not isinstance(output,dict) or output.get('decision_kind')!='conversation':
             raise ValueError('direct_conversation_cannot_execute_tools')
@@ -551,7 +589,27 @@ def run_core_admitted_native_call(
         if accepted is not None and persisted != accepted:
             raise ValueError("core_journal_persisted_admission_mismatch")
         accepted = copy.deepcopy(persisted)
+    if finish_paperclip_plan is not None and journal_owned_admission:
+        coordinated = finish_paperclip_plan(primary, binding, accepted)
+        if coordinated is not None:
+            return coordinated
     output = native_output(copy.deepcopy(primary), copy.deepcopy(binding))
+    if isinstance(output, dict) and output.get("decision_kind") == "task_preview_navigation":
+        plan = output["gpt_planning"]
+        if (not journal_owned_admission or not callable(finish_task_preview)
+                or finish_rail_read is not None or plan.get("owner_request_verbatim") != binding["objective"]):
+            raise ValueError("task_preview_native_authority_mismatch")
+        return finish_task_preview(primary, binding, accepted, output["native_output_receipt"], plan["task_preview_navigation"])
+    if finish_task_preview is not None:
+        raise ValueError('task_preview_native_plan_required')
+    if isinstance(output, dict) and output.get("decision_kind") == "local_rail_read":
+        plan = output["gpt_planning"]
+        if (not journal_owned_admission or not callable(finish_rail_read)
+                or plan.get("owner_request_verbatim") != binding["objective"]):
+            raise ValueError("rail_read_native_authority_mismatch")
+        return finish_rail_read(primary, binding, accepted, output["native_output_receipt"], plan["rail_read"])
+    if finish_rail_read is not None:
+        raise ValueError('rail_read_native_plan_required')
     if not isinstance(output, dict) or output.get("decision_kind") not in {"conversation", "governed_read", "notes_action", "shared_backend_read", "shared_backend_action"}:
         raise ValueError("core_native_output_invalid")
     decision = disposition(copy.deepcopy(binding), copy.deepcopy(accepted), copy.deepcopy(output))

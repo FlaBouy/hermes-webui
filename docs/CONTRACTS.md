@@ -11,6 +11,11 @@ contributor guidance; it does not change runtime behavior or CI gates.
 
 ## Biggy / Workspace product lanes
 
+- [`docs/security-gate-local-review.md`](security-gate-local-review.md):
+  local-only selected-email inspection, owner review, authentication and coverage
+  limits; [monitor contract](security-gate-monitor.md) describes visibility and
+  metadata freshness. External export remains disabled.
+
 - [`docs/production-checkpoint-20261021.md`](production-checkpoint-20261021.md):
   installed shared backend, Workspace/Brief repairs, paid-subscription intake,
   verification limits, retained source snapshots and Security Gate hold.

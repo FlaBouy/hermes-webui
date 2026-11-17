@@ -6,11 +6,12 @@ this contract at every serving boundary before ingesting candidate generations.
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import json
 import math
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sqlite3
 import time
@@ -20,6 +21,22 @@ import threading
 from review_owner import identity, demonstrably_dead
 
 STATES = frozenset('DETECTED INGESTING OCR_REQUIRED OCR_RUNNING INDEXING VALIDATING READY NEEDS_REVIEW FAILED RETRYING'.split())
+_V2_CHUNK_SCHEMA = 'argus.pdf.chunk-local-items.v2'
+_V2_DRAWING_HASHES = {
+    'Projects/Projects - 2026/26BR-120/Revisions/05B-2-0049.pdf':
+        '2490029a990c8bc08844eac7f9e6b44d5404e14cf453d0cdfc9f7f219cd049b6',
+    'Projects/Projects - 2026/26BR-120/Revisions/05B-2-0050.pdf':
+        '8533f44c03d1543e02ccd6e037e7e04d8a7b673ab03b745073f0f83d83afe919',
+}
+
+def is_obsolete_source(collection, source):
+    """Owner convention: production Void directories contain obsolete revisions.
+
+    Source filenames such as Void.pdf and validation fixtures remain distinct.
+    """
+    return collection == 'jarvis_kb' and any(
+        part.casefold() == 'void' for part in PurePosixPath(source).parts[:-1])
+
 ABSTAIN = 'I do not have sufficient grounded information from the requested source.'
 
 
@@ -95,6 +112,8 @@ class Registry:
 
     def request_retry(self, collection, source):
         """Queue operator-requested ingestion without stealing a live writer."""
+        if is_obsolete_source(collection, source):
+            return False
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             key = self.key(collection, source)
@@ -192,7 +211,7 @@ class Registry:
     def active(self, collection):
         with self.connect() as db:
             rows = db.execute('SELECT key,active FROM documents WHERE active IS NOT NULL').fetchall()
-        return {json.loads(key)[1]: active for key, active in rows if json.loads(key)[0] == collection}
+        return {json.loads(key)[1]: active for key, active in rows if json.loads(key)[0] == collection and not is_obsolete_source(collection, json.loads(key)[1])}
 
     def record(self, collection, source):
         with self.connect() as db:
@@ -200,10 +219,18 @@ class Registry:
         return json.loads(row[0]) if row else {'state': 'DETECTED'}
 
 
+def source_location_valid(payload):
+    if payload.get('source_format') == 'docx':
+        return (type(payload.get('source_block')) is int and payload['source_block'] > 0
+                and isinstance(payload.get('source_locator'), str) and bool(payload['source_locator'])
+                and payload.get('pdf_page') is None)
+    return type(payload.get('pdf_page')) is int and payload['pdf_page'] > 0
+
+
 def eligible_payload(payload, active):
     return bool(payload.get('generation') and active.get(payload.get('source')) == payload.get('generation')
                 and payload.get('quality_state') == 'verified' and payload.get('source_hash')
-                and isinstance(payload.get('pdf_page'), int) and payload['pdf_page'] > 0
+                and source_location_valid(payload)
                 and payload.get('chunk_id') and usable(payload.get('text')))
 
 
@@ -222,9 +249,31 @@ def filter_hits(hits, collection, registry=None):
     return [h for h in hits if eligible_payload(h.get('payload') or {}, active)]
 
 
-def validate_manifest(manifest, source_hash):
+def validate_manifest(manifest, source_hash, *, source_path=None):
     if manifest.get('source_hash') != source_hash or not manifest.get('source_readable'):
         raise NotReady('Source identity/readability is unproven', manifest=manifest)
+    if manifest.get('schema') == 'argus.docx.blocks.v1':
+        blocks=manifest.get('blocks') or []
+        count=manifest.get('unit_count')
+        if (manifest.get('source_format')!='docx' or manifest.get('page_count') is not None
+                or type(count) is not int or count<1
+                or [b.get('source_block') for b in blocks]!=list(range(1,count+1))):
+            raise NotReady('DOCX source block coverage is incomplete',manifest=manifest)
+        if (manifest.get('quality_state')!='verified' or manifest.get('warnings')
+                or not manifest.get('native_evidence',{}).get('text_conservation')):
+            raise NotReady('DOCX source content requires review',manifest=manifest)
+        for block in blocks:
+            if (not source_location_valid(block) or block.get('quality_state')!='verified'
+                    or not block.get('processed') or not usable(block.get('text'))
+                    or not block.get('extraction_method') or not block.get('items')):
+                raise NotReady('DOCX source block provenance/quality is incomplete',manifest=manifest)
+        return
+    if manifest.get('schema') == 'argus.xlsx.blocks.v1':
+        from validate_manifest_xlsx import validate_manifest_xlsx
+        if source_path is None:
+            raise NotReady('XLSX validation requires explicit source_path', manifest=manifest)
+        validate_manifest_xlsx(manifest, source_hash, source_path=Path(source_path))
+        return
     pages = manifest.get('pages') or []
     count = manifest.get('page_count')
     if not isinstance(count, int) or count < 1 or [p.get('pdf_page') for p in pages] != list(range(1, count + 1)):
@@ -242,14 +291,29 @@ def validate_manifest(manifest, source_hash):
             raise NotReady('Missing extraction provenance', manifest=manifest)
 
 
-def page_chunks(manifest, limit=1600):
+def _source_review_context(page):
+    context = ''
+    review = page.get('visual_review') or {}
+    if not isinstance(review, dict):
+        raise NotReady('Invalid source review context')
+    limitations = review.get('source_limitations', [])
+    if not isinstance(limitations, list) or any(not isinstance(v, str) for v in limitations):
+        raise NotReady('Invalid source limitations')
+    limitations = [v.strip() for v in limitations if v.strip()]
+    if limitations:
+        context = 'Source review limitation: ' + '; '.join(limitations) + '\n'
+    return context
+
+
+def _legacy_page_chunks(manifest, limit=1600):
     """Keep page and complete lines. Repeat a table header for each later row.
 
     Oversized lines remain complete; no scalar truncation of engineering facts.
     Structured items remain attached as provenance; exact bounding boxes must
     be selected from the supporting item, not inferred from the chunk box.
     """
-    for page in manifest['pages']:
+    for page in (manifest['blocks'] if manifest.get('schema') in ('argus.docx.blocks.v1', 'argus.xlsx.blocks.v1') else manifest['pages']):
+        context = _source_review_context(page)
         header = None
         group = []
         size = 0
@@ -259,7 +323,7 @@ def page_chunks(manifest, limit=1600):
             if '|' in line and header is None:
                 header = line
             if group and size + len(line) > limit:
-                yield dict(page, text='\n'.join(group))
+                yield dict(page, text=context + '\n'.join(group))
                 group, size = [], 0
             if '|' in line and header and line != header and header not in group:
                 group.append(header)
@@ -267,12 +331,160 @@ def page_chunks(manifest, limit=1600):
             group.append(line)
             size += len(line) + 1
         if group:
-            yield dict(page, text='\n'.join(group))
+            yield dict(page, text=context + '\n'.join(group))
+
+
+def _v2_canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'),
+                      ensure_ascii=False, allow_nan=False).encode()
+
+
+def _v2_digest(value):
+    return hashlib.sha256(_v2_canonical(value)).hexdigest()
+
+
+def _v2_normalized(value):
+    return re.sub(r'\s+', ' ', value).strip()
+
+
+def _v2_ordered_spans(page):
+    """Bind every original source line to its distinct item occurrence."""
+    raw = page['text']
+    items = page['items']
+    source_lines = raw.splitlines(keepends=True)
+    clean_lines = usable(raw).splitlines()
+    if len(source_lines) != len(items) or len(clean_lines) != len(items):
+        raise NotReady('Expected exact ordered one-line/item coverage')
+    spans = []
+    offset = 0
+    for ordinal, (original, line, item) in enumerate(zip(source_lines, clean_lines, items, strict=True)):
+        original_line = original.rstrip('\r\n')
+        expected = item['text']
+        if item['label'] == 'codex_visual_asset_transcription':
+            expected = 'Embedded source image: ' + expected
+        elif item['label'] != 'native_text_block':
+            raise NotReady('Unreviewed line/item association kind')
+        if (_v2_normalized(original_line) != _v2_normalized(expected)
+                or _v2_normalized(line) != _v2_normalized(expected) or not line.strip()):
+            raise NotReady('Ordered line/item text does not match')
+        spans.append({'source_item_index': ordinal,
+                      'source_line_index': ordinal,
+                      'source_text_span': [offset, offset + len(original_line)],
+                      'source_item_sha256': _v2_digest(item), 'line': line})
+        offset += len(original)
+    if offset != len(raw):
+        raise NotReady('Source text span coverage changed')
+    return spans
+
+
+def mark_chunk_local_manifest(manifest, source):
+    """Version only the two exact reviewed drawings; keep full source items."""
+    expected_hash = _V2_DRAWING_HASHES.get(source)
+    if (expected_hash is None or manifest.get('schema') != 'argus.pdf.pages.v2'
+            or manifest.get('source_hash') != expected_hash
+            or manifest.get('source_version') != expected_hash
+            or manifest.get('quality_state') != 'verified'):
+        raise NotReady('Only exact approved new drawing manifests may opt in')
+    if 'chunking_contract' in manifest:
+        raise NotReady('Drawing chunking contract was already set')
+    result = copy.deepcopy(manifest)
+    pages = []
+    for page in manifest['pages']:
+        _v2_ordered_spans(page)
+        pages.append({'pdf_page': page['pdf_page'],
+                      'source_text_sha256': hashlib.sha256(page['text'].encode()).hexdigest(),
+                      'source_items_sha256': _v2_digest(page['items']),
+                      'source_item_count': len(page['items']),
+                      'source_line_count': len(page['text'].splitlines())})
+    result['chunking_contract'] = {
+        'schema': _V2_CHUNK_SCHEMA, 'source': source, 'source_hash': expected_hash,
+        'offset_unit': 'unicode_codepoint', 'grouping': 'legacy-complete-lines-1600',
+        'item_association': 'ordered-line-item-occurrence-v1', 'pages': pages}
+    return result
+
+
+def _v2_page_chunks(manifest, limit):
+    marker = manifest['chunking_contract']
+    unmarked = {key: value for key, value in manifest.items() if key != 'chunking_contract'}
+    expected = mark_chunk_local_manifest(unmarked, marker.get('source'))['chunking_contract']
+    if marker != expected or limit != 1600:
+        raise NotReady('Versioned chunk contract is unsupported or changed')
+    for page, page_binding in zip(manifest['pages'], marker['pages'], strict=True):
+        context = _source_review_context(page)
+        spans = _v2_ordered_spans(page)
+        header = None
+        group = []
+        size = 0
+
+        def emit():
+            text = context + '\n'.join(line for line, _, _ in group)
+            references = []
+            items = []
+            chunk_offset = len(context)
+            for line, span, role in group:
+                index = span['source_item_index']
+                items.append(page['items'][index])
+                references.append({key: value for key, value in span.items() if key != 'line'}
+                    | {'chunk_text_span': [chunk_offset, chunk_offset + len(line)],
+                       'role': role})
+                chunk_offset += len(line) + 1
+            return dict(page, text=text, items=items, item_refs=references,
+                        chunk_provenance={'schema': _V2_CHUNK_SCHEMA,
+                            'source': marker['source'], 'source_hash': manifest['source_hash'],
+                            **page_binding,
+                            'review_context_sha256': hashlib.sha256(context.encode()).hexdigest(),
+                            'chunk_text_sha256': hashlib.sha256(text.encode()).hexdigest()})
+
+        for span in spans:
+            line = span['line']
+            if '|' in line and header is None:
+                header = span
+            if group and size + len(line) > limit:
+                yield emit()
+                group, size = [], 0
+            if ('|' in line and header is not None and line != header['line']
+                    and header['line'] not in [entry[0] for entry in group]):
+                group.append((header['line'], header, 'repeated_header_reference'))
+                size += len(header['line'])
+            group.append((line, span, 'owned'))
+            size += len(line) + 1
+        if group:
+            yield emit()
+
+
+def page_chunks(manifest, limit=1600):
+    if 'chunking_contract' not in manifest:
+        yield from _legacy_page_chunks(manifest, limit)
+    else:
+        yield from _v2_page_chunks(manifest, limit)
 
 
 def _ack(result):
     if not isinstance(result, dict) or (result.get('result') or {}).get('status') != 'completed':
         raise RuntimeError('Vector write not acknowledged as completed')
+
+
+def bounded_point_batches(points, *, max_json_bytes=8 * 1024 * 1024, max_points=64):
+    """Keep each Qdrant write and matching readback below the HTTP body bound.
+
+    A drawing chunk may carry a large structured page-items array. Measure the
+    exact JSON bytes sent by jarvis_rag_poc._req without changing any payload.
+    """
+    base_bytes = len(json.dumps({'points': []}).encode())
+    batch, size = [], base_bytes
+    for point in points:
+        point_bytes = len(json.dumps(point).encode())
+        if base_bytes + point_bytes > max_json_bytes:
+            raise RuntimeError('Single vector point exceeds bounded Qdrant request')
+        added_bytes = point_bytes + (2 if batch else 0)
+        if batch and (len(batch) >= max_points or size + added_bytes > max_json_bytes):
+            yield batch
+            batch, size = [], base_bytes
+            added_bytes = point_bytes
+        batch.append(point)
+        size += added_bytes
+    if batch:
+        yield batch
 
 
 def payload_matches(actual, expected, trail=()):
@@ -290,12 +502,16 @@ def payload_matches(actual, expected, trail=()):
             payload_matches(a,e,trail+(i,)) for i,(a,e) in enumerate(zip(actual,expected,strict=True)))
     if type(actual) is not type(expected):
         return False
-    if isinstance(expected,float) and len(trail)==4 and trail[0]=='items' and trail[2]=='bbox' and trail[3] in {'l','r','t','b'}:
+    coordinate = (len(trail)==4 and trail[0]=='items' and isinstance(trail[1],int) and trail[2] in {'bbox','original_native_bbox'} and trail[3] in {'l','r','t','b'}) or (len(trail)==5 and trail[0]=='items' and isinstance(trail[1],int) and trail[2]=='source_symbol_review' and ((trail[3]=='origin' and type(trail[4]) is int and 0<=trail[4]<2) or (trail[3]=='bbox' and type(trail[4]) is int and 0<=trail[4]<4)))
+    coordinate = coordinate or (len(trail)==4 and trail[0]=='items' and type(trail[1]) is int and trail[2]=='source_matrix' and type(trail[3]) is int and 0<=trail[3]<6)
+    if isinstance(expected,float) and coordinate:
         return math.isfinite(actual) and math.isfinite(expected) and abs(actual-expected)<=2*max(math.ulp(actual),math.ulp(expected))
     return actual == expected
 
 
 def ingest(path, *, source, collection, extract_fn, embed_fn, qd_fn, project=None, registry=None, detected_at=None):
+    if is_obsolete_source(collection, source):
+        raise NotReady('Obsolete Void source excluded from production ingestion')
     registry = registry or Registry()
     if str(path).lower().endswith('.ocr.txt'):
         raise NotReady('OCR sidecars belong to their source PDF', 'FAILED')
@@ -327,10 +543,14 @@ def ingest(path, *, source, collection, extract_fn, embed_fn, qd_fn, project=Non
         timings['intake'] = time.monotonic() - at
         at = time.monotonic()
         text, manifest = extract_fn(path, state)
+        if source in _V2_DRAWING_HASHES:
+            manifest = mark_chunk_local_manifest(manifest, source)
+        elif 'chunking_contract' in manifest:
+            raise NotReady('Unapproved source attempted a versioned chunk contract')
         record['manifest'] = manifest
         timings.update(manifest.get('timings') or {})
         timings['extraction_total'] = time.monotonic() - at
-        validate_manifest(manifest, source_hash)
+        validate_manifest(manifest, source_hash, source_path=path)
         at = time.monotonic()
         chunks = list(page_chunks(manifest))
         if not chunks:
@@ -347,15 +567,18 @@ def ingest(path, *, source, collection, extract_fn, embed_fn, qd_fn, project=Non
         points = []
         for i, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True)):
             point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, source + generation + str(i)))
-            payload = {k: chunk.get(k) for k in ('pdf_page', 'printed_page', 'items', 'extraction_method', 'text')}
+            payload = {k: chunk.get(k) for k in ('pdf_page', 'printed_page', 'source_format', 'source_block', 'source_locator', 'items', 'extraction_method', 'text')}
+            if manifest.get('chunking_contract', {}).get('schema') == _V2_CHUNK_SCHEMA:
+                payload.update(item_refs=chunk['item_refs'], chunk_provenance=chunk['chunk_provenance'])
             payload.update(source=source, abspath=str(Path(path).resolve()), source_hash=source_hash,
                            source_version=source_hash, generation=generation, chunk=i, chunk_id=point_id,
                            quality_state='verified', extraction_quality='verified', project=project,
-                           page_count=manifest['page_count'], extraction_manifest={'schema': manifest.get('schema'), 'source_hash': source_hash, 'processing_options': manifest.get('processing_options')})
+                           page_count=manifest.get('page_count'), source_unit_count=manifest.get('unit_count'), extraction_manifest={'schema': manifest.get('schema'), 'source_hash': source_hash, 'processing_options': manifest.get('processing_options')})
             points.append({'id': point_id, 'vector': vector, 'payload': payload})
         at = time.monotonic()
-        for offset in range(0, len(points), 64):
-            _ack(qd_fn(f'/collections/{collection}/points?wait=true', {'points': points[offset:offset + 64]}, method='PUT'))
+        batches = list(bounded_point_batches(points))
+        for batch in batches:
+            _ack(qd_fn(f'/collections/{collection}/points?wait=true', {'points': batch}, method='PUT'))
         timings['indexing'] = time.monotonic() - at
         state('VALIDATING')
         at = time.monotonic()
@@ -364,15 +587,15 @@ def ingest(path, *, source, collection, extract_fn, embed_fn, qd_fn, project=Non
         if (response.get('result') or {}).get('count') != len(points):
             raise RuntimeError('Candidate vector count mismatch')
         # Read back exact IDs and compare all required metadata, not just count.
-        for offset in range(0, len(points), 64):
-            batch = points[offset:offset + 64]
+        for batch in batches:
             read = qd_fn(f'/collections/{collection}/points', {'ids': [p['id'] for p in batch], 'with_payload': True})
             actual = {str(p['id']): p.get('payload') for p in read.get('result', [])}
             if any(not payload_matches(actual.get(p['id']), p['payload']) for p in batch):
                 raise RuntimeError('Candidate provenance did not survive indexing')
         timings['validation'] = time.monotonic() - at
         at = time.monotonic()
-        probe = next((line for line in chunks[0]['text'].splitlines() if re.search(r'\w', line)), '')
+        probe_text = chunks[0]['text'].removeprefix(_source_review_context(chunks[0]))
+        probe = next((line for line in probe_text.splitlines() if re.search(r'\w', line)), '')
         probe_vector = embed_fn([probe])
         if len(probe_vector) != 1 or len(probe_vector[0]) != 768:
             raise RuntimeError('Canary embedding failed')
@@ -418,7 +641,7 @@ def grounded_answer(question, hits):
     qualified = []
     for hit in hits:
         p = hit.get('payload') or hit
-        if p.get('quality_state') != 'verified' or not p.get('source_hash') or not isinstance(p.get('pdf_page'), int) or p.get('pdf_page', 0) < 1 or not p.get('chunk_id'):
+        if p.get('quality_state') != 'verified' or not p.get('source_hash') or not source_location_valid(p) or not p.get('chunk_id'):
             continue
         source = str(p.get('source') or '')
         if documents and not all(d in source.lower() for d in documents):
@@ -448,7 +671,7 @@ def grounded_answer(question, hits):
                 evidence.append((f"{match['count']}X Ø{match['diameter']}", quote, p))
         if evidence and len({x[0] for x in evidence}) == 1:
             value, quote, p = evidence[0]
-            citation = {k: p.get(k) for k in ('source', 'source_hash', 'pdf_page', 'printed_page', 'chunk_id')}
+            citation = {k: p.get(k) for k in ('source', 'source_hash', 'pdf_page', 'printed_page', 'source_format', 'source_block', 'source_locator', 'chunk_id')}
             citation['support'] = quote
             citation['bbox'] = next((i.get('bbox') for i in p.get('items') or [] if quote in i.get('text', '')), None)
             return {'answer': value, 'citations': [citation], 'status': 'SUPPORTED'}

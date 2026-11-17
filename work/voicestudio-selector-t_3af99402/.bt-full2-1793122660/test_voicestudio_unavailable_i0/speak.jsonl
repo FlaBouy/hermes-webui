@@ -1,0 +1,3 @@
+{"event": "start", "provider_env": "voicestudio", "voicestudio_voice_env": "expr-voice-3-f", "voice_id_env": null, "text": "Local words.", "pid": 85727, "t": 1793122682.577437}
+{"event": "synth", "provider": "voicestudio", "url": "http://127.0.0.1:3900/v1/audio/speech", "voice": "expr-voice-3-f", "model": "kittentts", "response_format": "wav", "text": "Local words.", "pid": 85727, "t": 1793122682.593455}
+{"event": "child_error", "error": "RuntimeError", "detail": "VOICESTUDIO_UNAVAILABLE", "pid": 85727, "t": 1793122682.5937731}

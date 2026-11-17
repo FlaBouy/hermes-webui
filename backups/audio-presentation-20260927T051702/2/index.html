@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="media-token" content="__CONTROL_TOKEN__"><title>Biggy · Audio</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body><main><header><div><p class="eyebrow">BIGGY / MEDIA</p><h1>Audio around the house</h1></div><button id="refresh">Refresh devices</button></header>
+<section id="avr" class="receiver" aria-label="AV receiver"><h2>AV receiver</h2><p>Reading the receiver…</p></section>
+<section class="pandora" aria-labelledby="pandora-heading">
+<h2 id="pandora-heading">Pandora</h2><p id="pandora-status" role="status">Loading your HEOS stations…</p>
+<div class="pandora-fields"><label>Room<select id="pandora-room" disabled><option value="">Choose a room</option></select></label>
+<label>Find a station<input id="pandora-filter" type="search" placeholder="Station name" disabled></label>
+<label>Station<select id="pandora-station" disabled><option value="">Choose a station</option></select></label>
+<button id="pandora-play" disabled>Play Pandora</button></div>
+<p class="detail">Plays on the selected speaker. On a receiver, this can switch away from TV audio. Use the receiver or speaker controls for volume and mute.</p></section>
+<nav aria-label="Music library"><a id="music-library-link" class="music-library-link" href="/biggy-music/" target="_blank" rel="noopener">Music library ↗</a><p class="detail">Navidrome is for music files you add later. Opens in a separate tab.</p></nav>
+<p id="status" role="status" aria-live="polite">Reading your speakers…</p>
+<p id="duck-status" class="detail"></p>
+<section id="players" aria-label="Available speakers"></section>
+<aside><span class="dot"></span><div><h2>Additional speakers</h2><p>A speaker not listed may be powered off. Refresh devices after switching it on.</p></div></aside>
+<footer>Choose a speaker before changing its audio. Existing HEOS groups are shown, but group controls are not available yet.</footer></main></body></html>

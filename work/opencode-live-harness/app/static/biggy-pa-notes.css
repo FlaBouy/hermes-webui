@@ -1,0 +1,25 @@
+/* Only the narrow PA Shared Notes host. Workspace Notes and dock geometry stay unchanged. */
+.biggy-pa-notes-shared,.biggy-pa-notes-shared .notes-workspace,.biggy-pa-notes-shared .notes-columns,.biggy-pa-notes-shared .notes-columns>*{min-width:0;max-width:100%;box-sizing:border-box}
+.biggy-pa-notes-shared .notes-columns{grid-template-columns:minmax(0,1fr);gap:14px}
+.biggy-pa-notes-shared .notes-workspace{font:inherit;color:#e1e9e9;overflow-wrap:anywhere}
+.biggy-pa-notes-shared .notes-workspace [hidden]{display:none!important}
+.biggy-pa-notes-shared .notes-workspace input,.biggy-pa-notes-shared .notes-workspace select,.biggy-pa-notes-shared .notes-workspace textarea,.biggy-pa-notes-shared .notes-workspace button{box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;background:#13242b;color:#e1e9e9;border:1px solid #37515b;border-radius:7px;padding:10px 12px;font:inherit;line-height:1.35;color-scheme:dark}
+.biggy-pa-notes-shared .notes-workspace input,.biggy-pa-notes-shared .notes-workspace select,.biggy-pa-notes-shared .notes-workspace textarea{width:100%}
+.biggy-pa-notes-shared .notes-workspace textarea{min-height:210px;resize:vertical}
+.biggy-pa-notes-shared .notes-workspace button{white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+.biggy-pa-notes-shared .notes-workspace button:disabled{opacity:.55;cursor:default}
+.biggy-pa-notes-shared .notes-workspace :is(input,select,textarea,button):focus-visible{outline:2px solid #65e2b7;outline-offset:2px}
+.biggy-pa-notes-shared .notes-workspace>div:first-of-type,.biggy-pa-notes-shared .notes-editor-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+.biggy-pa-notes-shared .notes-editor-actions{position:sticky;bottom:0;background:#101719;padding:8px 0;z-index:1}
+.biggy-pa-notes-shared .notes-columns label{display:block;min-width:0;overflow-wrap:anywhere}
+.biggy-pa-notes-shared .notes-columns article{min-width:0;overflow-wrap:anywhere}
+
+.biggy-pa-notes-source-nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.biggy-pa-notes-source-nav button{min-height:44px;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;background:#13242b;color:#e1e9e9;border:1px solid #37515b;border-radius:7px;padding:10px 12px;font:inherit;line-height:1.35;color-scheme:dark}
+.biggy-pa-notes-source-nav button[aria-pressed="true"]{border-color:#65e2b7;background:#17362f}
+.biggy-pa-notes-source-nav button:focus-visible{outline:2px solid #65e2b7;outline-offset:2px}
+
+/* Notes-only dock sits above the existing reactor spokes. Geometry is unchanged. */
+#mainChat #biggyTravelMapDialog[data-active-category="notes"] {
+  z-index: calc(var(--biggy-layer-reactor, 10) + 1);
+}

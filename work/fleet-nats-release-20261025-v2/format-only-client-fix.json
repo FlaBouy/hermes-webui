@@ -1,0 +1,9 @@
+{
+  "state": "applied",
+  "at": 1792948417.762593,
+  "path": "static/fleet-nats-status.js",
+  "before_sha256": "2c157d66591b48fc207f4ac7500df9839921d026af9ad7732ed848e1b439105a",
+  "behavior_changed": false,
+  "after_sha256": "42853cd118476c28ef0f3c70993846d741e005e48a3996a5b7c87d3d9b2d11cc",
+  "restart": false
+}

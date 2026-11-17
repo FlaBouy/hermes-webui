@@ -1,0 +1,167 @@
+Running 26 items in this shard
+.FFF..FFFFFFFFF.FF.FF...FF                                               [100%]
+=================================== FAILURES ===================================
+E   AssertionError: {'status': 'error', 'error': 'VOICESTUDIO_CANCELLED', 'returncode': 1, 'waited': True, ...}
+    assert (503, 'error', 'voicestudio') == (200, 'comple...'voicestudio')
+      
+      At index 0 diff: 503 != 200
+      Use -v to get more diff
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Local hello after stop.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:32: AssertionError: {'status': 'error', 'error': 'VOICESTUDIO_CANCELLED', 'returncode': 1, 'waited': True, ...}
+E   AssertionError: {'status': 'cancelled', 'error': 'VOICESTUDIO_CANCELLED', 'waited': False, 'fallback_used': False, ...}
+    assert 'cancelled' == 'completed'
+      
+      - completed
+      + cancelled
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:43: AssertionError: {'status': 'cancelled', 'error': 'VOICESTUDIO_CANCELLED', 'waited': False, 'fallback_used': False, ...}
+E   AssertionError: []
+    assert []
+     +  where [] = wait_for(<function test_legacy_speak_async_after_stop_plays.<locals>.<lambda> at 0x109b3ff60>)
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:51: AssertionError: []
+E   assert (1793121517.959028 - 1793121509.500434) < 6
+     +  where 1793121517.959028 = <built-in function time>()
+     +    where <built-in function time> = time.time
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Race words.'
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] "POST /speak HTTP/1.1" 503 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:116: assert (1793121517.959028 - 1793121509.500434) < 6
+E   AssertionError: {'status': 'cancelled', 'error': 'VOICESTUDIO_CANCELLED', 'returncode': 0, 'waited': True, ...}
+    assert (503, 'cancel...IO_CANCELLED') == (503, 'cancel...EECH_STOPPED')
+      
+      At index 2 diff: 'VOICESTUDIO_CANCELLED' != 'SPEECH_STOPPED'
+      Use -v to get more diff
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Long words.'
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] "POST /speak HTTP/1.1" 503 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:129: AssertionError: {'status': 'cancelled', 'error': 'VOICESTUDIO_CANCELLED', 'returncode': 0, 'waited': True, ...}
+E   AssertionError: {'status': 'error', 'error': 'VOICESTUDIO_CANCELLED', 'returncode': 1, 'waited': True, ...}
+    assert 'error' == 'cancelled'
+      
+      - cancelled
+      + error
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Late arrival.'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:138: AssertionError: {'status': 'error', 'error': 'VOICESTUDIO_CANCELLED', 'returncode': 1, 'waited': True, ...}
+E   AssertionError: {'status': 'completed', 'returncode': 0, 'waited': True, 'playback_started_at': None, ...}
+    assert 'completed' == 'cancelled'
+      
+      - cancelled
+      + completed
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak/stop HTTP/1.1" 200 -
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Current speech.'
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Stale.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+[rag-api] "POST /speak HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:151: AssertionError: {'status': 'completed', 'returncode': 0, 'waited': True, 'playback_started_at': None, ...}
+E   AssertionError: {'status': 'completed', 'returncode': 0, 'waited': True, 'playback_started_at': None, ...}
+    assert 'completed' == 'skipped_jarvis_inflight'
+      
+      - skipped_jarvis_inflight
+      + completed
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=jarvis voice_id=rvugSNzdY0NcpG2PKe4B tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Alistar speaking.'
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Biggy words.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+[rag-api] "POST /speak HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:166: AssertionError: {'status': 'completed', 'returncode': 0, 'waited': True, 'playback_started_at': None, ...}
+E   AssertionError: {'r': {'status': 'completed', 'returncode': 0, 'waited': True, 'playback_started_at': None, ...}}
+    assert 'completed' == 'skipped_jarvis_inflight'
+      
+      - skipped_jarvis_inflight
+      + completed
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=jarvis voice_id=rvugSNzdY0NcpG2PKe4B tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Alistar now.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:197: AssertionError: {'r': {'status': 'completed', 'returncode': 0, 'waited': True, 'playback_started_at': None, ...}}
+E   AssertionError: {'status': 'completed', 'returncode': 0, 'waited': True, 'playback_started_at': None, ...}
+    assert ('completed' == 'cancelled'
+      
+      - cancelled
+      + completed)
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Biggy long words.'
+[rag-api] /speak assistant_identity=jarvis voice_id=rvugSNzdY0NcpG2PKe4B tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Alistar interrupts.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+[rag-api] "POST /speak HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:210: AssertionError: {'status': 'completed', 'returncode': 0, 'waited': True, 'playback_started_at': None, ...}
+E   KeyError: 'error'
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=rvugSNzdY0NcpG2PKe4B tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='x'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:217: KeyError: 'error'
+E   KeyError: 'error'
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=smedley voice_id=Bj9UqZbhQsanLzgalpEG tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='x'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:225: KeyError: 'error'
+E   AssertionError: {'error': 'VOICESTUDIO_VOICE_INVALID', 'tts_provider': 'voicestudio', 'fallback_used': False, 'terminal_status': 'VOICESTUDIO_VOICE_INVALID'}
+    assert (503, 'VOICES...OICE_INVALID') == (400, 'VOICES...OICE_INVALID')
+      
+      At index 0 diff: 503 != 400
+      Use -v to get more diff
+----------------------------- Captured stderr call -----------------------------
+[rag-api] "POST /speak HTTP/1.1" 503 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:239: AssertionError: {'error': 'VOICESTUDIO_VOICE_INVALID', 'tts_provider': 'voicestudio', 'fallback_used': False, 'terminal_status': 'VOICESTUDIO_VOICE_INVALID'}
+E   ModuleNotFoundError: No module named 'biggy_smedley_speak_queue'
+/private/var/folders/rr/d98j6nws0sx9_z58dbgvwzxw0000gp/T/pytest-of-rick/pytest-1432/test_missing_helper_keeps_elev0/bin/smedley-rag-api.py:61: ModuleNotFoundError: No module named 'biggy_smedley_speak_queue'
+E   AssertionError: assert 'speak_on_sme...UDIO_STARTING' == 'VOICESTUDIO_STARTING'
+      
+      - VOICESTUDIO_STARTING
+      + speak_on_smedley error: VOICESTUDIO_STARTING
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='a'
+[rag-api] "POST /speak HTTP/1.1" 503 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:272: AssertionError: assert 'speak_on_sme...UDIO_STARTING' == 'VOICESTUDIO_STARTING'
+E   AssertionError: assert 'expr-voice-2-m' is None
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Default words.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:289: AssertionError: assert 'expr-voice-2-m' is None
+E   AssertionError: assert 'completed' == 'cancelled'
+      
+      - cancelled
+      + completed
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Biggy long words.'
+[rag-api] /speak assistant_identity=jarvis voice_id=rvugSNzdY0NcpG2PKe4B tts_provider=elevenlabs fallback_used=false terminal_status=queued wait=True text_prefix='Alistar interrupts.'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+[rag-api] "POST /speak HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:327: AssertionError: assert 'completed' == 'cancelled'
+E   AssertionError: assert 1 >= 3
+     +  where 1 = len([{'event': 'synth', 'provider': 'voicestudio', 'url': 'http://127.0.0.1:3900/v1/audio/speech', 'voice': 'expr-voice-3-f', ...}])
+----------------------------- Captured stderr call -----------------------------
+[rag-api] /speak assistant_identity=unspecified voice_id=DEFAULT_AUSTIN tts_provider=voicestudio fallback_used=false terminal_status=queued wait=True text_prefix='Sentence 0 carries part of a long Biggy answer for ordering checks. Sentence 1 c'
+[rag-api] "POST /speak HTTP/1.1" 200 -
+/Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py:341: AssertionError: assert 1 >= 3
+=========================== short test summary info ============================
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_new_voicestudio_request_after_stop_plays
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_legacy_speak_and_wait_after_stop_plays_elevenlabs
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_legacy_speak_async_after_stop_plays
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_stop_racing_popen_kills_the_published_child
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_stop_while_playing_kills_process_group
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_request_sent_before_stop_but_arriving_after_is_rejected
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_stale_request_does_not_barge_in_on_current_speech
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_biggy_voicestudio_skips_while_alistar_speaks
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_jarvis_ownership_rechecked_at_launch
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_alistar_preempts_biggy_voicestudio
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_voicestudio_refused_for_alistar_voice
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_voicestudio_refused_for_smedley_identity
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_unknown_voicestudio_voice_rejected_without_launch
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_missing_helper_keeps_elevenlabs_and_refuses_voicestudio
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_voicestudio_starting_and_non_wav_are_typed
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_absent_provider_is_elevenlabs_and_ignores_parent_env
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_alistar_preemption_leaves_no_biggy_wav
+FAILED work/voicestudio-selector-t_3af99402/tests-v4/test_rag_speak_lifecycle.py::test_long_voicestudio_speech_is_complete_ordered_and_starts_early
+18 failed, 8 passed in 66.26s (0:01:06)

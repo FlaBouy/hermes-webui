@@ -1,0 +1,64 @@
+--- /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/preimage/panels.js	2026-10-27 11:19:12
++++ /Users/rick/hermes-webui/work/voicestudio-selector-t_3af99402/candidate/static/panels.js	2026-10-27 11:26:53
+@@ -8743,6 +8743,9 @@
+   tts_voice:'hermes-tts-voice',
+   tts_rate:'hermes-tts-rate',
+   tts_pitch:'hermes-tts-pitch',
++  biggy_smedley_tts_provider:'hermes-biggy-smedley-tts-provider',
++  biggy_voicestudio_voice:'hermes-biggy-voicestudio-voice',
++  biggy_voicestudio_model:'hermes-biggy-voicestudio-model',
+   voice_mode_button:'hermes-voice-mode-button',
+   gpt_realtime_voice:'hermes-gpt-realtime-voice',
+   voice_continuous:'hermes-voice-continuous',
+@@ -8876,6 +8879,12 @@
+   if(ttsRateSlider) _setOwnedSpeechPayload(payload,'tts_rate',parseFloat(ttsRateSlider.value));
+   const ttsPitchSlider=$('settingsTtsPitch');
+   if(ttsPitchSlider) _setOwnedSpeechPayload(payload,'tts_pitch',parseFloat(ttsPitchSlider.value));
++  const smedleyTtsProviderSel=$('settingsBiggySmedleyTtsProvider');
++  if(smedleyTtsProviderSel) _setOwnedSpeechPayload(payload,'biggy_smedley_tts_provider',smedleyTtsProviderSel.value||'elevenlabs');
++  const voicestudioVoiceField=$('settingsBiggyVoicestudioVoice');
++  if(voicestudioVoiceField) _setOwnedSpeechPayload(payload,'biggy_voicestudio_voice',voicestudioVoiceField.value||'');
++  const voicestudioModelSel=$('settingsBiggyVoicestudioModel');
++  if(voicestudioModelSel) _setOwnedSpeechPayload(payload,'biggy_voicestudio_model',voicestudioModelSel.value||'tts-1');
+   const voiceModeCb=$('settingsVoiceModeEnabled');
+   if(voiceModeCb) _setOwnedSpeechPayload(payload,'voice_mode_button',voiceModeCb.checked);
+   const gptVoiceCb=$('settingsGptRealtimeVoice');
+@@ -9570,6 +9579,38 @@
+     }
+     // TTS engine selector
+     const ttsEngineSel=$('settingsTtsEngine');
++    const smedleyTtsProviderSel=$('settingsBiggySmedleyTtsProvider');
++    if(smedleyTtsProviderSel){
++      const savedProvider=String(_speechSetting('biggy_smedley_tts_provider','hermes-biggy-smedley-tts-provider','elevenlabs')||'elevenlabs');
++      smedleyTtsProviderSel.value=savedProvider==='voicestudio'?'voicestudio':'elevenlabs';
++      _syncSpeechPreferenceCache('biggy_smedley_tts_provider',smedleyTtsProviderSel.value);
++      smedleyTtsProviderSel.onchange=function(){
++        _markSpeechPreferenceChanged('biggy_smedley_tts_provider');
++        localStorage.setItem('hermes-biggy-smedley-tts-provider',this.value==='voicestudio'?'voicestudio':'elevenlabs');
++        _schedulePreferencesAutosave();
++      };
++    }
++    const voicestudioVoiceField=$('settingsBiggyVoicestudioVoice');
++    if(voicestudioVoiceField){
++      voicestudioVoiceField.value=String(_speechSetting('biggy_voicestudio_voice','hermes-biggy-voicestudio-voice','expr-voice-2-m')||'expr-voice-2-m');
++      _syncSpeechPreferenceCache('biggy_voicestudio_voice',voicestudioVoiceField.value);
++      voicestudioVoiceField.onchange=function(){
++        _markSpeechPreferenceChanged('biggy_voicestudio_voice');
++        localStorage.setItem('hermes-biggy-voicestudio-voice',this.value||'expr-voice-2-m');
++        _schedulePreferencesAutosave();
++      };
++    }
++    const voicestudioModelSel=$('settingsBiggyVoicestudioModel');
++    if(voicestudioModelSel){
++      const savedModel=String(_speechSetting('biggy_voicestudio_model','hermes-biggy-voicestudio-model','tts-1')||'tts-1');
++      voicestudioModelSel.value=['tts-1','kittentts','tts-1-hd'].includes(savedModel)?savedModel:'tts-1';
++      _syncSpeechPreferenceCache('biggy_voicestudio_model',voicestudioModelSel.value);
++      voicestudioModelSel.onchange=function(){
++        _markSpeechPreferenceChanged('biggy_voicestudio_model');
++        localStorage.setItem('hermes-biggy-voicestudio-model',this.value||'tts-1');
++        _schedulePreferencesAutosave();
++      };
++    }
+     if(ttsEngineSel){
+       // Re-add any extension-registered TTS engines (window.registerHermesTtsEngine)
+       // as options — the <select> markup only hardcodes the built-ins, and this

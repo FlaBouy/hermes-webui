@@ -30,6 +30,7 @@ const handoffFn = extractBetween(
   'async function handoffTravelVisualsFromMessages(messages, correlationId, options)',
   'window.__biggyHandoffTravelVisualsFromMessages = handoffTravelVisualsFromMessages',
 );
+const hydrationIdentity = extractBetween('function travelHydrationIdentity(', 'function invalidateTravelVisuals()');
 
 const caseName = process.argv[2] || 'retry_success';
 
@@ -101,7 +102,10 @@ function installHandoffApi() {
   const stubs = `
     ${nowcoastBlock}
     function shouldDeferTravelHandoffForPendingUser() { return false; }
-    function invalidateTravelVisuals() {}
+    let travelHydrationKey = '', staticMapImage = null, mapRenderPromise = null;
+    let invalidations = 0, mapRenders = 0;
+    ${hydrationIdentity}
+    function invalidateTravelVisuals() { invalidations++; travelHydrationKey = ''; staticMapImage = null; }
     function clearRagTrace() {}
     function ensureTravelMapDialog() {
       return { hidden: false, classList: { contains: () => false }, __biggySetActiveCategory: () => {} };
@@ -117,7 +121,7 @@ function installHandoffApi() {
     function savedWeatherZip() { return ''; }
     function refreshWeatherPanel() { return Promise.resolve(false); }
     function renderGulfRadarPanel() { return true; }
-    function renderMapViewModel() { return Promise.resolve(false); }
+    function renderMapViewModel() { mapRenders++; staticMapImage = {}; return Promise.resolve(true); }
     function refreshOperatorPanel() {}
     function isGalaxyTraceEligibleMessage() { return false; }
     function isHomeDismissedTurn() { return false; }
@@ -166,6 +170,20 @@ function mockOpenSequence(outcomes) {
 }
 
 async function runCase(name) {
+  if (name === 'stable_map_hydration') {
+    installHandoffApi();
+    const row = {role:'assistant',_correlation_id:'route-one',map_view_model:{schema:'argus.map_view_model.v1',available:true,origin:{lat:30,lon:-85},destination:{lat:33,lon:-83},route:{distance_mi:350}}};
+    await sandbox.sandboxHandoff([row], '', {liveCompletion:true});
+    await Promise.resolve();
+    const first = vm.runInContext('staticMapImage', sandbox);
+    for (let i=0;i<30;i++) await sandbox.sandboxHandoff([JSON.parse(JSON.stringify(row))], '', {liveCompletion:true});
+    const stable = vm.runInContext('({invalidations,mapRenders})',sandbox);
+    const preserved = first === vm.runInContext('staticMapImage',sandbox);
+    row.map_view_model.route.distance_mi = 351;
+    await sandbox.sandboxHandoff([row], '', {liveCompletion:true});
+    const changed = vm.runInContext('({invalidations,mapRenders})',sandbox);
+    return {stable,preserved,changed};
+  }
   if (name === 'retry_success') {
     installNowcoastApi();
     mockOpenSequence([false, false, 'show']);
