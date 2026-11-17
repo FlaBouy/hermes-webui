@@ -33,31 +33,11 @@
       snapshot(context){const row=rows.get(keyFor(context));return row?{draft:row.draft,messages:row.messages.map(m=>({...m}))}:null;},
     };
   }
-  function qualifiedWatchTurn(turn, profile='biggy') {
-    if(profile!=='biggy'||!turn||turn.schema!=='biggy.watch.turn.v1'||turn.profile!=='biggy'
-      ||!/^([0-9a-f]{8}-)([0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(turn.request_id||'')
-      ||!/^[A-Za-z0-9_-]{6,128}$/.test(turn.session_id||'')
-      ||!['received','processing','ready','preparing','playing','completed','failed','paused'].includes(turn.stage)
-      ||!['biggy_austin','argus_alistar','device_fallback','unknown'].includes(turn.voice)
-      ||typeof turn.title!=='string'||turn.title.length>180||typeof turn.question!=='string'||turn.question.length>2000
-      ||typeof turn.reply!=='string'||turn.reply.length>10000||!Number.isSafeInteger(turn.updated_at_ms))return null;
-    return Object.freeze({...turn});
-  }
-  function watchDraftEditing(element) {
-    return !!element?.matches?.('input,textarea,[contenteditable="true"]') &&
-      !!String(element.value ?? element.textContent ?? '').trim();
-  }
-  function watchPresentationPolicy({ownedPane,draft,editing,hydrating,profile,turn,suppressed,now=Date.now()}) {
-    if(!qualifiedWatchTurn(turn,profile)||turn.updated_at_ms>now+5000)return 'ignore';
-    if(now-turn.updated_at_ms>300000)return 'badge';
-    if(suppressed===turn.request_id)return 'badge';
-    return ownedPane||draft||editing||hydrating?'badge':'show';
-  }
-  if (typeof module !== 'undefined') module.exports = {transcript,createContractorStore,qualifiedWatchTurn,watchPresentationPolicy,watchDraftEditing};
+  if (typeof module !== 'undefined') module.exports = {transcript,createContractorStore};
   if (typeof document === 'undefined' || window.__biggyLiveDialog) return;
   window.__biggyLiveDialog = true;
   const DIALOGUE_KEY = 'biggy:live-dialogue:v1';
-  const version = '898141f5c3ec6608';
+  const version = '9bbde01f1c8a9712-vm5';
   const css = document.createElement('link');
   css.rel = 'stylesheet'; css.href = `/static/biggy-live-dialog.css?v=${version}`;
   document.head.append(css);
@@ -65,7 +45,7 @@
   let workspaceView = null, workspaceActions = null, workspaceRefresh, workspaceKeep, workspaceClose;
   let workspaceReturnFocus = null;
   let chiefView = null, chiefActions = null, chiefComposer = null;
-  let watchView=null,watchPending=null,watchBadge=null,watchTimer=null,watchBusy=false,watchSuppressed=null;
+  let voiceView=null,voiceDismissed='';   // VoiceModule turns shown in this dialog (see showVoiceConversation)
   const contractorStore=createContractorStore();
   const retainContractorDraft=()=>contractorStore.retain(chiefComposer?.value);
   const CHIEF_ROOM = '212320ea54408196a7cdc61cb03f148a';
@@ -101,7 +81,7 @@
     retainContractorDraft();
     chiefActions?.close?.(); chiefView = chiefActions = chiefComposer = null;
     workspaceView = workspaceActions = null;
-    watchView=null;
+    voiceView=null;
     workspaceClose = workspaceReturnFocus = null;
     const host = document.querySelector('#mainChat.biggy-brand-iwo');
     if (panel) { panel.remove(); panel = null; }
@@ -118,15 +98,17 @@
   function render() {
     if (!body) return;
     syncFollowLabel();
-    if (workspaceClose) workspaceClose.hidden = !workspaceView && !watchView;
-    if(watchView){
+    if (workspaceClose) workspaceClose.hidden = !workspaceView && !voiceView;
+    if (panel) panel.classList.toggle('is-voice-conversation', !!voiceView);
+    if(voiceView){
       body.replaceChildren();
-      for(const [speaker,text]of [['YOU · WATCH',watchView.question],['BIGGY',watchView.reply]]){
-        if(!text)continue;const article=document.createElement('article'),head=document.createElement('header'),copy=document.createElement('p');
-        head.textContent=speaker;copy.textContent=text;article.append(head,copy);body.append(article);
+      for(const turn of voiceView.turns){
+        for(const [speaker,text]of [['YOU · '+turn.via,turn.heard],[turn.speaker||(turn.core?'BIGGY · CORE':'BIGGY'),turn.reply]]){
+          if(!text)continue;const article=document.createElement('article'),head=document.createElement('header'),copy=document.createElement('p');
+          head.textContent=speaker;copy.textContent=text;article.append(head,copy);body.append(article);
+        }
       }
-      const labels={received:'Watch request received',processing:'Biggy is working',ready:'Reply ready on watch',preparing:'Preparing Biggy voice',playing:'Playing on watch',completed:'Watch playback completed',failed:'Watch delivery needs attention',paused:'Reply retained · playback paused'};
-      status.textContent=labels[watchView.stage]+(watchView.voice==='device_fallback'?' · device voice fallback':'')+' · '+watchView.title;
+      status.textContent=voiceView.status;
       body.scrollTop=following?body.scrollHeight:body.scrollTop;
       return;
     }
@@ -227,17 +209,17 @@
     return response.json();
   }
   async function refresh() {
-    if (watchView || chiefView || workspaceView || !visible || busy || !panel || panel.classList.contains('is-collapsed') || document.hidden) return;
+    if (voiceView || chiefView || workspaceView || !visible || busy || !panel || panel.classList.contains('is-collapsed') || document.hidden) return;
     busy = true;
     try {
       const mounted = panel;
       const channel = await get('/static/biggy-dialogue-channel.json');
-      if (watchView || chiefView || workspaceView || panel !== mounted) return;
+      if (voiceView || chiefView || workspaceView || panel !== mounted) return;
       const id = String(channel.session_id || '');
       if (!/^[a-zA-Z0-9_-]{6,128}$/.test(id)) throw new Error('No dialogue selected');
       if (sessionId !== id) { disconnect(); rows = []; liveText = ''; toolText = ''; signature = ''; sessionId = id; }
       const data = await get(`/api/session?session_id=${encodeURIComponent(id)}`);
-      if (watchView || chiefView || workspaceView || panel !== mounted) return;
+      if (voiceView || chiefView || workspaceView || panel !== mounted) return;
       const session = data.session;
       if (!session || session.profile !== 'biggy' || session.session_id !== id) throw new Error('Dialogue unavailable');
       rows = transcript(session.messages, channel.legacy_coordinator_name);
@@ -252,7 +234,7 @@
       status.textContent = session.is_streaming ? 'Working · live' : 'Connected · waiting';
       render();
     } catch (error) {
-      if (!watchView && !workspaceView) {
+      if (!voiceView && !chiefView && !workspaceView) {
         if (status) status.textContent = `Unavailable · ${error.message}`;
         disconnect();
       }
@@ -281,7 +263,7 @@
     title = document.createElement('strong'); title.textContent = 'COORDINATOR ↔ BIGGY';
     status = document.createElement('span'); status.className = 'live-dialog-status'; status.textContent = 'Connecting…';
     const toggle = button('Hide', () => {
-      if(watchView){watchSuppressed=watchView.request_id;setVisible(false,{ephemeral:true});return;}
+      if(voiceView){voiceDismissed=voiceView.key;setVisible(false,{ephemeral:true});return;}
       if (chiefView) {
         const restore = chiefActions?.restoreFocus;
         setVisible(false); restore?.();
@@ -335,7 +317,7 @@
     startPolling();
   }
   function closeWorkspaceDiscussion() {
-    if(watchView){watchSuppressed=watchView.request_id;setVisible(false,{ephemeral:true});return;}
+      if(voiceView){voiceDismissed=voiceView.key;setVisible(false,{ephemeral:true});return;}
     if (!workspaceView || !panel) return;
     const returnFocus = workspaceReturnFocus;
     // Dismiss this view only; the parent owns the draft and retained request.
@@ -354,7 +336,7 @@
     if (!panel) return;
     disconnect(); stopPolling();
     if (chiefView) { retainContractorDraft(); chiefActions?.close?.(); panel.querySelector('#chief-live-dialog-input')?.remove(); chiefView = chiefActions = chiefComposer = null; }
-    watchView=null;
+    voiceView=null;
     workspaceView = {...view}; workspaceActions = actions;
     // Workspace is portaled to body; use that same stacking context.
     document.body.append(panel);
@@ -386,7 +368,7 @@
       panel.querySelector('#chief-live-dialog-input')?.remove();chiefComposer=null;
     }
     disconnect(); stopPolling(); workspaceView = workspaceActions = null;
-    watchView=null;
+    voiceView=null;
     chiefView = {...view,providerLabel,dialogKey:selected.key}; chiefActions = actions;
     if (panel.parentNode !== document.body) document.body.append(panel);
     panel.classList.add('is-workspace-discussion');
@@ -436,7 +418,7 @@
   }
   // Capture Escape before the Workspace bubble listener, dismissing only the top pane.
   document.addEventListener('keydown', event => {
-    if(event.key==='Escape'&&panel&&watchView){event.preventDefault();event.stopImmediatePropagation();closeWorkspaceDiscussion();return;}
+    if(event.key==='Escape'&&panel&&voiceView){event.preventDefault();event.stopImmediatePropagation();closeWorkspaceDiscussion();return;}
     if (event.key !== 'Escape' || !panel || (!chiefView && !workspaceView)) return;
     if (workspaceView) {
       event.preventDefault(); event.stopImmediatePropagation();
@@ -458,61 +440,42 @@
     visible = on !== false;
     if(!options.ephemeral)try { localStorage.setItem(DIALOGUE_KEY, visible ? '1' : '0'); } catch (_) {}
     if (!visible) unmount();
-    else if (window.__biggyBootHydrationPhase && !options.userInitiated && !watchView) unmount();
+    else if (window.__biggyBootHydrationPhase && !options.userInitiated && !voiceView) unmount();
     else mount();
     syncSettingsToggle();
   }
   function hideForCleanHome() {
     setVisible(false, { cleanHome: true });
   }
-  const activeWatchProfile=()=>typeof S==='undefined'?'':String(S.activeProfile||'');
-  function showWatchConversation(turn,{ownerOpened=false}={}){
-    const view=qualifiedWatchTurn(turn,activeWatchProfile());if(!view)return false;
-    // Existing contractor/Workspace forms and drafts always retain their pane and custody.
+  const activeDialogProfile=()=>typeof S==='undefined'?'':String(S.activeProfile||'');
+  // VoiceModule turns (typed, PTT, Biggy Voice, pedal, watch) are shown in this dialog. Display only.
+  // Contractor and Workspace panes keep the pane. (The old watch pipe's own view was removed 2026-11-17.)
+  function showVoiceConversation(view,{ownerOpened=false}={}){
+    if(activeDialogProfile()!=='biggy'||!view||typeof view.key!=='string'||!view.key||view.key.length>64
+      ||typeof view.status!=='string'||view.status.length>240||!Array.isArray(view.turns)||!view.turns.length||view.turns.length>24
+      ||view.turns.some(t=>!t||typeof t.via!=='string'||t.via.length>24||typeof t.heard!=='string'||t.heard.length>2000
+        ||typeof t.reply!=='string'||t.reply.length>10000
+        ||(t.speaker!==undefined&&(typeof t.speaker!=='string'||t.speaker.length>24))))return false;
     if(chiefView||workspaceView)return false;
-    const editing=watchDraftEditing(document.activeElement);
-    const draft=Array.from(document.querySelectorAll('textarea,input[type="text"],[contenteditable="true"]')).some(e=>String(e.value??e.textContent??'').trim());
-    const decision=watchPresentationPolicy({ownedPane:!!(visible&&panel&&!watchView),draft,editing,hydrating:document.body.dataset.biggyShellReady!=='true',profile:activeWatchProfile(),turn:view,suppressed:watchSuppressed});
-    if(!ownerOpened&&decision!=='show'&&!watchView)return false;
     if(document.body.dataset.biggyShellReady!=='true')return false;
-    disconnect();watchView=view;setVisible(true,{ephemeral:true,userInitiated:ownerOpened});
-    if(!panel){watchView=null;return false;}
+    if(ownerOpened)voiceDismissed='';
+    else if(view.key===voiceDismissed)return false;
+    const next=Object.freeze({key:view.key,status:view.status,turns:view.turns.map(t=>Object.freeze({via:t.via.toUpperCase(),heard:t.heard,reply:t.reply,core:t.core===true,speaker:typeof t.speaker==='string'?t.speaker.toUpperCase():''}))});
+    if(voiceView&&panel){voiceView=next;render();return true;}
+    disconnect();voiceView=next;setVisible(true,{ephemeral:true,userInitiated:ownerOpened});
+    if(!panel){voiceView=null;return false;}
     stopPolling();document.body.append(panel);panel.classList.add('is-workspace-discussion');
-    title.textContent='YOU ↔ BIGGY · WATCH';panel.setAttribute('aria-label','Watch conversation with Biggy');
+    title.textContent='YOU ↔ BIGGY · VOICE';panel.setAttribute('aria-label','Voice conversation with Biggy');
     workspaceRefresh.hidden=workspaceKeep.hidden=true;panel.classList.remove('is-collapsed');
     const toggle=panel.querySelector('.live-dialog-heading button');toggle.textContent='Hide';toggle.setAttribute('aria-expanded','true');
-    if(watchBadge)watchBadge.hidden=true;
     render();return true;
   }
-  function queueWatchTurn(turn){
-    const view=qualifiedWatchTurn(turn,activeWatchProfile());if(!view)return;
-    if(watchPending&&view.updated_at_ms<watchPending.updated_at_ms)return;
-    watchPending=view;
-    if(showWatchConversation(view))return;
-    const host=document.querySelector('#mainChat.biggy-brand-iwo');if(!host)return;
-    if(!watchBadge){watchBadge=button('Watch conversation with Biggy',()=>{if(watchPending)showWatchConversation(watchPending,{ownerOpened:true});});watchBadge.id='biggyWatchDialogueNotice';watchBadge.style.cssText='position:absolute;right:12px;top:12px;z-index:119';host.append(watchBadge);}
-    watchBadge.hidden=false;watchBadge.textContent='Watch · '+view.title+' · '+view.stage;
-    // A badge contains no transcript and never focuses, selects a session, or plays desktop audio.
-  }
-  function clearWatchPresentation(){
-    watchPending=null;if(watchBadge)watchBadge.hidden=true;if(watchView)setVisible(false,{ephemeral:true});
-  }
-  async function pollWatchTurn(){
-    if(watchBusy||document.hidden||document.body.dataset.biggyShellReady!=='true'||(typeof _profileSwitchListEmbargo!=='undefined'&&_profileSwitchListEmbargo))return;
-    if(activeWatchProfile()!=='biggy'){watchPending=null;if(watchBadge)watchBadge.hidden=true;if(watchView)setVisible(false,{ephemeral:true});return;}
-    watchBusy=true;try{
-      const response=await window.api?.('/api/phone-watch/ptt/presentation',{retries:0,timeoutToast:false,redirect401:false,headers:{'X-Hermes-CSRF-Token':window.__HERMES_CONFIG__?.csrfToken||''}});
-      const turn=response?.turn;if(!turn)return;
-      if(watchPresentationPolicy({profile:activeWatchProfile(),turn,now:Date.now()})==='ignore')return;
-      queueWatchTurn(turn);
-    }catch(_){/* Read-only visibility failure never retries a watch/model mutation. */}finally{watchBusy=false;}
-  }
-  watchTimer=setInterval(pollWatchTurn,2000);
+  function clearVoiceConversation(){if(voiceView)setVisible(false,{ephemeral:true});}
   window.__biggyLiveDialogue = {
     setVisible,
     showWorkspaceDiscussion,
-    showWatchConversation,
-    clearWatchPresentation,
+    showVoiceConversation,
+    clearVoiceConversation,
     showChiefConversation,
     showContractorConversation,
     isChiefConversation() { return !!(chiefView?.provider==='chief' && panel && visible); },
@@ -523,10 +486,9 @@
     if (!visible) return;
     if (document.hidden) disconnect(); else refresh();
   });
-  window.addEventListener('pagehide', () => { disconnect(); stopPolling();clearInterval(watchTimer);watchTimer=null; });
+  window.addEventListener('pagehide', () => { disconnect(); stopPolling(); });
   window.addEventListener('pageshow', event => {
     if (!event.persisted) return;
-    if(!watchTimer)watchTimer=setInterval(pollWatchTurn,2000);
     if (visible && panel) startPolling();
   });
   if (window.__biggyBootHydrationPhase || !readDialoguePreference()) hideForCleanHome();

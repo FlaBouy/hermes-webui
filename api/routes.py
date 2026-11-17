@@ -799,7 +799,7 @@ def _normalize_disabled_set(values) -> set:
     return {str(v).strip() for v in values if str(v).strip()}
 
 
-def _skills_list_from_dir(skills_dir: Path, category: str | None = None) -> dict:
+def _skills_list_from_dir(skills_dir: Path, category: str | None = None, *, metadata_only=False) -> dict:
     """List skills using an explicit local skills directory.
 
     This mirrors ``tools.skills_tool.skills_list`` closely, but keeps the local
@@ -815,7 +815,7 @@ def _skills_list_from_dir(skills_dir: Path, category: str | None = None) -> dict
         skill_matches_platform,
     )
 
-    if not skills_dir.exists():
+    if not metadata_only and not skills_dir.exists():
         skills_dir.mkdir(parents=True, exist_ok=True)
         return {
             "success": True,
@@ -826,13 +826,15 @@ def _skills_list_from_dir(skills_dir: Path, category: str | None = None) -> dict
 
     all_skills = []
     seen_names: set[str] = set()
-    disabled = _get_disabled_skill_names_for_profile()
+    disabled = set() if metadata_only else _get_disabled_skill_names_for_profile()
     search_dirs = _active_skill_search_dirs(skills_dir)
 
     for scan_dir in search_dirs:
         for skill_md in iter_skill_index_files(scan_dir, "SKILL.md"):
             if any(part in _EXCLUDED_SKILL_DIRS for part in skill_md.parts):
                 continue
+            if metadata_only and not _skill_path_within(scan_dir, skill_md):
+                raise ValueError('rail_read_skill_scope_mismatch')
             skill_dir = skill_md.parent
             try:
                 content = skill_md.read_text(encoding="utf-8")[:4000]
@@ -843,7 +845,7 @@ def _skills_list_from_dir(skills_dir: Path, category: str | None = None) -> dict
                 if name in seen_names:
                     continue
                 description = frontmatter.get("description", "")
-                if not description:
+                if not description and not metadata_only:
                     for line in body.strip().split("\n"):
                         line = line.strip()
                         if line and not line.startswith("#"):
@@ -863,8 +865,12 @@ def _skills_list_from_dir(skills_dir: Path, category: str | None = None) -> dict
                     }
                 )
             except (UnicodeDecodeError, PermissionError) as e:
+                if metadata_only:
+                    raise
                 logger.debug("Failed to read skill file %s: %s", skill_md, e)
             except Exception as e:
+                if metadata_only:
+                    raise
                 logger.debug(
                     "Skipping skill at %s: failed to parse: %s", skill_md, e, exc_info=True
                 )
@@ -1458,13 +1464,28 @@ def _ensure_agent_cron_import_path() -> None:
                     sys.modules.pop(name, None)
 
 
-def _cron_jobs_cross_profile(active_profile: str) -> tuple[list[dict], list[dict]]:
+def _cron_jobs_cross_profile(active_profile: str, *, metadata_only=False) -> tuple[list[dict], list[dict]]:
     """Return active-profile rows plus foreign rows for the Tasks panel.
 
     Row ownership is intentionally distinct from a cron job's persisted
     ``profile`` field. The persisted field controls where the job executes;
     ``owner_profile`` tells the UI which profile home the row came from.
     """
+    if metadata_only:
+        _ensure_agent_cron_import_path()
+        from cron.jobs import _peek_jobs_unlocked, use_cron_store
+        from api.managed_launchagents import projected_rows
+        from api.profiles import get_hermes_home_for_profile
+
+        # The scheduler atomically replaces jobs.json. Its repair-free snapshot
+        # reader needs no writer lock when the snapshot will never be saved.
+        with use_cron_store(get_hermes_home_for_profile(active_profile)):
+            jobs = _peek_jobs_unlocked()
+        if jobs is None or any(not isinstance(job, dict) for job in jobs):
+            raise ValueError('rail_read_cron_store_unavailable')
+        return _cron_jobs_for_api(jobs) + projected_rows(
+            active_profile, [active_profile], metadata_only=True), []
+
     from cron.jobs import list_jobs
     from api.profiles import (
         cron_profile_context_for_home,
@@ -1527,6 +1548,10 @@ def _cron_jobs_cross_profile(active_profile: str) -> tuple[list[dict], list[dict
                 active_jobs.append(row)
             else:
                 other_jobs.append(row)
+    from api.managed_launchagents import projected_rows
+
+    for row in projected_rows(active_profile, names):
+        (other_jobs if row["read_only"] else active_jobs).append(row)
     return active_jobs, other_jobs
 
 
@@ -5626,12 +5651,26 @@ def _send_extension_sidecar_proxy_response(handler, status: int, body: bytes, he
     return True
 
 
-def _send_extension_sidecar_proxy_stream(handler, status: int, stream, headers, *, document_viewer: bool = False) -> bool:
+def _send_extension_sidecar_proxy_stream(handler, status: int, stream, headers, *, document_viewer: bool = False, original_docx_source: str | None = None) -> bool:
     """Forward an upstream sidecar body in chunks without full buffering."""
+    blocked_headers = _connection_bound_header_names(headers)
+    if document_viewer:
+        from api.rag_document_viewer_proxy import stream_document_viewer_sidecar
+
+        return stream_document_viewer_sidecar(
+            handler,
+            status,
+            stream,
+            headers,
+            blocked_headers=blocked_headers,
+            stream_max_bytes=_EXTENSION_SIDECAR_PROXY_STREAM_MAX_BYTES,
+            chunk_bytes=_EXTENSION_SIDECAR_PROXY_STREAM_CHUNK_BYTES,
+            original_docx_source=original_docx_source,
+        )
+
     handler.send_response(status)
     sent_content_type = False
     content_length = None
-    blocked_headers = _connection_bound_header_names(headers)
     if headers and hasattr(headers, "items"):
         for name, value in headers.items():
             lower = str(name).lower()
@@ -5651,18 +5690,15 @@ def _send_extension_sidecar_proxy_stream(handler, status: int, stream, headers, 
                     content_length = int(str(raw_len).strip())
                 except (TypeError, ValueError):
                     content_length = None
-    if not sent_content_type:
-        handler.send_header("Content-Type", "application/octet-stream")
     if content_length is not None:
         if content_length > _EXTENSION_SIDECAR_PROXY_STREAM_MAX_BYTES:
             raise ValueError("Extension sidecar response too large")
+    if not sent_content_type:
+        handler.send_header("Content-Type", "application/octet-stream")
+    if content_length is not None:
         handler.send_header("Content-Length", str(content_length))
     handler.send_header("Cache-Control", "no-store")
-    if document_viewer:
-        from api.biggy_workspace_embed import _embed_security_headers
-        _embed_security_headers(handler)
-    else:
-        _security_headers(handler)
+    _security_headers(handler)
     handler.end_headers()
 
     total = 0
@@ -6368,6 +6404,11 @@ def _handle_biggy_rag_sidecar_proxy(
     ))
     if is_document and not _check_same_origin_browser_request(handler, require_provenance=True):
         return j(handler, {"error": _csrf_rejection_error(handler)}, status=403)
+    original_docx_source = None
+    if parsed.path.startswith(_BIGGY_RAG_PROXY_PREFIX + "preview/") and target.lower().endswith(".docx"):
+        # target has already passed the existing decoded-path allowlist above.
+        original_docx_source = unquote(parsed.path[len(_BIGGY_RAG_PROXY_PREFIX + "preview/"):])
+        target = target.replace(_BIGGY_RAG_SIDECAR_ORIGIN + "/preview/", _BIGGY_RAG_SIDECAR_ORIGIN + "/doc/", 1)
     proxied_headers = _extension_sidecar_proxy_request_headers(handler)
     request = Request(target, data=request_body, headers=proxied_headers, method=method)
     opener = _extension_sidecar_proxy_same_origin_opener(_BIGGY_RAG_SIDECAR_ORIGIN)
@@ -6377,8 +6418,25 @@ def _handle_biggy_rag_sidecar_proxy(
             if is_document:
                 return _send_extension_sidecar_proxy_stream(
                     handler, getattr(response, "status", 200), response, response.headers, document_viewer=True,
+                    original_docx_source=original_docx_source,
                 )
             body = _read_extension_sidecar_proxy_body(response)
+            if (parsed.path == "/api/biggy/rag/ingest-status" and method == "GET"
+                    and getattr(response, "status", None) == 200):
+                try:
+                    from api.rag_watcher_projection import project_ingest_status_body
+                    body = project_ingest_status_body(parsed.path, method, 200, body)
+                except Exception:
+                    # Consumer enrichment never hides producer evidence or makes
+                    # a failed helper into an endpoint/health failure.
+                    logger.warning("Watcher projection unavailable; retained raw ingest status")
+                    try:
+                        retained = json.loads(body)
+                        if isinstance(retained, dict):
+                            retained["watcher_projection"] = {"state": "unavailable", "reason": "consumer_projection_unavailable"}
+                            body = (json.dumps(retained, ensure_ascii=False) + "\n").encode("utf-8")
+                    except (ValueError, TypeError, UnicodeError):
+                        pass
             return _send_extension_sidecar_proxy_response(
                 handler,
                 getattr(response, "status", 200),
@@ -7782,6 +7840,10 @@ def _resolve_compatible_session_model_state(
     """
     model = str(model_id or "").strip()
     requested_provider = _clean_session_model_provider(model_provider)
+    from api.local_main_model_trial import resolve_trial_selection
+    trial_selection = resolve_trial_selection(model, requested_provider, profile_config or get_config())
+    if trial_selection is not None:
+        return trial_selection
     if model and requested_provider == "moa":
         return _moa_fast_path_model_state(model)
     if model and requested_provider and model.startswith(f"@{requested_provider}:"):
@@ -12837,12 +12899,93 @@ def _handle_biggy_workspace_embed(handler, parsed, method: str):
 
 def handle_get(handler, parsed) -> bool:
     """Handle all GET routes. Returns True if handled, False for 404."""
-    if parsed.path.startswith('/api/phone-watch/ptt/'):
-        from api.phone_watch_ptt import handle_http as phone_watch_ptt_http
-        return phone_watch_ptt_http(handler, parsed, 'GET')
+    if parsed.path.startswith('/api/biggy/dialogue/'):
+        from api.biggy_dialogue import handle_http
+        return handle_http(handler,parsed,'GET',None,get_session=get_session,visible=_session_visible_to_active_profile,respond=j)
+    if parsed.path.startswith('/api/voicemodule/'):     # VoiceModule (cutover 2026-11-15)
+        from api.voicemodule_proxy import handle as _voicemodule
+        return _voicemodule(handler, parsed, 'GET')
+    if parsed.path.startswith('/api/biggy/health/phone/'):
+        from api.phone_health import handle_http as phone_health_http
+        return phone_health_http(handler, parsed, 'GET')
+    if parsed.path.startswith(('/api/phone-watch/ptt/', '/api/biggy/voicegate/')):
+        # Old watch pipes retired 2026-11-17 (owner direction); VoiceModule is the watch path.
+        from api.retired_watch_pipe import handle as _retired_watch_pipe
+        return _retired_watch_pipe(handler, parsed, 'GET')
+    if parsed.path == '/paperclip' or parsed.path.startswith('/paperclip/'):
+        from api.paperclip_gateway import handle as paperclip_handle
+        return paperclip_handle(handler, parsed, 'GET')
+    if parsed.path in {'/api/biggy/fleet-nats/status','/api/biggy/fleet-nats/events'}:
+        from api.fleet_nats.http import handle_existing_get as fleet_nats_status
+        return fleet_nats_status(handler, parsed, j)
+    if parsed.path in {'/api/biggy/chief-memory', '/chief-memory/'}:
+        from api.chief_memory_inspector import handle as chief_memory_handle
+        return chief_memory_handle(handler, parsed, j)
+    if parsed.path == '/api/biggy/security-gate/monitor':
+        from api.security_gate_monitor import handle_get as security_gate_monitor_get
+        return security_gate_monitor_get(handler, parsed)
+    if parsed.path.startswith('/api/biggy/security-gate/'):
+        from api.security_gate.http import handle as security_gate_http
+        return security_gate_http(handler, parsed, 'GET')
+    if parsed.path.startswith('/api/biggy/coordinator-armory/'):
+        from api.coordinator_armory import handle as coordinator_armory_http
+        return coordinator_armory_http(handler,parsed,'GET',None,j)
+    if parsed.path.startswith('/api/biggy/agent-operations/'):
+        from api.agent_operations_http import handle as agent_operations_http
+        return agent_operations_http(handler,parsed,'GET',None,j)
     if parsed.path.startswith('/api/biggy/armory/'):
         from api.biggy_armory_http import handle as armory_http
         return armory_http(handler,parsed,'GET',None,j)
+    if parsed.path == '/api/biggy/local-voice/status':
+        from api.local_voice_route import status as local_voice_status
+        return local_voice_status(handler,parsed,respond=j)
+    if parsed.path == '/api/biggy/input-capture/admission':
+        if parsed.query:return bad(handler,'Input admission read takes no query.',400)
+        from api.input_capture import admission_info
+        return admission_info(handler,respond=j)
+    if parsed.path == '/api/biggy/retained-output/admission':
+        if parsed.query:return bad(handler,'Output admission read takes no query.',400)
+        from api.retained_output import admission_info as retained_output_admission
+        return retained_output_admission(handler,respond=j)
+    if parsed.path == '/api/biggy/retained-output/status':
+        from api.retained_output import status as retained_output_status
+        return retained_output_status(handler,parsed,respond=j)
+    if parsed.path == '/api/biggy/input-capture/recovery':
+        from api.auth import is_auth_enabled
+        from api.profiles import get_active_profile_name
+        if parsed.query or not is_auth_enabled() or get_active_profile_name()!='biggy':return bad(handler,'Authenticated Biggy recovery read required.',403)
+        from api.input_capture import recovery_info
+        return j(handler,recovery_info())
+    if parsed.path == '/api/biggy/managed-audio/status':
+        from api.voice_managed_authority import handle_http
+        params=parse_qs(parsed.query,keep_blank_values=True)
+        if set(params)!={'session_id'} or len(params['session_id'])!=1:return bad(handler,'Exact session required.',400)
+        return handle_http(handler,'GET',{'session_id':params['session_id'][0]},respond=j)
+    if parsed.path == '/api/biggy/realtime/custody':
+        from api.auth import is_auth_enabled
+        from api.profiles import get_active_profile_name
+        if parsed.query or not is_auth_enabled() or get_active_profile_name()!='biggy':return bad(handler,'Authenticated Biggy custody read required.',403)
+        from api.voice_custody_status import snapshot as custody_snapshot
+        return j(handler,custody_snapshot())
+    if parsed.path == '/api/biggy/realtime/selection-events':
+        from api.auth import is_auth_enabled
+        from api.profiles import get_active_profile_name
+        from api.voice_selection import stream as selection_stream
+        if os.getenv('BIGGY_REALTIME_ENABLED')!='1' or not is_auth_enabled() or get_active_profile_name()!='biggy':
+            return bad(handler,'Authenticated active Biggy selection required.',403)
+        return selection_stream(handler,parsed,respond=j)
+    if parsed.path == '/api/biggy/realtime/selection':
+        from api.auth import is_auth_enabled
+        from api.voice_selection import store,SelectionRefused
+        from api.profiles import get_active_profile_name
+        if get_active_profile_name()!='biggy':return bad(handler,'Active Biggy profile required.',403)
+        if os.getenv('BIGGY_REALTIME_ENABLED')!='1' or not is_auth_enabled():
+            return j(handler,{'error':'Biggy Voice selection unavailable.'},status=403)
+        try:
+            from api.voice_selection import CONTROLLERS
+            selection=store().read()
+            return j(handler,{**selection,**CONTROLLERS.snapshot(selection)})
+        except (SelectionRefused,OSError,ValueError):return j(handler,{'error':'Selection receipt unavailable. No implicit target chosen.'},status=409)
     if parsed.path == '/api/biggy/realtime/status':
         from api.auth import is_auth_enabled
         return j(handler, {'enabled': os.getenv('BIGGY_REALTIME_ENABLED') == '1' and is_auth_enabled()})
@@ -12857,6 +13000,12 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path.startswith('/biggy-media/'):
         from api.biggy_media import handle_http
         return handle_http(handler, parsed, 'GET')
+    if parsed.path == '/biggy-audio-outputs/':
+        from api.biggy_audio_receivers import serve_page
+        return serve_page(handler)
+    if parsed.path.startswith('/api/biggy/audio-receivers/'):
+        from api.biggy_audio_receivers import handle_http as receiver_http
+        return receiver_http(handler, parsed, 'GET')
     if parsed.path.startswith('/api/biggy/uglys/'):
         from api.biggy_uglys_reference import handle_http
         return handle_http(handler, parsed)
@@ -13503,6 +13652,10 @@ def handle_get(handler, parsed) -> bool:
                 status=500,
             )
 
+    if parsed.path == "/api/biggy/health/display":
+        from api.biggy_health import handle as health_handle
+        return health_handle(handler, parsed)
+
     if parsed.path == "/api/biggy/pa/visual-plans":
         from api.pa_visual import handle
         return handle(handler, parsed, post=False)
@@ -13537,6 +13690,10 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path == "/api/biggy/pa/notes":
         from api.biggy_notes import handle as notes_handle
         return notes_handle(handler, parsed, post=False)
+
+    if parsed.path == "/api/biggy/pa/daily-goal":
+        from api.daily_goal_http import handle as goal_handle
+        return goal_handle(handler, parsed, post=False)
 
     if parsed.path == "/api/biggy/pa/planner":
         from api.office_planner import handle_get as office_get
@@ -13735,6 +13892,14 @@ def handle_get(handler, parsed) -> bool:
             logger.exception("biggy operator settings read failed")
             return j(handler, {"schema": "biggy.operator_settings.v1", "error": "settings unavailable"}, status=500)
 
+    if parsed.path == "/api/biggy/model-roles":
+        try:
+            from api.biggy_model_roles import status as _model_roles_status
+            return j(handler, _model_roles_status(), status=200)
+        except Exception:
+            logger.exception("biggy model roles read failed")
+            return j(handler, {"schema": "biggy.model_roles.v1", "error": "model roles unavailable"}, status=500)
+
     if parsed.path == "/api/biggy/phone/status":
         try:
             from api.biggy_phone import phone_status
@@ -13755,6 +13920,10 @@ def handle_get(handler, parsed) -> bool:
         except Exception:
             logger.exception("biggy phone history failed")
             return j(handler, {"schema": "biggy.phone.history.v1", "items": [], "error": "phone history unavailable"}, status=502)
+
+    if parsed.path == "/api/biggy/smedley/resources":
+        from api.smedley_resources import observe_resources
+        return j(handler, observe_resources(), status=200)
 
     if parsed.path in ("/api/biggy/v6/health", "/api/biggy/v6/status"):
         try:
@@ -14420,6 +14589,66 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path == "/api/session/recovery/audit":
         from api.session_recovery import audit_session_recovery
         return j(handler, audit_session_recovery(SESSION_DIR, state_db_path=_active_state_db_path()))
+
+    if parsed.path == "/api/opencode/start-reservation":
+        sid = parse_qs(parsed.query).get("session_id", [""])[0]
+        try:
+            try:
+                session=get_session(sid,metadata_only=True)
+            except KeyError:
+                return bad(handler, 'Session not found', 404)
+            if not _session_visible_to_active_profile(getattr(session,'profile',None),handler):
+                return bad(handler,'Session not found',404)
+            from api.opencode_start_gate import store
+            profile=getattr(session,'profile',None) or 'default'
+            request_id=parse_qs(parsed.query).get('request_id',[''])[0]
+            journal=store(profile)
+            if getattr(handler, '_local_trust_actor', None) == 'tailscale-serve':
+                from api.opencode_nats_bridge import capture_owner_result, note_owner_diagnostic
+                _binding, reason = capture_owner_result(handler)
+                note_owner_diagnostic(sid, request_id, 'GET', reason)
+            requested=journal.observe(profile,request_id) if request_id else None
+            if requested and requested.get('session_id')!=sid: return bad(handler,'Session not found',404)
+            row=journal.current(profile,sid)
+            from api.opencode_recovery import status
+            native=status(profile,sid)
+            return j(handler, {'held':bool(row or native.get('held')), 'session_id':sid,
+                               'request_id':(row or {}).get('request_id') or native.get('request_id'),
+                               'state':(row or {}).get('state') or native.get('phase'),
+                               'native_phase':native.get('phase'),
+                               'native_stream_id':native.get('stream_id'),
+                               'native_request_id':native.get('request_id'),
+                               'requested_state':(requested or {}).get('state'),
+                               'requested_draft':journal.draft(profile,sid,request_id) if requested and requested.get('state')=='cancelled' else None})
+        except Exception:
+            return j(handler, {'held':True,'error':'admission_status_unavailable'},status=503)
+
+    if parsed.path == "/api/opencode/recovery":
+        sid = parse_qs(parsed.query).get("session_id", [""])[0]
+        try:
+            session = get_session(sid, metadata_only=True)
+            if not _session_visible_to_active_profile(getattr(session, "profile", None), handler):
+                return bad(handler, "Session not found", 404)
+            from api.opencode_recovery import status
+            return j(handler, status(getattr(session, "profile", None), session.session_id))
+        except KeyError:
+            return bad(handler, "Session not found", 404)
+        except Exception:
+            logger.exception("OpenCode recovery status failed")
+            return j(handler, {"held": True, "message": "Recovery status is unavailable."}, status=503)
+
+    if parsed.path == "/api/opencode/office-planner":
+        values = parse_qs(parsed.query or "", keep_blank_values=True)
+        if set(values) != {"native_session_id"} or len(values["native_session_id"]) != 1:
+            return bad(handler, "A native session is required", 400)
+        from api.opencode_fleet_bridge import office_planner_snapshot
+        try:
+            return j(handler, office_planner_snapshot(values["native_session_id"][0]))
+        except (PermissionError, KeyError):
+            return bad(handler, "Active Biggy OpenCode conversation required", 403)
+        except Exception:
+            logger.exception("OpenCode Office Planner read failed")
+            return bad(handler, "Office Planner is unavailable", 503)
 
     if parsed.path == "/api/session/status":
         sid = parse_qs(parsed.query).get("session_id", [""])[0]
@@ -15283,15 +15512,36 @@ def _validate_session_toolsets_shape(toolsets):
 
 def handle_post(handler, parsed) -> bool:
     """Handle all POST routes. Returns True if handled, False for 404."""
-    if parsed.path.startswith('/api/phone-watch/ptt/'):
-        from api.phone_watch_ptt import handle_http as phone_watch_ptt_http
-        return phone_watch_ptt_http(handler, parsed, 'POST')
+    if parsed.path.startswith('/api/biggy/dialogue/'):
+        from api.biggy_dialogue import handle_http
+        return handle_http(handler,parsed,'POST',read_body(handler),get_session=get_session,visible=_session_visible_to_active_profile,respond=j)
+    if parsed.path.startswith('/api/voicemodule/'):     # VoiceModule (cutover 2026-11-15)
+        from api.voicemodule_proxy import handle as _voicemodule
+        return _voicemodule(handler, parsed, 'POST')
+    if parsed.path.startswith('/api/biggy/health/phone/'):
+        from api.phone_health import handle_http as phone_health_http
+        return phone_health_http(handler, parsed, 'POST')
+    if parsed.path.startswith(('/api/phone-watch/ptt/', '/api/biggy/voicegate/')):
+        # Old watch pipes retired 2026-11-17 (owner direction); VoiceModule is the watch path.
+        from api.retired_watch_pipe import handle as _retired_watch_pipe
+        return _retired_watch_pipe(handler, parsed, 'POST')
+    if parsed.path == '/paperclip' or parsed.path.startswith('/paperclip/'):
+        from api.paperclip_gateway import handle as paperclip_handle
+        return paperclip_handle(handler, parsed, 'POST')
+    if parsed.path == '/api/biggy/chief-memory':
+        return j(handler, {'error': 'read_only'}, status=405)
+    if parsed.path.startswith('/api/biggy/security-gate/'):
+        from api.security_gate.http import handle as security_gate_http
+        return security_gate_http(handler, parsed, 'POST')
     if parsed.path.startswith('/biggy-music/'):
         from api.biggy_music import handle_http
         return handle_http(handler, parsed, 'POST')
     if parsed.path.startswith('/biggy-media/'):
         from api.biggy_media import handle_http
         return handle_http(handler, parsed, 'POST')
+    if parsed.path.startswith('/api/biggy/audio-receivers/'):
+        from api.biggy_audio_receivers import handle_http as receiver_http
+        return receiver_http(handler, parsed, 'POST')
     if parsed.path == "/api/biggy/core-reflex":
         from api.core_reflex import handle_post as reflex_post
         return reflex_post(handler)
@@ -15495,6 +15745,22 @@ def handle_post(handler, parsed) -> bool:
                 diag.finish()
 
 
+    if parsed.path.startswith('/api/biggy/coordinator-armory/'):
+        from api.coordinator_armory import handle as coordinator_armory_http
+        try:
+            armory_body = _read_json_request_body(handler, max_bytes=64 * 1024)
+        except (ValueError, TypeError):
+            return bad(handler, 'Invalid Coordinator Armory request.', 400)
+        return coordinator_armory_http(handler,parsed,'POST',armory_body,j)
+
+    if parsed.path == '/api/biggy/fleet-nats/refresh':
+        from api.fleet_nats.http import handle_existing_post as fleet_nats_refresh
+        try:
+            fleet_nats_body = _read_json_request_body(handler, max_bytes=1024)
+        except (ValueError, TypeError):
+            return bad(handler, 'Invalid finite status request.', 400)
+        return fleet_nats_refresh(handler, parsed, fleet_nats_body, j)
+
     if parsed.path.startswith('/api/biggy/armory/'):
         from api.biggy_armory_http import handle as armory_http
         try:
@@ -15502,6 +15768,48 @@ def handle_post(handler, parsed) -> bool:
         except (ValueError, TypeError):
             return bad(handler, 'Invalid Armory request.', 400)
         return armory_http(handler,parsed,'POST',armory_body,j)
+
+    if parsed.path == '/api/biggy/managed-audio/stop':
+        from api.voice_managed_authority import handle_http
+        try:managed_body=_read_json_request_body(handler,max_bytes=4096)
+        except (TypeError,ValueError):return bad(handler,'Invalid audio stop request.',400)
+        return handle_http(handler,'POST',managed_body,respond=j)
+
+    if parsed.path in {'/api/voice/selection/register','/api/voice/selection/invalidate','/api/voice/selection/renew'}:
+        from api.voice_client_selection import handle_http as voice_selection_http
+        try:selection_body=_read_json_request_body(handler,max_bytes=4096)
+        except (TypeError,ValueError):return bad(handler,'Invalid selection request.',400)
+        return voice_selection_http(handler,parsed.path.rsplit('/',1)[1],selection_body,respond=j)
+
+    if parsed.path == '/api/biggy/retained-output/speech':
+        from api.retained_output import speech as retained_output_speech
+        try:output_body=_read_json_request_body(handler,max_bytes=4096)
+        except (TypeError,ValueError):return bad(handler,'Invalid retained speech receipt.',400)
+        return retained_output_speech(handler,output_body,respond=j)
+    if parsed.path in {'/api/biggy/retained-output/claim','/api/biggy/retained-output/renew','/api/biggy/retained-output/segment','/api/biggy/retained-output/chunk-finish','/api/biggy/retained-output/release'}:
+        from api.retained_output import handle as retained_output_http
+        try:output_body=_read_json_request_body(handler,max_bytes=4096)
+        except (TypeError,ValueError):return bad(handler,'Invalid bounded retained output request.',400)
+        return retained_output_http(handler,parsed.path.rsplit('/',1)[1],output_body,respond=j)
+    if parsed.path in {'/api/biggy/input-capture/reserve','/api/biggy/input-capture/renew','/api/biggy/input-capture/release','/api/biggy/input-capture/recover'}:
+        from api.input_capture import handle as input_capture_http
+        try:capture_body=_read_json_request_body(handler,max_bytes=4096)
+        except (TypeError,ValueError):return bad(handler,'Invalid bounded input capture request.',400)
+        return input_capture_http(handler,parsed.path.rsplit('/',1)[1],capture_body,respond=j)
+
+    if parsed.path == '/api/biggy/gui/browser':
+        from api.biggy_gui_control import browser_http as gui_browser_http
+        try: command_body = _read_json_request_body(handler, max_bytes=2048)
+        except (TypeError, ValueError): return bad(handler, 'Invalid GUI browser receipt.', 400)
+        return gui_browser_http(handler, command_body, respond=j)
+
+    if parsed.path == '/api/biggy/olympus/browser':
+        from api.olympus_control import browser_http
+        try:
+            command_body = _read_json_request_body(handler, max_bytes=2048)
+        except (TypeError, ValueError):
+            return bad(handler, 'Invalid OLYMPUS browser receipt.', 400)
+        return browser_http(handler, command_body, respond=j)
 
     if parsed.path.startswith('/api/biggy/realtime/'):
         from api.auth import is_auth_enabled
@@ -15511,19 +15819,110 @@ def handle_post(handler, parsed) -> bool:
         try:
             voice_body = _read_json_request_body(handler, max_bytes=64 * 1024)
             sid = voice_body.get('session_id')
+            if parsed.path in {'/api/biggy/realtime/selection-select','/api/biggy/realtime/selection-renew','/api/biggy/realtime/selection-disconnect'}:
+                from api.voice_selection import store,SelectionRefused
+                from api.profiles import get_active_profile_name
+                # Reuse outer auth/CSRF. Store validates source-of-truth writable
+                # session for select/renew; disconnect can revoke a deleted SID.
+                if get_active_profile_name()!='biggy':return bad(handler,'Active Biggy profile required.',403)
+                operation=parsed.path.rsplit('selection-',1)[1]
+                try:return j(handler,store().mutate(operation,voice_body))
+                except (SelectionRefused,OSError,ValueError):return bad(handler,'Selection refused or changed. Select the intended conversation explicitly.',409)
             session = get_session(sid)
             if (session.profile != 'biggy' or not _session_visible_to_active_profile(session.profile, handler)
                     or getattr(session, 'read_only', False) or _session_is_subagent_view_only(sid)):
                 return bad(handler, 'Writable Biggy conversation required.', 403)
+            if parsed.path=='/api/biggy/realtime/shared-browser-terminal-status':
+                from api.voice_shared_browser import browser_terminal_status
+                from api.voice_managed_authority import AuthorityRefused
+                if not _check_same_origin_browser_request(handler,require_provenance=True):
+                    return j(handler,{'error':'Original browser status is required.','auto_resend':False},status=403)
+                try:return j(handler,browser_terminal_status(OWNER,session,voice_body))
+                except (AuthorityRefused,ValueError,OSError):
+                    return j(handler,{'error':'Browser cleanup status is unconfirmed.','auto_resend':False},status=409)
+            if parsed.path in {'/api/biggy/realtime/shared-browser-terminal','/api/biggy/realtime/shared-browser-yield'}:
+                from api.voice_shared_browser import finish_browser
+                from api.voice_managed_authority import AuthorityRefused
+                if not _check_same_origin_browser_request(handler,require_provenance=True):
+                    return j(handler,{'error':'Original browser cleanup is required.','auto_resend':False},status=403)
+                try:return j(handler,finish_browser(OWNER,session,voice_body,get_session=get_session,session_lock=_get_session_agent_lock,yielding=parsed.path.endswith('shared-browser-yield')))
+                except AuthorityRefused as exc:
+                    if str(exc)=='browser_teardown_busy':
+                        # This exact lock refusal is raised before any mutation.
+                        return j(handler,{'error':'Browser cleanup was busy; Stop can check it again.','reason_code':'browser_teardown_busy','request_state':'not_applied','session_id':sid,'auto_resend':False},status=409)
+                    return j(handler,{'error':'Browser cleanup is unconfirmed. Nothing was resent.','auto_resend':False},status=409)
+                except (ValueError,OSError):
+                    return j(handler,{'error':'Browser cleanup is unconfirmed. Nothing was resent.','auto_resend':False},status=409)
+            if parsed.path=='/api/biggy/realtime/shared-physical-terminal-status':
+                from api.voice_shared_browser import physical_terminal_status
+                from api.voice_managed_authority import AuthorityRefused
+                try:return j(handler,physical_terminal_status(OWNER,session,voice_body))
+                except (AuthorityRefused,ValueError,OSError):
+                    return j(handler,{'error':'Pedal cleanup status is unconfirmed. Nothing was resent.','auto_resend':False},status=409)
+            if parsed.path=='/api/biggy/realtime/shared-physical-terminal':
+                from api.voice_shared_browser import request_physical
+                from api.voice_managed_authority import AuthorityRefused
+                try:return j(handler,request_physical(OWNER,session,voice_body,get_session=get_session,session_lock=_get_session_agent_lock))
+                except (AuthorityRefused,ValueError,OSError):
+                    return j(handler,{'error':'Pedal cleanup is unconfirmed. Nothing was resent.','auto_resend':False},status=409)
+            if parsed.path=='/api/biggy/realtime/coordinator-browser-cleanup-status':
+                from api.voice_coordinator_http import cleanup_browser_status
+                return cleanup_browser_status(handler,session,voice_body,owner=OWNER,respond=j)
+            if parsed.path=='/api/biggy/realtime/coordinator-browser-cleanup':
+                from api.voice_coordinator_http import cleanup_browser
+                return cleanup_browser(handler,session,voice_body,owner=OWNER,respond=j)
+            if parsed.path in {'/api/biggy/realtime/coordinator-ready','/api/biggy/realtime/coordinator-start','/api/biggy/realtime/coordinator-status','/api/biggy/realtime/coordinator-result','/api/biggy/realtime/coordinator-browser-segment','/api/biggy/realtime/coordinator-browser-speech','/api/biggy/realtime/coordinator-browser-receipt','/api/biggy/realtime/coordinator-browser-complete'}:
+                from api.voice_coordinator_http import handle as coordinator_http
+                return coordinator_http(parsed.path.rsplit('/',1)[1],session,voice_body,owner=OWNER,respond=j,handler=handler)
             if parsed.path.endswith('/handoff'):
                 from api.biggy_realtime import handoff
-                return handoff(handler, session, voice_body, state_dir=STATE_DIR,
-                    callback=lambda request: _handle_chat_start(handler, request), respond=j)
-            if parsed.path.endswith('/speech') or parsed.path.endswith('/result-speech') or parsed.path.endswith('/physical-token'):
+                from api.voice_session_lock import VoiceSessionBusy
+                try:
+                    return handoff(handler, session, voice_body, state_dir=STATE_DIR,
+                        callback=lambda request: _handle_chat_start(handler, request), respond=j,
+                        session_lock=_get_session_agent_lock,current_session=get_session)
+                except VoiceSessionBusy:
+                    return bad(handler,'Voice handoff is busy or its status is uncertain. Check retained work; nothing was resent.',409)
+            if parsed.path.endswith('/claim'):
+                from api.biggy_realtime import claim_with_unlocked_token
+                def voice_claim_current(current):
+                    return (os.getenv('BIGGY_REALTIME_ENABLED')=='1' and is_auth_enabled() and current.profile=='biggy'
+                        and _session_visible_to_active_profile(current.profile,handler) and not getattr(current,'read_only',False)
+                        and not _session_is_subagent_view_only(current.session_id))
+                try:
+                    claim=claim_with_unlocked_token(session,voice_body,get_session=get_session,session_lock=_get_session_agent_lock,can_continue=voice_claim_current)
+                    return j(handler,claim)
+                except Refused as exc:
+                    return j(handler,{'error':str(exc),'auto_resend':False},status=exc.status)
+            if parsed.path.endswith('/release'):
+                from api.biggy_realtime import release_with_managed_stop
+                from api.voice_session_lock import VoiceSessionBusy
+                try:
+                    return j(handler,release_with_managed_stop(session,voice_body,get_session=get_session,session_lock=_get_session_agent_lock))
+                except VoiceSessionBusy:return bad(handler,'Voice conversation is busy; Stop was not confirmed.',409)
+                except Refused as exc:return j(handler,{'error':str(exc),'auto_resend':False},status=exc.status)
+            if parsed.path in ('/api/biggy/realtime/physical-status', '/api/biggy/realtime/physical-ack'):
+                # The pending press and its exact controller ACK are owner-local.
+                # A busy history writer must not abort this short handshake.
+                from api.biggy_realtime import handle_pending_physical
+                return handle_pending_physical(handler, parsed, voice_body, session=session, respond=j)
+            # Renewal and REA status must not queue behind a long report writer.
+            # Each handler validates owner custody itself; history commits retain
+            # the session writer lock, outside the owner critical section.
+            if parsed.path.endswith(('/speech', '/result-speech', '/quick-ack-speech', '/physical-token', '/heartbeat', '/rea-status')):
                 return realtime_post(handler, parsed, voice_body, session=session, respond=j)
-            with OWNER.lock:
-                with _get_session_agent_lock(sid):
+            from api.voice_session_lock import VoiceSessionBusy,voice_session_locks
+            try:
+                # Upload ACK must obtain the same custody locks as before, but
+                # its single browser response needs time to survive normal
+                # writer contention within the server's bounded ACK window.
+                timeout=2 if parsed.path.endswith('/physical-upload-ack') else .25
+                with voice_session_locks(OWNER.lock,_get_session_agent_lock(sid),timeout=timeout):
                     return realtime_post(handler, parsed, voice_body, session=session, respond=j)
+            except VoiceSessionBusy:
+                if parsed.path.endswith('/physical-upload-ack'):
+                    logging.getLogger('biggy.center').warning('physical_upload_refused operation=physical-upload-ack reason=voice_session_busy')
+                return bad(handler,'Voice conversation is busy. Nothing was resent; try again after the current operation finishes.',409)
         except (KeyError, TypeError, ValueError):
             return bad(handler, 'Invalid Biggy Voice conversation request.', 400)
 
@@ -15628,6 +16027,10 @@ def handle_post(handler, parsed) -> bool:
         from api.biggy_notes import handle as notes_handle
         return notes_handle(handler, parsed, post=True)
 
+    if parsed.path == "/api/biggy/pa/daily-goal":
+        from api.daily_goal_http import handle as goal_handle
+        return goal_handle(handler, parsed, post=True)
+
     if parsed.path == "/api/biggy/pa/planner":
         from api.office_planner import handle_post as office_post
         return office_post(handler, parsed)
@@ -15642,6 +16045,16 @@ def handle_post(handler, parsed) -> bool:
             if diag:
                 diag.finish()
 
+    output_proxy_match=_match_extension_sidecar_proxy_path(parsed.path)
+    if output_proxy_match and output_proxy_match[0] in {'biggy-brand','smedley-engineering'} and output_proxy_match[1].strip('/')=='speak':
+        from api.profiles import get_active_profile_name
+        # A stale/mismatched retained proof must fail closed, never fall back
+        # to an adjacent legacy Smedley speech request. No-proof neighbors stay
+        # on their existing separate policy.
+        has_output_proof=any(str(name).lower().startswith('x-biggy-output-') for name in handler.headers)
+        if get_active_profile_name()=='biggy' or (get_active_profile_name()=='smedley' and has_output_proof):
+            from api.retained_output import generate_legacy
+            return generate_legacy(handler,parsed,renderer=lambda capture,path:_handle_extension_sidecar_proxy(capture,path,'POST',read_request_body=True),sidecar=True,respond=j)
     proxy_result = _handle_extension_sidecar_proxy(
         handler,
         parsed,
@@ -15715,6 +16128,19 @@ def handle_post(handler, parsed) -> bool:
             logger.exception("biggy operator settings write failed")
             return bad(handler, "settings write failed", 500)
 
+    if parsed.path == "/api/biggy/model-roles":
+        try:
+            body = _read_json_request_body(handler, max_bytes=4 * 1024)
+            from api.biggy_model_roles import handle_post as _model_roles_post
+            return j(handler, _model_roles_post(body), status=200)
+        except ValueError as exc:
+            return bad(handler, _sanitize_error(exc), 400)
+        except RuntimeError as exc:
+            return bad(handler, _sanitize_error(exc), 502)
+        except Exception:
+            logger.exception("biggy model roles write failed")
+            return bad(handler, "model roles write failed", 500)
+
     if parsed.path == "/api/biggy/v6/world/retry":
         try:
             body = _read_json_request_body(handler)
@@ -15732,18 +16158,20 @@ def handle_post(handler, parsed) -> bool:
             body = _read_json_request_body(handler)
             from api.argus_world import disposition_ingest_source
 
-            return j(
-                handler,
-                disposition_ingest_source(body.get("source"), body.get("action")),
-                status=200,
-            )
+            if str(body.get("action") or "").strip().lower() in {"defer", "restore"} or str(body.get("action") or "").startswith("problem-"):
+                result = disposition_ingest_source(body.get("source"), body.get("action"),
+                    source_hash=body.get("source_hash"), expected_revision=body.get("expected_revision"),
+                    operation_id=body.get("operation_id"), note=body.get("note", ""))
+            else:
+                result = disposition_ingest_source(body.get("source"), body.get("action"))
+            return j(handler, result, status=200)
         except ValueError as exc:
             return bad(handler, _sanitize_error(exc), 400)
         except Exception:
             logger.exception("ARGUS ingestion disposition failed")
             return bad(handler, "ingestion disposition failed", 500)
 
-    if parsed.path in {"/api/biggy/pa/email-automations/configure", "/api/biggy/pa/email-automations/review"}:
+    if parsed.path in {"/api/biggy/pa/email-automations/configure", "/api/biggy/pa/email-automations/review", "/api/biggy/pa/email-automations/usps-configure", "/api/biggy/pa/email-automations/usps-review"}:
         from api.email_subscriptions_http import handle as email_rules_handle
         return email_rules_handle(handler, parsed, post=True)
 
@@ -15849,9 +16277,18 @@ def handle_post(handler, parsed) -> bool:
         return handle_workspace_upload(handler)
 
     if parsed.path == "/api/transcribe":
+        from api.profiles import get_active_profile_name
+        has_input_proof=any(str(name).lower().startswith('x-biggy-input-') for name in handler.headers)
+        if get_active_profile_name()=='biggy' or has_input_proof:
+            from api.input_capture import guarded_transcribe
+            return guarded_transcribe(handler,handle_transcribe,respond=j)
         return handle_transcribe(handler)
 
     if parsed.path == "/api/tts":
+        from api.profiles import get_active_profile_name
+        if get_active_profile_name()=='biggy':
+            from api.retained_output import generate_legacy
+            return generate_legacy(handler,parsed,renderer=_handle_tts,respond=j)
         return _handle_tts(handler, parsed)
 
     if parsed.path == "/api/realtime/session":
@@ -15885,6 +16322,80 @@ def handle_post(handler, parsed) -> bool:
         if diag:
             diag.finish()
         return True
+
+    if parsed.path == "/api/opencode/argus-travel":
+        if not isinstance(body, dict) or set(body) != {"native_session_id"} or not isinstance(body["native_session_id"], str):
+            return bad(handler, "A native session is required", 400)
+        from api.opencode_argus_bridge import travel_read
+        try:
+            return j(handler, travel_read(body["native_session_id"], handler.headers.get("X-Biggy-OpenCode-Token", ""), handler))
+        except (PermissionError, KeyError):
+            return bad(handler, "Signed owner and active native conversation required", 403)
+        except ValueError:
+            return bad(handler, "Current owner request required", 400)
+        except Exception:
+            logger.exception("OpenCode ARGUS read failed")
+            return j(handler, {"ok": False, "state": "unknown", "error": "ARGUS outcome unavailable; do not resend automatically."}, status=503)
+
+    if parsed.path == "/api/opencode/fleet-status":
+        if not isinstance(body, dict) or set(body) != {"native_session_id"} or not isinstance(body["native_session_id"], str):
+            return bad(handler, "A native session is required", 400)
+        from api.opencode_nats_bridge import fleet_status
+        try:
+            result = fleet_status(body["native_session_id"], handler.headers.get("X-Biggy-OpenCode-Token", ""), handler)
+            return j(handler, result)
+        except (PermissionError, KeyError):
+            return bad(handler, "Signed owner and active native conversation required", 403)
+        except Exception:
+            logger.exception("OpenCode fleet status failed")
+            return j(handler, {"state": "unknown", "reason": "fleet_status_unavailable", "dispatch": False, "automatic_retry": False}, status=503)
+
+    if parsed.path == "/api/opencode/recovery":
+        try:
+            session = get_session(str(body.get("session_id") or ""), metadata_only=True)
+            if not _session_visible_to_active_profile(getattr(session, "profile", None), handler):
+                return bad(handler, "Session not found", 404)
+            action = body.get("action")
+            if action not in ("reconcile", "stop"):
+                return bad(handler, "Unknown recovery action", 400)
+            from api.opencode_recovery import reconcile, status
+            from api.opencode_start_gate import store, session_fence
+            profile=getattr(session, "profile", None) or "default"
+            # This guarded state can precede the recovery record, but no native
+            # work is submitted before that record exists. The same lock is
+            # held by admission, including across WebUI processes.
+            with _get_session_agent_lock(session.session_id):
+                with session_fence(profile, session.session_id):
+                    journal=store(profile)
+                    row=journal.current(profile,session.session_id)
+                    native=status(profile,session.session_id)
+                    if row and row['state']=='starting_guarded' and not native.get('held'):
+                        draft=journal.draft(profile,session.session_id,row['request_id'])
+                        restored=False
+                        if draft:
+                            full_session=get_session(session.session_id)
+                            existing=getattr(full_session,'composer_draft',None) or {}
+                            if not existing.get('text') and not existing.get('files'):
+                                # File names remain in the admission journal;
+                                # browser File bytes cannot be reconstructed.
+                                full_session.composer_draft={'text':draft['text'],'files':[]}
+                                full_session.save()
+                                restored=True
+                        journal.abort_guarded_gap(profile,session.session_id,row['request_id'],row['stream_id'])
+                        return j(handler, {'held':False,'request_id':row['request_id'],
+                            'message':'The original request stopped before native work could start. Its admission was closed; nothing was resent.',
+                            'draft_restored':restored,'draft_preserved':bool(draft)})
+            result = reconcile(profile, session_id=session.session_id, stop=(action == "stop"))
+            remaining=store(profile).current(profile,session.session_id)
+            if remaining:
+                return j(handler, {'held':True, 'request_id':remaining['request_id'],
+                                   'message':'The original request remains unresolved. Do not resend it.'})
+            return j(handler, result)
+        except KeyError:
+            return bad(handler, "Session not found", 404)
+        except Exception:
+            logger.exception("OpenCode reconciliation failed")
+            return j(handler, {"held": True, "message": "OpenCode could not be verified. The hold remains."}, status=503)
 
     if parsed.path.startswith('/api/biggy/rea/workspace/'):
         from api.biggy_rea_workspace_http import handle_http
@@ -16199,8 +16710,9 @@ def handle_post(handler, parsed) -> bool:
                         previous._home_generation = getattr(previous, "_home_generation", 0) + 1
                         if previous.active_stream_id:
                             cancel_stream(previous.active_stream_id)
-                        from api.argus_route import stop_home_speech
-                        home_speech_stopped = stop_home_speech()
+                        from api.biggy_realtime import OWNER
+                        from api.voice_managed_authority import stop_home_owned
+                        home_speech_stopped = stop_home_owned(OWNER.managed_audio,prev_session_id)
                 # Fire-and-forget: commit_memory_session() can take 1-5+ seconds
                 # (extraction call to the memory provider), and blocking the
                 # response here made "+ New Chat" feel slow/unresponsive.
@@ -16252,6 +16764,9 @@ def handle_post(handler, parsed) -> bool:
             project_id=body.get("project_id") or None,
             worktree_info=worktree_info,
             enabled_toolsets=enabled_toolsets,
+            # New Biggy conversations use the coordinated composer path.
+            # Existing persisted sessions keep their exact recorded runtime.
+            agent_runtime=('hermes' if str(body.get("profile") or get_active_profile_name() or '').strip().lower()=='biggy' else None),
         )
         if worktree_info:
             publish_session_list_changed(
@@ -16261,7 +16776,7 @@ def handle_post(handler, parsed) -> bool:
             )
         payload = {"session": s.compact() | {"messages": s.messages}}
         if home_speech_stopped is False:
-            payload["home_warning"] = "Fresh conversation opened, but speech stop was not confirmed. Use the right pedal if audio continues."
+            payload["home_warning"] = "Fresh conversation opened, but the previous audio stop could not be confirmed."
         if worktree_skipped:
             # Config-default worktree was skipped (non-git workspace); tell the
             # client the session is plain so the UI doesn't assume isolation.
@@ -16719,6 +17234,15 @@ def handle_post(handler, parsed) -> bool:
             return bad(handler, "Session not found", 404)
         except PermissionError:
             return bad(handler, "Read-only imported sessions cannot be updated from WebUI", 403)
+        requested_runtime = body.get("agent_runtime", getattr(s, "agent_runtime", "hermes"))
+        if body.get("agent_runtime") == "deepseek-harness":
+            return bad(handler, "DeepSeek Harness is available for history only.", 409)
+        if requested_runtime not in ("hermes", "deepseek-harness", "opencode"):
+            return bad(handler, "Unknown conversation runtime", 400)
+        if requested_runtime != getattr(s, "agent_runtime", "hermes") and (
+            s.messages or s.pending_user_message or s.active_stream_id
+        ):
+            return bad(handler, "This conversation retains its runtime. Start a new conversation to choose another runtime.", 409)
         old_ws = getattr(s, "workspace", "")
         old_model = getattr(s, "model", None)
         old_provider = getattr(s, "model_provider", None)
@@ -16727,6 +17251,11 @@ def handle_post(handler, parsed) -> bool:
         except ValueError as e:
             return bad(handler, str(e))
         with _get_session_agent_lock(body["session_id"]):
+            if requested_runtime != getattr(s, "agent_runtime", "hermes") and (
+                s.messages or s.pending_user_message or s.active_stream_id
+            ):
+                return bad(handler, "Finish this conversation and select the runtime in a new conversation.", 409)
+            s.agent_runtime = requested_runtime
             s.workspace = new_ws
             if "model" in body or "model_provider" in body:
                 model, provider = _session_model_state_from_request(
@@ -16788,114 +17317,26 @@ def handle_post(handler, parsed) -> bool:
             return bad(handler, "session_id is required")
         if not is_safe_session_id(sid):
             return bad(handler, "Invalid session_id", 400)
-        cli_meta_for_delete = _lookup_cli_session_metadata(sid)
-        if cli_meta_for_delete.get("read_only"):
-            return bad(handler, "Read-only imported sessions cannot be deleted from WebUI", 400)
-        # A delegated subagent child (#5307) is view-only and owned by the
-        # delegate runner. Deleting it here would call delete_cli_session() and
-        # erase the child's state.db transcript — refuse it.
-        if _session_is_subagent_view_only(sid):
-            return bad(handler, "Subagent sessions are view-only and cannot be deleted from WebUI", 400)
-        is_messaging_session = _is_messaging_session_id(sid)
-        worktree_retained = _worktree_retained_payload_for_session_id(sid)
-        try:
-            event_profile = getattr(get_session(sid, metadata_only=True), "profile", None)
-        except KeyError:
-            event_profile = None
-        except Exception:
-            logger.debug("Failed to resolve profile for deleted session %s", sid, exc_info=True)
-            event_profile = None
-        # Delete from WebUI session store
-        with LOCK:
-            SESSIONS.pop(sid, None)
-        # Evict cached agent so turn count doesn't leak into a recycled session
-        from api.config import _evict_session_agent
-        _evict_session_agent(sid)
-        try:
-            p = (SESSION_DIR / f"{sid}.json").resolve()
-            p.relative_to(SESSION_DIR.resolve())
-        except Exception:
-            return bad(handler, "Invalid session_id", 400)
-        sidecar_deleted = False
-        try:
-            p.unlink(missing_ok=True)
-        except Exception:
-            logger.debug("Failed to unlink session file %s", p)
-        sidecar_deleted = not p.exists()
-        try:
-            p.with_suffix('.json.bak').unlink(missing_ok=True)
-        except Exception:
-            logger.debug("Failed to unlink session backup file %s", p.with_suffix('.json.bak'))
-        try:
-            prune_session_from_index(sid)
-        except Exception:
-            logger.debug("Failed to prune deleted session from index: %s", sid, exc_info=True)
-        if sidecar_deleted and not is_messaging_session:
+        # Serialize deletion against admission and preserve the recovery evidence.
+        with _get_session_agent_lock(sid):
             try:
-                _record_webui_deleted_session_tombstone(sid)
-            except Exception:
-                logger.debug("Failed to tombstone deleted WebUI session %s", sid, exc_info=True)
-        try:
-            from api.upload import _session_attachment_dir
-
-            shutil.rmtree(_session_attachment_dir(sid), ignore_errors=True)
-        except Exception:
-            logger.debug("Failed to clean attachment dir for deleted session %s", sid)
-        # Remove the turn-journal shards and the run-journal directory so a
-        # deleted conversation is not recoverable from disk. The session JSON +
-        # state.db rows are cleared above, but these journals retain the user's
-        # messages (turn journal) and the full request/response payloads (run
-        # journal) in plaintext. (#3802)
-        try:
-            from api.turn_journal import delete_turn_journal
-
-            delete_turn_journal(sid)
-        except Exception:
-            logger.debug("Failed to delete turn journal for deleted session %s", sid)
-        try:
-            from api.run_journal import delete_run_journal
-
-            delete_run_journal(sid)
-        except Exception:
-            logger.debug("Failed to delete run journal for deleted session %s", sid)
-        # Prune the per-session agent lock so deleted sessions don't leak
-        # Lock entries in SESSION_AGENT_LOCKS forever.
-        with SESSION_AGENT_LOCKS_LOCK:
-            SESSION_AGENT_LOCKS.pop(sid, None)
-        # Prune the completion-dedup entry too. The reaper sweeps it once the
-        # completion is delivered (drained from PENDING); a session deleted
-        # while a completion is still pending would otherwise keep its entry.
-        try:
-            from api.background_process import forget_bg_task_completion_dedup
-
-            forget_bg_task_completion_dedup(sid)
-        except Exception:
-            logger.debug("Failed to prune bg-task dedup entry for deleted session %s", sid)
-        try:
-            from api.terminal import close_terminal
-            close_terminal(sid)
-        except Exception:
-            logger.debug("Failed to close workspace terminal for deleted session %s", sid)
-        # Also delete from CLI state.db for CLI sessions shown in sidebar,
-        # but never erase external messaging channel memory via WebUI delete.
-        state_db_cleanup_failed = False
-        if not is_messaging_session:
-            try:
-                from api.models import delete_cli_session
-
-                state_db_cleanup_failed = not delete_cli_session(sid)
-            except Exception:
-                state_db_cleanup_failed = True
-                logger.warning("Failed to delete CLI session %s", sid, exc_info=True)
-        _publish_session_list_changed("session_delete", profile=event_profile)
-        return j(
-            handler,
-            {
-                "ok": True,
-                "state_db_cleanup_failed": state_db_cleanup_failed,
-                **worktree_retained,
-            },
-        )
+                protected_session = get_session(sid, metadata_only=True)
+            except KeyError:
+                protected_session = None
+            if protected_session:
+                from api.opencode_start_gate import store, session_fence
+                from api.opencode_recovery import status
+                profile = getattr(protected_session, "profile", None) or "default"
+                with session_fence(profile, sid):
+                    try:
+                        journal=store(profile)
+                        if journal.current(profile, sid) or status(profile, sid).get("held"):
+                            return bad(handler, "Check original OpenCode work before deleting this conversation.", 409)
+                        journal.mark_deleted(profile,sid)
+                    except Exception:
+                        return bad(handler, "OpenCode status is unavailable; the conversation was not deleted.", 503)
+                    return _delete_session_guarded(handler, body, sid)
+            return _delete_session_guarded(handler, body, sid)
 
     if parsed.path == "/api/session/clear":
         try:
@@ -16910,78 +17351,91 @@ def handle_post(handler, parsed) -> bool:
             return bad(handler, "Session not found", 404)
         sid = body["session_id"]
         with _get_session_agent_lock(sid):
-            had_sidecar_messages = bool(s.messages or [])
-            # Clear is a full truncate-to-empty: route through the SAME helper the
-            # /api/session/truncate handler uses (single source of truth) so the
-            # display + context arrays are emptied AND the truncation watermark is
-            # set via _truncation_watermark_for([]) == 0.0 — the #2914
-            # truncate-to-empty sentinel that blocks state.db replay. Before this,
-            # /clear wiped s.messages but left the watermark unset, so the
-            # append-only state.db merge treated it as "keep everything" and the
-            # cleared history resurrected on the next /api/session read (#5532).
-            from api.session_ops import truncate_session_at_keep
-            truncate_session_at_keep(s, 0)
-            s.tool_calls = []
-            # A compressed-continuation child keeps its archived transcript in a
-            # parent sidecar marked pre_compression_snapshot;
-            # _webui_sidecar_lineage_messages_for_display() stitches that parent
-            # back with truncation_watermark=None, so the 0.0 sentinel on the
-            # CHILD does NOT stop the parent from resurrecting the cleared history
-            # on refresh. Detach the compression lineage (#5532/#5553) — but ONLY
-            # when the parent is actually a pre_compression_snapshot; a genuine
-            # fork parent (session_source="fork" from /api/session/branch) must
-            # keep its link so the child still nests + shows "Forked from"
-            # (sessions.js:5720/5964/7105). Dropping every parent broke that
-            # (#5532 Codex gate).
-            _parent_sid = getattr(s, "parent_session_id", None)
-            if _parent_sid:
-                _parent_is_compression_snapshot = False
-                try:
-                    _parent = get_session(_parent_sid, metadata_only=True)
-                    _parent_is_compression_snapshot = bool(
-                        getattr(_parent, "pre_compression_snapshot", False)
-                    )
-                except Exception:
+            from contextlib import nullcontext
+            from api.opencode_start_gate import session_fence, store
+            from api.opencode_recovery import status
+            profile = getattr(s, "profile", None) or "default"
+            # A runtime switch does not make an earlier native hold disappear.
+            guarded = True
+            with session_fence(profile,sid) if guarded else nullcontext():
+                if guarded:
+                    try:
+                        if store(profile).current(profile,sid) or status(profile,sid).get("held"):
+                            return bad(handler,"Check original OpenCode work before clearing this conversation.",409)
+                    except Exception:
+                        return bad(handler,"OpenCode status is unavailable; the conversation was not cleared.",503)
+                had_sidecar_messages = bool(s.messages or [])
+                # Clear is a full truncate-to-empty: route through the SAME helper the
+                # /api/session/truncate handler uses (single source of truth) so the
+                # display + context arrays are emptied AND the truncation watermark is
+                # set via _truncation_watermark_for([]) == 0.0 — the #2914
+                # truncate-to-empty sentinel that blocks state.db replay. Before this,
+                # /clear wiped s.messages but left the watermark unset, so the
+                # append-only state.db merge treated it as "keep everything" and the
+                # cleared history resurrected on the next /api/session read (#5532).
+                from api.session_ops import truncate_session_at_keep
+                truncate_session_at_keep(s, 0)
+                s.tool_calls = []
+                # A compressed-continuation child keeps its archived transcript in a
+                # parent sidecar marked pre_compression_snapshot;
+                # _webui_sidecar_lineage_messages_for_display() stitches that parent
+                # back with truncation_watermark=None, so the 0.0 sentinel on the
+                # CHILD does NOT stop the parent from resurrecting the cleared history
+                # on refresh. Detach the compression lineage (#5532/#5553) — but ONLY
+                # when the parent is actually a pre_compression_snapshot; a genuine
+                # fork parent (session_source="fork" from /api/session/branch) must
+                # keep its link so the child still nests + shows "Forked from"
+                # (sessions.js:5720/5964/7105). Dropping every parent broke that
+                # (#5532 Codex gate).
+                _parent_sid = getattr(s, "parent_session_id", None)
+                if _parent_sid:
                     _parent_is_compression_snapshot = False
-                if _parent_is_compression_snapshot:
-                    s.parent_session_id = None
-                    s.compression_anchor_visible_idx = None
-                    s.compression_anchor_message_key = None
-            s.active_stream_id = None
-            s.pending_user_message = None
-            s.pending_attachments = []
-            s.pending_started_at = None
-            s.pending_user_source = None
-            s.clear_generation = uuid.uuid4().hex if had_sidecar_messages else None
-            # Reset the title via the rename helper so clearing a manually-named
-            # session also clears manual_title/llm_title_generated — otherwise the
-            # reused session keeps its manual-title protection and never auto-names
-            # again (#3542 lifecycle gap).
-            from api.session_ops import apply_session_title_rename
-            apply_session_title_rename(s, "Untitled")
-            s.save()
-            persisted_clear = False
-            try:
-                persisted = json.loads(s.path.read_text(encoding="utf-8"))
-                persisted_clear = (
-                    persisted.get("messages") == []
-                    and persisted.get("context_messages") == []
-                    and persisted.get("truncation_watermark") == 0.0
-                    and persisted.get("truncation_boundary") == 0.0
-                    and persisted.get("active_stream_id") is None
-                    and persisted.get("pending_user_message") is None
-                    and persisted.get("pending_attachments") == []
-                    and persisted.get("pending_started_at") is None
-                    and persisted.get("pending_user_source") is None
-                    and persisted.get("clear_generation") == s.clear_generation
-                )
-            except (OSError, json.JSONDecodeError, ValueError):
-                logger.warning("session clear could not verify persisted empty state for %s", sid, exc_info=True)
-            if had_sidecar_messages and persisted_clear:
+                    try:
+                        _parent = get_session(_parent_sid, metadata_only=True)
+                        _parent_is_compression_snapshot = bool(
+                            getattr(_parent, "pre_compression_snapshot", False)
+                        )
+                    except Exception:
+                        _parent_is_compression_snapshot = False
+                    if _parent_is_compression_snapshot:
+                        s.parent_session_id = None
+                        s.compression_anchor_visible_idx = None
+                        s.compression_anchor_message_key = None
+                s.active_stream_id = None
+                s.pending_user_message = None
+                s.pending_attachments = []
+                s.pending_started_at = None
+                s.pending_user_source = None
+                s.clear_generation = uuid.uuid4().hex if had_sidecar_messages else None
+                # Reset the title via the rename helper so clearing a manually-named
+                # session also clears manual_title/llm_title_generated — otherwise the
+                # reused session keeps its manual-title protection and never auto-names
+                # again (#3542 lifecycle gap).
+                from api.session_ops import apply_session_title_rename
+                apply_session_title_rename(s, "Untitled")
+                s.save()
+                persisted_clear = False
                 try:
-                    s.path.with_suffix('.json.bak').unlink(missing_ok=True)
-                except OSError:
-                    logger.warning("session clear could not remove stale backup for %s", sid, exc_info=True)
+                    persisted = json.loads(s.path.read_text(encoding="utf-8"))
+                    persisted_clear = (
+                        persisted.get("messages") == []
+                        and persisted.get("context_messages") == []
+                        and persisted.get("truncation_watermark") == 0.0
+                        and persisted.get("truncation_boundary") == 0.0
+                        and persisted.get("active_stream_id") is None
+                        and persisted.get("pending_user_message") is None
+                        and persisted.get("pending_attachments") == []
+                        and persisted.get("pending_started_at") is None
+                        and persisted.get("pending_user_source") is None
+                        and persisted.get("clear_generation") == s.clear_generation
+                    )
+                except (OSError, json.JSONDecodeError, ValueError):
+                    logger.warning("session clear could not verify persisted empty state for %s", sid, exc_info=True)
+                if had_sidecar_messages and persisted_clear:
+                    try:
+                        s.path.with_suffix('.json.bak').unlink(missing_ok=True)
+                    except OSError:
+                        logger.warning("session clear could not remove stale backup for %s", sid, exc_info=True)
         # Evict cached agent outside the per-session lock.  Eviction may run a
         # boundary memory commit for batch-extraction providers, and provider
         # I/O must not hold the session mutation lock.
@@ -17016,16 +17470,28 @@ def handle_post(handler, parsed) -> bool:
         if keep < 0:
             return bad(handler, "keep_count must be non-negative")
         with _get_session_agent_lock(body["session_id"]):
-            from api.session_ops import truncate_session_at_keep
-
-            old_msg_count, old_ctx_count = truncate_session_at_keep(s, keep)
-            s.save()
-            logger.info(
-                "truncate %s: messages %d→%d, context_messages %d→%d, watermark=%.2f",
-                body["session_id"], old_msg_count, len(s.messages or []),
-                old_ctx_count, len(getattr(s, 'context_messages', None) or []),
-                s.truncation_watermark or 0,
-            )
+            from contextlib import nullcontext
+            from api.opencode_start_gate import store, session_fence
+            from api.opencode_recovery import status
+            profile=getattr(s,"profile",None) or "default"
+            # A runtime switch does not make an earlier native hold disappear.
+            guarded=True
+            with session_fence(profile,s.session_id) if guarded else nullcontext():
+                if guarded:
+                    try:
+                        if store(profile).current(profile,s.session_id) or status(profile,s.session_id).get("held"):
+                            return bad(handler,"Check original OpenCode work before changing this conversation.",409)
+                    except Exception:
+                        return bad(handler,"OpenCode status is unavailable; the conversation was not changed.",503)
+                from api.session_ops import truncate_session_at_keep
+                old_msg_count, old_ctx_count = truncate_session_at_keep(s, keep)
+                s.save()
+                logger.info(
+                    "truncate %s: messages %d→%d, context_messages %d→%d, watermark=%.2f",
+                    body["session_id"], old_msg_count, len(s.messages or []),
+                    old_ctx_count, len(getattr(s, 'context_messages', None) or []),
+                    s.truncation_watermark or 0,
+                )
         from api.config import _evict_session_agent
         _evict_session_agent(body["session_id"])
         return j(
@@ -17234,6 +17700,19 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path == "/api/jarvis-ii/document-resolve":
         return _handle_jarvis_ii_document_resolve(handler, body)
 
+    if parsed.path == "/api/jarvis-ii/security-gate/research":
+        if not _jarvis_ii_authenticated(handler):
+            return j(handler, {"error":"authenticated Biggy ingress required"}, status=401)
+        from api.security_gate.approval_store import Denied
+        try:
+            if not isinstance(body,dict) or set(body)!={'query'}:raise Denied('One research query required')
+            from api.security_gate.http import runtime
+            return j(handler,runtime().core_research().read(body['query']))
+        except Denied:
+            return j(handler,{'success':False,'data':{'web':[]},'gate':{'status':'held_locally','external_request_made_by_core':False}},status=200)
+        except Exception:
+            return j(handler,{'success':False,'data':{'web':[]},'gate':{'status':'local_gate_unavailable','external_request_made_by_core':False}},status=503)
+
     if parsed.path == "/api/jarvis-ii/pa-context":
         return _handle_jarvis_ii_pa_context(handler, body)
 
@@ -17261,8 +17740,49 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path == "/api/jarvis-ii/pa-football":
         return _handle_jarvis_ii_pa_football(handler, body)
 
+    if parsed.path == "/api/opencode/start-cancel":
+        try:
+            from api.opencode_start_gate import identity, store
+            from api.opencode_start_fence import FenceError
+            sid = str(body.get('session_id') or '') if isinstance(body, dict) else ''
+            rid = str(body.get('request_id') or '') if isinstance(body, dict) else ''
+            session = get_session(sid, metadata_only=True)
+            if not _session_visible_to_active_profile(getattr(session, 'profile', None), handler):
+                return bad(handler, 'Session not found', 404)
+            profile = getattr(session, 'profile', None) or 'default'
+            store(profile).cancel_request(profile,sid,rid)
+            return j(handler, {'session_id':sid,'request_id':rid,'state':'cancelled'})
+        except (KeyError, FenceError, ValueError, TypeError):
+            return bad(handler, 'Request cannot be cancelled before start', 409)
+
+    if parsed.path == "/api/opencode/start-reservation":
+        try:
+            from api.opencode_start_gate import prepare, session_fence
+            from api.opencode_start_fence import FenceError
+            chat = body.get('chat') if isinstance(body, dict) else None
+            session = get_session(str((chat or {}).get('session_id') or ''), metadata_only=True)
+            if not _session_visible_to_active_profile(getattr(session, 'profile', None), handler):
+                return bad(handler, 'Session not found', 404)
+            local_voice=False
+            if getattr(session,'profile',None)=='biggy' and isinstance(chat,dict) and chat.get('biggy_local_voice') is True:
+                from api.local_voice_route import validate_body as validate_local_voice_body
+                validate_local_voice_body(chat)
+                if getattr(session,'read_only',False) or _session_is_subagent_view_only(session.session_id):return bad(handler,'Writable local Voice conversation required.',403)
+                local_voice=True
+            if getattr(session, 'agent_runtime', 'hermes') != 'opencode' and not local_voice:
+                return bad(handler, 'OpenCode conversation required', 409)
+            with _get_session_agent_lock(session.session_id):
+                profile=getattr(session, 'profile', None) or 'default'
+                with session_fence(profile,session.session_id):
+                    get_session(session.session_id,metadata_only=True)
+                    prepared=prepare(profile, chat, body.get('draft'))
+            return j(handler, prepared)
+        except (KeyError, FenceError, ValueError, TypeError):
+            return bad(handler, 'OpenCode request reservation unavailable or already held', 409)
+
     if parsed.path == "/api/chat/start":
-        if os.getenv('BIGGY_REALTIME_ENABLED') == '1':
+        from api.input_capture import unsettled as input_capture_unsettled
+        if os.getenv('BIGGY_REALTIME_ENABLED') == '1' or input_capture_unsettled() or body.get('biggy_local_voice') is True:
             from api.biggy_realtime import native_turn
             return native_turn(handler, body, lambda: _handle_chat_start(handler, body, diag=diag), j,
                 profile_for=lambda sid: get_session(sid, metadata_only=True).profile)
@@ -17272,7 +17792,8 @@ def handle_post(handler, parsed) -> bool:
         return _handle_voice_playback_timing(handler, body)
 
     if parsed.path == "/api/chat":
-        if os.getenv('BIGGY_REALTIME_ENABLED') == '1':
+        from api.input_capture import unsettled as input_capture_unsettled
+        if os.getenv('BIGGY_REALTIME_ENABLED') == '1' or input_capture_unsettled() or body.get('biggy_local_voice') is True:
             from api.biggy_realtime import native_turn
             return native_turn(handler, body, lambda: _handle_chat_sync(handler, body), j,
                 profile_for=lambda sid: get_session(sid, metadata_only=True).profile)
@@ -17303,6 +17824,19 @@ def handle_post(handler, parsed) -> bool:
         with cron_profile_context():
             _ensure_agent_cron_import_path()
             return _handle_cron_create(handler, body)
+
+    if parsed.path == "/api/managed-services/control":
+        from api.managed_launchagents import handle_control
+
+        try:
+            row = handle_control(body, _get_active_profile_name() or "default")
+            return j(handler, {"ok": True, "job": row})
+        except PermissionError as exc:
+            return bad(handler, str(exc), 403)
+        except ValueError as exc:
+            return bad(handler, str(exc), 400)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            return bad(handler, str(exc), 503)
 
     if parsed.path == "/api/crons/update":
         from api.profiles import cron_profile_context
@@ -18358,6 +18892,11 @@ def handle_post(handler, parsed) -> bool:
         current = review_speech_candidate(_biggy_project_review_dialog_payload(get_session(session_id)))
         if not current or current["id"] != expected_id:
             return bad(handler, "review turn changed while preparing speech", 409)
+        try:
+            from api.review_speech_output import retain as retain_review_speech
+            speech=retain_review_speech(handler,project,session_id,candidate,speech)
+        except ValueError:
+            return bad(handler,"Current prepared review speech could not be retained; nothing was played",409)
         return j(handler, {"ok": True, "speech": speech})
 
     if parsed.path == "/api/biggy/projects/reviews/dialog/cancel":
@@ -19075,6 +19614,9 @@ def handle_post(handler, parsed) -> bool:
 
 def handle_patch(handler, parsed) -> bool:
     """Handle all PATCH routes. Returns True if handled, False for 404."""
+    if parsed.path == '/paperclip' or parsed.path.startswith('/paperclip/'):
+        from api.paperclip_gateway import handle as paperclip_handle
+        return paperclip_handle(handler, parsed, 'PATCH')
     if parsed.path.startswith('/biggy-music/'):
         from api.biggy_music import handle_http
         return handle_http(handler, parsed, 'PATCH')
@@ -19109,6 +19651,9 @@ def handle_patch(handler, parsed) -> bool:
 
 def handle_delete(handler, parsed) -> bool:
     """Handle all DELETE routes. Returns True if handled, False for 404."""
+    if parsed.path == '/paperclip' or parsed.path.startswith('/paperclip/'):
+        from api.paperclip_gateway import handle as paperclip_handle
+        return paperclip_handle(handler, parsed, 'DELETE')
     if parsed.path.startswith('/biggy-music/'):
         from api.biggy_music import handle_http
         return handle_http(handler, parsed, 'DELETE')
@@ -19151,6 +19696,9 @@ def handle_delete(handler, parsed) -> bool:
 
 def handle_put(handler, parsed) -> bool:
     """Handle all PUT routes. Returns True if handled, False for 404."""
+    if parsed.path == '/paperclip' or parsed.path.startswith('/paperclip/'):
+        from api.paperclip_gateway import handle as paperclip_handle
+        return paperclip_handle(handler, parsed, 'PUT')
     if parsed.path.startswith('/biggy-music/'):
         from api.biggy_music import handle_http
         return handle_http(handler, parsed, 'PUT')
@@ -20840,7 +21388,7 @@ def _normalized_openai_tts_base_url(base_url: str) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
 
-def _buffer_tts_audio_response(resp, *, max_bytes: int | None = None) -> bytes:
+def _buffer_tts_audio_response(resp, *, max_bytes: int | None = None,deadline=None) -> bytes:
     if max_bytes is None:
         max_bytes = _TTS_PROXY_MAX_BYTES
     headers = getattr(resp, "headers", None)
@@ -20864,6 +21412,9 @@ def _buffer_tts_audio_response(resp, *, max_bytes: int | None = None) -> bytes:
     # internal endpoint.
     if content_type and not content_type.lower().startswith("audio/"):
         raise ValueError("upstream returned non-audio content")
+    if deadline is not None:
+        from api.complete_audio import read_complete
+        return read_complete(resp,max_bytes=max_bytes,deadline=deadline,read_size=65536)
     audio_data = bytearray()
     while True:
         chunk = resp.read(65536)
@@ -21105,7 +21656,7 @@ def _handle_gpt_propose_task(handler):
     return True
 
 
-def _handle_tts(handler, parsed):
+def _handle_tts(handler, parsed, *, retained_data=None,assert_output=None):
     """Generate TTS audio via supported server TTS engines. POST JSON body only.
 
     Design note addressing deep review blocker #4 (synchronous I/O):
@@ -21119,9 +21670,11 @@ def _handle_tts(handler, parsed):
     roughly 1-5 MB, making full buffering safe. Without Content-Length the
     HTTP/1.0 server leaves the response open until a ~31 s timeout fires, and
     the browser cannot play the blob mid-stream.
-    If the HTTP layer ever moves to asyncio we can adopt edge_tts's native
-    async API at that time.
+    Edge uses its native async stream with cooperative deadline/cancellation.
+    OS DNS and async cleanup can exceed that deadline; no hard process bound
+    is claimed.
     """
+    tts_deadline=time.monotonic()+40 if assert_output is not None else None
     text = ""
     voice = "zh-CN-XiaoxiaoNeural"
     rate_str = ""
@@ -21134,7 +21687,7 @@ def _handle_tts(handler, parsed):
         return _bad(handler, "POST required for /api/tts", 405)
 
     try:
-        data = read_body(handler)
+        data = retained_data if retained_data is not None else read_body(handler)
         text = (data.get("text") or "").strip()
         voice = data.get("voice") or voice
         # Optional ElevenLabs voice_id override (Ask Jarvis → documented Jarvis profile).
@@ -21160,13 +21713,26 @@ def _handle_tts(handler, parsed):
         from api.helpers import bad as _bad
         return _bad(handler, "text too long (max 5000 characters)", 400)
 
+    # Only the authenticated retained-output wrapper supplies both Python
+    # arguments. Recheck its actual current lease before carrying that auth
+    # into this renderer; request headers/JSON cannot set these arguments.
+    retained_authorized = False
+    if retained_data is not None and callable(assert_output):
+        assert_output()
+        retained_authorized = True
     from api.auth import is_auth_enabled, parse_cookie, verify_session
     cv = None
     if is_auth_enabled():
         cv = parse_cookie(handler)
-        if not (cv and verify_session(cv)):
+        if not (cv and verify_session(cv)) and not retained_authorized:
             from api.helpers import bad as _bad
             return _bad(handler, "unauthorized", 401)
+
+    from api.security_gate.outbound import enrolled
+    if enrolled():
+        from api.helpers import j as _gate_json
+        _gate_json(handler, {'error':'privacy_gate_held','message':'Speech text remains local; external speech transmission has no approval.','external_export':False}, status=403)
+        return
 
     # High-quality per-client rate limiting for TTS.
     if not hasattr(_handle_tts, "_tts_limiter"):
@@ -21279,8 +21845,9 @@ def _handle_tts(handler, parsed):
         # payloads. A hard cap keeps the buffered path bounded even if the
         # upstream misbehaves.
         try:
-            with _tts_open(req, timeout=30, opener_factory=lambda: build_opener(ProxyHandler({}), _NoRedirectTtsHandler())) as resp:
-                audio_data = _buffer_tts_audio_response(resp)
+            if assert_output is not None:assert_output()
+            with _tts_open(req, timeout=min(30,max(.1,tts_deadline-time.monotonic())) if tts_deadline is not None else 30, opener_factory=lambda: build_opener(ProxyHandler({}), _NoRedirectTtsHandler())) as resp:
+                audio_data = _buffer_tts_audio_response(resp,deadline=tts_deadline)
         except ValueError:
             logger.warning("ElevenLabs TTS rejected an invalid upstream response", exc_info=True)
             from api.helpers import bad as _bad
@@ -21359,8 +21926,9 @@ def _handle_tts(handler, parsed):
         # dialed. Keep the no-redirect handler in the same chain to block
         # bearer leaks and SSRF bounce redirects after hostname validation.
         try:
-            with _tts_open(req, timeout=30, opener_factory=lambda: build_opener(ProxyHandler({}), _NoRedirectTtsHandler(), _PinnedHTTPSHandler())) as resp:
-                audio_data = _buffer_tts_audio_response(resp)
+            if assert_output is not None:assert_output()
+            with _tts_open(req, timeout=min(30,max(.1,tts_deadline-time.monotonic())) if tts_deadline is not None else 30, opener_factory=lambda: build_opener(ProxyHandler({}), _NoRedirectTtsHandler(), _PinnedHTTPSHandler())) as resp:
+                audio_data = _buffer_tts_audio_response(resp,deadline=tts_deadline)
         except ValueError:
             logger.warning("OpenAI TTS rejected an invalid upstream response", exc_info=True)
             from api.helpers import bad as _bad
@@ -21397,10 +21965,12 @@ def _handle_tts(handler, parsed):
 
     try:
         try:
-            import edge_tts
+            from api import vendor_edge_tts_731 as edge_tts
+            if edge_tts.__version__ != '7.3.1':
+                raise ImportError('Application Edge version mismatch')
         except ImportError:
             from api.helpers import bad as _bad
-            return _bad(handler, "Edge TTS engine not installed on the server. Install it with: pip install edge-tts", 503)
+            return _bad(handler, "Application Edge TTS dependency is unavailable.", 503)
 
         kwargs = {}
         if rate_str:
@@ -21413,14 +21983,12 @@ def _handle_tts(handler, parsed):
         # Buffer all audio chunks before responding so Content-Length is known.
         # Without it the HTTP/1.0 server holds the connection open until a ~31 s
         # timeout fires and the browser cannot play the resulting blob.
-        audio_buf = bytearray()
-        for chunk in comm.stream_sync():
-            if chunk.get("type") == "audio" and chunk.get("data"):
-                audio_buf.extend(chunk["data"])
-
-        if not audio_buf:
-            from api.helpers import bad as _bad
-            return _bad(handler, "TTS produced no audio", 500)
+        from api.complete_edge_audio import buffer_edge_audio
+        audio_buf = buffer_edge_audio(
+            comm, max_bytes=_TTS_PROXY_MAX_BYTES,
+            deadline=tts_deadline, check=assert_output,
+        )
+        if assert_output is not None:assert_output()
 
         handler.send_response(200)
         handler.send_header("Content-Type", "audio/mpeg")
@@ -23834,6 +24402,142 @@ def _agent_runtime_barrier_response(
     return None
 
 
+def _delete_session_guarded(handler, body, sid):
+    cli_meta_for_delete = _lookup_cli_session_metadata(sid)
+    if cli_meta_for_delete.get("read_only"):
+        return bad(handler, "Read-only imported sessions cannot be deleted from WebUI", 400)
+    # A delegated subagent child (#5307) is view-only and owned by the
+    # delegate runner. Deleting it here would call delete_cli_session() and
+    # erase the child's state.db transcript — refuse it.
+    if _session_is_subagent_view_only(sid):
+        return bad(handler, "Subagent sessions are view-only and cannot be deleted from WebUI", 400)
+    is_messaging_session = _is_messaging_session_id(sid)
+    worktree_retained = _worktree_retained_payload_for_session_id(sid)
+    try:
+        event_profile = getattr(get_session(sid, metadata_only=True), "profile", None)
+    except KeyError:
+        event_profile = None
+    except Exception:
+        logger.debug("Failed to resolve profile for deleted session %s", sid, exc_info=True)
+        event_profile = None
+    # Delete from WebUI session store
+    with LOCK:
+        SESSIONS.pop(sid, None)
+    # Evict cached agent so turn count doesn't leak into a recycled session
+    from api.config import _evict_session_agent
+    _evict_session_agent(sid)
+    try:
+        p = (SESSION_DIR / f"{sid}.json").resolve()
+        p.relative_to(SESSION_DIR.resolve())
+    except Exception:
+        return bad(handler, "Invalid session_id", 400)
+    sidecar_deleted = False
+    try:
+        p.unlink(missing_ok=True)
+    except Exception:
+        logger.debug("Failed to unlink session file %s", p)
+    sidecar_deleted = not p.exists()
+    try:
+        p.with_suffix('.json.bak').unlink(missing_ok=True)
+    except Exception:
+        logger.debug("Failed to unlink session backup file %s", p.with_suffix('.json.bak'))
+    try:
+        prune_session_from_index(sid)
+    except Exception:
+        logger.debug("Failed to prune deleted session from index: %s", sid, exc_info=True)
+    if sidecar_deleted and not is_messaging_session:
+        try:
+            _record_webui_deleted_session_tombstone(sid)
+        except Exception:
+            logger.debug("Failed to tombstone deleted WebUI session %s", sid, exc_info=True)
+    try:
+        from api.upload import _session_attachment_dir
+
+        shutil.rmtree(_session_attachment_dir(sid), ignore_errors=True)
+    except Exception:
+        logger.debug("Failed to clean attachment dir for deleted session %s", sid)
+    # Remove the turn-journal shards and the run-journal directory so a
+    # deleted conversation is not recoverable from disk. The session JSON +
+    # state.db rows are cleared above, but these journals retain the user's
+    # messages (turn journal) and the full request/response payloads (run
+    # journal) in plaintext. (#3802)
+    try:
+        from api.turn_journal import delete_turn_journal
+
+        delete_turn_journal(sid)
+    except Exception:
+        logger.debug("Failed to delete turn journal for deleted session %s", sid)
+    try:
+        from api.run_journal import delete_run_journal
+
+        delete_run_journal(sid)
+    except Exception:
+        logger.debug("Failed to delete run journal for deleted session %s", sid)
+    # Keep the lock entry: waiters may already hold a reference to it.
+    # Prune the completion-dedup entry too. The reaper sweeps it once the
+    # completion is delivered (drained from PENDING); a session deleted
+    # while a completion is still pending would otherwise keep its entry.
+    try:
+        from api.background_process import forget_bg_task_completion_dedup
+
+        forget_bg_task_completion_dedup(sid)
+    except Exception:
+        logger.debug("Failed to prune bg-task dedup entry for deleted session %s", sid)
+    try:
+        from api.terminal import close_terminal
+        close_terminal(sid)
+    except Exception:
+        logger.debug("Failed to close workspace terminal for deleted session %s", sid)
+    # Also delete from CLI state.db for CLI sessions shown in sidebar,
+    # but never erase external messaging channel memory via WebUI delete.
+    state_db_cleanup_failed = False
+    if not is_messaging_session:
+        try:
+            from api.models import delete_cli_session
+
+            state_db_cleanup_failed = not delete_cli_session(sid)
+        except Exception:
+            state_db_cleanup_failed = True
+            logger.warning("Failed to delete CLI session %s", sid, exc_info=True)
+    draft_cleanup_failed = False
+    if sidecar_deleted:
+        try:
+            from api.opencode_start_gate import store
+            from api.opencode_start_fence import FenceError
+            store(event_profile or 'default').purge_deleted_drafts(event_profile or 'default',sid)
+        except FenceError:
+            # Imported/legacy sessions may not have an admission tombstone.
+            logger.debug("No deletable OpenCode draft record for %s", sid, exc_info=True)
+        except Exception:
+            draft_cleanup_failed = True
+            logger.exception("Failed to clean retained OpenCode drafts for %s",sid)
+    _publish_session_list_changed("session_delete", profile=event_profile)
+    return j(
+        handler,
+        {
+            "ok": True,
+            "state_db_cleanup_failed": state_db_cleanup_failed,
+            "opencode_draft_cleanup_failed": draft_cleanup_failed,
+            **worktree_retained,
+        },
+    )
+
+
+def _opencode_admission_error(session):
+    if getattr(session, "agent_runtime", "hermes") == "deepseek-harness":
+        return "DeepSeek Harness conversations are available for history only. Start a new conversation."
+    if getattr(session, "agent_runtime", "hermes") != "opencode":
+        return None
+    try:
+        from api.opencode_recovery import status
+        if status(getattr(session, "profile", None), session.session_id).get("held"):
+            return "OpenCode work needs reconciliation before another task can start. Use the recovery controls."
+    except Exception:
+        logger.exception("OpenCode recovery state could not be read")
+        return "OpenCode recovery state is unavailable; another task cannot start yet."
+    return None
+
+
 def _start_chat_stream_for_session(
     s,
     *,
@@ -23848,8 +24552,13 @@ def _start_chat_stream_for_session(
     source: str = "webui",
     moa_config=None,
     external_runtime_owned: bool | None = None,
+    opencode_owner_binding=None,
+    opencode_start_identity=None,
 ):
     """Persist pending state, register an SSE channel, and start an agent turn."""
+    admission_error = _opencode_admission_error(s)
+    if admission_error:
+        return {"error": admission_error, "_status": 409}
     if external_runtime_owned is None:
         external_runtime_owned = webui_gateway_chat_enabled(get_config())
     backend_is_gateway = bool(external_runtime_owned)
@@ -23917,18 +24626,55 @@ def _start_chat_stream_for_session(
                     }
                 needs_stale_cleanup = False
                 stream_id = uuid.uuid4().hex
+                if getattr(s, "agent_runtime", "hermes") == "opencode":
+                    from api.opencode_recovery import reserve
+                    from api.opencode_start_gate import store, session_fence
+                    from api.opencode_start_fence import FenceError
+                    try:
+                        if not opencode_start_identity or opencode_start_identity[0] != s.session_id:
+                            return {"error": "OpenCode start reservation required", "_status": 409}
+                        _sid, _rid, _digest = opencode_start_identity
+                        profile = getattr(s, "profile", None) or "default"
+                        with session_fence(profile, s.session_id):
+                            get_session(s.session_id, metadata_only=True)
+                            journal = store(profile)
+                            journal.start_guarded(profile, _sid, _rid, _digest, stream_id)
+                            reserved = reserve(profile, s.session_id, stream_id, workspace, request_id=_rid)
+                            if reserved:
+                                try:
+                                    journal.mark_started(profile, _sid, _rid, stream_id)
+                                except Exception:
+                                    from api.opencode_recovery import worker_finished
+                                    worker_finished(stream_id)
+                                    raise
+                    except FenceError:
+                        return {"error": "This OpenCode request was cancelled, already started, or does not match its reservation. Check the original request before trying again.", "_status": 409}
+                    except Exception:
+                        logger.exception("OpenCode reservation failed")
+                        return {"error": "OpenCode recovery state is unavailable.", "_status": 409}
+                    if not reserved:
+                        return {"error": "OpenCode work needs reconciliation before another task can start.", "_status": 409}
                 diag.stage("save_pending_state") if diag else None
                 was_hidden_empty_session = _is_hidden_empty_session(s)
-                _prepare_chat_start_session_for_stream(
-                    s,
-                    msg=msg,
-                    attachments=attachments,
-                    workspace=workspace,
-                    model=model,
-                    model_provider=model_provider,
-                    stream_id=stream_id,
-                    source=source,
-                )
+                try:
+                    _prepare_chat_start_session_for_stream(
+                        s,
+                        msg=msg,
+                        attachments=attachments,
+                        workspace=workspace,
+                        model=model,
+                        model_provider=model_provider,
+                        stream_id=stream_id,
+                        source=source,
+                    )
+                except Exception:
+                    if getattr(s, "agent_runtime", "hermes") == "opencode":
+                        from api.opencode_recovery import update, worker_finished
+                        try:
+                            update(getattr(s, "profile", None), stream_id, session_id=s.session_id, phase="unresolved")
+                        finally:
+                            worker_finished(stream_id)
+                    raise
                 break
         if needs_stale_cleanup:
             diag.stage("stale_stream_cleanup") if diag else None
@@ -23973,6 +24719,11 @@ def _start_chat_stream_for_session(
     register_stream_owner(stream_id, s.session_id)
     with STREAMS_LOCK:
         STREAMS[stream_id] = stream
+        if getattr(s, "agent_runtime", "hermes") == "opencode":
+            CANCEL_FLAGS[stream_id] = threading.Event()
+    if getattr(s, "agent_runtime", "hermes") == "opencode":
+        from api.opencode_nats_bridge import register as register_owner
+        register_owner(stream_id, opencode_owner_binding, start_identity=opencode_start_identity)
     # #1932: mark stream as goal-related so the streaming hook evaluates the goal.
     if goal_related:
         STREAM_GOAL_RELATED[stream_id] = True
@@ -23987,7 +24738,18 @@ def _start_chat_stream_for_session(
         kwargs=worker_kwargs,
         daemon=True,
     )
-    thr.start()
+    try:
+        thr.start()
+    except Exception:
+        if getattr(s, "agent_runtime", "hermes") == "opencode":
+            from api.opencode_nats_bridge import release as release_owner
+            release_owner(stream_id)
+            from api.opencode_recovery import update, worker_finished
+            try:
+                update(getattr(s, "profile", None), stream_id, session_id=s.session_id, phase="unresolved")
+            finally:
+                worker_finished(stream_id)
+        raise
     response = {
         "stream_id": stream_id,
         "session_id": s.session_id,
@@ -24087,6 +24849,9 @@ def _start_run(
     returns no adapter is surfaced as ``{"error": str(exc), "_status": 501}``
     so both call sites can map it onto their own HTTP shape.
     """
+    admission_error = _opencode_admission_error(s)
+    if admission_error:
+        return {"error": admission_error, "_status": 409}
     from api.biggy_gpt_governed_bridge import finalize_handoff_for_governed_run
 
     handoff_finalize = finalize_handoff_for_governed_run(
@@ -24790,6 +25555,9 @@ def _handle_chat_start(handler, body, diag=None):
             require(body, "session_id")
         except ValueError as e:
             return bad(handler, str(e))
+        from api.olympus_control import native_chat_request, request_ticket
+        if native_chat_request() and not request_ticket(body["session_id"]):
+            return bad(handler, "The OLYMPUS Chat display changed. Nothing was submitted.", 409)
         # Reject a stale local Agent runtime before materialising, claiming, or
         # mutating any session state. Gateway-backed turns run in the gateway's
         # process and do not depend on this WebUI process's imported checkout.
@@ -24890,6 +25658,11 @@ def _handle_chat_start(handler, body, diag=None):
                 s.profile = requested_profile
             else:
                 return bad(handler, "Session not found", 404)
+        admission_error = _opencode_admission_error(s)
+        if admission_error:
+            return bad(handler, admission_error, 409)
+        from api.voice_native_composition import capture_http
+        native_principal_bind = capture_http(handler, s, body)
         diag.stage("normalize_message") if diag else None
         msg = _normalize_biggy_wake_name(str(body.get("message", ""))).strip()
         if not msg:
@@ -24940,6 +25713,35 @@ def _handle_chat_start(handler, body, diag=None):
             bind_err = bind_workspace_discussion_turn(s, body)
             if bind_err is not None:
                 return j(handler, {"error": bind_err["error"]}, status=int(bind_err["_status"]))
+        # Exact file/page navigation uses the existing governed Argus transport
+        # before the ordinary OpenCode model. It is per-turn silent and fenced.
+        from api.rag_document_location_route import handle_argus_location
+        if handle_argus_location(handler, s, body, msg, send=j, bad=bad,
+                                 session_lock=_get_session_agent_lock):
+            return
+        # Explicit current-Library fact questions retain source authority before
+        # the general OpenCode conversation claims this normal composer turn.
+        from api.qualified_named_fact_route import handle_named_fact
+        fact_result = handle_named_fact(handler, s, body, msg, send=j, bad=bad,
+                                        session_lock=_get_session_agent_lock)
+        if fact_result is True:
+            return  # Response already sent; never enter OpenCode for this turn.
+        # Exact finite pane commands go straight to the bound browser: no planner or Core round trip.
+        from api.gui_fast_path import handle_gui_fast
+        def _gui_fast_finish(routed):
+            _gf_pedal, _gf_speak = _sync_voice_route_flags(body)
+            return _return_biggy_fast_voice_route(handler, s, msg, routed, server_speak=_gf_speak,
+                personality=_fast_voice_default_personality(s), pedal_owned=_gf_pedal)
+        if handle_gui_fast(handler, s, body, msg, finish=_gui_fast_finish, attachments=attachments):
+            return
+        from api.opencode_runtime import owns_conversation_request as opencode_owns
+        if opencode_owns(s, body):
+            from api.opencode_runtime import start_from_request as start_opencode
+            return start_opencode(handler, s, body, msg, attachments, diag=diag)
+        from api.deepseek_harness import owns_conversation_request
+        if owns_conversation_request(s, body):
+            from api.deepseek_harness import start_from_request
+            return start_from_request(handler, s, body, msg, attachments, diag=diag)
         named_document = _try_named_document(handler, s, body, body.get("display_message") or msg)
         if named_document is not None:
             return named_document
@@ -25014,6 +25816,7 @@ def _handle_chat_start(handler, body, diag=None):
                     discussion_only=False,
                     workspace_governed_handoff=True,
                     original_directory_recovery_claim=directory_recovery_claim,
+                    **({'native_principal_bind':native_principal_bind} if native_principal_bind is not None else {}),
                 )
             except Exception:
                 logger.exception("Workspace GPT-primary lane failed closed")
@@ -25093,8 +25896,9 @@ def _handle_chat_start(handler, body, diag=None):
                 request_id=body.get("request_id"),
                 system_context=_argus_session_context(s, msg, _entry_personality),
                 voice_personality=_entry_personality,
-                request_fast_voice_reply=_core_voice_callback(s),
+                request_fast_voice_reply=_core_voice_callback(s, body, handler=handler),
                 record_pending_gpt_handoff=record_pending_gpt_handoff,
+                native_principal_bind=native_principal_bind,
             )
             if _entry.get("status") == "handled_completed":
                 _pedal_owned, _server_speak = _sync_voice_route_flags(body)
@@ -25182,6 +25986,7 @@ def _handle_chat_start(handler, body, diag=None):
                     conversation_scope=f"{getattr(s, 'profile', 'default')}:{getattr(s, 'session_id', '')}",
                     structured_native_governed_plan=True,
                     ack_delivery_lane=resolve_governed_ack_delivery_lane_from_chat_body(body),
+                    **({'native_principal_bind':native_principal_bind} if native_principal_bind is not None else {}),
                 )
                 if light.get("agent_handoff"):
                     from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
@@ -25395,6 +26200,21 @@ def _handle_chat_start(handler, body, diag=None):
                     _ask_jarvis_ingress_ts = time.time()
                     corr = mint_correlation_id()
                     tpath = timing_path_for(corr)
+                    from api.native_gpt_entry import is_explicit_deterministic_weather_ui_from_body, objective_is_validated_ui_weather_action
+                    managed_weather = bool(getattr(s,'profile',None)=='biggy' and is_explicit_deterministic_weather_ui_from_body(body))
+                    weather_identity = None
+                    weather_owner = None
+                    if managed_weather:
+                        from api.biggy_realtime import OWNER as weather_owner
+                        if not all(callable(getattr(weather_owner,key,None)) for key in ('weather_begin','weather_core_execute','weather_local_accept','weather_core_fail','weather_mark_unknown','weather_final_submit')):
+                            return j(handler,{'error':'Weather audio coordination is unavailable. No weather request was sent.','status':'weather_coordinator_unavailable','auto_resend':False},status=503)
+                        if not objective_is_validated_ui_weather_action(_jarvis_objective) and not _jarvis_pa_core_enabled:
+                            return j(handler,{'error':'Weather Core is unavailable. No weather request was sent.','status':'weather_core_unavailable','auto_resend':False},status=503)
+                        try:
+                            weather_identity=weather_owner.weather_begin(handler,s,body,_jarvis_objective,corr,'Looking that up.' if _biggy_argus_escalation else ack_spoken_text(),austin_voice_id())
+                        except Exception:
+                            logger.exception('Weather turn admission failed')
+                            return j(handler,{'error':'Weather turn could not be admitted. No weather request was sent.','status':'weather_admission_failed','auto_resend':False},status=409)
                     try:
                         tpath.parent.mkdir(parents=True, exist_ok=True)
                         tpath.write_text(
@@ -25424,7 +26244,7 @@ def _handle_chat_start(handler, body, diag=None):
                     # Stage 1: immediate Austin ack (correlation-bound, once). Does not delay Jarvis.
                     tts_ack = {"queued": False}
                     try:
-                        tts_ack = queue_biggy_austin_ack(
+                        tts_ack = weather_identity['ack'] if managed_weather else queue_biggy_austin_ack(
                             correlation_id=corr, timing_path=tpath,
                             spoken_text="Looking that up." if _biggy_argus_escalation else None,
                         )
@@ -25507,6 +26327,9 @@ def _handle_chat_start(handler, body, diag=None):
                         document_vnext=_jarvis_document_vnext,
                         pa_core_enabled=_jarvis_pa_core_enabled,
                         browser_origin=_request_browser_origin(handler),
+                        managed_weather=managed_weather,
+                        weather_identity=weather_identity,
+                        weather_owner=weather_owner,
                     ):
                         import threading
 
@@ -25514,7 +26337,14 @@ def _handle_chat_start(handler, body, diag=None):
                             try:
                                 from pathlib import Path as _Path
 
-                                if document_vnext and _legacy_document_query_allowed(get_session(session_id)):
+                                if managed_weather:
+                                    from api.native_gpt_entry import objective_is_validated_ui_weather_action
+                                    if objective_is_validated_ui_weather_action(objective):
+                                        ask_jarvis=_run_argus_with_transport_fallback(objective,pa_core_enabled=pa_core_enabled,biggy_ingress_ts=ingress_ts,correlation_id=correlation_id,session_id=session_id,try_pa_core=try_argus_pa_core,try_briefing=try_argus)
+                                        weather_owner.weather_local_accept(weather_identity,ask_jarvis)
+                                    else:
+                                        ask_jarvis=weather_owner.weather_core_execute(weather_identity)
+                                elif document_vnext and _legacy_document_query_allowed(get_session(session_id)):
                                     from api.smedley_document_route import try_document_route
 
                                     routed = try_document_route(
@@ -25666,7 +26496,7 @@ def _handle_chat_start(handler, body, diag=None):
                                 except Exception:
                                     logger.exception("ask_jarvis jarvis_final_ready timing failed")
 
-                                ack_gate = wait_ack_playback_complete(
+                                ack_gate = {'ok':False,'managed_pending':True} if managed_weather else wait_ack_playback_complete(
                                     correlation_id, timeout_s=8.0
                                 )
                                 t_release = time.time()
@@ -25779,7 +26609,7 @@ def _handle_chat_start(handler, body, diag=None):
                                 tts_final = {"queued": False}
                                 if spoken_text:
                                     try:
-                                        tts_final = queue_argus_smedley_tts(
+                                        tts_final = weather_owner.weather_final_submit(weather_identity,spoken_text,ask_jarvis.get('tts_voice_id')) if managed_weather else queue_argus_smedley_tts(
                                             spoken_text,
                                             voice_id=ask_jarvis.get("tts_voice_id"),
                                             correlation_id=correlation_id,
@@ -25794,8 +26624,7 @@ def _handle_chat_start(handler, body, diag=None):
                                             from api.argus_route import (
                                                 mark_final_playback_complete as _mfc,
                                             )
-
-                                            _mfc(correlation_id)
+                                            if not managed_weather:_mfc(correlation_id)
                                         except Exception:
                                             pass
                                 else:
@@ -25805,7 +26634,7 @@ def _handle_chat_start(handler, body, diag=None):
                                             mark_final_playback_complete as _mfc,
                                         )
 
-                                        _mfc(correlation_id)
+                                        if not managed_weather:_mfc(correlation_id)
                                     except Exception:
                                         pass
                                 # Stamp final-queued on message for client duplicate-audio guard.
@@ -25831,6 +26660,11 @@ def _handle_chat_start(handler, body, diag=None):
 
                                 # release-gate timing already recorded before persist/JM
                             except Exception:
+                                if managed_weather:
+                                    try:weather_owner.weather_core_fail(weather_identity)
+                                    except Exception:pass
+                                    try:weather_owner.weather_mark_unknown(weather_identity)
+                                    except Exception:pass
                                 logger.exception(
                                     "ask_jarvis background finish failed corr=%s", correlation_id
                                 )
@@ -25871,6 +26705,7 @@ def _handle_chat_start(handler, body, diag=None):
         # Handle a paragraph/section follow-up before ordinary chat so typed
         # WebUI and pedal PTT have the same evidence-bound behavior.
         if not attachments and _legacy_document_query_allowed(s):
+            smedley_generation=getattr(s,'_home_generation',0)
             try:
                 from api.smedley_fast_route import try_smedley_fast_route
 
@@ -25879,7 +26714,7 @@ def _handle_chat_start(handler, body, diag=None):
                 logger.exception("smedley fast route failed closed to ordinary chat")
                 fast = None
             if isinstance(fast, dict) and fast.get("handled"):
-                return _return_smedley_fast_route(handler, s, msg, fast)
+                return _return_smedley_fast_route(handler, s, msg, fast,request_id=body.get('request_id'),home_generation=smedley_generation)
         if not attachments and _legacy_document_query_allowed(s):
             try:
                 from api.smedley_document_route import try_active_document_review
@@ -26513,7 +27348,7 @@ def _server_speak_smedley(text: str) -> None:
     threading.Thread(target=_run, daemon=True, name="smedley-server-speak").start()
 
 
-def _return_smedley_fast_route(handler, s, msg, routed, ptt_owned_tts=False):
+def _return_smedley_fast_route(handler, s, msg, routed, ptt_owned_tts=False, request_id=None, home_generation=None):
     """Persist a pre-agent fast-route turn and return JSON. No agent/tools."""
     reply = str((routed or {}).get("reply") or "").strip()
     spoken = str(
@@ -26541,7 +27376,12 @@ def _return_smedley_fast_route(handler, s, msg, routed, ptt_owned_tts=False):
         ]
     )
     server_spoke = False
-    if not ptt_owned_tts:
+    managed_smedley=bool(getattr(s,'profile',None)=='smedley' and not ptt_owned_tts and spoken)
+    speech_request_id=request_id if request_id is not None else (uuid.uuid4().hex if managed_smedley else None)
+    if managed_smedley and isinstance(speech_request_id,str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}',speech_request_id):
+        s.messages[-1]['voice_timing']={'request_id':speech_request_id}
+        s.messages[-1]['_correlation_id']=speech_request_id
+    if not ptt_owned_tts and not managed_smedley:
         # GUI (/api/chat/start) fast-route turn: the pedal doesn't own this
         # one, so nothing else will speak it (see _server_speak_smedley).
         # Speak directly and stamp the row so client-side arbitration
@@ -26574,6 +27414,27 @@ def _return_smedley_fast_route(handler, s, msg, routed, ptt_owned_tts=False):
             SESSIONS.move_to_end(s.session_id)
     except Exception:
         pass
+    speech_failed=False
+    if managed_smedley:
+        smedley_row=s.messages[-1]
+        try:
+            from api.biggy_realtime import OWNER
+            submit=getattr(OWNER,'smedley_saved_submit',None)
+            if not callable(submit):raise RuntimeError('managed_smedley_output_unavailable')
+            out=submit(handler,s,request_id=speech_request_id,correlation_id=speech_request_id,
+                       home_generation=int(home_generation if home_generation is not None else getattr(s,'_home_generation',0) or 0),content=reply,spoken=spoken)
+            server_spoke=isinstance(out,dict) and out.get('queued') is True
+        except Exception:
+            logger.exception('Smedley managed speech unavailable')
+        speech_failed=not server_spoke
+        try:
+            with _get_session_agent_lock(s.session_id):
+                if s.messages and s.messages[-1] is smedley_row:
+                    smedley_row['ptt_owned_tts']=bool(server_spoke)
+                    smedley_row['tts_owner']='pedal_austin' if server_spoke else ''
+                    if speech_failed:smedley_row['tts_final_queue_failed']=True
+                    s.save()
+        except Exception:logger.exception('Unable to save Smedley audio status')
     return j(
         handler,
         {
@@ -26581,6 +27442,7 @@ def _return_smedley_fast_route(handler, s, msg, routed, ptt_owned_tts=False):
             "stream_id": None,
             "smedley_fast_route": True,
             "route": (routed or {}).get("route"),
+            "request_id": speech_request_id,
             "reply": reply,
             "spoken_text": spoken,
             "spoken_reply": spoken,
@@ -26588,6 +27450,7 @@ def _return_smedley_fast_route(handler, s, msg, routed, ptt_owned_tts=False):
             "provider_calls": int((routed or {}).get("provider_calls") or 0),
             "title": getattr(s, "title", None),
             "ptt_owned_tts": bool(ptt_owned_tts or server_spoke),
+            "tts_final_queue_failed": speech_failed,
             "error": None,
         },
     )
@@ -26747,23 +27610,78 @@ def _try_named_document(handler, session, body, prompt):
     return True
 
 
-def _core_voice_callback(session):
-    from functools import partial
-    return partial(_request_core_voice, session)
+def _core_voice_callback(session, body=None, *, handler=None):
+    operation = (body or {}).get("dialog_operation", "dialog_message")
 
+    def receive(message, **kwargs):
+        from api.biggy_worker_awareness import names
+        from api.paperclip_attention_notifications import account_scope
+        owner = (handler is not None and getattr(session, 'profile', None) == 'biggy'
+                 and bool(names(message)) and bool(account_scope(handler)))
+        rail_read = None
+        if (getattr(session, 'profile', None) == 'biggy' and operation == 'dialog_message'
+                and not _chat_body_biggy_local_voice(body) and not _chat_body_ptt_owned_tts(body)
+                and not _chat_body_physical_pedal_transport(body)):
+            from api.biggy_rail_reads import bind
+            rail_read = bind(handler, session, message)
+            from api.biggy_task_preview import bind as bind_task_preview
+            task_preview = bind_task_preview(handler, session, message)
+            from api.lesson_route import bind_turn
+            rid = kwargs.get('conversation_request_id') or str(uuid.uuid4())
+            kwargs['conversation_request_id'] = rid
+            lesson_turn = bind_turn(handler, session, body or {}, rid)
+            if lesson_turn is not None:
+                kwargs['_lesson_turn'] = lesson_turn
+                kwargs['_lesson_access'] = lesson_turn.access
+            if task_preview is not None:
+                kwargs['task_preview'] = task_preview
+        if rail_read is not None:
+            kwargs['rail_read'] = rail_read
+        turn = kwargs.get('_lesson_turn')
+        try:
+            result = _request_core_voice(session, message, _dialog_operation=operation,
+                                        worker_coordination_allowed=owner, **kwargs)
+            if turn is not None:
+                turn.check_evidence()
+            return result
+        finally:
+            if turn is not None:
+                turn.close()
+    return receive
 
 def _request_core_voice(session, message, **kwargs):
+    """Select the configured dialog transport before the unchanged native/Core receiver."""
+    from api.dialog_nats_entry import route_existing
+    operation = kwargs.pop("_dialog_operation", "dialog_message")
+    return route_existing(session, message, kwargs,
+        lambda: _request_core_voice_received(session, message, **kwargs), operation=operation)
+
+
+def _request_core_voice_received(session, message, **kwargs):
     """Bind the existing native lane to server-owned Core/source callbacks."""
     from api.biggy_voice_route import request_fast_voice_reply
     from api.native_gpt_entry import conversation_scope_for, session_profile_name
-    if session_profile_name(session) == "biggy":
+    brief_refresh = kwargs.pop("_daily_brief_refresh", None)
+    lesson_access = kwargs.pop("_lesson_access", None)
+    lesson_turn = kwargs.pop("_lesson_turn", None)
+    profile = session_profile_name(session)
+    if brief_refresh is not None:
+        from api.core_brief_source import valid_uuid
+        rid = kwargs.get("conversation_request_id")
+        if (profile != "biggy" or not valid_uuid(rid)
+                or brief_refresh != (rid, session.session_id)
+                or kwargs.get("conversation_scope") != conversation_scope_for(session)
+                or kwargs.get("structured_native_governed_plan") is not True):
+            raise ValueError("core_brief_refresh_binding_invalid")
+    if profile == "biggy":
         from api.core_saved_history import reconcile_saved_core_history
         reconcile_saved_core_history(session)
         from api.core_native_governance import existing_transport_core_governance
         rid=kwargs.get("conversation_request_id") or str(uuid.uuid4())
         kwargs.update(conversation_request_id=rid, conversation_scope=conversation_scope_for(session),
                       core_governance=existing_transport_core_governance(
-                          session, request_id=rid, conversation_scope=conversation_scope_for(session)))
+                          session, request_id=rid, conversation_scope=conversation_scope_for(session),
+                          brief_only=brief_refresh is not None, lesson_access=lesson_access, lesson_turn=lesson_turn))
     return request_fast_voice_reply(message, **kwargs)
 
 
@@ -27063,6 +27981,12 @@ def _return_biggy_fast_voice_route(
             "source_packet_hash","source_result_execution_id","interpretation_admission_execution_id")}
         if isinstance(routed.get("citations"),list):
             assistant_row["citations"]=copy.deepcopy(routed["citations"])
+    if isinstance(routed.get("lesson_read_receipt"), dict):
+        assistant_row["lesson_read_receipt"] = copy.deepcopy(routed["lesson_read_receipt"])
+    if isinstance(routed.get("task_preview_receipt"), dict):
+        assistant_row["task_preview_receipt"] = copy.deepcopy(routed["task_preview_receipt"])
+    if isinstance(routed.get("rail_read_receipt"), dict):
+        assistant_row["rail_read_receipt"] = copy.deepcopy(routed["rail_read_receipt"])
     if isinstance(routed.get("notes_action_receipt"),dict):
         note_receipt=routed["notes_action_receipt"];note=note_receipt.get("note") or {}
         assistant_row["notes_action_receipt"]={"operation_id":note_receipt.get("operation_id"),"payload_hash":note_receipt.get("payload_hash"),"note_id":note.get("id"),"version":note.get("version")}
@@ -27081,6 +28005,10 @@ def _return_biggy_fast_voice_route(
         assistant_row["pa_local_voice"] = routed.get("pa_local_voice", False)
     elif str((routed or {}).get("spoken_text") or "").strip():
         assistant_row["spoken_text"] = str(routed.get("spoken_text") or "").strip()
+    if server_speak and personality != 'argus':
+        # This lane historically spoke the displayed reply exactly. Persist
+        # that actual speech selection before managed-output qualification.
+        assistant_row['spoken_text'] = reply
     from api.governed_quick_ack import governed_ack_metadata_for_request
 
     _ack_scope = f"{getattr(s, 'profile', 'default')}:{getattr(s, 'session_id', '')}"
@@ -27226,10 +28154,29 @@ def _return_biggy_fast_voice_route(
     pedal_hard_bind = bool(
         isinstance(last_assistant, dict) and last_assistant.get("ask_jarvis_hard_bind")
     )
+    biggy_server_queued = False
     if server_speak and personality == "argus":
         pass
     elif server_speak and not argus_wants_server:
-        _server_speak_smedley(reply)
+        if getattr(s,'profile',None)=='biggy':
+            try:
+                from api.biggy_realtime import OWNER
+                from api.argus_route import austin_voice_id
+                submit=getattr(OWNER,'native_saved_submit',None)
+                if not callable(submit):raise RuntimeError('managed_native_output_unavailable')
+                native_tts=submit(session=s,request_id=request_id,correlation_id=corr_id,home_generation=home_generation,
+                                  assistant_content=reply,spoken_text=reply,voice_id=austin_voice_id())
+                biggy_server_queued=isinstance(native_tts,dict) and native_tts.get('queued') is True
+            except Exception:
+                logger.exception('Biggy managed final speech unavailable')
+            if not biggy_server_queued:
+                tts_final_queue_failed=True;tts_owner=''
+                if isinstance(last_assistant,dict):
+                    last_assistant['tts_final_queue_failed']=True;last_assistant['tts_owner']=''
+                    try:s.save()
+                    except Exception:logger.exception('Unable to save Biggy audio failure')
+        else:
+            _server_speak_smedley(reply)
     http_extra = {
         k: routed[k]
         for k in (
@@ -27242,6 +28189,9 @@ def _return_biggy_fast_voice_route(
             "calendar_evidence",
             "native_plan_provenance",
             "execution_backend",
+            "capability_owners",
+            "route_display",
+            "olympus_receipt",
             "response_actor",
             "tts_engine",
             "tts_voice_id",
@@ -27252,6 +28202,12 @@ def _return_biggy_fast_voice_route(
         )
         if isinstance(routed, dict) and k in routed and routed[k] is not None
     }
+    if "lesson_read_receipt" in assistant_row:
+        http_extra["lesson_read_receipt"] = assistant_row["lesson_read_receipt"]
+    if "task_preview_receipt" in assistant_row:
+        http_extra["task_preview_receipt"] = assistant_row["task_preview_receipt"]
+    if "rail_read_receipt" in assistant_row:
+        http_extra["rail_read_receipt"] = assistant_row["rail_read_receipt"]
     if "notes_action_status" in assistant_row:
         for key in ("notes_action_receipt","notes_action_status","core_action_final_uncertain"):
             if key in assistant_row:http_extra[key]=copy.deepcopy(assistant_row[key])
@@ -27278,10 +28234,10 @@ def _return_biggy_fast_voice_route(
             "tts_owner": tts_owner,
             "voice_personality": personality,
             "dialog_speaker": personality,
-            "assistant_identity": personality,
+            "assistant_identity": assistant_row.get("assistant_identity", personality),
             "ask_jarvis_hard_bind": pedal_hard_bind,
-            "tts_server_queued": bool(argus_server_queued),
-            "tts_final_queued": bool(argus_server_queued),
+            "tts_server_queued": bool(argus_server_queued or biggy_server_queued),
+            "tts_final_queued": bool(argus_server_queued or biggy_server_queued),
             "tts_final_queue_failed": bool(tts_final_queue_failed),
             "argus_speech_failed": bool(argus_speech_failed),
             **{
@@ -27671,7 +28627,7 @@ def _run_argus_with_transport_fallback(
     return _enforce_map_contract(fallback)
 
 
-def _handle_argus_sync_hard_bind(handler, s, objective: str, owner_text: str = "", ack_text: str | None = None):
+def _handle_argus_sync_hard_bind(handler, s, objective: str, owner_text: str = "", ack_text: str | None = None, weather_body=None):
     """PTT/sync ``/api/chat`` Ask Jarvis hard-bind (blocks until Jarvis + TTS done).
 
     Pedal posts wrapped ``message`` plus raw ``display_message``. Always bind on the
@@ -27701,6 +28657,20 @@ def _handle_argus_sync_hard_bind(handler, s, objective: str, owner_text: str = "
     ingress_ts = time.time()
     corr = mint_correlation_id()
     tpath = timing_path_for(corr)
+    from api.native_gpt_entry import is_explicit_deterministic_weather_ui_from_body, objective_is_validated_ui_weather_action
+    managed_weather = bool(getattr(s,'profile',None)=='biggy' and is_explicit_deterministic_weather_ui_from_body(weather_body))
+    weather_identity = None
+    if managed_weather:
+        from api.biggy_realtime import OWNER
+        if not all(callable(getattr(OWNER,key,None)) for key in ('weather_begin','weather_core_execute','weather_local_accept','weather_core_fail','weather_mark_unknown','weather_final_submit')):
+            return j(handler,{'error':'Weather audio coordination is unavailable. No weather request was sent.','status':'weather_coordinator_unavailable','auto_resend':False},status=503)
+        if not objective_is_validated_ui_weather_action(objective) and not argus_pa_core_enabled():
+            return j(handler,{'error':'Weather Core is unavailable. No weather request was sent.','status':'weather_core_unavailable','auto_resend':False},status=503)
+        try:
+            weather_identity=OWNER.weather_begin(handler,s,weather_body,objective,corr,ack_text or ack_spoken_text(),austin_voice_id())
+        except Exception:
+            logger.exception('Weather turn admission failed')
+            return j(handler,{'error':'Weather turn could not be admitted. No weather request was sent.','status':'weather_admission_failed','auto_resend':False},status=409)
     try:
         tpath.parent.mkdir(parents=True, exist_ok=True)
         tpath.write_text(
@@ -27729,7 +28699,7 @@ def _handle_argus_sync_hard_bind(handler, s, objective: str, owner_text: str = "
 
     tts_ack = {"queued": False}
     try:
-        tts_ack = queue_biggy_austin_ack(correlation_id=corr, timing_path=tpath, spoken_text=ack_text)
+        tts_ack = weather_identity['ack'] if managed_weather else queue_biggy_austin_ack(correlation_id=corr, timing_path=tpath, spoken_text=ack_text)
     except Exception:
         logger.exception("ask_jarvis sync Austin ack queue failed")
         tts_ack = {"queued": False, "reason": "exception"}
@@ -27796,15 +28766,26 @@ def _handle_argus_sync_hard_bind(handler, s, objective: str, owner_text: str = "
     except Exception:
         pass
 
-    ask_jarvis = _run_argus_with_transport_fallback(
-        objective,
-        pa_core_enabled=argus_pa_core_enabled(),
-        biggy_ingress_ts=ingress_ts,
-        correlation_id=corr,
-        session_id=str(getattr(s, "session_id", "") or ""),
-        try_pa_core=try_argus_pa_core,
-        try_briefing=try_argus,
-    )
+    if managed_weather:
+        try:
+            if objective_is_validated_ui_weather_action(objective):
+                ask_jarvis = _run_argus_with_transport_fallback(objective,pa_core_enabled=argus_pa_core_enabled(),biggy_ingress_ts=ingress_ts,correlation_id=corr,session_id=str(getattr(s,'session_id','') or ''),try_pa_core=try_argus_pa_core,try_briefing=try_argus)
+                OWNER.weather_local_accept(weather_identity,ask_jarvis)
+            else:
+                ask_jarvis=OWNER.weather_core_execute(weather_identity)
+        except Exception:
+            try:OWNER.weather_core_fail(weather_identity)
+            except Exception:pass
+            try:OWNER.weather_mark_unknown(weather_identity)
+            except Exception:pass
+            logger.exception('Weather result could not be verified')
+            return j(handler,{'error':'Weather result could not be verified. Check the existing turn before retrying.','status':'weather_result_unknown','auto_resend':False},status=409)
+    else:
+        ask_jarvis = _run_argus_with_transport_fallback(
+            objective, pa_core_enabled=argus_pa_core_enabled(), biggy_ingress_ts=ingress_ts,
+            correlation_id=corr, session_id=str(getattr(s, "session_id", "") or ""),
+            try_pa_core=try_argus_pa_core, try_briefing=try_argus,
+        )
     if not isinstance(ask_jarvis, dict) or not ask_jarvis.get("handled"):
         ask_jarvis = {
             "handled": True,
@@ -27876,7 +28857,8 @@ def _handle_argus_sync_hard_bind(handler, s, objective: str, owner_text: str = "
         "_tts_ack_server_queued": bool(tts_ack.get("queued")),
     }
 
-    wait_ack_playback_complete(corr, timeout_s=8.0)
+    if not managed_weather:
+        wait_ack_playback_complete(corr, timeout_s=8.0)
 
     # Replace pending assistant in-place before final TTS wait so GUI can leave
     # "Working with A.R.G.U.S.…" while Alistar speaks.
@@ -27918,7 +28900,7 @@ def _handle_argus_sync_hard_bind(handler, s, objective: str, owner_text: str = "
     tts_final = {"queued": False}
     if spoken_text:
         try:
-            tts_final = queue_argus_smedley_tts(
+            tts_final = OWNER.weather_final_submit(weather_identity,spoken_text,ask_jarvis.get('tts_voice_id')) if managed_weather else queue_argus_smedley_tts(
                 spoken_text,
                 voice_id=ask_jarvis.get("tts_voice_id"),
                 correlation_id=corr,
@@ -28081,9 +29063,14 @@ def _handle_jarvis_ii_pa_travel(handler, body):
         destination = str(body.get("destination") or body.get("query") or "")
         origin = str(body.get("origin") or "").strip()
         tool_started = time.monotonic()
+        owner_objective=body.get("owner_objective", "")
+        if not isinstance(owner_objective,str) or len(owner_objective)>8000:
+            return j(handler, {"ok": False, "error": "invalid owner objective"}, status=400)
+        from api.travel_category_policy import excluded_travel_categories
+        exclusions=frozenset(excluded_travel_categories(owner_objective))
         def travel():
-            return (plan_trip(origin=origin, destination=destination, verified_destination=body.get("verified_destination"))
-                    if origin else resolve_travel(destination=destination, include_lodging=bool(body.get("include_lodging", True))))
+            return (plan_trip(origin=origin, destination=destination, verified_destination=body.get("verified_destination"), excluded_categories=exclusions)
+                    if origin else resolve_travel(destination=destination, include_lodging=bool(body.get("include_lodging", True)) and 'lodging' not in exclusions))
         window = body.get("calendar_window")
         calendar = None
         if origin and isinstance(window, dict):
@@ -28119,12 +29106,14 @@ def _handle_jarvis_ii_pa_weather(handler, body):
         logger.warning("Jarvis II PA weather rejected auth")
         return j(handler, {"ok": False, "error": "authenticated Biggy ingress required"}, status=401)
     try:
-        from api.biggy_pa_sources import weather_snapshot
-
+        from api.biggy_pa_sources import weather_snapshot, weather_snapshot_for_place
         from api.pa_core_weather_location import pa_weather_zip_from_request_body
 
-        zip_code = pa_weather_zip_from_request_body(body)
-        result = weather_snapshot(zip_code)
+        if isinstance(body, dict) and not (body.get("zip") or body.get("postal_code")) and "location_label" in body:
+            result = weather_snapshot_for_place(body["location_label"])
+        else:
+            zip_code = pa_weather_zip_from_request_body(body)
+            result = weather_snapshot(zip_code)
         return j(handler, result, status=200 if result.get("ok") else 502)
     except ValueError as exc:
         return j(handler, {"ok": False, "error": str(exc)}, status=400)
@@ -28139,9 +29128,9 @@ def _handle_jarvis_ii_pa_football(handler, body):
         logger.warning("Jarvis II PA football rejected auth")
         return j(handler, {"ok": False, "error": "authenticated Biggy ingress required"}, status=401)
     try:
-        from api.biggy_pa_sources import football_feed
+        from api.football_schedule_read import qualified_football_feed
 
-        return j(handler, football_feed(), status=200)
+        return j(handler, qualified_football_feed(), status=200)
     except Exception:
         logger.exception("Jarvis II PA football adapter failed")
         return j(handler, {"schema": "biggy.pa.football.v1", "state": "error", "games": [], "error": "football feed unavailable"}, status=200)
@@ -28241,7 +29230,7 @@ def _handle_jarvis_ii_document_resolve(handler, body):
         return j(handler, {"ok": False, "error": type(exc).__name__, "matches": []}, status=502)
 
 
-def _handle_chat_sync(handler, body):
+def _handle_chat_sync(handler, body, *, local_voice_admitted=False, native_principal_bind=None):
     """Fallback synchronous chat endpoint (POST /api/chat). Not used by frontend."""
     stale_response = _agent_runtime_barrier_response(runner_local_owned=False)
     if stale_response is not None:
@@ -28249,6 +29238,12 @@ def _handle_chat_sync(handler, body):
     if _session_is_subagent_view_only(str(body.get("session_id") or "")):
         return bad(handler, "Subagent sessions are view-only and cannot be written from WebUI", 400)
     s = get_session(body["session_id"])
+    if native_principal_bind is None and not local_voice_admitted:
+        from api.voice_native_composition import capture_http
+        native_principal_bind = capture_http(handler, s, body)
+    admission_error = _opencode_admission_error(s)
+    if admission_error:
+        return bad(handler, admission_error, 409)
     home_generation = getattr(s, "_home_generation", 0)
     msg = _normalize_biggy_wake_name(str(body.get("message", ""))).strip()
     if not msg:
@@ -28260,12 +29255,15 @@ def _handle_chat_sync(handler, body):
         raw_display_msg = body.get("display_message")
         if not isinstance(raw_display_msg, str) or not raw_display_msg.strip():
             return bad(handler, "display_message must be a non-empty string")
-        display_msg = _normalize_biggy_wake_name(raw_display_msg).strip()
+        display_msg = raw_display_msg.strip() if _chat_body_biggy_local_voice(body) else _normalize_biggy_wake_name(raw_display_msg).strip()
         if len(display_msg) > SYNC_DISPLAY_MESSAGE_MAX_CHARS:
             return bad(
                 handler,
                 f"display_message exceeds {SYNC_DISPLAY_MESSAGE_MAX_CHARS} characters",
             )
+    if getattr(s,'profile',None)=='biggy' and _chat_body_biggy_local_voice(body) and not local_voice_admitted:
+        from api.local_voice_route import handle_sync as handle_local_voice_sync
+        return handle_local_voice_sync(handler,s,body,callback=lambda capture:_handle_chat_sync(capture,body,local_voice_admitted=True,native_principal_bind=native_principal_bind),respond=j,session_lock=_get_session_agent_lock)
     from api.native_gpt_entry import composer_requires_biggy_gpt_gate
     physical_pedal = _physical_biggy_pedal_sync(body, s)
     if composer_requires_biggy_gpt_gate(s, display_msg, body=body):
@@ -28293,8 +29291,10 @@ def _handle_chat_sync(handler, body):
                 request_id=body.get("request_id"),
                 system_context=_argus_session_context(s, display_msg, voice_personality),
                 voice_personality=voice_personality,
-                request_fast_voice_reply=_core_voice_callback(s),
+                request_fast_voice_reply=_core_voice_callback(s, body, handler=handler),
                 record_pending_gpt_handoff=record_pending_gpt_handoff,
+                ack_delivery_lane='visible_only' if local_voice_admitted else None,
+                native_principal_bind=native_principal_bind,
             )
             _sync_pedal_owned = _chat_body_ptt_owned_tts(body)
             if sync_turn.get("status") == "completed":
@@ -28303,7 +29303,7 @@ def _handle_chat_sync(handler, body):
                     s,
                     display_msg,
                     sync_turn["routed"],
-                    server_speak=_chat_body_biggy_local_voice(body),
+                    server_speak=_chat_body_biggy_local_voice(body) and not local_voice_admitted,
                     personality=voice_personality,
                     home_generation=generation,
                     pedal_owned=_sync_pedal_owned,
@@ -28314,7 +29314,7 @@ def _handle_chat_sync(handler, body):
                     s,
                     display_msg,
                     sync_turn["routed"],
-                    server_speak=_chat_body_biggy_local_voice(body),
+                    server_speak=_chat_body_biggy_local_voice(body) and not local_voice_admitted,
                     personality=voice_personality,
                     home_generation=generation,
                     pedal_owned=_sync_pedal_owned,
@@ -28370,6 +29370,17 @@ def _handle_chat_sync(handler, body):
         return pa_result
     ptt_owned = _chat_body_ptt_owned_tts(body)
     physical_pedal = _physical_biggy_pedal_sync(body, s)
+    # Explicit weather UI controls have their own authenticated managed turn.
+    # They must not inherit the separate legacy document helper's profile gate.
+    if not physical_pedal and _profiles_match(getattr(s, 'profile', None), 'biggy'):
+        from api.native_gpt_entry import is_explicit_deterministic_weather_ui_from_body, objective_is_validated_ui_weather_action
+        if is_explicit_deterministic_weather_ui_from_body(body):
+            from api.argus_route import is_argus_command
+            from api.biggy_voice_route import is_governed_weather_or_storm_request
+            if is_argus_command(display_msg) or objective_is_validated_ui_weather_action(display_msg) or is_governed_weather_or_storm_request(display_msg):
+                return _handle_argus_sync_hard_bind(handler, s, display_msg, weather_body=body)
+            return j(handler,{'error':'The selected weather control requires a weather request. Nothing was sent.','status':'weather_request_invalid','auto_resend':False},status=400)
+
     if not physical_pedal and _legacy_document_query_allowed(s):
         # A pedal/synchronous Ask-Jarvis request for an engineering document is a
         # governed document retrieval, not a PA-briefing request.  This endpoint
@@ -28549,7 +29560,7 @@ def _handle_chat_sync(handler, body):
 
             if (explicit_objective or _jarvis_followup_objective) and not should_defer_argus_hard_bind(s, display_msg, body=body):
                 ask_objective = display_msg if explicit_objective else _jarvis_followup_objective
-                return _handle_argus_sync_hard_bind(handler, s, ask_objective)
+                return _handle_argus_sync_hard_bind(handler, s, ask_objective,weather_body=body)
             if has_display_message and _profiles_match(getattr(s, "profile", None), "biggy"):
                 try:
                     from api.biggy_voice_route import (
@@ -28565,7 +29576,7 @@ def _handle_chat_sync(handler, body):
                 if web_lookup and not should_defer_argus_hard_bind(s, display_msg, body=body):
                     return _handle_argus_sync_hard_bind(
                         handler, s, argus_escalation_objective(display_msg, display_msg),
-                        owner_text=display_msg, ack_text=LOOKUP_ACK)
+                        owner_text=display_msg, ack_text=LOOKUP_ACK,weather_body=body)
 
     if physical_pedal:
         return j(
@@ -28637,7 +29648,7 @@ def _handle_chat_sync(handler, body):
                         s,
                         display_msg,
                         governed,
-                        server_speak=_chat_body_biggy_local_voice(body),
+                        server_speak=_chat_body_biggy_local_voice(body) and not local_voice_admitted,
                         personality=voice_personality,
                         home_generation=generation,
                     )
@@ -28657,7 +29668,7 @@ def _handle_chat_sync(handler, body):
                     s,
                     display_msg,
                     light,
-                    server_speak=_chat_body_biggy_local_voice(body),
+                    server_speak=_chat_body_biggy_local_voice(body) and not local_voice_admitted,
                     personality=voice_personality,
                     home_generation=generation,
                 )
@@ -28678,7 +29689,7 @@ def _handle_chat_sync(handler, body):
             fast = None
         if isinstance(fast, dict) and fast.get("handled"):
             return _return_smedley_fast_route(
-                handler, s, display_msg, fast, ptt_owned_tts=_chat_body_ptt_owned_tts(body)
+                handler, s, display_msg, fast, ptt_owned_tts=_chat_body_ptt_owned_tts(body),request_id=body.get('request_id'),home_generation=home_generation
             )
         # PTT uses this synchronous endpoint.  Once a document was selected on the
         # same session, answer paragraph/section review asks from that document's
@@ -29041,7 +30052,13 @@ def _handle_chat_sync(handler, body):
         except Exception:
             logger.debug("Failed to attach sync-chat spoken_text", exc_info=True)
         server_spoke = False
-        if spoken_text and not ptt_owned:
+        managed_smedley = bool(spoken_text and not ptt_owned and getattr(s,'profile',None)=='smedley')
+        speech_request_id = (body.get('request_id') if body.get('request_id') is not None else uuid.uuid4().hex) if managed_smedley else None
+        if managed_smedley:
+            latest=next((row for row in reversed(s.messages) if isinstance(row,dict) and row.get('role')=='assistant'),None)
+            if latest is not None and isinstance(speech_request_id,str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}',speech_request_id):
+                latest['voice_timing']={'request_id':speech_request_id};latest['_correlation_id']=speech_request_id
+        elif spoken_text and not ptt_owned:
             # Desktop synchronous/PTT replies do not pass through the normal
             # SSE completion hook.  If neither the pedal nor browser claimed
             # playback, queue Austin here and mark the row so the client does
@@ -29059,6 +30076,27 @@ def _handle_chat_sync(handler, body):
         if s.title == "Untitled":
             s.title = title_from(s.messages, s.title)
         s.save()
+    smedley_speech_failed = False
+    if managed_smedley:
+        try:
+            from api.biggy_realtime import OWNER
+            submit=getattr(OWNER,'smedley_saved_submit',None)
+            if not callable(submit) or latest is None:raise RuntimeError('managed_smedley_output_unavailable')
+            queued=submit(handler,s,request_id=speech_request_id,correlation_id=speech_request_id,
+                          home_generation=int(home_generation or 0),content=str(latest.get('content') or ''),spoken=spoken_text)
+            server_spoke=isinstance(queued,dict) and queued.get('queued') is True
+        except Exception:
+            logger.exception('Smedley managed speech unavailable')
+        smedley_speech_failed=not server_spoke
+        try:
+            with _get_session_agent_lock(s.session_id):
+                target=next((row for row in reversed(s.messages) if isinstance(row,dict) and row.get('role')=='assistant' and (row.get('voice_timing') or {}).get('request_id')==speech_request_id),None)
+                if target is not None:
+                    target['tts_owner']='server_austin' if server_spoke else ''
+                    target['ptt_owned_tts']=bool(server_spoke)
+                    if smedley_speech_failed:target['tts_final_queue_failed']=True
+                    s.save()
+        except Exception:logger.exception('Unable to save Smedley audio status')
     # Sync to state.db for /insights (opt-in setting)
     try:
         if load_settings().get("sync_to_insights"):
@@ -29089,6 +30127,7 @@ def _handle_chat_sync(handler, body):
             "answer": result.get("final_response") or "",
             "spoken_text": spoken_text or None,
             "ptt_owned_tts": bool(ptt_owned or server_spoke),
+            "tts_final_queue_failed": smedley_speech_failed,
             "status": "done" if result.get("completed", True) else "partial",
             "session": s.compact() | {"messages": s.messages},
             "result": {k: v for k, v in result.items() if k != "messages"},

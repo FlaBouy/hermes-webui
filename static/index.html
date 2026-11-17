@@ -117,6 +117,7 @@
     })();
   </script>
 <link rel="stylesheet" href="/static/cockpit-rail-status.css?v=rail-receipt-20261030-v1">
+<link rel="stylesheet" href="/static/paperclip-monitor/attention.css?v=20261113-rail-links-3">
 </head>
 <body>
 <header class="app-titlebar" role="banner">
@@ -138,7 +139,7 @@
     <span class="app-titlebar-sub" id="appTitlebarSub" hidden></span>
   </div>
   <div class="app-titlebar-spacer" aria-hidden="true"></div>
-  <button class="app-titlebar-new-chat" id="btnTitlebarNewChat" onclick="$('btnNewChat') && $('btnNewChat').click()" type="button" aria-label="New conversation" data-i18n-title="new_conversation" data-i18n-aria-label="new_conversation" title="New conversation">
+  <button class="app-titlebar-new-chat" id="btnTitlebarNewChat" onclick="window.__biggyNewChatFromTitlebar ? window.__biggyNewChatFromTitlebar(event) : ($('btnNewChat') &amp;&amp; $('btnNewChat').click())" type="button" aria-label="New conversation" data-i18n-title="new_conversation" data-i18n-aria-label="new_conversation" title="New conversation">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
       <line x1="12" y1="5" x2="12" y2="19"/>
       <line x1="5" y1="12" x2="19" y2="12"/>
@@ -591,7 +592,7 @@
           <span id="dropHintText">Drop files to attach</span>
         </div>
         <div class="attach-tray" id="attachTray"></div>
-        <div class="mic-status" id="micStatus" style="display:none"><span class="mic-dot"></span> <span data-i18n="voice_listening">Listening…</span></div>
+        <div class="mic-status" id="micStatus" style="display:none"><span class="mic-dot"></span> <span class="status-text" data-i18n="voice_listening">Listening…</span></div>
         <div class="voice-mode-bar" id="voiceModeBar" style="display:none">
           <span class="voice-mode-indicator" id="voiceModeIndicator"></span>
           <span class="voice-mode-label" id="voiceModeLabel"></span>
@@ -1796,20 +1797,30 @@
 <script src="static/i18n.js?v=__WEBUI_VERSION__" defer></script>
 <script src="static/icons.js?v=__WEBUI_VERSION__" defer></script>
 <script src="static/assistant_turn_anchors.js?v=__WEBUI_VERSION__" defer></script>
-<script src="static/ui.js?v=__WEBUI_VERSION__&dialog-schedule-argus-tts-20261009-v1" defer></script>
-<script src="static/workspace.js?v=__WEBUI_VERSION__" defer></script>
+<script src="static/ui.js?v=branded-listen-4912276775b3308c" defer></script>
+<script src="static/workspace.js?v=9bef61ad55c0c4fb" defer></script>
 <script src="static/terminal.js?v=__WEBUI_VERSION__" defer></script>
-<script src="static/sessions.js?v=search-ownership-20261004-v1" defer></script>
+<script src="static/sessions.js?v=2ea8ae0ea41ae5df" defer></script>
 <script src="static/commands.js?v=__WEBUI_VERSION__" defer></script>
-<script src="static/biggy_fast_voice_completion.js?v=dialog-schedule-recovery-20261009-v11" defer></script>
+<script src="static/biggy_fast_voice_completion.js?v=dialog-schedule-recovery-20261009-v11-voice-recovery-20261105-pa-olympus-1" defer></script>
+<script src="static/biggy-native-selection.js?v=voice-recovery-20261105" defer></script>
 <script src="static/workspace_discussion_storage.js?v=ab6d2aff63d3f3de" defer></script>
-<script src="static/messages.js?v=c2311743d1ab9c4d" defer></script>
+<script src="static/messages.js?v=ea86834e8fd8a139" defer></script>
+<script src="static/opencode-start-recovery.js?v=prompt-recovery-20261105" defer></script>
 <script src="static/extension_settings.js?v=__WEBUI_VERSION__" defer></script>
-<script src="static/panels.js?v=8c971876dcfa8db4" defer></script>
+<script src="static/panels.js?v=8c971876dcfa8db4-voice-recovery-20261105" defer></script>
 <script src="static/onboarding.js?v=__WEBUI_VERSION__" defer></script>
-<script src="static/realtime_voice.js?v=__WEBUI_VERSION__&rv=ptt-replace-20260812-1245" defer></script>
-<script src="static/biggy-realtime.js?v=b163016aa7d430af" defer></script>
-<script src="static/boot.js?v=dictate-proxy-20261016-04dcd35680521cfe" defer></script>
+<script src="static/biggy-voice-selection.js?v=61b7ed492c63536d" defer></script>
+<script src="static/biggy-input-capture.js?v=inputs-20261105-c47c96c4c366c525" defer></script>
+<script src="static/biggy-retained-output.js?v=inputs-20261105-67754e269fe06d6a" defer></script>
+<script src="static/biggy-prompt-recovery.js?v=20261105-voice-recovery-pa-olympus-2" defer></script>
+<script src="static/biggy-output-renderer.js?v=inputs-20261105-1cf8125de33f26e9" defer></script>
+<script src="static/biggy-local-voice.js?v=inputs-20261111-60dadac6741482ec-refusal-release" defer></script>
+<script src="static/biggy-review-dictation.js?v=inputs-20261105-a9b3134c05fbfc82" defer></script>
+<script src="static/realtime_voice.js?v=inputs-20261105-e791a04925d5b6d7" defer></script>
+<script src="static/biggy-coordinated-browser.js?v=voice-projection-ee972973d0991172-pa-olympus-2" defer></script>
+<script src="static/biggy-realtime.js?v=fe9fe53041420781" defer></script>
+<script src="static/boot.js?v=composer-resize-6bfd270e0af33551-voice-recovery-20261105-pa-olympus-1" defer></script>
 <script src="static/outline.js?v=__WEBUI_VERSION__" defer></script>
 
 <!-- Kanban: create/rename board modal — used for both flows. -->
@@ -1933,7 +1944,16 @@
 </div>
 <div class="profile-dropdown" id="profileDropdown"></div>
 <script src="/static/cockpit-rail-status.js?v=rail-receipt-20261030-v1" defer></script>
-<script src="/static/biggy-document-viewer.js?v=biggy-document-text-20261003-v1"></script>
-<script src="/static/fleet-nats-status.js?v=20261025-settings-v3" defer></script>
+<script src="/static/biggy-document-viewer.js?v=biggy-document-preview-20261104-v1"></script>
+<script src="/static/fleet-nats-status.js?v=b6d30f0a9c56b89c" defer></script>
+<script src="/static/biggy-opencode.js?v=prompt-recovery-20261105" defer></script>
+<script src="/static/biggy-native-config.js?v=olympus-config-8615cbfc"></script>
+<script type="module" src="/static/biggy-native-instrument.js?v=ef6590d5c8ed4396"></script>
+<script defer src="/static/biggy-temporal-settings.js?v=0a748debd241eba8"></script>
+<script defer src="/static/biggy-smedley-resources.js?v=20261108-stack-2"></script>
+<script defer src="/static/biggy-model-roles.js?v=20261114-1"></script>
+<script defer src="/static/voicemodule-client.js?v=20261115-1334"></script>
+<script defer src="/static/voicemodule-glue.js?v=20261115-1334"></script>
+<script type="module" src="/static/paperclip-monitor/attention.js?v=20261115-settings-only-1"></script>
 </body>
 </html>

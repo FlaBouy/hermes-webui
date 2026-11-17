@@ -29,7 +29,7 @@
   // Must track brand's own ?v= — a fixed calendar stamp left Open-saved on a
   // stale ES module that silently rejected /api/presentation/file/….
   const documentViewerReady = import(
-    `/static/biggy-document-viewer.js?v=${encodeURIComponent(BUILD_ID)}`
+    `/static/biggy-document-viewer.js?v=${encodeURIComponent(BUILD_ID)}-inline-rag-pdf-96c4ab83e3c4eb01`
   );
   window.__biggyDocumentViewerReady = documentViewerReady;
   documentViewerReady.catch(() => {});
@@ -127,16 +127,19 @@
   // - Whiteboard → private Whimsical board launcher, retaining local diagrams.
   const BIGGY_WORKSPACE_URL = '/biggy-workspace/';
   const BIGGY_VISUAL_WHITEBOARD_URL =
-    '/static/planner-whimsical.html?v=5a8e19cba3680850';
+    '/static/planner-whimsical.html?v=ee4683fc115e5a5e';
   const PLANNER_WORKSPACE_BODY_CLASS = 'argus-planner-workspace-active';
   let biggyWhiteboardSession = null;
   let biggyPlannerWhiteboardDock = null;
-  const BIGGY_LOCAL_DIAGRAM_URL = '/static/office-planner/index.html?workspace=1&whiteboard=1&v=4cb69f90497b51b1';
+  let biggyWorkshopDock = null;
+  let biggyWorkshopOpening = false;
+  const BIGGY_LOCAL_DIAGRAM_URL = '/static/office-planner/index.html?workspace=1&whiteboard=1&v=18beea20b3b07ed8';
   let biggyPlannerWorkspacePanel = null;
   let biggyPlannerWorkspaceFrame = null;
   let biggyPlannerWorkspaceRestore = null;
   let biggyPlannerWorkspaceBound = false;
   let biggyPlannerWorkspaceKind = '';
+  let biggyPlannerHealth = null;
   let biggyPlannerBriefFrame = null;
   let biggyPlannerBriefRestore = null;
   let biggyPlannerBriefMarker = null;
@@ -174,6 +177,7 @@
       return `${GUI_ID}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     }
   })();
+  window.__biggyOlympusPttClient = () => PTT_CLIENT_ID;
   const DIAG_FLAG_KEY = `hermes-gui-debug:${GUI_ID}`;
   try {
     Object.defineProperty(window, '__HERMES_GUI_ID__', {
@@ -216,6 +220,7 @@
   let activeSessionReconcileSignature = '';
   let completionMessages = [];
   let completionMessagesSessionId = '';
+  let apiVoiceDraft = null;
   let liveTurnPhase = '';
   let pttProcessingTurnFloor = 0;
 
@@ -320,22 +325,58 @@
     return rows;
   }
 
+  function coordinatedPhysicalPair(rows) {
+    if (!Array.isArray(rows)) return null;
+    const user = rows.findLast(row => row?.role === 'user');
+    const answer = rows.findLast(row => row?.role === 'assistant');
+    const input = user?.biggy_realtime, output = answer?.biggy_realtime;
+    if (input?.transport !== 'physical_pedal' || output?.transport !== 'physical_pedal'
+        || !/^v_[a-f0-9]{28}$/.test(input.turn_id || '') || !/^h_[a-f0-9]{28}$/.test(input.request_id || '')
+        || !/^press_[a-f0-9]{32}$/.test(input.physical_press_id || '') || !/^[a-f0-9]{32}$/.test(input.selection_epoch || '')
+        || !['turn_id', 'request_id', 'physical_press_id', 'selection_epoch'].every(key => input[key] === output[key])) return null;
+    return {user, answer, input, output};
+  }
+
+  function currentPhysicalPresentation(sid) {
+    return completionMessagesSessionId === sid ? coordinatedPhysicalPair(completionMessages) : null;
+  }
+
+  function regressesPhysicalPresentation(sid, messages) {
+    const visible = currentPhysicalPresentation(sid);
+    if (!visible) return false;
+    const user = messages.findLast(row => row?.role === 'user');
+    if (!user || Number(user.timestamp || 0) < Number(visible.user.timestamp || 0)) return true;
+    if (user.biggy_realtime?.turn_id !== visible.input.turn_id) return false;
+    const incoming = coordinatedPhysicalPair(messages);
+    if (!incoming || incoming.input.request_id !== visible.input.request_id
+        || incoming.input.physical_press_id !== visible.input.physical_press_id
+        || incoming.input.selection_epoch !== visible.input.selection_epoch) return true;
+    return incoming.output.state === 'pending' && (visible.output.state !== 'pending'
+        || (Boolean(visible.answer.content || visible.answer.spoken_text) && !incoming.answer.content && !incoming.answer.spoken_text));
+  }
+
   function bindLiveTurnFromStatus(status) {
     if (!status || typeof status !== 'object') return;
+    // Legacy pedal status cannot replace an OpenCode conversation's outcome.
+    if (typeof S !== 'undefined' && S.session?.agent_runtime === 'opencode') return;
     const phase = String(status.phase || '').toLowerCase();
     const instance = String(status.ptt_instance || '');
     if (instance && instance !== 'biggy') return;
     if (phase === 'processing' && liveTurnPhase !== 'processing') {
       pttProcessingTurnFloor = Date.now() / 1000 - 2;
-      liveTurn.begin(existingLiveTranscript(), pttProcessingTurnFloor);
-      completionMessages = [];
-      const lane = document.getElementById('biggyArgusConversationLane');
-      if (lane) delete lane.dataset.signature;
-      renderArgusConversationLane();
+      // Managed ACK can move speaking back to processing for the same press.
+      // A generic sidecar phase cannot replace the exact coordinated pair.
+      if (!currentPhysicalPresentation(currentHermesSessionId())) {
+        liveTurn.begin(existingLiveTranscript(), pttProcessingTurnFloor);
+        completionMessages = [];
+        const lane = document.getElementById('biggyArgusConversationLane');
+        if (lane) delete lane.dataset.signature;
+        renderArgusConversationLane();
+      }
     } else if (liveTurnPhase === 'processing' && phase !== 'processing') {
       pttProcessingTurnFloor = 0;
     }
-    if (phase === 'error') {
+    if (phase === 'error' && liveTurnPhase && liveTurnPhase !== 'error') {
       if (!liveTurn.bound()) {
         liveTurn.begin(existingLiveTranscript());
         completionMessages = [];
@@ -459,9 +500,9 @@
     });
     const settingLabel = document.querySelector('[data-i18n="settings_label_gpt_realtime_voice"]');
     const settingDescription = document.querySelector('[data-i18n="settings_desc_gpt_realtime_voice"]');
-    if (settingLabel) settingLabel.textContent = 'Biggy Voice (Jarvis V6)';
+    if (settingLabel) settingLabel.textContent = 'Biggy Voice (native planner)';
     if (settingDescription) {
-      settingDescription.textContent = 'Show the local Biggy Voice control. Microphone transcription uses the Jarvis V6 light lane and the existing Smedley/Austin output path; it does not open an OpenAI Realtime session.';
+      settingDescription.textContent = 'Show the dictation-based Biggy Voice control when API Voice is explicitly disabled. Browser or configured server transcription feeds the configured native planner; final output keeps the existing Smedley room/headset route. No OpenAI Realtime session is opened by this mode.';
     }
   }
 
@@ -510,112 +551,58 @@
     if (guard) guard.style.display = 'none';
   }
 
-  async function submitBiggyV6Voice(transcript) {
-    const paSpeechTicket=(biggyV6VoiceState.paSpeechTicket||0)+1;biggyV6VoiceState.paSpeechTicket=paSpeechTicket;
-    const spoken = String(transcript || '').trim();
-    window.__biggyV6VoicePending = false;
-    window._micPendingSend = false;
-    biggyV6VoiceState.talking = false;
-    if (!spoken) {
-      setBiggyV6VoicePhase('listening');
-      return;
-    }
-    biggyV6VoiceState.processing = true;
-    setBiggyV6VoicePhase('thinking', 'Jarvis V6');
-    const composer = document.getElementById('msg');
-    if (composer) {
-      composer.value = '';
-      composer.dispatchEvent(new Event('input', { bubbles: true }));
-      if (typeof window.autoResize === 'function') window.autoResize();
-    }
-    try {
-      const sid = await ensureGuiSession();
-      if (!sid) throw new Error('Biggy session is not ready');
-      // Put the owner's words on glass immediately.  The synchronous V6 call
-      // returns only after a complete story has been generated, so waiting for
-      // loadSession made a healthy story look like a blank/frozen response.
-      // The server deduplicates this trailing optimistic row before saving.
-    try {
-      window.__biggyBootHydrationPhase = false;
-      const lane = ensureArgusConversationLane();
-      if (lane) delete lane.dataset.homeHidden;
-      liveTurn.begin(existingLiveTranscript());
-      completionMessages = [];
-      if (typeof S !== 'undefined' && S) {
-        if (!Array.isArray(S.messages)) S.messages = [];
-        S.messages.push({
-          role: 'user',
-          content: spoken,
-          timestamp: Math.floor(Date.now() / 1000),
-          _biggy_voice_optimistic: true,
-          _current_turn: true,
-        });
-        renderArgusConversationLane();
+  function localBiggyVoiceReady(){
+    if(window.__biggyVoiceConfiguredMode==='local')return true;
+    setBiggyV6VoicePhase('error',window.__biggyVoiceConfiguredMode==='api'?'API Voice is preparing; no microphone was opened.':'Voice mode is not verified yet; no microphone was opened.');
+    return false;
+  }
+  let localVoiceClient=null, localDocumentPresentationOwner=null;
+  function localVoiceContext(){
+    const session=typeof S!=='undefined'?S.session:null;
+    return {sid:String(session?.session_id||''),profile:String(S.activeProfile||session?.profile||'').toLowerCase(),runtime:session?.agent_runtime||document.getElementById('biggyConversationRuntime')?.value||'',writable:!session?.read_only&&!S.busy&&!session?.active_stream_id&&!session?.is_streaming,generation:window.__biggyPromptSelectionSerial?.(),draft:document.getElementById('msg')?.value||'',files:[...(S.pendingFiles||[])],workspace:session?.workspace||''};
+  }
+  function getLocalVoiceClient(){
+    if(localVoiceClient)return localVoiceClient;
+    if(!window.BiggyLocalVoice||!window.BiggyInputCapture)throw Error('Local Voice is preparing. No microphone was opened.');
+    const clientId=window.BiggyInputCapture.env.clientId,key='biggy:local-voice:request:v1:'+clientId;
+    localVoiceClient=new window.BiggyLocalVoice({clientId,context:localVoiceContext,mode:()=>window.__biggyVoiceConfiguredMode,captureAvailable:()=>!!window.BiggyCapture&&!window.BiggyCapture.busy(),newSession:options=>window.newSession(false,options),uuid:()=>{const rid=crypto.randomUUID();localDocumentPresentationOwner=window.__biggyCaptureDocumentCompletion?.(localVoiceContext().sid,rid)||null;return rid;},review:()=>window.__argusPAReviewContext?.()||null,
+      read:()=>{const raw=localStorage.getItem(key);if(!raw)return null;const record=JSON.parse(raw);if(record.version!==1||record.client_id!==clientId||typeof record.request_id!=='string')throw Error('The retained local Voice receipt is unreadable; nothing was resent.');return record;},write:record=>localStorage.setItem(key,JSON.stringify(record)),
+      digest:async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),byte=>byte.toString(16).padStart(2,'0')).join(''),
+      api:(op,body)=>op==='status'?window.api('/api/biggy/local-voice/status?'+new URLSearchParams({session_id:body.session_id,request_id:body.request_id,client_id:clientId}),{retries:0}):window.api(op==='prepare'?'/api/opencode/start-reservation':'/api/chat',{method:'POST',retries:0,timeoutMs:185000,timeoutToast:false,body:JSON.stringify(body)}),
+      cancel:record=>window.api('/api/opencode/start-cancel',{method:'POST',retries:0,body:JSON.stringify({session_id:record.session_id,request_id:record.request_id})}),
+      phase:setBiggyV6VoicePhase,clearDraft:snapshot=>{const box=document.getElementById('msg');if(!box||box.value!==snapshot.draft||!localVoiceContext().sid||!localVoiceClient.match(snapshot,localVoiceContext(),true))return;window._clearComposerDraft?.(snapshot.sid,snapshot.draft,[]);box.value='';window.autoResize?.();},
+      reload:async sid=>{const owner=localDocumentPresentationOwner;await window.loadSession?.(sid,{force:true,externalRefreshReason:'biggy-local-voice-result'});if(owner?.sid===sid)await window.__biggyCompleteDocumentPresentation?.(owner);},output:async(sid,selector,isCurrent)=>{
+        if(routeOutputMuted()){setBiggyV6VoicePhase('listening','Final result displayed; output is muted.');return;}
+        if(!window.BiggyRetainedOutput||!window.BiggyOutputRenderer?.sidecar)throw Error('Retained output is not ready. The result remains in this conversation.');
+        const state=await window.BiggyRetainedOutput.play({session_id:sid,selector,purpose:'local_voice_final',engine:'sidecar',isCurrent:()=>biggyV6VoiceState.active&&isCurrent(),render:(segment,ctx)=>window.BiggyOutputRenderer.sidecar(segment,ctx,{purpose:'local_voice_final'})});
+        if(state!=='completed')throw Error('Final playback is unconfirmed. Its original receipt was retained; nothing was replayed.');
       }
-    } catch (_) {}
-      const workspace = (() => {
-        try { return String(S && S.session && S.session.workspace || ''); } catch (_) { return ''; }
-      })();
-      const wrapper = `${spoken}\n\n[Voice PTT turn — browser-local Biggy Voice; use the Jarvis V6 light lane for general conversation and preserve explicit Argus or Smedley specialist routing.]`;
-      const monitorId = window.__biggyRoundTrip?.start(sid, 'Biggy Voice');
-      const result = await jsonPost('/api/chat', {
-        session_id: sid,
-        message: wrapper,
-        display_message: spoken,
-        workspace,
-        biggy_local_voice: true,
-        ptt_owned_tts: false,
-      });
-      window.__biggyRoundTrip?.response(sid, result || {error: true}, monitorId);
-      if (!result || result.error) throw new Error(String(result && result.error || 'Biggy Voice failed'));
-      try {
-        const lane = ensureArgusConversationLane();
-        if (lane) delete lane.dataset.homeHidden;
-      } catch (_) {}
-      const reload = (typeof window.loadSession === 'function')
-        ? window.loadSession
-        : (typeof loadSession === 'function' ? loadSession : null);
-      if (reload) {
-        await reload(sid, {
-          force: true,
-          externalRefreshReason: 'biggy-v6-local-voice',
-          guiId: GUI_ID,
-        });
-      }
-      if(result.pa_conversation&&biggyV6VoiceState.active&&paSpeechTicket===biggyV6VoiceState.paSpeechTicket)await speakOnSmedley(result.spoken_text,{personality:'argus',canSpeak:()=>biggyV6VoiceState.active&&paSpeechTicket===biggyV6VoiceState.paSpeechTicket});
-      setBiggyV6VoicePhase('listening');
-    } catch (error) {
-      const message = String((error && error.message) || error || 'Biggy Voice failed');
-      if (!liveTurn.bound()) liveTurn.begin(existingLiveTranscript());
-      liveTurn.fail(spoken, message);
-      const lane = document.getElementById('biggyArgusConversationLane');
-      if (lane) delete lane.dataset.signature;
-      renderArgusConversationLane();
-      setBiggyV6VoicePhase('error', message.slice(0, 120));
-      if (typeof window.showToast === 'function') window.showToast(message);
-    } finally {
-      biggyV6VoiceState.processing = false;
-      if (biggyV6VoiceState.active && !biggyV6VoiceState.talking) {
-        setTimeout(() => {
-          if (biggyV6VoiceState.active && !biggyV6VoiceState.processing) {
-            setBiggyV6VoicePhase('listening');
-          }
-        }, 1800);
-      }
-    }
+    });return localVoiceClient;
+  }
+  async function submitBiggyV6Voice(transcript){
+    if(!localBiggyVoiceReady())return;
+    window.__biggyV6VoicePending=false;window._micPendingSend=false;biggyV6VoiceState.talking=false;
+    biggyV6VoiceState.processing=true;setBiggyV6VoicePhase('thinking','Configured native planner · visible acknowledgment');
+    try{const result=await getLocalVoiceClient().submit(transcript);if(result?.state==='context_changed')throw Error('The result belongs to its original conversation. No new draft or conversation was changed.');setBiggyV6VoicePhase('listening');}
+    catch(error){setBiggyV6VoicePhase('error',String(error.message||error));window.showToast?.(String(error.message||error),7000,'error');}
+    finally{biggyV6VoiceState.processing=false;}
   }
 
   function installBiggyV6VoiceController() {
     if (window.__biggyV6VoiceController) return;
     const controller = {
       isActive: () => biggyV6VoiceState.active,
+      isTalking: () => biggyV6VoiceState.talking,
       start() {
+        if(!localBiggyVoiceReady())return;
         biggyV6VoiceState.active = true;
         biggyV6VoiceState.talking = false;
         biggyV6VoiceState.processing = false;
-        setBiggyV6VoicePhase('listening', 'Jarvis V6');
+        setBiggyV6VoicePhase('listening', 'Browser/server dictation · configured native planner');
+        try{const client=getLocalVoiceClient(),record=client.env.read();if(record&&record.phase!=='completed')void client.inspect().then(()=>setBiggyV6VoicePhase('listening','Original request settled; inspect its conversation. Your draft was preserved.')).catch(error=>setBiggyV6VoicePhase('error',error.message));}catch(error){setBiggyV6VoicePhase('error',error.message);}
       },
-      stop() {
+      stop(event) {
+        localVoiceClient?.cancel();void window.__biggyStopRetainedOutput?.(event).catch(error=>window.showToast?.(error.message,6000,'error'));
         if (biggyV6VoiceState.talking && typeof window._stopMic === 'function') {
           try { window._stopMic(); } catch (_) {}
         }
@@ -631,32 +618,31 @@
         if (biggyV6VoiceState.active) this.stop();
         else this.start();
       },
-      beginTalk() {
-        if (!biggyV6VoiceState.active || biggyV6VoiceState.processing || biggyV6VoiceState.talking) return;
-        const mic = document.getElementById('btnMic');
-        if (!mic || mic.disabled) {
-          setBiggyV6VoicePhase('error', 'microphone unavailable');
-          return;
-        }
-        biggyV6VoiceState.talking = true;
-        window.__biggyV6VoicePending = true;
-        window._micPendingSend = true;
-        setBiggyV6VoicePhase('listening');
-        mic.click();
+      async beginTalk(event) {
+        if(!localBiggyVoiceReady())return;
+        if(!biggyV6VoiceState.active||biggyV6VoiceState.processing||biggyV6VoiceState.talking)return;
+        biggyV6VoiceState.talking=true;setBiggyV6VoicePhase('preparing','No microphone is open yet');
+        try{
+          const client=getLocalVoiceClient(),ticket=await client.prepare(event);
+          if(!biggyV6VoiceState.active||!biggyV6VoiceState.talking||!client.owns(ticket,true))return;
+          const mic=document.getElementById('btnMic');if(!mic||mic.disabled)throw Error('Microphone is unavailable.');
+          window.__biggyV6VoicePending=true;window._micPendingSend=true;setBiggyV6VoicePhase('listening');mic.click();
+        }catch(error){biggyV6VoiceState.talking=false;localVoiceClient?.cancel();setBiggyV6VoicePhase('error',error.message);window.showToast?.(error.message,6000,'error');}
       },
       endTalk() {
         if (!biggyV6VoiceState.talking) return;
+        if(localVoiceClient?.preparing){localVoiceClient.cancel();biggyV6VoiceState.talking=false;setBiggyV6VoicePhase('listening','Preparation canceled; no microphone was opened.');return;}
         biggyV6VoiceState.talking = false;
         setBiggyV6VoicePhase('transcribing');
         if (typeof window._stopMic === 'function') window._stopMic();
       },
-      stopResponse() {
-        this.stop();
+      stopResponse(event) {
+        this.stop(event);
       },
     };
     window.__biggyV6VoiceSubmit = submitBiggyV6Voice;
     window.__biggyV6VoiceController = controller;
-    document.body.dataset.biggyVoicePath = 'jarvis-v6-local';
+    document.body.dataset.biggyVoicePath = 'native-planner-dictation';
   }
 
   function smedleyWebUiUrl() {
@@ -817,6 +803,7 @@
 
   let smedleySpeechTail = Promise.resolve();
 
+  window.__biggyLegacySidecarVoiceId=()=>resolveArgusVoiceId();
   async function speakOnSmedley(text, opts) {
     opts = opts || {};
     const clean = stripForSmedleySpeak(text);
@@ -866,9 +853,11 @@
     window.__biggyGreetingAckPatched = true;
     const fire = (raw) => {
       try {
+        if (document.getElementById('biggyTextOnlyNextSend')?.checked) return;
         if (!isGreetingPrompt(raw)) return;
-        // Immediate ack while Hermes/prefill catches up.
-        speakOnSmedley('Just a sec, Rick...');
+        // A typed greeting has no audio owner yet. Keep this fixed acknowledgment
+        // visible-only; actual final speech uses its governed retained source.
+        window.showToast?.('Just a sec, Rick...',1500);
       } catch (_) {}
     };
     // Capture send from common Hermes/Biggy composers.
@@ -911,14 +900,12 @@
         const synth = window.speechSynthesis;
         const origSpeak = synth.speak.bind(synth);
         synth.speak = function biggySinkSpeak(utter) {
-          try {
-            const text = utter && typeof utter.text === 'string' ? utter.text : '';
-            if (text) speakOnSmedley(text);
-            if (utter && typeof utter.onend === 'function') {
-              setTimeout(() => { try { utter.onend(); } catch (_) {} }, 0);
-            }
-          } catch (_) {}
-          try { synth.cancel(); } catch (_) {}
+          const profile=String(typeof S!=='undefined'?(S.activeProfile||S.session?.profile||''):'').toLowerCase();
+          if(profile!=='biggy')return origSpeak(utter);
+          // Retained browser-engine replies use the managed sidecar renderer.
+          // A synthetic onend would claim delivery before actual hardware completion.
+          if(utter&&typeof utter.onerror==='function')utter.onerror({error:'not-allowed',message:'Use retained reply output permission.'});
+          window.showToast?.('Select a retained reply for governed room/headset playback.',5000,'error');
         };
         window.__biggySpeechSynthPatched = true;
         window.__biggySpeechSynthOrigSpeak = origSpeak;
@@ -936,57 +923,10 @@
       if (window.__biggyAutoReadArgusVoice === true) return true;
       const prior = window.autoReadLastAssistant;
       window.autoReadLastAssistant = function biggyAutoReadToSmedley() {
-        try {
-          if (window.__biggyBootHydrationPhase) return;
-          // Ask Argus hard-bind: spoken_text only + Alistar voice override.
-          const msgs = (typeof S !== 'undefined' && Array.isArray(S.messages)) ? S.messages : [];
-          let argusMsg = null;
-          for (let i = msgs.length - 1; i >= 0; i--) {
-            if (msgs[i] && msgs[i].role === 'assistant'
-                && (msgs[i].ask_argus_hard_bind || msgs[i].ask_jarvis_hard_bind)) {
-              argusMsg = msgs[i];
-              break;
-            }
-            if (msgs[i] && msgs[i].role === 'assistant') break;
-          }
-          if (argusMsg) {
-            // Pending working bubble has no spoken_text; never invent/speak it.
-            if (argusMsg.ask_argus_pending || argusMsg.ask_jarvis_pending) return;
-            // A hard-bound final is always server-owned Alistar speech.  This
-            // includes tablets: auto-read otherwise uses the browser's Austin
-            // selection and can read the long display answer instead.
-            return;
-          }
-          // The synchronous PTT route has already queued this response on the
-          // room speaker.  Respect that ownership before inspecting the DOM;
-          // otherwise this wrapper starts a second, full browser-side reading
-          // while Austin is already speaking the server-owned envelope.
-          let newestAssistant = null;
-          for (let i = msgs.length - 1; i >= 0; i--) {
-            if (msgs[i] && msgs[i].role === 'assistant') {
-              newestAssistant = msgs[i];
-              break;
-            }
-          }
-          if(newestAssistant?.pa_context){if(!newestAssistant.pa_local_voice&&localStorage.getItem('hermes-tts-auto-read')==='true')speakOnSmedley(newestAssistant.spoken_text,{personality:'argus'});return;}
-          if (newestAssistant && (
-            newestAssistant.ptt_owned_tts
-            || String(newestAssistant.tts_owner || '').trim()
-          )) return;
-          // Preserve the tablet's normal local auto-read behavior for ordinary
-          // Biggy responses; only hard-bound Argus finals are server-owned.
-          if (mobile) return prior.apply(this, arguments);
-          const rows = document.querySelectorAll('.msg-row[data-role="assistant"], .assistant-segment[data-raw-text]');
-          const last = rows.length ? rows[rows.length - 1] : null;
-          const raw = last && (last.dataset.rawText || last.textContent) || '';
-          if (raw.trim()) {
-            const voiceId = last && last.dataset ? (last.dataset.ttsVoiceId || '') : '';
-            speakOnSmedley(raw, voiceId ? { voice_id: voiceId } : {});
-            return;
-          }
-        } catch (_) {}
-        // Fall through only if we couldn't extract text.
-        try { return prior.apply(this, arguments); } catch (_) {}
+        if(window.__biggyBootHydrationPhase)return;
+        // The native bridge qualifies the exact retained row and preserves its
+        // configured renderer/route; this wrapper never emits caller prose.
+        return prior.apply(this,arguments);
       };
       window.__biggyAutoReadArgusVoice = true;
       window.__biggyAutoReadPatched = true;
@@ -1052,6 +992,9 @@
     // at its flight-deck height even while Biggy Voice expands.
     const left = makeHost('biggyPromptInlineLeft', 'biggy-prompt-inline-left', 'Prompt controls');
     const right = makeHost('biggyPromptInlineControls', 'biggy-prompt-inline-controls', 'Prompt controls');
+    // Reuse the native menu and handlers, outside the hidden native footer.
+    const savedPopup = document.getElementById('savedPromptsPopup');
+    if (savedPopup && savedPopup.parentElement !== box) box.appendChild(savedPopup);
     const makeProxy = (sourceId, proxyId, host, label) => {
       const source = document.getElementById(sourceId);
       if (!source || host.querySelector(`#${proxyId}`)) return;
@@ -1059,27 +1002,90 @@
       proxy.id = proxyId;
       proxy.removeAttribute('style');
       proxy.removeAttribute('onclick');
+      for (const attribute of [...proxy.attributes]) {
+        if (attribute.name.startsWith('data-i18n')) proxy.removeAttribute(attribute.name);
+      }
       proxy.setAttribute('aria-label', label || source.getAttribute('aria-label') || source.title || sourceId);
       proxy.dataset.biggyNativeControl = sourceId;
       proxy.addEventListener('click', (event) => {
         event.preventDefault();
+        // The native document outside-click handler knows its native button.
+        // Do not let the outer proxy click immediately dismiss that same menu.
+        if (sourceId === 'btnSavedPrompts') event.stopPropagation();
         const nativeControl = document.getElementById(sourceId);
+        if (sourceId === 'btnVoiceMode') {
+          // Preserve the native trusted-gesture admission, including its own
+          // draft/context/capture checks. HTMLElement.click() loses trust.
+          if (event.isTrusted === true && !proxy.hidden && nativeControl
+              && !nativeControl.disabled && typeof nativeControl.onclick === 'function'
+              && localStorage.getItem('hermes-voice-mode-button') === 'true'
+              && nativeControl.style.display !== 'none'
+              && !nativeControl.classList.contains('composer-control-hidden')) {
+            nativeControl.onclick.call(nativeControl, event);
+          }
+          return;
+        }
         if (nativeControl && !nativeControl.disabled) nativeControl.click();
       });
       host.appendChild(proxy);
       const sync = () => {
+        if (sourceId === 'btnVoiceMode') {
+          const ready = localStorage.getItem('hermes-voice-mode-button') === 'true'
+            && typeof source.onclick === 'function' && source.style.display !== 'none'
+            && !source.classList.contains('composer-control-hidden');
+          proxy.classList.toggle('composer-control-hidden', source.classList.contains('composer-control-hidden'));
+          proxy.hidden = !ready;
+          proxy.style.display = ready ? '' : 'none';
+        }
+        if (sourceId === 'btnSend') {
+          if (proxy.innerHTML !== source.innerHTML) proxy.innerHTML = source.innerHTML;
+          const actionLabels = {stop:'Stop generation',send:'Send message',queue:'Queue message',interrupt:'Interrupt and send',steer:'Steer current response'};
+          const actionLabel = actionLabels[source.dataset.action] || source.getAttribute('aria-label') || label;
+          proxy.setAttribute('aria-label', actionLabel);
+          proxy.title = actionLabel;
+          proxy.classList.toggle('stop', source.classList.contains('stop'));
+        }
         proxy.disabled = !!source.disabled;
-        proxy.setAttribute('aria-pressed', source.getAttribute('aria-pressed') || 'false');
-        proxy.classList.toggle('is-active', source.getAttribute('aria-pressed') === 'true');
+        if (source.hasAttribute('aria-expanded')) proxy.setAttribute('aria-expanded', source.getAttribute('aria-expanded'));
+        const pressed = source.getAttribute('aria-pressed') === 'true'
+          || (sourceId === 'btnVoiceMode' && source.classList.contains('active'));
+        proxy.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+        proxy.classList.toggle('is-active', pressed);
       };
       sync();
-      new MutationObserver(sync).observe(source, { attributes: true, attributeFilter: ['disabled', 'aria-pressed', 'class', 'style'] });
+      new MutationObserver(sync).observe(source, { attributes: true, childList: true, subtree: true, attributeFilter: ['disabled', 'aria-pressed', 'aria-expanded', 'aria-label', 'title', 'data-action', 'class', 'style'] });
     };
     makeProxy('btnAttach', 'biggyPromptAttachProxy', right, 'Attach files');
     makeProxy('btnSavedPrompts', 'biggyPromptSavedPromptsProxy', right, 'Saved prompts');
     makeProxy('btnMic', 'biggyPromptDictateProxy', right, 'Dictate');
+    makeProxy('btnVoiceMode', 'biggyPromptHandsfreeProxy', right, 'Hands-free');
     makeProxy('btnGptVoice', 'biggyPromptVoiceProxy', right, 'Biggy Voice');
     makeProxy('btnSend', 'biggyPromptSendProxy', right, 'Send message');
+    if (!document.getElementById('biggyTextOnlyNextSend')) {
+      const label = document.createElement('label');
+      const check = document.createElement('input');
+      check.type = 'checkbox'; check.id = 'biggyTextOnlyNextSend';
+      check.setAttribute('aria-label', 'Text only for next document question');
+      label.append(check, document.createTextNode('Text only'));
+      label.title = 'Next explicit Library document question only. Other questions are not sent while selected.';
+      right.appendChild(label);
+      const prompt = document.getElementById('msg');
+      const update = () => {
+        // This option belongs to the narrow named-document question path.
+        // Server admission remains authoritative; hide and clear on any other
+        // prompt so ordinary composer work never inherits a stale choice.
+        const text = prompt?.value || '';
+        const locationText = text.replace(/^\s*(?:ask\s+(?:argus|jarvis)\s*(?::|to\b)|have\s+(?:argus|jarvis)(?:\s+to)?\b)\s*/i, '');
+        const namedLocation = /^\s*(?:please\s+)?(?:open|show|find|locate|display|pull)\b/i.test(locationText)
+          && /\.pdf\b/i.test(locationText)
+          && !/\b(?:how|why|should|must|connect|wire|calculate|compatible|compatibility|pairing|clearance|diameter|explain|interpret)\b/i.test(locationText);
+        const eligible = namedLocation || /^\s*(?:according\s+to|from|in)\s+["“]?[^\n?]+?\.(?:pdf|docx?)["”]?\s*[,;:]?\s+(?:what|which|where|when|why|how|is|are|does|do|can)\b.+/i.test(text);
+        label.hidden = !eligible;
+        if (!eligible) check.checked = false;
+      };
+      prompt?.addEventListener('input', update);
+      update();
+    }
     return { left, right };
   }
 
@@ -1136,6 +1142,7 @@
     panel.style.bottom = `${bottom}px`;
     panel.style.left = '14px';
     panel.style.right = '62px';
+    positionBiggyWorkshop();
   }
 
   function closeBiggyFleetDesktop() {
@@ -1499,6 +1506,7 @@
   }
 
   function openBiggyPlannerBrief(frame, button) {
+    if (biggyPlannerHealth?.isOpen) return false;
     if (!qualifiedBiggyBriefSource(frame, button) || biggyPlannerBriefFrame) return false;
     closeBiggyPlannerWhiteboard({restoreFocus: false});
     const panel = biggyPlannerWorkspacePanel;
@@ -1542,6 +1550,27 @@
     return true;
   }
 
+  async function bindBiggyParentHealth(frame) {
+    biggyPlannerHealth?.dispose();
+    biggyPlannerHealth = null;
+    const brief = frame.contentDocument?.getElementById('open-daily-brief');
+    if (!qualifiedBiggyBriefSource(frame, brief)) return;
+    try {
+      const health = await import(`/static/biggy-health.js?v=${encodeURIComponent(BUILD_ID)}-health-6d0fa2e9e1f1da9b`);
+      if (!qualifiedBiggyBriefSource(frame, brief)) return;
+      biggyPlannerHealth?.dispose();
+      biggyPlannerHealth = health.bindWorkspaceHealth(frame, {
+        panel: biggyPlannerWorkspacePanel,
+        isCurrent: () => qualifiedBiggyBriefSource(frame, brief),
+        prepare: () => {
+          if (biggyPlannerBriefFrame) return false;
+          closeBiggyPlannerWhiteboard({restoreFocus: false});
+          return true;
+        },
+      });
+    } catch (_) { /* Workspace and Brief remain usable if the Health asset is unavailable. */ }
+  }
+
   function bindBiggyParentBrief(frame) {
     let button;
     try { button = frame.contentDocument.getElementById('open-daily-brief'); } catch (_err) { return; }
@@ -1555,11 +1584,19 @@
   }
 
   function closeBiggyPlannerWorkspace({ restorePlanner = true, restoreFocus = true } = {}) {
+      documentPresentationSurfaceSerial++;
+    if (biggyPlannerHealth?.isOpen && restorePlanner && restoreFocus) {
+      biggyPlannerHealth.close();
+      return;
+    }
     if (biggyPlannerBriefFrame) {
       closeBiggyPlannerBrief({fromHistory: true, restoreFocus});
       if (restorePlanner && restoreFocus) return;
     }
+    biggyPlannerHealth?.dispose();
+    biggyPlannerHealth = null;
     closeBiggyPlannerWhiteboard({restoreFocus: false});
+    if (biggyWorkshopDock) { closeBiggyWorkshop(restoreFocus); if (restorePlanner && restoreFocus) return; }
     const panel = biggyPlannerWorkspacePanel;
     const restore = biggyPlannerWorkspaceRestore;
     const closingKind = biggyPlannerWorkspaceKind;
@@ -1623,6 +1660,7 @@
   }
 
   function openBiggyCentralSurface(kind) {
+      documentPresentationSurfaceSerial++;
     const mode = ['whiteboard', 'armory', 'rea', 'rea-software', 'rea-workspace', 'biggycalc', 'uglys-reference', 'photometrics-quick', 'photometrics-studio'].includes(kind) ? kind : 'workspace';
     if (biggyPlannerWorkspacePanel && biggyPlannerWorkspaceKind === mode) {
       closeBiggyPlannerWorkspace({ restorePlanner: true, restoreFocus: true });
@@ -1768,6 +1806,32 @@
     });
   }
 
+  function positionBiggyWorkshop() {
+    if (!biggyWorkshopDock) return;
+    const rect = biggyWorkshopDock.host.getBoundingClientRect();
+    Object.assign(biggyWorkshopDock.panel.style,{top:rect.top+'px',left:rect.left+'px',right:(innerWidth-rect.right)+'px',bottom:(innerHeight-rect.bottom)+'px',zIndex:'118'});
+  }
+  function closeBiggyWorkshop(restoreFocus=true) {
+    const dock=biggyWorkshopDock;if(!dock)return;biggyWorkshopDock=null;
+    dock.panel.__biggyWorkshop?.dispose();dock.panel.remove();dock.frame.style.display=dock.display;
+    dock.button.setAttribute('aria-expanded','false');if(restoreFocus)dock.button.focus({preventScroll:true});
+  }
+  async function openBiggyWorkshop(event) {
+    const frame=biggyPlannerWorkspaceFrame;
+    if(biggyWorkshopOpening||biggyWorkshopDock||biggyPlannerWorkspaceKind!=='workspace'||event.source!==frame?.contentWindow||biggyPlannerBriefFrame||biggyPlannerWhiteboardDock)return;
+    let button;try{if(frame.contentWindow.location.pathname!==BIGGY_WORKSPACE_URL)return;button=frame.contentDocument.getElementById('biggy-workshop-open');}catch(_){return;}
+    if(!button)return;biggyWorkshopOpening=true;
+    try {
+      const r=await fetch('/api/biggy/workshop/capabilities',{credentials:'same-origin'});if(!r.ok||(await r.json()).enabled!==true)return;
+      await loadBiggyCalcAsset('link','/static/biggy-workshop.css?v=20261111-saved3');
+      await loadBiggyCalcAsset('script','/static/biggy-workshop.js?v=20261111-saved3');
+      if(frame!==biggyPlannerWorkspaceFrame||!button.isConnected)return;
+      const {panel,exit}=createBiggyCentralSurfacePanel('workshop');panel.id='biggyWorkshopSurface';
+      biggyWorkshopDock={host:biggyPlannerWorkspacePanel,frame,button,panel,display:frame.style.display};
+      frame.style.display='none';button.setAttribute('aria-expanded','true');positionBiggyWorkshop();exit.focus();
+    } finally {biggyWorkshopOpening=false;}
+  }
+
   function createBiggyCentralSurfacePanel(mode) {
     const isREA = ['rea', 'rea-software', 'rea-workspace'].includes(mode);
     const isSoftware = mode === 'rea-software';
@@ -1804,7 +1868,8 @@
     exit.textContent = isPhotometrics ? 'Close ' + photometricsTitle : isUglys ? 'Close References' : isBiggyCalc ? 'Close PhaseWorks' : isREA ? 'Close Analysis' : mode === 'armory' ? 'Close Armory' : mode === 'whiteboard' ? 'Close Whiteboard' : 'Close Workspace';
     exit.addEventListener('click', (event) => {
       event.preventDefault();
-      if (mode === 'whiteboard' && biggyPlannerWhiteboardDock) closeBiggyPlannerWhiteboard();
+      if (mode === 'workshop') closeBiggyWorkshop();
+      else if (mode === 'whiteboard' && biggyPlannerWhiteboardDock) closeBiggyPlannerWhiteboard();
       else closeBiggyPlannerWorkspace();
     });
     const controls = document.createElement('div');
@@ -1842,6 +1907,13 @@
       return {panel, frame, exit};
     }
 
+    if (mode === 'workshop') {
+      panel.setAttribute('role','region');panel.removeAttribute('aria-modal');panel.setAttribute('aria-label','3D Workshop');
+      panel.setAttribute('data-testid','biggy-workshop-pane');title.textContent='3D Workshop';exit.textContent='Close Workshop';exit.setAttribute('aria-label','Close Workshop');
+      const frame=document.createElement('div');frame.className='biggy-workshop-content';panel.append(bar,frame);document.body.append(panel);
+      panel.__biggyWorkshop=window.BiggyWorkshop.mount(frame,{sessionId:currentOriginalToolsSessionId,profileId:()=>typeof S==='undefined'?'':S.activeProfile||S.session?.profile||'',subscribeSessionChange:window.biggyToolArmorySubscribeSessionChange});
+      return {panel,frame,exit};
+    }
     if (isPhotometrics) {
       const frame = document.createElement('div');
       frame.className = 'biggy-photometrics-content';
@@ -1887,6 +1959,7 @@
       const module = isReaWorkspace ? window.BiggyREAWorkspace : isSoftware ? window.BiggyREASoftware : window.BiggyREAWebsite;
       panel.__biggyREA = module.mount(frame, {
         api: (path, options) => api(path, options), sessionId: currentOriginalToolsSessionId,
+        profileId: () => typeof S === 'undefined' ? '' : S.activeProfile || S.session?.profile || '',
         openWebsite: () => openBiggyReaWebsite(), openSoftware: () => openBiggyReaSoftware(),
         subscribeSessionChange: window.biggyToolArmorySubscribeSessionChange,
       });
@@ -1909,7 +1982,7 @@
       : 'biggy-planner-workspace-frame');
     // Workspace: same-origin authenticated proxy. Whiteboard: private-board link launcher.
     // Never put credentials or tokens in the URL.
-    frame.addEventListener('load', () => { if (mode === 'workspace') { bindBiggyParentWhiteboard(frame); bindBiggyParentBrief(frame); window.biggyWorkspaceBindRecovery?.(frame); window.biggyWorkspaceReconcileOnOpen?.(); } });
+    frame.addEventListener('load', () => { if (mode === 'workspace') { bindBiggyParentWhiteboard(frame); bindBiggyParentBrief(frame); bindBiggyParentHealth(frame); window.biggyWorkspaceBindRecovery?.(frame); window.biggyWorkspaceReconcileOnOpen?.(); } });
     frame.src = mode === 'whiteboard' ? BIGGY_VISUAL_WHITEBOARD_URL : BIGGY_WORKSPACE_URL;
     panel.append(bar, frame);
     if (mode === 'whiteboard') {
@@ -1959,7 +2032,9 @@
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !biggyPlannerWorkspacePanel) return;
       event.preventDefault();
-      if (biggyPlannerBriefFrame) closeBiggyPlannerBrief();
+      if (biggyWorkshopDock) closeBiggyWorkshop();
+      else if (biggyPlannerHealth?.isOpen) biggyPlannerHealth.close();
+      else if (biggyPlannerBriefFrame) closeBiggyPlannerBrief();
       else if (biggyPlannerWhiteboardDock) closeBiggyPlannerWhiteboard();
       else closeBiggyPlannerWorkspace();
     });
@@ -1975,6 +2050,7 @@
       if (event.origin !== location.origin) return;
       const data = event.data;
       if (!data || typeof data !== 'object') return;
+      if (data.type === 'biggy.workshop.open.v1' && Object.keys(data).length===1) { openBiggyWorkshop(event).catch(()=>{}); return; }
       const session = biggyWhiteboardSession;
       if (data.type === 'biggy-whimsical-retry-board') {
         const session = biggyWhiteboardSession;
@@ -2096,6 +2172,7 @@
     if (markHomeDismissed && sid) {
       homeDismissedSession = sid;
       homeDismissedAt = Date.now() / 1000;
+      window.dispatchEvent(new CustomEvent('biggy:clean-home'));
     }
     clearBiggyVisualSurfaces();
     suppressBiggyStartupAsyncPanels();
@@ -2132,9 +2209,9 @@
     });
   }
 
-  async function startFreshBiggyWorkspace() {
+  async function startFreshBiggyWorkspace(selectionIntent = null) {
     const previousSid = currentHermesSessionId();
-    await newSession(false, { worktree: false, cancelPrevious: true });
+    await newSession(false, { worktree: false, cancelPrevious: true, selectionIntent });
     const sid = currentHermesSessionId();
     if (!sid || sid === previousSid) throw new Error('Fresh conversation was not created');
     completionMessages = [];
@@ -2164,9 +2241,11 @@
       event.preventDefault();
       if (home.disabled) return;
       home.disabled = true;
+      const selectionIntent = !document.hidden
+        ? window.__biggyCreateSelectionIntent?.(event, {kind:'new-conversation'}) || null : null;
       resetBiggyWorkspace();
       try {
-        await startFreshBiggyWorkspace();
+        await startFreshBiggyWorkspace(selectionIntent);
       } catch (error) {
         console.error('[biggy] Home reset failed', error);
         if (typeof showToast === 'function') showToast('Home could not start a fresh conversation. Please retry.', 5000);
@@ -2401,10 +2480,11 @@
     });
   }
 
-  function openBiggyTdCameraOverlay() {
+  function openBiggyTdCameraOverlay(admitted = () => true) {
     // Independent of Vision surface / Workspace — settings on demand; feed is separate.
     ensureBiggyTdCameraOverlayModule()
       .then((api) => {
+        if (!admitted()) return;
         if (api && typeof api.openSettings === 'function') api.openSettings();
         else if (api && typeof api.open === 'function') api.open();
         syncVisionActivityChrome();
@@ -2430,10 +2510,11 @@
     });
   }
 
-  function openBiggyPresentationPanel() {
+  function openBiggyPresentationPanel(admitted = () => true) {
     // Opening settings does not capture — On starts recording only.
     ensureBiggyPresentationModule()
       .then((api) => {
+        if (!admitted()) return;
         if (api && typeof api.open === 'function') api.open();
         syncVisionActivityChrome();
       })
@@ -2816,14 +2897,15 @@
     }
   }
 
-  function openBiggyVisionSurface(panelId) {
+  function openBiggyVisionSurface(panelId, admitted = () => true) {
+    if (!admitted()) return;
     const id = String(panelId || '').trim();
     if (id === 'camera') {
-      openBiggyTdCameraOverlay();
+      openBiggyTdCameraOverlay(admitted);
       return;
     }
     if (id === 'presentation') {
-      openBiggyPresentationPanel();
+      openBiggyPresentationPanel(admitted);
       return;
     }
     if (!BIGGY_VISION_PANEL_IDS.includes(id)) return;
@@ -2924,18 +3006,28 @@
     let selected = 'receiver';
     let contentObserver;
     const select = (view) => {
+      if (selected === 'youtube' && view !== 'youtube') {
+        try { frame.contentDocument?.getElementById('youtube-unload')?.click(); }
+        catch (_) { /* same-origin wrapper only */ }
+      }
       selected = view;
       panel.dataset.audioView = view;
       nav.querySelectorAll('button').forEach(button => {
         button.setAttribute('aria-pressed', String(button.dataset.audioView === view));
       });
-      const path = view === 'library' ? '/biggy-music/' : '/biggy-media/';
-      frame.title = view === 'library' ? 'Navidrome music library' : `${view === 'receiver' ? 'Receiver' : view === 'shields' ? 'SHIELD' : 'Speaker'} controls`;
+      const path = view === 'library' ? '/biggy-music/'
+        : view === 'youtube' ? '/static/biggy-audio-youtube.html'
+        : '/biggy-media/';
+      frame.title = view === 'library' ? 'Navidrome music library'
+        : view === 'youtube' ? 'YouTube player'
+        : `${view === 'receiver' ? 'Receiver' : view === 'shields' ? 'SHIELD' : 'Speaker'} controls`;
+      frame.allowFullscreen = view === 'youtube';
+      frame.allow = view === 'youtube' ? 'fullscreen; picture-in-picture' : '';
       if (frame.getAttribute('src') !== path) frame.src = path;
       else frame.contentWindow?.postMessage({type: 'argus-audio-view', view}, location.origin);
       position();
     };
-    for (const [view, label] of [['receiver', 'Receiver'], ['speakers', 'Speakers'], ['shields', 'SHIELD'], ['library', 'Library']]) {
+    for (const [view, label] of [['receiver', 'Receiver'], ['speakers', 'Speakers'], ['shields', 'SHIELD'], ['library', 'Library'], ['youtube', 'YouTube']]) {
       const button = document.createElement('button');
       button.type = 'button'; button.textContent = label;
       button.className = 'biggy-vision-function'; button.dataset.audioView = view;
@@ -3460,8 +3552,11 @@
     filter.addEventListener('click', (event) => {
       event.preventDefault();
       setArgusRagPanelVisible(true, document.getElementById('biggyCockpitRag'), true);
-      const railFilter = document.getElementById('biggyCatRail-filter');
-      if (railFilter) railFilter.click();
+      // FILTER is an open intent, not the category rail's collapse toggle.
+      const filterDock = ensureTravelMapDialog();
+      if (typeof filterDock?.__biggySetActiveCategory !== 'function') return;
+      filterDock.__biggySetActiveCategory('filter', { open: true });
+      void refreshGalaxyFilterPanel(filterDock);
     });
     filter.dataset.railLocalReady = "true";
     strip.appendChild(filter);
@@ -3523,6 +3618,7 @@
     strip.setAttribute('data-testid', 'biggy-hermes-strip');
     strip.innerHTML = '<span class="biggy-fleet-strip-label">HERMES</span>';
     const selectPanel = async (panel, button) => {
+      documentPresentationSurfaceSerial++;
       const main = document.querySelector('main.main');
       closeBiggyToolsSurfaces();
       setBiggyPaRailOpen(false, { closeCards: true });
@@ -3785,88 +3881,25 @@
   }
 
   function createReviewDictation(options) {
-    const {input, button, status, projectId, visible} = options;
-    let epoch = 0, recorder = null, stream = null, abort = null, timer = null;
-    let phase = 'idle';
-    const paint = (next, message = '') => {
-      phase = next;
-      button.textContent = next === 'recording' ? 'STOP DICTATION' : next === 'transcribing' ? 'CANCEL DICTATION' : 'SMEDLEY VOICE';
-      button.classList.toggle('is-active', next !== 'idle');
-      button.setAttribute('aria-pressed', String(next !== 'idle'));
-      status.textContent = message;
-    };
-    const release = () => {
-      clearTimeout(timer);
-      stream?.getTracks().forEach(track => track.stop());
-      stream = null;
-    };
-    const cancel = () => {
-      epoch += 1;
-      abort?.abort(); abort = null;
-      if (recorder && recorder.state !== 'inactive') recorder.stop();
-      recorder = null;
-      release();
-      paint('idle');
-    };
-    const toggle = async () => {
-      if (phase === 'recording') { const current = recorder; release(); current?.stop(); return; }
-      if (phase !== 'idle') { cancel(); return; }
-      const ticket = ++epoch, project = projectId();
-      const valid = () => ticket === epoch && visible() && projectId() === project;
-      if (!project || !visible()) return;
-      if (window._micActive || window.__biggyV6VoicePending) {
-        paint('idle', 'Stop Biggy voice input before using Smedley Voice.'); return;
-      }
-      paint('starting', 'Opening microphone…');
-      try {
-        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error('Microphone recording is unavailable in this browser.');
-        const acquired = await navigator.mediaDevices.getUserMedia({audio: true});
-        if (!valid()) { acquired.getTracks().forEach(track => track.stop()); return; }
-        stream = acquired;
-        const mimeType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(type => MediaRecorder.isTypeSupported(type));
-        const capture = new MediaRecorder(stream, mimeType ? {mimeType} : {});
-        const chunks = [];
-        recorder = capture;
-        capture.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-        capture.onerror = () => { if (valid()) { cancel(); paint('idle', 'Microphone recording failed. Your typed draft is unchanged.'); } };
-        capture.onstop = async () => {
-          if (!valid()) return;
-          release(); recorder = null;
-          paint('transcribing', 'Transcribing locally…');
-          abort = new AbortController();
-          timer = setTimeout(() => abort?.abort(), 60000);
-          try {
-            const type = capture.mimeType || 'audio/webm';
-            const blob = new Blob(chunks, {type});
-            if (!blob.size) throw new Error('No audio was recorded.');
-            const form = new FormData();
-            form.append('file', blob, `review.${type.includes('mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm'}`);
-            form.append('local_only', 'true');
-            const response = await fetch('/api/transcribe', {method: 'POST', body: form, signal: abort.signal});
-            const data = await response.json();
-            if (!valid()) return;
-            if (!response.ok) throw new Error(data.error || 'Transcription failed.');
-            const words = String(data.transcript || '').trim();
-            if (!words) throw new Error('No speech was recognized.');
-            const combined = [input.value.trimEnd(), words].filter(Boolean).join(' ');
-            if (combined.length > input.maxLength) throw new Error('The combined prompt is too long. Shorten the draft and dictate again.');
-            input.value = combined;
-            input.dispatchEvent(new Event('input', {bubbles: true}));
-            input.focus();
-            paint('idle', 'Prompt ready. Edit if needed, then Send to Smedley.');
-          } catch (error) {
-            if (valid()) paint('idle', `${error.name === 'AbortError' ? 'Transcription timed out.' : error.message} Your typed draft is unchanged.`);
-          } finally { if (valid()) { clearTimeout(timer); abort = null; } }
-        };
-        capture.start();
-        timer = setTimeout(() => { if (valid() && capture.state === 'recording') { release(); capture.stop(); } }, 60000);
-        paint('recording', 'Listening — click Stop Dictation when finished (60-second limit).');
-      } catch (error) {
-        if (valid()) { release(); paint('idle', `${error.message} You can still type your prompt.`); }
-      }
-    };
-    button.addEventListener('click', toggle);
-    return {cancel, toggle};
+    const {input,button,status,projectId,visible}=options;
+    if(!window.BiggyReviewDictation||!window.BiggyInputCapture||!window.BiggyCapture){
+      button.addEventListener('click',()=>{status.textContent='Review input permission is not ready. You can still type your prompt.';});
+      return {cancel(){},toggle(){}};
+    }
+    const dictation=new window.BiggyReviewDictation({input,projectId,visible,
+      profile:()=>String(typeof S!=='undefined'?(S.activeProfile||S.session?.profile||''):''),contextSerial:()=>window.__biggyPromptSelectionSerial?.(),permissions:window.BiggyInputCapture,arbiter:window.BiggyCapture,
+      paint:(phase,message)=>{button.textContent=phase==='recording'?'STOP DICTATION':['starting','transcribing','cleanup','unresolved'].includes(phase)?'STOP REVIEW INPUT':'SMEDLEY VOICE';button.classList.toggle('is-active',phase!=='idle');button.setAttribute('aria-pressed',String(phase!=='idle'));status.textContent=message;},
+      getUserMedia:()=>{if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined')throw Error('Microphone recording is unavailable in this browser.');return navigator.mediaDevices.getUserMedia({audio:true});},
+      recorder:stream=>{const mimeType=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/mp4'].find(type=>MediaRecorder.isTypeSupported(type));return new MediaRecorder(stream,mimeType?{mimeType}:{});},
+      blob:(chunks,type)=>new Blob(chunks,{type}),setTimeout:window.setTimeout.bind(window),clearTimeout:window.clearTimeout.bind(window),
+      transcribe:async(blob,headers,signal)=>{const form=new FormData();form.append('file',blob,'review.'+(blob.type.includes('mp4')?'mp4':blob.type.includes('ogg')?'ogg':'webm'));form.append('local_only','true');const csrf=window.__HERMES_CONFIG__?.csrfToken;const response=await fetch('/api/transcribe',{method:'POST',credentials:'same-origin',body:form,headers:{...headers,...(csrf?{'X-Hermes-CSRF-Token':csrf}:{})},signal});const data=await response.json();if(!response.ok)throw Error(data.error||'Review transcription failed.');return data;},
+      commit:text=>{input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();},stopOwned:captureId=>window.__biggyStopOwnedInputCapture?.(captureId)
+    });
+    const priorStop=window.__biggyStopOwnedInputCapture;
+    window.__biggyStopOwnedInputCapture=captureId=>{priorStop?.(captureId);const run=dictation.current;if(run?.permit?.record.capture_id===captureId){run.cancelled=true;dictation.serial++;run.abort?.abort();dictation.stopResources(run);}};
+    window.addEventListener('biggy-input-capture-state',()=>{const run=dictation.current;if(run?.cancelled&&run.permit?.failure&&!window.BiggyInputCapture.state().pending){run.revoked=true;if(dictation.releaseLocal(run,true))dictation.paint('idle','Review input permission retired. OS microphone state is unknown; use another gesture for new input.');}});
+    button.addEventListener('click',event=>{void dictation.toggle(event).catch(error=>{status.textContent=error.message;});});
+    return {cancel:event=>dictation.cancel(event),toggle:event=>dictation.toggle(event),retained:()=>dictation.retained};
   }
 
   function ensureBiggyProjectsPane() {
@@ -3971,10 +4004,15 @@
     const reviewSpeechGate = createProjectReviewSpeechGate();
     const reviewVoiceAllowed = () => !dialog.hidden
       && document.getElementById('biggyAudioRoute')?.dataset.outputMuted !== 'true';
+    let reviewOutputOperation=null;
+    const stopReviewOutput=async event=>{const manager=window.BiggyRetainedOutput;if(event?.isTrusted!==true||!reviewOutputOperation||manager?.current!==reviewOutputOperation||reviewOutputOperation.purpose!=='review_smedley')return;try{await manager.revokePermission(event);}catch(error){window.showToast?.(error.message,6000,'error');}};
     const playReviewReply = async (candidate) => {
       const ticket = reviewSpeechGate.take(candidate);
       if (!ticket || !reviewVoiceAllowed()) return;
-      const stillCurrent = () => reviewSpeechGate.valid(ticket) && reviewVoiceAllowed()
+      const originProfile=String(typeof S!=='undefined'?(S.activeProfile||S.session?.profile||''):'');
+      const originSerial=window.__biggyPromptSelectionSerial?.();
+      const stillCurrent = () => String(typeof S!=='undefined'?(S.activeProfile||S.session?.profile||''):'')===originProfile
+        &&window.__biggyPromptSelectionSerial?.()===originSerial&&reviewSpeechGate.valid(ticket) && reviewVoiceAllowed()
         && dialogProject?.project_id === ticket.projectId;
       let playbackRequested = false;
       try {
@@ -3983,10 +4021,13 @@
           body: JSON.stringify({ project_id: ticket.projectId, reply_id: ticket.replyId }),
         });
         if (!stillCurrent() || result?.speech?.id !== ticket.replyId) return;
+        const speech=result.speech,selector=speech.output_selector;
+        if(!isValidSessionId(speech.session_id)||!selector||Object.keys(selector).sort().join(',')!=='prepared_sha256,project_id,reply_id'||selector.project_id!==ticket.projectId||selector.reply_id!==ticket.replyId||!/^[a-f0-9]{64}$/.test(selector.prepared_sha256||''))throw Error('Review speech source identity is unqualified.');
+        const manager=window.BiggyRetainedOutput,renderer=window.BiggyOutputRenderer;
+        if(!manager||typeof renderer?.sidecar!=='function')throw Error('Review output permission is not ready.');
         playbackRequested = true;
-        const played = await speakOnSmedley(result.speech.text, {
-          personality: 'smedley', voice_id: result.speech.voice_id, canSpeak: stillCurrent,
-        });
+        const played=(await manager.play({session_id:speech.session_id,selector,purpose:'review_smedley',engine:'sidecar',isCurrent:stillCurrent,onStart:operation=>reviewOutputOperation=operation,render:(segment,ctx)=>renderer.sidecar(segment,ctx,{purpose:'review_smedley'})}))==='completed';
+        if(!manager.current)reviewOutputOperation=null;
         if (!played && stillCurrent()) throw new Error('Local voice playback failed');
       } catch (error) {
         if (!stillCurrent()) return;
@@ -4271,10 +4312,10 @@
       readinessPoll = null;
       pane.hidden = true;
     });
-    dialog.querySelector('[data-biggy-project-dialog-close]').addEventListener('click', () => { reviewSpeechGate.reset(); if (dialogPoll) clearTimeout(dialogPoll); dialog.hidden = true; });
-    dialog.querySelector('#biggyProjectDialogCancel').addEventListener('click', async () => {
+    dialog.querySelector('[data-biggy-project-dialog-close]').addEventListener('click', (event) => { void stopReviewOutput(event); reviewSpeechGate.reset(); if (dialogPoll) clearTimeout(dialogPoll); dialog.hidden = true; });
+    dialog.querySelector('#biggyProjectDialogCancel').addEventListener('click', async (event) => {
       if (!dialogProject || !dialogCancelStreamId) return;
-      reviewSpeechGate.reset();
+      void stopReviewOutput(event);reviewSpeechGate.reset();
       const cancelBtn = dialog.querySelector('#biggyProjectDialogCancel');
       cancelBtn.disabled = true;
       try {
@@ -4447,12 +4488,7 @@
     referenceStatus.setAttribute('role','status');referenceStatus.hidden = true;
     const referenceButton = el('button','biggy-fleet-machine biggy-tool-launch');referenceButton.type = 'button';referenceButton.textContent = 'OPEN UGLY’S';
     referenceButton.onclick = async () => {try {
-      closeBiggyToolsSurfaces();
-      setBiggyPaRailOpen(false, { closeCards: true });
-      closeBiggyVisionSurface({restoreFocus:false});
-      closeBiggyFleetDesktop();
-      openBiggyCentralSurface('uglys-reference');
-      if (biggyPlannerWorkspaceKind === 'uglys-reference' && referenceButton.isConnected) biggyPlannerWorkspacePanel.__referenceTrigger = referenceButton;
+      openBiggyUglys(referenceButton);
       referenceStatus.hidden = true;referenceStatus.textContent = '';
     } catch (_) {referenceStatus.hidden = false;referenceStatus.textContent = 'References could not open. Try again.';}};
     projects.append(calculatorButton,referenceButton,calculatorStatus,referenceStatus);
@@ -4504,40 +4540,43 @@
       dialog.addEventListener('close',()=>{unsubscribe?.();controller?.dispose();bridge?.dispose();dialog.remove();if(realToolsDialog===dialog)realToolsDialog=null;},{once:true});
     }catch(e){controller?.dispose();bridge?.dispose();dialog.remove();throw e;}
   }
-  async function openBiggyReaWebsite(trigger) {
-    const asset = '/static/biggy-rea-website.js?v=a59e7aacfd27921b';
+  async function openBiggyReaWebsite(trigger, admitted = () => true) {
+    const asset = '/static/biggy-rea-website.js?v=6f9e15678af4c97f';
     try { await loadBiggySharedAsset('script', asset); }
     catch (error) {
       document.querySelector(`script[data-biggy-shared-asset="${asset}"]`)?.remove();
       throw error;
     }
+    if (!admitted()) return;
     closeBiggyVisionSurface({ restoreFocus: false });
     closeBiggyFleetDesktop();
     openBiggyCentralSurface('rea');
     if (biggyPlannerWorkspaceKind === 'rea' && trigger?.isConnected) biggyPlannerWorkspacePanel.__reaTrigger = trigger;
   }
-  async function openBiggyReaSoftware(trigger) {
+  async function openBiggyReaSoftware(trigger, admitted = () => true) {
     const asset = '/static/biggy-rea-software.js?v=c011f17e49a16898';
     try { await loadBiggySharedAsset('script', asset); }
     catch (error) {
       document.querySelector(`script[data-biggy-shared-asset="${asset}"]`)?.remove();
       throw error;
     }
+    if (!admitted()) return;
     closeBiggyVisionSurface({ restoreFocus: false });
     closeBiggyFleetDesktop();
     openBiggyCentralSurface('rea-software');
     if (biggyPlannerWorkspaceKind === 'rea-software' && trigger?.isConnected) biggyPlannerWorkspacePanel.__reaTrigger = trigger;
   }
-  async function openBiggyReaWorkspace(trigger) {
+  async function openBiggyReaWorkspace(trigger, admitted = () => true) {
     await loadBiggySharedAsset('link', '/static/biggy-rea-workspace.css?v=a70986b50230a70c');
-    await loadBiggySharedAsset('script', '/static/biggy-rea-workspace.js?v=1479529caef879d9');
+    await loadBiggySharedAsset('script', '/static/biggy-rea-workspace.js?v=e812113e013da6d3');
+    if (!admitted()) return;
     closeBiggyVisionSurface({ restoreFocus: false });
     closeBiggyFleetDesktop();
     openBiggyCentralSurface('rea-workspace');
     if (biggyPlannerWorkspaceKind === 'rea-workspace' && trigger?.isConnected) biggyPlannerWorkspacePanel.__reaTrigger = trigger;
   }
   let photometricsOwnerScope = '', photometricsStorage = null, photometricsOpenGeneration = 0;
-  async function openBiggyPhotometrics(mode, trigger) {
+  async function openBiggyPhotometrics(mode, trigger, admitted = () => true) {
     const sid = currentOriginalToolsSessionId(), originalSurface = biggyPlannerWorkspaceKind;
     const initialProfile = typeof S === 'undefined' ? '' : S.activeProfile || S.session?.profile || '';
     const generation = ++photometricsOpenGeneration;
@@ -4550,7 +4589,7 @@
       if (sid && auth.logged_in && typeof auth.user === 'string' && auth.user && (!auth.bound_profile || auth.bound_profile === 'biggy')) owner = JSON.stringify([auth.user, auth.bound_profile || '']);
     } catch (_) { /* The local tool still works transiently without qualified owner storage. */ }
     const profile = typeof S === 'undefined' ? '' : S.activeProfile || S.session?.profile || '';
-    if (generation !== photometricsOpenGeneration || currentOriginalToolsSessionId() !== sid || profile !== initialProfile || biggyPlannerWorkspaceKind !== originalSurface) return;
+    if (!admitted() || generation !== photometricsOpenGeneration || currentOriginalToolsSessionId() !== sid || profile !== initialProfile || biggyPlannerWorkspaceKind !== originalSurface) return;
     photometricsOwnerScope = owner;
     try { photometricsStorage = owner ? localStorage : null; } catch (_) { photometricsStorage = null; }
     closeBiggyToolsSurfaces();
@@ -4559,6 +4598,270 @@
     openBiggyCentralSurface(mode === 'studio' ? 'photometrics-studio' : 'photometrics-quick');
     if (biggyPlannerWorkspacePanel && trigger?.isConnected) biggyPlannerWorkspacePanel.__photometricsTrigger = trigger;
   }
+  function openBiggyUglys(trigger, admitted = () => true) {
+    if (!admitted()) return;
+    closeBiggyToolsSurfaces();
+    setBiggyPaRailOpen(false, { closeCards: true });
+    closeBiggyVisionSurface({restoreFocus:false});
+    closeBiggyFleetDesktop();
+    openBiggyCentralSurface('uglys-reference');
+    if (biggyPlannerWorkspaceKind === 'uglys-reference' && trigger?.isConnected) biggyPlannerWorkspacePanel.__referenceTrigger = trigger;
+  }
+  async function openBiggyCalcCategory(panel, admitted = () => true) {
+    const modes = ['power','dc','wire','conduit','motor','ground'];
+    if (panel !== 'phaseworks' && !modes.includes(panel)) throw Error('module_panel_invalid');
+    if (!admitted()) return;
+    if (biggyPlannerWorkspaceKind !== 'biggycalc') await openBiggyCalc(undefined, admitted);
+    if (!admitted() || biggyPlannerWorkspaceKind !== 'biggycalc') return;
+    if (panel !== 'phaseworks') {
+      const button = biggyPlannerWorkspacePanel?.querySelector('.biggycalc-tabs button[data-mode="'+panel+'"]');
+      if (!button || button.disabled) throw Error('module_panel_unavailable');
+      button.click(); // Existing owner category control; no engine dispatch or input write.
+    }
+  }
+  // webui-look01: the marker and pressed state the owner's rail button sets (see selectPanel), for voice-driven panel changes.
+  function markBiggyHermesPanel(next) {
+    const main = document.querySelector('main.main');
+    if (main) {
+      if (next === 'chat') delete main.dataset.biggyHermesPanel;
+      else main.dataset.biggyHermesPanel = next;
+    }
+    document.querySelectorAll('#biggyHermesStrip .biggy-hermes-panel:not(.biggy-hermes-tools)').forEach((node) => {
+      const active = next !== 'chat' && node.dataset.panel === next;
+      node.classList.toggle('active', active);
+      node.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+  async function navigateBiggyWebui(panel, closing, admitted = () => true) {
+    if (!['profiles','tasks','skills','memory'].includes(panel)) throw Error('webui_panel_invalid');
+    if (typeof _currentPanel !== 'string' || typeof switchPanel !== 'function'
+        || typeof _isDesktopWidth !== 'function' || typeof expandSidebar !== 'function'
+        || typeof closeMobileSidebar !== 'function') throw Error('webui_owner_unavailable');
+    if (!admitted() || closing && _currentPanel !== panel) return;
+    const target = closing ? 'chat' : panel;
+    const changed = await switchPanel(target, {fromRailClick: !_isDesktopWidth()});
+    if (changed === false || !admitted()) return;
+    markBiggyHermesPanel(target);
+    if (closing) closeMobileSidebar();
+    else if (_isDesktopWidth()) expandSidebar();
+  }
+  // Governed commands share these exact owner functions; no second pane implementation.
+  const closeModuleSurface = kind => {
+    if (biggyPlannerWorkspaceKind === kind) closeBiggyPlannerWorkspace();
+  };
+  // Settings navigation only: exact existing owner functions and menu proxies.
+  const settingsSections = ['conversation','appearance','preferences','providers','plugins','extensions','system','help'];
+  const settingsMenu = panel => document.getElementById(panel === 'model' ? 'composerModelDropdown' : 'composerReasoningDropdown');
+  const settingsShown = () => typeof _currentPanel !== 'undefined' && _currentPanel === 'settings'
+    && document.getElementById('mainSettings')?.offsetWidth > 0;
+  const settingsClean = admitted => {
+    if (!admitted() || typeof _settingsDirty !== 'boolean' || _settingsDirty) throw Error('settings_dirty_or_scope_changed');
+  };
+  // settings-look01: the same marker the owner's SETTINGS button sets, so a voice-opened Settings page gets the Biggy look
+  // and the button's pressed state stays true to what is on screen.
+  const markSettingsPanel = on => {
+    const main = document.querySelector('main.main');
+    if (main) {
+      if (on) main.dataset.biggyHermesPanel = 'settings';
+      else if (main.dataset.biggyHermesPanel === 'settings') delete main.dataset.biggyHermesPanel;
+    }
+    document.querySelectorAll('#biggyHermesStrip .biggy-hermes-panel:not(.biggy-hermes-tools)').forEach((node) => {
+      const mine = node.dataset.panel === 'settings';
+      if (!on && !mine) return;
+      node.classList.toggle('active', on && mine);
+      node.setAttribute('aria-pressed', on && mine ? 'true' : 'false');
+    });
+  };
+  const openSettingsSection = async (panel, admitted) => {
+    settingsClean(admitted);
+    if (!settingsSections.includes(panel)) throw Error('settings_section_unknown');
+    const entry = document.querySelector('[data-settings-section="' + panel + '"]');
+    if (!entry || entry.hidden || getComputedStyle(entry).display === 'none') throw Error('settings_section_unavailable');
+    if (typeof switchPanel !== 'function' || typeof switchSettingsSection !== 'function') throw Error('settings_owner_unavailable');
+    if (!settingsShown()) await switchPanel('settings');
+    settingsClean(admitted);
+    if (!settingsShown()) throw Error('settings_open_unconfirmed');
+    markSettingsPanel(true);
+    switchSettingsSection(panel);
+  };
+  const openSettingsMenu = async (panel, admitted) => {
+    settingsClean(admitted);
+    const source = document.getElementById(panel === 'model' ? 'composerModelChip' : 'composerReasoningChip');
+    const proxy = document.getElementById(panel === 'model' ? 'biggySettingsModelProxy' : 'biggySettingsEffortProxy');
+    const menu = settingsMenu(panel);
+    const effortWrap = document.getElementById('composerReasoningWrap');
+    if (panel === 'effort' && (!effortWrap || effortWrap.hidden || effortWrap.style.display === 'none')) throw Error('settings_menu_unavailable');
+    // Hidden effort means this model/provider has no available reasoning control.
+    if (!source || source.hidden || source.style.display === 'none' || source.disabled || !proxy || proxy.disabled || !menu)
+      throw Error('settings_menu_unavailable');
+    if (!settingsShown()) await openSettingsSection('conversation', admitted);
+    settingsClean(admitted);
+    if (!menu.classList.contains('open')) proxy.click();
+  };
+  window.BiggySettingsViews = Object.freeze({
+    settings_open: openSettingsSection,
+    settings_close: (_panel, admitted) => { settingsClean(admitted); if (settingsShown()) {
+      if (settingsMenu('model')?.classList.contains('open') || settingsMenu('effort')?.classList.contains('open')) throw Error('settings_menu_still_open');
+      _closeSettingsPanel();
+      if (!settingsShown()) markSettingsPanel(false);
+    } },
+    model_selector_open: (_panel, admitted) => openSettingsMenu('model', admitted),
+    model_selector_close: (_panel, admitted) => { settingsClean(admitted); closeModelDropdown(); },
+    model_effort_open: (_panel, admitted) => openSettingsMenu('effort', admitted),
+    model_effort_close: (_panel, admitted) => { settingsClean(admitted); closeReasoningDropdown(); },
+    shown: (action, panel) => action.startsWith('settings_') ? settingsShown()
+      && (action === 'settings_close' || document.getElementById('settingsPane' + panel[0].toUpperCase() + panel.slice(1))?.classList.contains('active'))
+      : !!settingsMenu(panel)?.classList.contains('open'),
+  });
+
+  // Governed personal navigation reuses Workspace/Daily/Brief owner controls only.
+  const personalWorkspace = () => {
+    const frame=biggyPlannerWorkspaceFrame;
+    try { return biggyPlannerWorkspaceKind==='workspace' && frame?.ownerDocument===document
+      && frame.contentWindow.location.origin===location.origin && frame.contentWindow.location.pathname===BIGGY_WORKSPACE_URL
+      && frame.contentDocument?.getElementById('app') && !frame.contentDocument.getElementById('app').hidden ? frame : null; }
+    catch (_) { return null; }
+  };
+  const personalDailyClean = doc => {
+    const dialog=doc.getElementById('workspace-daily-dialog');
+    if (!dialog) throw Error('daily_unavailable');
+    const goal=dialog.querySelector('.daily-paper-goal');
+    if(typeof goal?.__dailyGoalHasUnsaved!=='function' || goal.__dailyGoalHasUnsaved()
+       || dialog.querySelector('.daily-paper-goal details[open],.daily-office-entry:not([hidden]),.daily-appointment-entry:not([hidden])')
+       || String(dialog.querySelector('.daily-paper-notes-box')?.value||'').trim()
+       || dialog.querySelector('dialog[open],[data-dirty="true"],[aria-busy="true"]')) throw Error('daily_editor_preserved');
+  };
+  const personalSafe = (admitted, doc) => {
+    if(!admitted() || biggyPlannerHealth?.isOpen || biggyPlannerWhiteboardDock
+       || [...document.querySelectorAll('dialog[open]')].some(n=>n.offsetWidth)) throw Error('personal_scope_or_editor_preserved');
+    if(doc && personalWorkspace()?.contentDocument!==doc)throw Error('workspace_changed');
+    if(doc && [...doc.querySelectorAll('dialog[open]')].some(n=>n.id!=='workspace-daily-dialog'))throw Error('workspace_dialog_preserved');
+    if(doc?.getElementById('workspace-daily-dialog'))personalDailyClean(doc);
+  };
+  const personalReady = async admitted => {
+    personalSafe(admitted);
+    if(biggyPlannerWorkspacePanel && biggyPlannerWorkspaceKind!=='workspace')throw Error('existing_central_editor_preserved');
+    if(!biggyPlannerWorkspacePanel)openBiggyPlannerWorkspace();
+    const until=Date.now()+6000;
+    while(Date.now()<until){personalSafe(admitted);const frame=personalWorkspace();if(frame){personalSafe(admitted,frame.contentDocument);return frame;}await new Promise(r=>setTimeout(r,40));}
+    throw Error('workspace_unavailable');
+  };
+  const personalOpen = async (panel,admitted) => {
+    const frame=await personalReady(admitted),doc=frame.contentDocument;
+    if(panel==='brief'){
+      if(doc.getElementById('workspace-daily-dialog')?.open)throw Error('daily_dialog_preserved');
+      if(!biggyPlannerBriefFrame){const button=doc.getElementById('open-daily-brief');if(!button||button.disabled)throw Error('brief_unavailable');openBiggyPlannerBrief(frame,button);}
+      return;
+    }
+    if(biggyPlannerBriefFrame)throw Error('brief_preserved');
+    const dialog=doc.getElementById('workspace-daily-dialog'),button=doc.getElementById('workspace-daily-open');
+    if(!button||button.disabled||!dialog)throw Error('daily_unavailable');
+    if(!dialog.open)button.click();
+    personalSafe(admitted,doc);
+    if(panel==='reviews'){
+      const until=Date.now()+1500;
+      while(Date.now()<until){
+        personalSafe(admitted,doc);
+        const jump=dialog.querySelector('button[aria-controls="daily-ongoing-work"]');
+        if(jump&&!jump.disabled){jump.click();return;}
+        await new Promise(r=>setTimeout(r,40));
+      }
+      throw Error('planner_reviews_unavailable');
+    }
+  };
+  const personalClose = (panel,admitted) => {
+    const frame=personalWorkspace();personalSafe(admitted,frame?.contentDocument);
+    if(panel==='brief'){
+      if(biggyPlannerBriefFrame){
+        const doc=biggyPlannerBriefFrame.contentDocument;
+        if(!doc || biggyPlannerBriefFrame.contentWindow.location.origin!==location.origin
+           ||biggyPlannerBriefFrame.contentWindow.location.pathname!=='/api/biggy/pa/daily-brief/view'
+           ||!doc.getElementById('daily-brief-preview') || doc.querySelector('[aria-busy="true"],dialog[open]'))throw Error('brief_busy_or_unavailable');
+        closeBiggyPlannerBrief({restoreFocus:false});
+      }
+    }else if(frame){const dialog=frame.contentDocument.getElementById('workspace-daily-dialog');if(dialog?.open)dialog.close();}
+  };
+  window.BiggyPersonalViews=Object.freeze({
+    daily_brief_open: admitted=>personalOpen('brief',admitted),daily_brief_close: admitted=>personalClose('brief',admitted),
+    daily_planner_open: admitted=>personalOpen('daily',admitted),daily_planner_close: admitted=>personalClose('daily',admitted),
+    planner_reviews_open: admitted=>personalOpen('reviews',admitted),planner_reviews_close: admitted=>personalClose('reviews',admitted),
+    shown: panel=>panel==='brief'?!!biggyPlannerBriefFrame&&biggyPlannerBriefFrame.offsetWidth>0
+      :!!personalWorkspace()?.contentDocument?.getElementById('workspace-daily-dialog')?.open
+        &&(panel!=='reviews'||!!personalWorkspace().contentDocument.getElementById('daily-ongoing-work')?.contains(personalWorkspace().contentDocument.activeElement)),
+  });
+
+  // Existing Email subscriptions module owns the list/filter dialog; navigation only.
+  const mailListWorkspace = () => {
+    const frame=biggyPlannerWorkspaceFrame;
+    try { return biggyPlannerWorkspaceKind==='workspace' && frame?.ownerDocument===document
+      && frame.contentWindow.location.origin===location.origin && frame.contentWindow.location.pathname===BIGGY_WORKSPACE_URL
+      && frame.contentDocument?.getElementById('app') && !frame.contentDocument.getElementById('app').hidden ? frame : null; }
+    catch (_) { return null; }
+  };
+  const mailListSafe = (admitted,doc) => {
+    if(!admitted() || biggyPlannerHealth?.isOpen || biggyPlannerWhiteboardDock || biggyPlannerBriefFrame
+       || [...document.querySelectorAll('dialog[open]')].some(n=>n.offsetWidth))throw Error('mail_list_scope_or_editor_preserved');
+    if(doc && mailListWorkspace()?.contentDocument!==doc)throw Error('workspace_changed');
+    if(doc && [...doc.querySelectorAll('dialog[open]')].some(n=>n.id!=='biggyEmailSubscriptions'))throw Error('workspace_dialog_preserved');
+    const dialog=doc?.getElementById('biggyEmailSubscriptions');
+    if(dialog?.querySelector('form') || [...(dialog?.querySelectorAll('button')||[])].some(n=>n.textContent==='Refresh'&&n.disabled))throw Error('subscription_editor_or_read_preserved');
+  };
+  const mailListReady = async admitted => {
+    mailListSafe(admitted);
+    if(biggyPlannerWorkspacePanel && biggyPlannerWorkspaceKind!=='workspace')throw Error('existing_central_editor_preserved');
+    if(!biggyPlannerWorkspacePanel)openBiggyPlannerWorkspace();
+    const until=Date.now()+6000;
+    while(Date.now()<until){mailListSafe(admitted);const frame=mailListWorkspace();if(frame){mailListSafe(admitted,frame.contentDocument);return frame;}await new Promise(r=>setTimeout(r,40));}
+    throw Error('workspace_unavailable');
+  };
+  const mailListShown = panel => {
+    const dialog=mailListWorkspace()?.contentDocument.getElementById('biggyEmailSubscriptions');
+    return !!dialog?.open && dialog.offsetWidth>0 && dialog.querySelector('h2')?.textContent===(panel==='rules'?'Email filters':'Subscriptions');
+  };
+  const mailListOpen = async (panel,admitted) => {
+    const frame=await mailListReady(admitted),doc=frame.contentDocument;
+    if(mailListShown(panel))return; // No implicit refresh on an already-open exact view.
+    const module=await import('/static/biggy-email-subscriptions.js?v=email-subscriptions-v2');
+    mailListSafe(admitted,doc);
+    module.openEmailSubscriptions(doc,panel);
+  };
+  const mailListClose = (panel,admitted) => {
+    const doc=mailListWorkspace()?.contentDocument;mailListSafe(admitted,doc);
+    const dialog=doc?.getElementById('biggyEmailSubscriptions');
+    if(mailListShown(panel))dialog.close(); // Existing owner Close; another view is preserved.
+  };
+  window.BiggyMailListViews=Object.freeze({
+    email_filters_open: admitted=>mailListOpen('rules',admitted),email_filters_close: admitted=>mailListClose('rules',admitted),
+    subscriptions_open: admitted=>mailListOpen('subscriptions',admitted),subscriptions_close: admitted=>mailListClose('subscriptions',admitted),
+    shown:mailListShown,
+  });
+
+  window.BiggyModuleViews = Object.freeze({
+    webui_open: (panel, admitted) => navigateBiggyWebui(panel, false, admitted),
+    webui_close: (panel, admitted) => navigateBiggyWebui(panel, true, admitted),
+    armory_open: (_panel, admitted) => openBiggyToolArmoryCatalog(undefined, 'catalog', admitted),
+    armory_close: () => closeModuleSurface('armory'),
+
+    phaseworks_open: (panel, admitted) => openBiggyCalcCategory(panel, admitted),
+    uglys_open: (_panel, admitted) => openBiggyUglys(undefined, admitted),
+    uglys_close: () => closeModuleSurface('uglys-reference'),
+    phaseworks_close: () => closeModuleSurface('biggycalc'),
+    luminous_open: (_panel, admitted) => openBiggyPhotometrics('quick', undefined, admitted),
+    luminous_close: () => closeModuleSurface('photometrics-quick'),
+    visual_ies_open: (_panel, admitted) => openBiggyPhotometrics('studio', undefined, admitted),
+    visual_ies_close: () => closeModuleSurface('photometrics-studio'),
+    vision_open: (panel, admitted) => openBiggyVisionSurface(panel, admitted),
+    vision_close: panel => {
+      if (panel === 'camera') window.BiggyTdCameraOverlay?.closeSettings?.();
+      else if (panel === 'presentation') window.BiggyPresentation?.closeSettings?.();
+      else if (panel === 'surface' || biggyVisionSurfaceActive === panel) closeBiggyVisionSurface();
+    },
+    rea_open: (panel, admitted) => ({website: openBiggyReaWebsite, software: openBiggyReaSoftware,
+                         workspace: openBiggyReaWorkspace})[panel]?.(undefined, admitted),
+    rea_close: panel => closeModuleSurface({website: 'rea', software: 'rea-software',
+                                           workspace: 'rea-workspace'}[panel]),
+  });
+
   function appendBiggyPhotometricsTools(body) {
     if (!body || body.querySelector('.biggy-photometrics-tools')) return;
     const group = el('section', 'biggy-tools-group biggy-photometrics-tools');
@@ -4579,7 +4882,7 @@
       throw error;
     }
   }
-  async function openBiggyCalc(trigger) {
+  async function openBiggyCalc(trigger, admitted = () => true) {
     const sid = currentOriginalToolsSessionId(), originalSurface = biggyPlannerWorkspaceKind;
     // Idle-shell calculations are transient; persistence still requires a qualified owner conversation.
     const generation = ++biggyCalcOpenGeneration;
@@ -4588,13 +4891,13 @@
     await loadBiggyCalcAsset('script', '/static/biggycalc-reference-data.js?v=3c53f065e2e2a201');
     await loadBiggyCalcAsset('script', '/static/biggycalc-edition-data.js?v=ea37ce49bb3923fd');
     await loadBiggyCalcAsset('script', '/static/biggycalc-electrical.js?v=1ad60255d240c5f3');
-    await loadBiggyCalcAsset('script', '/static/biggycalc.js?v=cfaf81a81507f238');
+    await loadBiggyCalcAsset('script', '/static/biggycalc.js?v=4644f9d5032344b9');
     let owner = '';
     try {
       const auth = await api('/api/auth/status', {method:'GET', timeoutMs:4000, retries:0, timeoutToast:false, redirect401:false});
       if (sid && auth.logged_in && typeof auth.user === 'string' && auth.user) owner = JSON.stringify([auth.user, auth.bound_profile || '']);
     } catch (_) { /* Calculation still works without persistent owner storage. */ }
-    if (generation !== biggyCalcOpenGeneration || currentOriginalToolsSessionId() !== sid || biggyPlannerWorkspaceKind !== originalSurface) return;
+    if (!admitted() || generation !== biggyCalcOpenGeneration || currentOriginalToolsSessionId() !== sid || biggyPlannerWorkspaceKind !== originalSurface) return;
     biggyCalcOwnerScope = owner;
     try { biggyCalcStorage = owner ? localStorage : null; } catch (_) { biggyCalcStorage = null; }
     closeBiggyVisionSurface({restoreFocus:false});
@@ -4641,13 +4944,15 @@
   function canBrowseBiggyToolArmory() {
     return typeof window.api === 'function';
   }
-  async function openBiggyToolArmoryCatalog(trigger, mode = 'catalog') {
-    const asset = '/static/biggy-armory.js?v=efb6e4a3eb0aa962';
+  async function openBiggyToolArmoryCatalog(trigger, mode = 'catalog', admitted = () => true) {
+    if (!admitted()) return;
+    const asset = '/static/biggy-armory.js?v=20261110-astra-tools-14';
     try { await loadBiggySharedAsset('script', asset); }
     catch (error) {
       document.querySelector(`script[data-biggy-shared-asset="${asset}"]`)?.remove();
       throw error;
     }
+    if (!admitted()) return; // Recheck retained scope/safety after the asset await.
     closeBiggyVisionSurface({ restoreFocus: false });
     closeBiggyFleetDesktop();
     if (biggyPlannerWorkspaceKind !== 'armory' || mode === 'catalog') openBiggyCentralSurface('armory');
@@ -4669,14 +4974,14 @@
       : 'Unavailable — Biggy API is not ready.';
     status.hidden = !status.textContent;
     group.appendChild(status);
-    for (const label of ['OPEN TOOL ARMORY', 'MANAGE CONNECTIONS', 'FIND NEW TOOLS', 'ADD CUSTOM TOOL']) {
+    for (const label of ['OPEN TOOL ARMORY', 'MANAGE CONNECTIONS', 'FIND NEW TOOLS', 'ADD CUSTOM TOOL', 'BIGGY TOOLS']) {
       const button = el('button', 'biggy-fleet-machine biggy-tool-launch');
       button.type = 'button';
       button.textContent = label;
       button.disabled = !canBrowseBiggyToolArmory();
       button.addEventListener('click', async () => {
         button.disabled = true;
-        try { await openBiggyToolArmoryCatalog(button, ({'OPEN TOOL ARMORY':'catalog','MANAGE CONNECTIONS':'connections','FIND NEW TOOLS':'find','ADD CUSTOM TOOL':'custom'})[label]); }
+        try { await openBiggyToolArmoryCatalog(button, ({'OPEN TOOL ARMORY':'catalog','MANAGE CONNECTIONS':'connections','FIND NEW TOOLS':'find','ADD CUSTOM TOOL':'custom','BIGGY TOOLS':'biggy'})[label]); }
         catch (error) { status.hidden = false;status.textContent = String(error?.message || 'Tool Armory could not open.'); }
         finally { button.disabled = !canBrowseBiggyToolArmory(); }
       });
@@ -4777,6 +5082,7 @@
       }
     }, true);
     if (list) new MutationObserver(syncEmpty).observe(list, {childList: true, subtree: true});
+    window.addEventListener('biggy:session-opened',()=>dismiss(false));
     // Native navigation and session selection retain ownership; presentation closes when Settings closes.
     if (main) new MutationObserver(() => { if (opened && !settingsOpen()) dismiss(false); })
       .observe(main, {attributes: true, attributeFilter: ['class']});
@@ -5580,6 +5886,14 @@
 
   function installPttBridge(header) {
     if (pttInstalled || !header) return;
+    if (!window.BiggyVoiceSelection) {
+      loadBiggySharedAsset('script', `/static/biggy-voice-selection.js?v=${encodeURIComponent(BUILD_ID)}-selection-0bfd54748298db68`)
+        .then(() => installPttBridge(header)).catch(() => {
+          const note = header.querySelector('#biggyHeaderNote');
+          if (note) note.textContent = 'Pedal selection controls could not load. No conversation was linked.';
+        });
+      return;
+    }
     const ptt = header.querySelector('#biggyPtt');
     const routeBtn = header.querySelector('#biggyAudioRoute');
     const note = header.querySelector('#biggyHeaderNote');
@@ -5587,8 +5901,7 @@
     pttInstalled = true;
 
     const SESSION_REPOST_INTERVAL_MS = 10000;
-    let postedSession = '';
-    let lastSessionPostAt = 0;
+    let nextSelectionRenewAt = 0;
     let lastCompletionTimestamp = 0;
     let completionBaselineEstablished = false;
     let progressHydrationPromise = null;
@@ -5668,6 +5981,18 @@
     });
 
     const PTT_INSTANCE = 'biggy';
+    let pttDeviceAlive = false, pttDeviceBusy = false, pttRouteReady = false, pttAudioRouteReady = false;
+    let selection = null;
+    function paintPttReadiness() {
+      const connected = pttRouteReady && !!selection?.controllerId && selection.stream?.readyState === 1
+        && selection.controlCurrent(selection.stream, selection.receipt);
+      const ready = connected && pttDeviceAlive && !pttDeviceBusy && pttAudioRouteReady;
+      ptt.dataset.pttReadiness = ready ? 'ready' : pttDeviceBusy ? 'busy' : !pttDeviceAlive ? 'unavailable' : 'link';
+      ptt.classList.remove('ok', 'active', 'down', 'ptt-pending');
+      ptt.classList.add(ready ? 'ok' : !pttDeviceAlive ? 'down' : 'ptt-pending');
+      const connecting = ['preparing', 'linking', 'awaiting_controller', 'controller_unavailable', 'route_selected'].includes(selection?.state);
+      ptt.textContent = pttDeviceBusy ? 'PTT · Busy' : connected ? 'PTT · Linked' : connecting ? 'PTT · Connecting' : 'PTT · Link';
+    }
 
     function applyPttStatus(status) {
       recordRailEvidence(ptt, status.pedal_alive === true,
@@ -5675,13 +6000,16 @@
       window.__biggyRoundTrip?.ptt(status, currentHermesSessionId(), existingLiveTranscript());
       const pedalAlive = !!status.pedal_alive;
       const phase = String(status.phase || 'idle');
+      serverPttSpeaking = phase === 'speaking';
+      window.__biggyServerAudioActive = serverPttSpeaking || serverSpeechMeterActive;
       const phaseInstance = String(status.ptt_instance || '');
       const ours = !phaseInstance || phaseInstance === PTT_INSTANCE;
       const busy = pedalAlive && ours && ['listening', 'processing', 'speaking'].includes(phase);
-      ptt.classList.remove('ok', 'active', 'down');
-      if (!pedalAlive) ptt.classList.add('down');
-      else if (busy) ptt.classList.add('active');
-      else ptt.classList.add('ok');
+      pttDeviceAlive = pedalAlive; pttDeviceBusy = busy;
+      const route = String(status.active_route || '').toLowerCase();
+      pttAudioRouteReady = ['room', 'headset'].includes(route) && !status.route_switching && !status.output_muted
+        && (route !== 'headset' || status.headset_available === true);
+      paintPttReadiness();
       // Speech may be owned by the server-side Alistar queue even when the
       // physical pedal sidecar is not reporting alive.  The orb follows the
       // authoritative speaking phase, not pedal connectivity.
@@ -5698,6 +6026,8 @@
       applyAudioRouteStatus(status);
     }
 
+    let serverSpeechMeterActive = false;
+    let serverPttSpeaking = false;
     async function pollArgusSpeechMeter() {
       if (document.hidden || speechMeterPollInFlight) return;
       speechMeterPollInFlight = true;
@@ -5706,6 +6036,8 @@
           ? `?generation=${encodeURIComponent(speechMeterKnownGeneration)}`
           : '';
         const meter = await proxyJson(`/ptt/speech-meter${suffix}`);
+        serverSpeechMeterActive = meter?.active === true;
+        window.__biggyServerAudioActive = serverPttSpeaking || serverSpeechMeterActive;
         if (meter && meter.active) {
           const generation = String(meter.generation || '');
           if (Array.isArray(meter.envelope) && meter.envelope.length) {
@@ -5731,31 +6063,169 @@
       }
     }
 
-    async function syncActiveSession(fallbackSid, { claim = false } = {}) {
-      const sid = currentHermesSessionId() || (isValidSessionId(fallbackSid) ? fallbackSid : '');
-      if (!sid) return;
-      const now = Date.now();
-      const sessionChanged = sid !== postedSession;
-      const heartbeatStale = (now - lastSessionPostAt) >= SESSION_REPOST_INTERVAL_MS;
-      if (!sessionChanged && !heartbeatStale) return;
-      try {
-        await proxyJson('/ptt/active-session', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(pttIdentityPayload({ session_id: sid, claim })),
+    function selectionContext() {
+      const session = typeof S !== 'undefined' ? S?.session : null;
+      return {
+        session_id: String(session?.session_id || ''),
+        profile: String((typeof S !== 'undefined' && S?.activeProfile) || session?.profile || '').toLowerCase(),
+        writable: !!session && String(session.profile || '').toLowerCase() === PROFILE_ID
+          && !session.read_only && !session.readonly && !session.is_read_only
+          && currentHermesSessionId() === String(session.session_id || ''),
+        title: String(session?.title || session?.session_id || ''),
+      };
+    }
+    const selectionStorageKey = `hermes-ptt-selection:${GUI_ID}`;
+    selection = new window.BiggyVoiceSelection({
+      clientId: PTT_CLIENT_ID,
+      now: () => Date.now(),
+      context: selectionContext,
+      load: () => JSON.parse(sessionStorage.getItem(selectionStorageKey) || 'null'),
+      save: (value) => value ? sessionStorage.setItem(selectionStorageKey, JSON.stringify(value)) : sessionStorage.removeItem(selectionStorageKey),
+      api: (operation, body) => window.api(`/api/biggy/realtime/${operation}`, {
+        retries: 0, timeoutMs: 8000, timeoutToast: false,
+        ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+      }),
+      events: (receipt, handlers) => {
+        const stream = new EventSource(`/api/biggy/realtime/selection-events?client_id=${encodeURIComponent(PTT_CLIENT_ID)}&epoch=${encodeURIComponent(receipt.epoch)}`, { withCredentials: true });
+        const receive = (callback) => (event) => { try { callback(JSON.parse(event.data)); } catch (_) { selection.diagnostic('controller_event_invalid'); } };
+        stream.addEventListener('controller_ready', receive(handlers.ready));
+        stream.addEventListener('biggy_physical_intent', receive(handlers.intent));
+        stream.addEventListener('biggy_physical_upload', receive(handlers.upload));
+        stream.onerror = handlers.error;
+        return stream;
+      },
+      preparePhysical: async (intent) => {
+        const kind = window.BiggyCapture?.kind();
+        if ((kind && kind !== 'api_voice') || window._micActive
+            || (typeof window._voiceModeActive === 'function' && window._voiceModeActive())) return false;
+        if (window.BiggyRealtime?.preparePhysicalPress) {
+          const serial=window.__biggyPromptSelectionSerial?.();
+          const prepared=await window.BiggyRealtime.preparePhysicalPress(intent);
+          if(prepared && window.__biggyPromptSelectionSerial?.()===serial) rememberPhysicalDocumentIntent(intent,()=>selection.receipt?.session_id===intent.session_id
+            &&selection.receipt?.epoch===intent.selection_epoch&&selection.controllerId===intent.controller_id
+            &&selection.env.clientId===intent.client_id&&selectionContext().session_id===intent.session_id);
+          return prepared;
+        }
+        return !kind && !!window.BiggyCapture && !window.BiggyCapture.busy()
+          && !(typeof window._gptVoiceMicLive === 'function' && window._gptVoiceMicLive());
+      },
+      uploadAcknowledged: (receipt) => window.__biggyRoundTrip?.physicalReleased?.(receipt),
+      changed: ({ state: linkState, receipt, observed, controllerId, context, reason, eligible }) => {
+        const linked = ['linked', 'input_busy'].includes(linkState) && receipt?.session_id === context.session_id;
+        pttRouteReady = linkState === 'linked' && linked && !!controllerId;
+        paintPttReadiness();
+        ptt.dataset.selectionState = linkState;
+        // paintPttReadiness owns the single-dot label and strict ready color.
+        const known = observed || receipt;
+        const expiry = known?.expires_at ? new Date(known.expires_at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+        const owner = known?.client_id ? (known.client_id === PTT_CLIENT_ID ? 'this browser' : 'another browser') : '';
+        const target = known?.session_id ? `${known.session_id} · ${owner}${expiry ? ` · expires ${expiry}` : ''}` : known ? 'No server pedal target selected' : 'Server pedal target unconfirmed';
+        ptt.title = `Server pedal target: ${target}. Visible conversation: ${context.title || 'none'}. ${linked && controllerId ? 'Controller connected.' : 'Explicit link and connected controller required.'}`;
+        ptt.setAttribute('aria-label', linked ? `Pedal linked to ${context.title || context.session_id}; expires ${expiry}` : 'Link pedal to selected conversation');
+        if (!note) return;
+        if (linked && linkState !== 'input_busy') {
+          if (note.dataset.pedalSelection === 'true') { note.textContent = ''; delete note.dataset.pedalSelection; }
+        } else {
+          note.dataset.pedalSelection = 'true';
+          note.textContent = linkState === 'input_busy' ? 'Another microphone or voice turn is active. Stop it before pressing the pedal; this press was not admitted.'
+            : linkState === 'preparing' ? 'Preparing a new Biggy conversation for this explicit pedal link…'
+            : linkState === 'linking' ? 'Linking pedal to the selected conversation…'
+            : !eligible ? 'Select a writable Biggy conversation, then click PTT to link the pedal.'
+            : ['conflict', 'revoked'].includes(linkState) ? 'Pedal selection changed or was revoked. Review the selected conversation, then click PTT to link it explicitly.'
+            : linkState === 'expired' ? 'Pedal selection expired. Click PTT to link the intended conversation again.'
+            : linkState === 'presence_unknown' ? 'Pedal link presence is unconfirmed. No input was resent.'
+            : ['awaiting_controller', 'controller_unavailable', 'route_selected'].includes(linkState) ? 'Pedal target is selected; its browser controller is not ready. Physical input will be refused until connected.'
+            : linkState === 'disconnect_unconfirmed' ? 'Pedal disconnect was not confirmed. Audio ownership was not changed.'
+            : 'Pedal is not linked to this selection. Click PTT to link the intended conversation.';
+          note.textContent += ` Server target: ${target}.`;
+          if (reason) note.title = reason;
+        }
+      },
+    });
+    void selection.observe();
+    window.addEventListener('pagehide', () => selection.closeController());
+    window.addEventListener('pageshow', () => { nextSelectionRenewAt = 0; syncActiveSession().catch(() => {}); });
+    window.__biggyCreateSelectionIntent = (event, options) => selection.createIntent(event, options);
+    window.__biggyPromptSelectionSerial = () => selection.serial;
+    window.__biggyVoiceSelectionDiagnostics = () => selection.diagnostics();
+    window.__biggyLinkSelectedPttSession = (intent) => selection.select(intent);
+    window.__biggySelectionContextChanged = () => selection.changed();
+    let pttHomePreparation = null;
+    async function linkPttFromGesture(event) {
+      if (event?.isTrusted !== true) return false;
+      const explain = text => { if (typeof showToast === 'function') showToast(text, 6000, 'error'); };
+      if (selection.inFlight || pttHomePreparation) { explain('Pedal link preparation is already pending. Wait for its result.'); return false; }
+      if (selection.eligible()) {
+        if (selection.state === 'linked' && selection.controllerId && selection.receipt?.session_id === selectionContext().session_id) return true;
+        const intent = selection.createIntent(event, {session_id:selectionContext().session_id, kind:'pedal-link'});
+        const accepted = await selection.select(intent);
+        if (!accepted) explain(selection.reason || 'Pedal link is unconfirmed. Review this conversation and click PTT again; no input was sent.');
+        return accepted;
+      }
+      const emptyHome = () => typeof S !== 'undefined' && S && !S.session
+        && S._bootReady === true && String(S.activeProfile || '').toLowerCase() === PROFILE_ID
+        && !S.busy && !S.activeStreamId && !(S.messages || []).length && !(S.toolCalls || []).length
+        && !(S.pendingFiles || []).length && !String(document.getElementById('msg')?.value || '').trim()
+        && !window._hasPendingSelections?.();
+      if (!emptyHome() || typeof newSession !== 'function'
+          || (typeof _newSessionInFlight !== 'undefined' && _newSessionInFlight)
+          || (typeof _loadingSessionId !== 'undefined' && _loadingSessionId)) {
+        explain('Select a writable Biggy conversation, or clear the new HOME draft before clicking PTT to prepare and link it.'); return false;
+      }
+      const profile = S.activeProfile, defaultWorkspace = S._profileDefaultWorkspace;
+      const loadGeneration = typeof _loadSessionGeneration === 'undefined' ? null : _loadSessionGeneration;
+      const intent = selection.createIntent(event, {kind:'pedal-home-link'});
+      let adoptedSid = '';
+      const sameHome = () => emptyHome() && S.activeProfile === profile && S._profileDefaultWorkspace === defaultWorkspace
+        && !S._profileSwitchWorkspace && (typeof _loadSessionGeneration === 'undefined' ? null : _loadSessionGeneration) === loadGeneration
+        && selection.intent === intent && selection.serial === intent.serial && Date.now() - intent.at <= 30000;
+      const createdWritable = created => created && isValidSessionId(created.session_id)
+        && created.profile === PROFILE_ID && created.read_only === false && !created.readonly && !created.is_read_only
+        && Array.isArray(created.messages) && created.messages.length === 0;
+      selection.publish('preparing'); ptt.disabled = true;
+      pttHomePreparation = (async () => {
+        await newSession(false, {
+          worktree:false, selectionIntent:intent,
+          shouldAdoptNewSession: created => sameHome() && createdWritable(created),
+          onAdoptedNewSession: created => { if (createdWritable(created)) adoptedSid = String(created.session_id); }
         });
-        postedSession = sid;
-        lastSessionPostAt = now;
-        persistGuiSessionId(sid);
-      } catch (_) {}
+        // newSession binds this original trusted intent before returning. Do
+        // not select again, adopt another SID, or recover a previous chat.
+        if (!adoptedSid || S.activeProfile !== profile || selectionContext().session_id !== adoptedSid
+            || !selection.valid(selection.receipt) || selection.receipt.session_id !== adoptedSid) {
+          if (selection.serial === intent.serial) explain(selection.reason || 'Conversation preparation or pedal link was not confirmed. No input was sent; review the current conversation before linking again.');
+          return false;
+        }
+        return true;
+      })();
+      try { return await pttHomePreparation; }
+      catch (error) {
+        if (selection.serial === intent.serial && S.activeProfile === profile) explain(error?.message || 'Pedal link preparation failed. No input was sent.');
+        return false;
+      } finally { pttHomePreparation = null; ptt.disabled = false; }
+    }
+    ptt.addEventListener('click', linkPttFromGesture);
+
+    async function syncActiveSession() {
+      selection.changed();
+      // Do not start the renewal throttle before the selected conversation has
+      // hydrated: that can leave the previous page's dead controller registered
+      // for ten seconds after a new page opens. Reattach only this page's exact
+      // retained selection; the server revalidates session, client and epoch.
+      if (!selection.eligible()) { nextSelectionRenewAt = 0; return false; }
+      const receipt = selection.receipt;
+      if (receipt && receipt.session_id === selectionContext().session_id
+          && !selection.stream && !selection.controllerId && !selection.inFlight && !selection.intent)
+        selection.connectController();
+      const now = Date.now();
+      if (now < nextSelectionRenewAt) return selection.state === 'linked';
+      nextSelectionRenewAt = now + SESSION_REPOST_INTERVAL_MS;
+      return selection.renew();
     }
 
-    async function bindVisibleSession(sessionId, { fresh = false } = {}) {
+    async function bindVisibleSession(sessionId, { fresh = false, selectionIntent = null } = {}) {
       const sid = String(sessionId || '').trim();
-      if (!isValidSessionId(sid)) return false;
-      persistGuiSessionId(sid);
-      postedSession = '';
-      lastSessionPostAt = 0;
+      if (!isValidSessionId(sid) || sid !== selectionContext().session_id) return false;
       if (fresh) {
         completionMessages = [];
         completionMessagesSessionId = '';
@@ -5764,8 +6234,8 @@
         if (lane) delete lane.dataset.signature;
         renderArgusConversationLane();
       }
-      await syncActiveSession(sid, { claim: true });
-      return true;
+      if (selectionIntent) return selection.select(selectionIntent);
+      return syncActiveSession();
     }
     window.__biggyBindVisibleSession = bindVisibleSession;
 
@@ -5790,6 +6260,7 @@
         const messages = session && Array.isArray(session.messages) ? session.messages : null;
         if (!messages) throw new Error('completion hydration returned no messages');
         if (epoch !== liveTurn.serial()) return false;
+        if (regressesPhysicalPresentation(sid, messages)) return false;
         if (isHomeDismissedTurn(messages, sid)) return true;
         adoptServerLiveTurn(messages, sid);
         epoch = liveTurn.serial();
@@ -5824,7 +6295,8 @@
         if (latestAssistant && isGalaxyTraceEligibleMessage(latestAssistant)
             && galaxyTraceCitation(latestAssistant)) {
           requestAnimationFrame(() => requestAnimationFrame(() => {
-            window.__biggyHandleDocumentResult(latestAssistant);
+            const owner=reason==='ptt-completion'?capturePhysicalDocumentCompletion(sid,latestAssistant,epoch):null;
+            window.__biggyHandleDocumentResult(latestAssistant,owner);
           }));
         }
         if (includeVisuals && typeof window.__biggyHandoffTravelVisualsFromMessages === 'function') {
@@ -5890,8 +6362,7 @@
           },
         );
         if (!hydrated) return false;
-        postedSession = '';
-        await syncActiveSession(completionSid);
+        await syncActiveSession();
         return true;
       } catch (error) {
         try { console.warn('[biggy] PTT completion refresh will retry', error); } catch (_) {}
@@ -5933,8 +6404,8 @@
           if (refreshed) lastCompletionTimestamp = completionTs;
         }
       } catch (_) {
-        ptt.classList.remove('ok', 'active');
-        ptt.classList.add('down');
+        pttDeviceAlive = false; pttAudioRouteReady = false;
+        paintPttReadiness();
         routeBtn.classList.remove('ok', 'active');
         routeBtn.classList.add('down');
         recordRailEvidence(ptt, false, 'Existing pedal-status request failed.');
@@ -5947,6 +6418,10 @@
     pollPttStatus();
     pollArgusSpeechMeter();
     setInterval(() => { pollPttStatus().catch(() => {}); }, 1500);
+    // Selection presence is independent of display polling. Background browser
+    // timers can still be suspended; only the server's verified selection receipt
+    // may bridge that gap, never a status/completion SID fallback.
+    setInterval(() => { syncActiveSession().catch(() => {}); }, SESSION_REPOST_INTERVAL_MS);
     // Speech envelopes are rendered locally at animation-frame cadence once
     // discovered. Polling the sidecar every 80 ms created a continuous HTTP
     // storm alongside the 3D galaxy and could starve Chrome's main renderer.
@@ -6328,7 +6803,7 @@
     const note = document.getElementById('biggyModelEvidence');
     if (!note) return;
     const e = reactorModelEvidence;
-    const text = e.loaded ? (e.model ? `Loaded in LM Studio: ${e.model} · Checked: ${e.observedAt}.` : 'Loaded-model state unavailable or no language models loaded.') : e.model
+    const text = e.loaded ? (e.model ? `Smedley loaded LLMs: ${e.model} · Checked: ${e.observedAt}.` : (e.available ? 'Smedley: no language models loaded.' : 'Smedley loaded-model state unavailable.')) : e.model
       ? `Last service report: ${e.model} · Provider: ${e.provider || 'not reported'} · Report received: ${e.observedAt}. Loaded/used: unverified.`
       : 'Service model/provider report unavailable. Loaded/used: unverified.';
     if (note.textContent !== text) note.textContent = text;
@@ -6462,19 +6937,24 @@
       const detail = data && (data.model || data.error) ? String(data.model || data.error) : '';
       setArgusOrbState(ORB_STATES.includes(state) ? state : 'error', detail);
       const local = data && data.local_model_state;
-      const loaded = local && local.available && Array.isArray(local.loaded_models) ? local.loaded_models : [];
+      const localAvailable = !!(local && local.host === 'Smedley' && local.available && Array.isArray(local.loaded_models) && Math.abs(Date.now() - Number(local.observed_at_ms)) < 10000);
+      const loaded = localAvailable ? local.loaded_models : [];
       const labels = loaded.map(model => /35b-a3b/i.test(model) ? 'A3B' : /gpt-oss-120b/i.test(model) ? '120B' : formatReactorModel(model));
-      setReactorModelChip(labels.length ? labels.join(' + ') : '', 'LM Studio');
+      setReactorModelChip(localAvailable ? (labels.length ? labels.join(' + ') : 'None') : 'Unavailable', 'Smedley');
       const orb = document.getElementById('j-orb');
-      if (orb) orb.title = local && local.available
-        ? (loaded.length ? 'Loaded in LM Studio: ' + loaded.join(', ') : 'LM Studio: no language models loaded')
-        : 'LM Studio loaded-model state unavailable';
-      reactorModelEvidence = {model:loaded.join(', '),provider:'LM Studio',observedAt:local && local.observed_at_ms ? new Date(local.observed_at_ms).toISOString() : '',loaded:true};
+      if (orb) orb.title = localAvailable
+        ? (loaded.length ? 'Smedley loaded LLMs: ' + loaded.join(', ') : 'Smedley: no language models loaded')
+        : 'Smedley loaded-model state unavailable';
+      reactorModelEvidence = {model:loaded.join(', '),provider:'LM Studio',observedAt:local && local.observed_at_ms ? new Date(local.observed_at_ms).toISOString() : '',loaded:true,available:localAvailable};
       updateModelEvidenceNote();
     } catch (err) {
       if (argusOrbFlight || argusSpeechPulseSignature) return;
       setArgusOrbState('error', String(err && err.message || err));
-      setReactorModelChip('');
+      setReactorModelChip('Unavailable', 'Smedley');
+      const orb = document.getElementById('j-orb');
+      if (orb) orb.title = 'Smedley loaded-model state unavailable';
+      reactorModelEvidence = {model:'',provider:'Smedley',observedAt:'',loaded:true,available:false};
+      updateModelEvidenceNote();
     } finally {
       argusHealthInFlight = false;
     }
@@ -6638,7 +7118,7 @@
         || message.ask_argus_pending || message.ask_jarvis_pending) return false;
     const identity = String(message.assistant_identity || '').toLowerCase();
     const isArgus = !!(message.core_result_receipt && (message.map_view_model || message.trip_plan_view_model))
-      || identity === 'argus' || identity === 'jarvis'
+      || identity === 'argus' || identity === 'jarvis' || message.capability_owners?.rag === 'argus'
       || message.ask_argus_hard_bind || message.argus_response || message.argus_v1
       || message.ask_jarvis_hard_bind || message.jarvis_response || message.jarvis_v6;
     if (!isArgus) return false;
@@ -6781,6 +7261,11 @@
     const overview = ensureArgusRagOverview(host);
     const control = button || document.getElementById('biggyCockpitRag');
     const next = visible !== false;
+    // The shared dock may now belong to another utility; close only RAG's filter.
+    if (!next) {
+      const filterDock = document.getElementById('biggyTravelMapDialog');
+      if (filterDock?.dataset.activeCategory === 'filter') filterDock.__biggySetCollapsed?.(true);
+    }
     if (next && persist) {
       dismissedTravelCorrelation = String(window.__askArgusActiveCorrelation || '');
       invalidateTravelVisuals();
@@ -6854,7 +7339,7 @@
   reflexScript.src = '/static/core-reflex.js?v=18040382fa375a24';
   document.head.appendChild(reflexScript);
   const monitorScript = document.createElement('script');
-  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-monitor-storm-home-20261008-v1`;
+  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-monitor-geometry-b6fb7a6b91da`;
   document.head.appendChild(monitorScript);
 
   function ensureArgusConversationLane(mainChat) {
@@ -6888,13 +7373,52 @@
     const overlayRect = overlay.getBoundingClientRect();
     const overlapBoundary = Math.max(132, Math.round(hostRect.bottom - overlayRect.top + 18));
     lane.style.setProperty('--biggy-conversation-bottom', overlapBoundary + 'px');
+    // This is the conversation's sole geometry owner. Clamp actual viewport
+    // bounds, accounting for an ancestor's scroll/transform; diagnostics never
+    // reposition the lane. Valid existing inline positions are left intact.
+    if (!lane.hidden) {
+      const rect = lane.getBoundingClientRect();
+      const width = window.innerWidth, height = window.innerHeight;
+      if (rect.width > 0 && rect.height > 0 && width > 0 && height > 0) {
+        const x = Math.max(8, Math.min(rect.left, width - rect.width - 8));
+        const y = Math.max(8, Math.min(rect.top, height - rect.height - 8));
+        const style = getComputedStyle(lane);
+        const extra = axis => style.boxSizing === 'border-box' ? 0 : axis.reduce((sum, key) => sum + (parseFloat(style[key]) || 0), 0);
+        const cssWidth = parseFloat(style.width) + extra(['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']);
+        const cssHeight = parseFloat(style.height) + extra(['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']);
+        const scaleX = cssWidth > 0 ? rect.width / cssWidth : 1;
+        const scaleY = cssHeight > 0 ? rect.height / cssHeight : 1;
+        if (Math.abs(x - rect.left) > .5) lane.style.left = `${lane.offsetLeft + (x - rect.left) / scaleX}px`;
+        if (Math.abs(y - rect.top) > .5) lane.style.top = `${lane.offsetTop + (y - rect.top) / scaleY}px`;
+      }
+    }
   }
 
   function scheduleArgusConversationLaneBoundary() {
     requestAnimationFrame(() => syncArgusConversationLaneBoundary());
   }
 
+  const schematicViewerPanels = new Map();
+  function schematicOnScreen(message) {
+    const key = message?.request_id || message?.biggy_native_request_id;
+    const panel = key && schematicViewerPanels.get(key);
+    if (panel && !panel.isConnected) schematicViewerPanels.delete(key);
+    return !!(panel?.isConnected && panel.getClientRects().length);
+  }
+
   function argusConversationText(message) {
+    if (message?.source === 'realtime_source_quotation' && message.answer_mode === 'indexed_source_evidence'
+        && typeof message.content === 'string') {
+      if (Array.isArray(message.citations) && message.citations.length) {
+        if (message.schematic_presentation) return schematicOnScreen(message) ? 'The schematic is on screen.' : 'Schematic found.';
+        return 'Source found.';
+      }
+      // Preserve the explicit no-evidence answer when there are no citations.
+      return message.content.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
+        .replace(/\*\*/g, '')
+        .replace(/\\([\\`*_{}\[\]()#+.!<>|~-])/g, '$1')
+        .replace(/\n{3,}/g, '\n\n').trim();
+    }
     if (typeof window.__biggyPublicRealtimeAssistantText === 'function') {
       const projected = window.__biggyPublicRealtimeAssistantText(message);
       if (typeof projected === 'string' && projected) return projected;
@@ -6948,6 +7472,8 @@
     }
     if (!message || message.role === 'user') return { key: 'operator', label: 'PROMPT' };
     const identity = String(message.assistant_identity || '').toLowerCase();
+    if (message.capability_owners?.pa === 'biggy') return { key: 'biggy', label: 'BIGGY' };
+    if (message.capability_owners?.rag === 'argus') return { key: 'argus', label: 'A.R.G.U.S.' };
     if (identity === 'smedley' || message.voice_personality === 'smedley') {
       return { key: 'smedley', label: 'SMEDLEY' };
     }
@@ -6961,6 +7487,10 @@
   // HOME dismisses a turn, including late completion/poll replies from that turn.
   let homeDismissedSession = '';
   let homeDismissedAt = 0;
+  // A direct link to a saved OpenCode conversation should show its history.
+  // HOME retains its normal dismissal behavior after this one boot reveal.
+  const initialOpenCodeHistoryId = (location.pathname.match(/^\/session\/([A-Za-z0-9_-]+)\/?$/) || [])[1] || '';
+  let initialOpenCodeHistoryPending = !!initialOpenCodeHistoryId;
   window.__biggyHomeDismissBaseline = function homeDismissBaseline(sid) {
     const s = String(sid || '');
     if (!homeDismissedAt || s !== homeDismissedSession) return { session: '', at: 0 };
@@ -7011,6 +7541,28 @@
     renderArgusConversationLane();
   }
   window.__biggyRevealConversationLaneForOutgoingTurn = revealConversationLaneForOutgoingTurn;
+
+  window.__biggyPresentNativeComposerCompletion = function presentNativeComposerCompletion(sid, requestId, response) {
+    if (sid !== currentHermesSessionId() || S.activeProfile !== 'biggy' || S.session?.profile !== 'biggy'
+        || typeof requestId !== 'string' || !requestId
+        || response?.session_id !== sid || response.session?.session_id !== sid
+        || response.voice_timing?.request_id !== requestId || response.delivery_state !== 'completed'
+        || !Array.isArray(S.messages)) return false;
+    const rows = S.messages;
+    const turns = rows.filter(row => row?.role === 'user' || row?.role === 'assistant').slice(-2);
+    const [question, answer] = turns;
+    if (question?.role !== 'user' || answer?.role !== 'assistant' || answer.biggy_fast_voice_route !== true
+        || answer.delivery_state !== 'completed' || answer.voice_timing?.request_id !== requestId
+        || typeof answer.content !== 'string' || !answer.content.trim() || answer.content !== response.reply) return false;
+    // The ordinary composer already verified its current session and Home
+    // generation. Bind only its exact returned pair, without a timestamp guess.
+    liveTurn.begin(rows.filter(row => row !== question && row !== answer));
+    completionMessages = turns.map(row => ({...row, _current_turn: true}));
+    completionMessagesSessionId = sid;
+    revealConversationLaneForOutgoingTurn(sid);
+    return true;
+  };
+
 
   function isHomeDismissedTurn(messages, sid) {
     if (!homeDismissedAt || sid !== homeDismissedSession) return false;
@@ -7173,16 +7725,45 @@
   }
   window.__biggyRouteOutputMuted = routeOutputMuted;
 
-  window.__biggyPresentApiVoiceDraft = function presentApiVoiceDraft(sid, turnId, assistantText) {
-    const ok = window.__biggyPresentApiVoiceTurn(sid, turnId);
-    if (!ok || typeof assistantText !== 'string' || !assistantText) return ok;
-    if (completionMessagesSessionId === sid && Array.isArray(completionMessages) && completionMessages.length === 2) {
-      completionMessages[1] = { ...completionMessages[1], content: assistantText, _biggyApiVoiceDraft: true };
-      renderArgusConversationLane();
-    }
-    return ok;
+  // Ephemeral display only; never write a generated draft into session history.
+  window.__biggyClearApiVoiceDraft = function clearApiVoiceDraft(sid, turnId) {
+    if (apiVoiceDraft?.sid === sid && (!turnId || apiVoiceDraft.turnId === turnId)) apiVoiceDraft = null;
   };
-
+  function apiVoiceDraftProjection(sid, rows) {
+    const draft = apiVoiceDraft;
+    if (!draft) return null;
+    if (draft.sid !== sid || S?.session?.session_id !== sid || S.session.profile !== 'biggy'
+        || isHomeDismissedTurn(rows.length ? rows : draft.messages, sid)) {
+      apiVoiceDraft = null; return null;
+    }
+    // A refresh can temporarily clear the transcript before its response arrives.
+    if (!rows.length) return draft.messages;
+    const user = [...rows].reverse().find(row => row?.role === 'user');
+    const answer = [...rows].reverse().find(row => row?.role === 'assistant');
+    if (user?.biggy_realtime?.turn_id !== draft.turnId || answer?.biggy_realtime?.turn_id !== draft.turnId
+        || !['pending','uncertain'].includes(answer.biggy_realtime.state)) {
+      apiVoiceDraft = null; return null;
+    }
+    const shown = answer.biggy_realtime.state === 'uncertain'
+      ? 'Written answer (temporary; audio delivery unconfirmed):\n\n' + draft.text : draft.text;
+    const projected = rows.map(row => row === answer ? {...row, content:shown, _biggyApiVoiceDraft:true} : row);
+    draft.messages = projected.map(row => ({...row}));
+    return projected;
+  }
+  window.__biggyPresentApiVoiceDraft = function presentApiVoiceDraft(sid, turnId, assistantText) {
+    if (typeof assistantText !== 'string' || !assistantText || typeof S === 'undefined'
+        || !Array.isArray(S.messages) || isHomeDismissedTurn(S.messages, sid)) return false;
+    const ok = window.__biggyPresentApiVoiceTurn(sid, turnId);
+    const state = completionMessages[1]?.biggy_realtime?.state;
+    if (!ok || !['pending','uncertain'].includes(state)) return false;
+    const shown = state === 'uncertain'
+      ? 'Written answer (temporary; audio delivery unconfirmed):\n\n' + assistantText : assistantText;
+    apiVoiceDraft = {sid, turnId, text:assistantText,
+      messages:completionMessages.map((row,index) => index === 1
+        ? {...row, content:shown, _biggyApiVoiceDraft:true} : {...row})};
+    renderArgusConversationLane();
+    return true;
+  };
 
   function governedQuickAckMatchesBoundTurn(sid, requestId) {
     const boundSid = String(biggySyncProgressBound.sid || '').trim();
@@ -7197,18 +7778,19 @@
     const rid = String(ack.request_id || requestId || '').trim();
     if (!rid || !governedQuickAckMatchesBoundTurn(sid, rid)) return;
     if (governedQuickAckDisposition(sid, rid)) return;
+    if(ack.client_playback===true&&ack.delivery_lane==='browser_client'&&ack.state==='durable_handoff_received'){
+      // The exact API handoff lease owns fixed ACK synthesis and its real media
+      // receipt. A status observer must never issue another sidecar utterance.
+      markGovernedQuickAckDisposition(sid,rid,{api_lease_phase:true,client_intent:false});
+      revealConversationLaneForOutgoingTurn(sid,rid);requestAnimationFrame(renderArgusConversationLane);return;
+    }
     const text = String(ack.spoken_text || '').trim();
     if (!text) return;
     if (ack.client_playback) {
-      if (routeOutputMuted()) {
-        markGovernedQuickAckDisposition(sid, rid, { muted_skip: true, client_intent: true });
-        requestAnimationFrame(renderArgusConversationLane);
-        return;
-      }
-      markGovernedQuickAckDisposition(sid, rid, { dispatched: true, client_intent: true });
-      const voiceId = String(ack.voice_id || '').trim();
-      speakOnSmedley(text, voiceId ? { voice_id: voiceId } : {});
-      return;
+      // Legacy typed/native queued_browser receipts have no audio lease.
+      // Keep their accepted/thinking text visible without an unowned request.
+      markGovernedQuickAckDisposition(sid,rid,{audio_not_requested:true,unowned_client_phase:true,client_intent:false});
+      revealConversationLaneForOutgoingTurn(sid,rid);requestAnimationFrame(renderArgusConversationLane);return;
     }
     markGovernedQuickAckDisposition(sid, rid, { server_lane_receipt: true });
     revealConversationLaneForOutgoingTurn(sid, rid);
@@ -7368,21 +7950,345 @@
     }, 800);
   }
 
+  // Source links use the server-qualified citation receipt, never Markdown/HTML
+  // supplied in answer prose. The existing authenticated viewer owns opening.
+
+  // Presentation ownership only: never grants capture, provider or tool authority.
+  let documentPresentationSerial = 0, documentPresentationSurfaceSerial = 0, documentPresentationOwner = null, physicalDocumentIntent = null, physicalTextIntent = null;
+  const documentPresentationOpened = new Set(), documentPresentationPending = new Map();
+  document.addEventListener('toggle',event=>{if(event.target?.tagName==='DIALOG')documentPresentationSurfaceSerial++;},true);
+  function documentPresentationContext(sid, serial, submission = false) {
+    if (typeof S === 'undefined' || !S || S.activeProfile !== 'biggy' || S.session?.profile !== 'biggy'
+        || S.session?.session_id !== sid || S.session.read_only || currentHermesSessionId() !== sid
+        || document.hidden || (document.hasFocus && !document.hasFocus()) || (!submission && window.__biggyBootHydrationPhase === true)
+        || window.__biggyPromptSelectionSerial?.() !== serial
+        || biggyPlannerWorkspaceKind) return false;
+    const panel=document.querySelector?.('main.main')?.dataset?.biggyHermesPanel;
+    if((panel&&panel!=='chat')||document.querySelector?.('dialog[open]'))return false;
+    for(const id of ['biggyTravelMapDialog','biggyProjectReviewDialog']){
+      const node=document.getElementById(id);
+      if(node&&!node.hidden&&!node.classList?.contains('is-collapsed')&&node.getClientRects?.().length)return false;
+    }
+    const lane = document.getElementById('biggyArgusConversationLane');
+    return submission || (lane?.dataset?.historyView !== '1' && lane?.dataset?.homeHidden !== '1');
+  }
+  window.__biggyCaptureDocumentCompletion = function captureDocumentCompletion(sid, rid) {
+    const serial = window.__biggyPromptSelectionSerial?.();
+    if (typeof rid !== 'string' || !rid || !Number.isSafeInteger(serial) || !documentPresentationContext(sid,serial,true)) return null;
+    return documentPresentationOwner = Object.freeze({kind:'typed',sid,rid,serial,surface:documentPresentationSurfaceSerial,workspace:S.session.workspace||'',generation:++documentPresentationSerial});
+  };
+  function rememberPhysicalDocumentIntent(intent, current) {
+    const serial = window.__biggyPromptSelectionSerial?.();
+    if (!intent || !Number.isSafeInteger(serial) || !current()
+        || typeof S === 'undefined' || !S || S.activeProfile !== 'biggy'
+        || S.session?.read_only || document.hidden
+        || biggyPlannerWorkspaceKind
+        || S.session?.session_id !== intent.session_id || S.session?.profile !== 'biggy'
+        || currentHermesSessionId() !== intent.session_id
+        || !['press_id','selection_epoch','controller_id','client_id'].every(k=>typeof intent[k]==='string'&&intent[k])) return;
+    const panel = document.querySelector?.('main.main')?.dataset?.biggyHermesPanel;
+    if (panel && panel !== 'chat') return;
+    // Conversation text has no document auto-open surface requirement. A prior
+    // route panel may remain open during a new, exactly owned physical turn.
+    physicalTextIntent = Object.freeze({sid:intent.session_id,serial,pressId:intent.press_id,
+      selectionEpoch:intent.selection_epoch,current});
+    if (!documentPresentationContext(intent.session_id,serial,true)) return;
+    if (physicalDocumentIntent?.pressId === intent.press_id && physicalDocumentIntent?.selectionEpoch === intent.selection_epoch) return;
+    physicalDocumentIntent = Object.freeze({sid:intent.session_id,serial,surface:documentPresentationSurfaceSerial,workspace:S.session.workspace||'',pressId:intent.press_id,
+      selectionEpoch:intent.selection_epoch,controllerId:intent.controller_id,clientId:intent.client_id,
+      current,generation:++documentPresentationSerial});
+    documentPresentationOwner = null;
+  }
+  function capturePhysicalDocumentCompletion(sid,row,epoch) {
+    const p = physicalDocumentIntent;
+    if (!p || p.sid !== sid || p.generation !== documentPresentationSerial || !p.current()
+        || p.surface!==documentPresentationSurfaceSerial || p.workspace!==(S.session.workspace||'')
+        || !documentPresentationContext(sid,p.serial) || !liveTurn.bound() || liveTurn.serial() !== epoch
+        || row?.biggy_physical_press_id !== p.pressId || row?.biggy_physical_selection_epoch !== p.selectionEpoch
+        || typeof row?.request_id !== 'string' || !row.request_id) return null;
+    return documentPresentationOwner = Object.freeze({kind:'pedal',sid,rid:row.request_id,serial:p.serial,surface:p.surface,workspace:p.workspace,
+      generation:p.generation,epoch,physical:p});
+  }
+  function documentPresentationSource(row) {
+    return JSON.stringify([row.content,row.request_id,row._correlation_id,row.biggy_physical_press_id,
+      row.biggy_physical_selection_epoch,row.schematic_presentation,(row.citations||[]).map(c=>[c.source,c.source_hash,c.generation,c.pdf_page,c.physical_page,c.support])]);
+  }
+  function schematicPresentationLink(row) {
+    const selected = row?.schematic_presentation;
+    if (row?.source !== 'realtime_source_quotation' || !selected || !Number.isSafeInteger(selected.pdf_page)
+        || selected.pdf_page < 1 || !Array.isArray(row.citations)) return null;
+    const matches = row.citations.filter(c => c && c.source === selected.source && c.source_hash === selected.source_hash
+      && c.generation === selected.generation && c.pdf_page === selected.pdf_page);
+    if (!matches.length || typeof selected.source !== 'string') return null;
+    const expected = '/api/biggy/rag/preview/' + selected.source.split('/').map(encodeURIComponent).join('/') + '#page=' + selected.pdf_page;
+    const links = argusQualifiedSourceLinks(row).filter(link => link.href === expected);
+    return links.length === 1 ? links[0] : null;
+  }
+  function presentationLink(row) {
+    if (row?.backend === 'argus_document_location' && row.answer_mode === 'document_location') {
+      const links = argusQualifiedSourceLinks(row);
+      return links.length === 1 ? links[0] : null;
+    }
+    return schematicPresentationLink(row);
+  }
+  async function autoPresentQualifiedDocument(payload,owner) {
+    if (!owner || documentPresentationOwner !== owner || owner.generation !== documentPresentationSerial
+        || owner.surface!==documentPresentationSurfaceSerial || owner.workspace!==(S.session.workspace||'')
+        || !documentPresentationContext(owner.sid,owner.serial)) return false;
+    const rows = owner.kind === 'typed' ? S.messages : completionMessages;
+    if (!Array.isArray(rows) || (owner.kind === 'pedal' && completionMessagesSessionId !== owner.sid)) return false;
+    if (owner.kind === 'typed' && (payload?.session_id !== owner.sid || payload?.request_id !== owner.rid)) return false;
+    const matched = rows.filter(r=>r?.role==='assistant'&&r.request_id===owner.rid);
+    if (matched.length !== 1) return false;
+    const row=matched[0];
+    if (!presentationLink(row)
+        || (row.backend === 'argus_document_location' && owner.kind==='typed'
+            && typeof payload.reply==='string' && row.content!==payload.reply)) return false;
+    if (owner.kind==='pedal' && (row.biggy_physical_press_id!==owner.physical.pressId
+        || row.biggy_physical_selection_epoch!==owner.physical.selectionEpoch || !owner.physical.current())) return false;
+    const link=presentationLink(row);
+    if (!link || !/\.pdf#page=[1-9][0-9]*$/i.test(link.href)) return false;
+    const source=documentPresentationSource(row),key=JSON.stringify([owner.sid,owner.rid,row._correlation_id,link.href,source]);
+    const current=()=>documentPresentationOwner===owner&&owner.generation===documentPresentationSerial
+      &&owner.surface===documentPresentationSurfaceSerial&&owner.workspace===(S.session.workspace||'')&&documentPresentationContext(owner.sid,owner.serial)
+      &&(owner.kind!=='pedal'||(physicalDocumentIntent===owner.physical&&owner.physical.current()&&liveTurn.serial()===owner.epoch))
+      &&(()=>{const now=owner.kind==='typed'?S.messages:completionMessages;
+        const exact=Array.isArray(now)?now.filter(r=>r?.role==='assistant'&&r.request_id===owner.rid):[];
+        return exact.length===1&&documentPresentationSource(exact[0])===source
+          &&presentationLink(exact[0])?.href===link.href;})();
+    if (!current() || documentPresentationOpened.has(key)) return false;
+    if (documentPresentationPending.has(key)) return documentPresentationPending.get(key);
+    const pending=(async()=>{
+      await documentViewerReady;
+      if (!current() || window.BiggyDocumentViewer?.supportsInlineRagPdf !== true) return false;
+      const previous=new Set(document.querySelectorAll('.biggy-document-window'));
+      const accepted=window.BiggyDocumentViewer.open(link.href,link.label);
+      if (accepted !== true) return false;
+      const opened=[...document.querySelectorAll('.biggy-document-window')].filter(panel=>!previous.has(panel));
+      if (opened.length===1) { schematicViewerPanels.set(owner.rid,opened[0]); renderArgusConversationLane(); }
+      documentPresentationOpened.add(key);
+      if(documentPresentationOpened.size>128)documentPresentationOpened.delete(documentPresentationOpened.values().next().value);
+      return true;
+    })();
+    documentPresentationPending.set(key,pending);
+    try{return await pending;}finally{documentPresentationPending.delete(key);}
+  }
+  window.__biggyCompleteDocumentPresentation = owner => autoPresentQualifiedDocument({session_id:owner?.sid,request_id:owner?.rid},owner).catch(()=>false);
+
+  function argusQualifiedSourceLinks(message) {
+    const quotations = message?.backend === 'qualified_library_reader' && message.answer_mode === 'source_quotations';
+    const location = message?.backend === 'argus_document_location' && message.answer_mode === 'document_location';
+    const binding = message?.quotation_binding;
+    const evidence = message?.source === 'realtime_source_quotation' && message.answer_mode === 'indexed_source_evidence'
+      && message.retrieval_verified === true && message.answer_verified === false
+      && message.assistant_identity === 'argus' && message.argus_response === true
+      && typeof message.biggy_native_request_id === 'string' && message.biggy_native_request_id.length > 0
+      && message.voice_timing?.request_id === message.biggy_native_request_id
+      && binding && ['original_input_sha256','quotation_result_sha256','core_disposition_sha256','coordinator_sha256']
+        .every(key => /^[a-f0-9]{64}$/.test(binding[key] || ''));
+    if (!message || message.role !== 'assistant' || (!evidence && message.document_route !== true)
+        || (!quotations && !location && !evidence) || message.model_used !== null
+        || !Array.isArray(message.citations)) return [];
+    const receipt = message.retrieval_receipt;
+    if (location && (!receipt || receipt.backend !== 'argus_document_location' || receipt.transport !== 'argus_rag'
+        || receipt.model_used !== null || message.assistant_identity !== 'argus' || message.argus_response !== true
+        || typeof message.request_id !== 'string' || !message.request_id || receipt.request_id !== message.request_id
+        || typeof message._correlation_id !== 'string' || !message._correlation_id || receipt.correlation_id !== message._correlation_id
+        || !Array.isArray(receipt.citations) || receipt.citations.length !== message.citations.length)) return [];
+    const links = [], seen = new Set();
+    message.citations.slice(0, 16).forEach((citation, index) => {
+      if (!citation || citation.quality_state !== 'verified'
+          || !/^[a-f0-9]{64}$/.test(citation.source_hash || '')
+          || !/^[a-f0-9]{32}$/.test(citation.generation || '')) return;
+      const source = citation.source;
+      if (typeof source !== 'string' || !source || source.length > 2048
+          || /[\\\x00-\x1f\x7f:]/.test(source)
+          || source.split('/').some((part) => !part || part === '.' || part === '..')
+          || !/\.(pdf|docx?)$/i.test(source)) return;
+      const page = citation.pdf_page;
+      if (/\.pdf$/i.test(source) && (!Number.isSafeInteger(page) || page < 1)) return;
+      if (location && (!/\.pdf$/i.test(source) || /[%?#]/.test(source) || citation.citation_only !== true
+          || citation.physical_page !== page || citation.source_sha256 !== citation.source_hash
+          || typeof citation.support !== 'string' || !citation.support.trim()
+          || ['source', 'source_hash', 'source_sha256', 'generation', 'quality_state', 'pdf_page', 'physical_page',
+            'printed_page', 'project', 'citation_only', 'support'].some((key) => citation[key] !== receipt.citations[index]?.[key]))) return;
+      const locator = Number.isSafeInteger(page) && page > 0 ? '#page=' + page : '';
+      const href = '/api/biggy/rag/preview/' + source.split('/').map(encodeURIComponent).join('/') + locator;
+      if (seen.has(href)) return;
+      seen.add(href);
+      links.push({ href, label: source.split('/').pop() + (locator ? ' · PDF page ' + page : ''),
+        ...(location ? { text: citation.support + ' — PDF page ' + page } : {}) });
+    });
+    return links;
+  }
+
+  function paperclipConversationTask(message) {
+    if (message.role !== 'assistant' || typeof message.content !== 'string') return null;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    const voice = message.biggy_realtime, assignment = voice?.paperclip_assignment;
+    if (assignment?.schema === 'biggy.voice-paperclip.v1' && assignment.turn_id === voice.turn_id
+        && /^v_[a-f0-9]{28}$/.test(voice.turn_id) && /^h_[a-f0-9]{28}$/.test(assignment.voice_request_id)
+        && uuid.test(assignment.native_request_id) && uuid.test(assignment.native_turn_id)
+        && uuid.test(assignment.task_id) && /^BIGGY-[1-9][0-9]{0,9}$/.test(assignment.identifier)
+        && ['completed', 'uncertain', 'interrupted'].includes(voice.state)) {
+      return {text:argusConversationText(message),identifier:assignment.identifier,taskId:assignment.task_id};
+    }
+    if (message.execution_backend !== 'paperclip_coordinator'
+        || message.biggy_fast_voice_route !== true || message.delivery_state !== 'completed') return null;
+    if (!uuid.test(message.voice_timing?.request_id || '')) return null;
+    const match = /^(Paperclip (BIGGY-[1-9][0-9]{0,9}) · [^\r\n]+?) \[Review in Paperclip\]\(\/paperclip\/biggy-coordination\?task=([0-9a-f-]{36})\)$/.exec(message.content);
+    return match && uuid.test(match[3]) ? {text:match[1],identifier:match[2],taskId:match[3]} : null;
+  }
+
+  function appendPaperclipConversationTask(article, task) {
+    const sources = document.createElement('div');
+    sources.className = 'biggy-argus-dialog-sources';
+    const link = document.createElement('a');
+    link.href = '/paperclip/biggy-coordination?task=' + task.taskId + '&issue=' + task.identifier;
+    link.textContent = 'Open ' + task.identifier + ' in Paperclip';
+    link.style.color = 'inherit';
+    const feedback = document.createElement('span');
+    feedback.setAttribute('role', 'status');
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (!event.isTrusted) return;
+      const opened = !document.dispatchEvent(new CustomEvent('biggy:paperclip-issue-request', {
+        cancelable:true, detail:{taskId:task.taskId,identifier:task.identifier,returnFocus:link},
+      }));
+      feedback.textContent = opened ? '' : ' Paperclip is unavailable in this conversation view.';
+    });
+    sources.append(link, feedback);
+    article.appendChild(sources);
+  }
+
+  function appendArgusSourceLinks(body, turns) {
+    const articles = body.querySelectorAll('article');
+    turns.forEach((turn, index) => {
+      if (!turn.sourceLinks?.length || !articles[index] || articles[index].querySelector('.biggy-argus-dialog-sources')) return;
+      const sources = document.createElement('div');
+      sources.className = 'biggy-argus-dialog-sources';
+      sources.setAttribute('aria-label', 'Verified cited sources');
+      turn.sourceLinks.forEach((source) => {
+        const link = document.createElement('a');
+        link.href = source.href;
+        link.textContent = 'Open cited source: ' + source.label;
+        link.style.display = 'block';
+        link.style.color = 'inherit';
+        sources.appendChild(link);
+      });
+      articles[index].appendChild(sources);
+    });
+  }
+
+  // The audio/delivery wrapper remains in durable history for receipts. Only
+  // hide it from the lane when a committed Argus row binds the same exact
+  // owner turn and repeats the identical spoken result immediately after it.
+  function isBoundArgusDeliveryWrapper(message, index, source, sessionId) {
+    if (!Array.isArray(source) || !message || message.role !== 'assistant' || message.source
+        || !['completed', 'displayed'].includes(message.biggy_realtime?.state)) return false;
+    const user = source[index - 1], result = source[index + 1], binding = result?.voice_source_binding;
+    const turn = message.biggy_realtime?.turn_id;
+    if (!user || user.role !== 'user' || user.biggy_realtime?.turn_id !== turn
+        || !/^v_[a-z0-9]{28}$/.test(turn || '') || !result || result.role !== 'assistant'
+        || !['realtime_document_location', 'realtime_source_quotation'].includes(result.source)
+        || result.assistant_identity !== 'argus' || result.argus_response !== true
+        || binding?.schema !== 'biggy.voice-source-binding.v1' || binding.session_id !== sessionId
+        || binding.turn_id !== turn || !/^h_[a-z0-9]{28}$/.test(binding.request_id || '')
+        || binding.request_id !== result.biggy_native_request_id
+        || binding.request_id !== result.voice_timing?.request_id
+        || !/^[a-f0-9]{64}$/.test(binding.decision_sha256 || '')) return false;
+    return typeof message.content === 'string' && !!message.content
+      && typeof result.spoken_text === 'string' && message.content === result.spoken_text;
+  }
+
+  function physicalCommittedTextProjection(sid, rows) {
+    if (typeof S === 'undefined' || !S || S.activeProfile !== 'biggy'
+        || S.session?.profile !== 'biggy' || S.session?.session_id !== sid
+        || currentHermesSessionId() !== sid || S.session.read_only || document.hidden
+        || !Array.isArray(rows) || !Array.isArray(S.messages)) return rows;
+    const userRow = [...rows].reverse().find(row => row?.role === 'user');
+    const answer = [...rows].reverse().find(row => row?.role === 'assistant');
+    const currentUser = [...S.messages].reverse().find(row => row?.role === 'user');
+    const currentAnswer = [...S.messages].reverse().find(row => row?.role === 'assistant');
+    const turnId = answer?.biggy_realtime?.turn_id;
+    if (!/^v_[a-z0-9]{28}$/.test(turnId || '') || userRow?.biggy_realtime?.turn_id !== turnId
+        || currentUser?.biggy_realtime?.turn_id !== turnId || currentAnswer?.biggy_realtime?.turn_id !== turnId) return rows;
+    // Only this physical Core-read pair owns this projection. Browser drafts
+    // and their uncertain-delivery wording retain their existing renderer.
+    if ([userRow, answer, currentUser, currentAnswer].some(row => row?.biggy_realtime?.transport !== 'physical_pedal')
+        || answer.source !== 'realtime_core_read' || currentAnswer.source !== 'realtime_core_read'
+        || [userRow, currentUser, currentAnswer].some(row =>
+          row.biggy_realtime.physical_press_id !== answer.biggy_realtime.physical_press_id
+          || row.biggy_realtime.selection_epoch !== answer.biggy_realtime.selection_epoch)) return rows;
+    // A terminal canonical refresh beats any earlier pending display snapshot.
+    if (currentAnswer.biggy_realtime.state !== 'pending') {
+      return rows.map(row => row === answer ? currentAnswer : row);
+    }
+    const selected = [userRow, answer];
+    const user = selected[0], answerRow = selected.at(-1);
+    const um = user?.biggy_realtime, am = answerRow?.biggy_realtime;
+    const receipt = answerRow?.core_result_receipt;
+    const rid = answerRow?.voice_timing?.request_id;
+    const physical = physicalTextIntent;
+    const showCommittedText = selected.length === 2
+      && um?.transport === 'physical_pedal' && am?.transport === 'physical_pedal'
+      && am.state === 'pending' && !answerRow.content
+      && currentAnswer.biggy_realtime.physical_press_id === am.physical_press_id
+      && currentAnswer.biggy_realtime.selection_epoch === am.selection_epoch
+      && currentAnswer.voice_timing?.request_id === rid
+      && currentAnswer.spoken_text === answerRow.spoken_text
+      && currentAnswer.source === answerRow.source
+      && currentAnswer.core_result_receipt?.correlation_id === rid
+      && currentAnswer.core_result_receipt?.idempotency_key === rid
+      && currentAnswer.core_result_receipt?.response_status === 'COMPLETED'
+      && currentAnswer.core_result_receipt?.operation_id === receipt?.operation_id
+      && physical?.sid === sid && physical.serial === window.__biggyPromptSelectionSerial?.()
+      && physical.current()
+      && physical.pressId === am.physical_press_id && physical.selectionEpoch === am.selection_epoch
+      && typeof am.physical_press_id === 'string' && !!am.physical_press_id
+      && um.physical_press_id === am.physical_press_id
+      && typeof am.selection_epoch === 'string' && !!am.selection_epoch
+      && um.selection_epoch === am.selection_epoch
+      && answerRow.source === 'realtime_core_read'
+      && /^h_[a-z0-9]{28}$/.test(rid || '')
+      && receipt?.response_status === 'COMPLETED'
+      && receipt.correlation_id === rid && receipt.idempotency_key === rid
+      && answerRow._correlation_id === rid
+      && typeof receipt.operation_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(receipt.operation_id)
+      && typeof answerRow.spoken_text === 'string'
+      && answerRow.spoken_text.trim().length > 0 && answerRow.spoken_text.length <= 24000;
+    return showCommittedText ? rows.map(row => row === answerRow
+      ? {...row, content:row.spoken_text} : row) : rows;
+  }
+
+  window.__biggyDialogueFilter = formatBiggyProjectReviewDialogTurns;
   function renderArgusConversationLane() {
+    window.dispatchEvent(new CustomEvent('biggy:dialogue-history'));
     const lane = ensureArgusConversationLane();
     if (!lane) return;
     const activeSid = currentHermesSessionId();
-    const stored = (
-      completionMessagesSessionId
+    const nativeOpenCode = typeof S !== 'undefined' && S.session?.agent_runtime === 'opencode';
+    const voiceDraft = apiVoiceDraftProjection(activeSid,
+      (typeof S !== 'undefined' && Array.isArray(S.messages)) ? S.messages : []);
+    const stored = voiceDraft || ((
+      (!nativeOpenCode || S.messages.length === 0) && completionMessagesSessionId
       && (completionMessagesSessionId === activeSid)
       && Array.isArray(completionMessages)
     )
       ? completionMessages
-      : ((typeof S !== 'undefined' && S && Array.isArray(S.messages)) ? S.messages : []);
+      : ((typeof S !== 'undefined' && S && Array.isArray(S.messages)) ? S.messages : []));
+    if (initialOpenCodeHistoryPending && nativeOpenCode && activeSid === initialOpenCodeHistoryId && stored.length) {
+      initialOpenCodeHistoryPending = false;
+      clearHomeDismissForOutgoingTurn(activeSid);
+      delete lane.dataset.homeHidden;
+      delete lane.dataset.signature;
+      lane.dataset.historyView = '1';
+    }
     const historyView = lane.dataset.historyView === '1';
     const heading = lane.querySelector('.biggy-argus-conversation-heading');
     if (heading) heading.textContent = historyView ? 'CONVERSATION // HISTORY' : 'CONVERSATION // LIVE';
-    const source = historyView ? stored : liveTurn.visible(stored);
+    const source = historyView || nativeOpenCode ? stored
+      : physicalCommittedTextProjection(activeSid, liveTurn.visible(stored));
     if (isHomeDismissedTurn(source, activeSid)) {
       lane.hidden = true;
       lane.dataset.homeHidden = '1';
@@ -7395,37 +8301,46 @@
     if (window.__biggyRoundTrip) window.__biggyRoundTrip.view(activeSid, lane.dataset.historyView === '1' ? [] : source);
     showDocumentProgress([...source].reverse().find((message) => message && message.role === 'assistant'));
     const working = biggyAgentWorkingTurn(activeSid, lane);
-    const visible = source.filter((message) => message
+    const visible = source.filter((message, index) => message
       && (message.role === 'user' || message.role === 'assistant')
-      && !message.tool_only && !message._hidden && !(working && message._live && !message._biggyApiVoiceDraft));
+      && !message.tool_only && !message._hidden && !(working && message._live && !message._biggyApiVoiceDraft)
+      && !isBoundArgusDeliveryWrapper(message, index, source, activeSid));
     // Rendering the conversation is presentation-only. Visual ownership is
     // applied at the direct-response or PTT-session completion boundary, not
     // repeatedly from this timer-driven transcript decorator.
     const turns = visible.slice(-8).flatMap((message, index) => {
       const identity = argusConversationIdentity(message);
       const pending = !!(message.ask_argus_pending || message.ask_jarvis_pending || message._live);
+      const selectedSchematic = pending ? null : schematicPresentationLink(message);
+      const sourceLinks = pending ? [] : selectedSchematic ? [selectedSchematic] : argusQualifiedSourceLinks(message);
+      const locationText = message.backend === 'argus_document_location' && message.answer_mode === 'document_location' && sourceLinks.length
+        ? (message.retrieval_receipt?.discovery?.wiring === true
+          ? (schematicOnScreen(message) ? 'The schematic is on screen.' : 'Schematic found.')
+          : 'Located in the original document:\n' + sourceLinks.map((link) => link.text).join('\n')) : null;
+      const paperclipTask = pending ? null : paperclipConversationTask(message);
       const raw = message.role === 'user'
         ? argusVisibleOwnerPrompt(message)
-        : argusConversationText(message);
+        : paperclipTask?.text ?? locationText ?? (nativeOpenCode ? String(message.content || '') : argusConversationText(message));
       const text = pending && !raw ? 'Tracing the retrieval path…' : raw;
       const result = [];
       const ackText = String(message && message._ack_spoken_text || '').trim();
       if (message.role === 'assistant'
           && (message.ask_argus_hard_bind || message.ask_jarvis_hard_bind) && ackText) {
-        result.push({ identity: { key: 'biggy', label: 'BIGGY' }, pending: false, text: ackText.slice(0, 1400), index: `${index}-ack` });
+        result.push({ identity: { key: 'biggy', label: 'BIGGY' }, pending: false, text: ackText.slice(0, 1400), index: `${index}-ack`, key: JSON.stringify(['ack',message.request_id||message._correlation_id||'',message.timestamp||0]) });
       }
       // The lane is independently scrollable.  Keep the complete response in
       // the transcript so the displayed story and the spoken story cannot
       // diverge merely because the answer crossed an arbitrary character cap.
       const reflexCorrelation = message.role === 'assistant' ? String(message._correlation_id || '') : '';
-      result.push({ identity, pending, text, index, reflexCorrelation });
+      const key = JSON.stringify([message.role, message.request_id || message.biggy_native_request_id || message.biggy_realtime?.turn_id || '', message.timestamp || 0, message._correlation_id || '']);
+      result.push({ identity, pending, text, index, key, reflexCorrelation, sourceLinks, paperclipTask });
       return result;
     }).filter((turn) => turn.text);
     if (working && !visible.some((message) => message.ask_argus_pending || message.ask_jarvis_pending)) {
       turns.push(working);
       scheduleBiggyWorkingRefresh();
     }
-    const signature = JSON.stringify([activeSid, turns.map((turn) => [turn.identity.key, turn.identity.label, turn.pending, turn.text, turn.reflexCorrelation])]);
+    const signature = JSON.stringify([activeSid, turns.map(turn => [turn.key, turn.identity.key, turn.identity.label, turn.pending, turn.text, turn.reflexCorrelation, turn.sourceLinks, turn.paperclipTask])]);
     if (lane.dataset.signature === signature) {
       if (window.__coreReflexDecorate) window.__coreReflexDecorate(lane, activeSid);
       if (lane.dataset.homeHidden === '1') lane.hidden = true;
@@ -7442,13 +8357,30 @@
     syncArgusConversationLaneBoundary(lane);
     const body = lane.querySelector('.biggy-argus-conversation-turns');
     if (!body) return;
-    body.innerHTML = turns.map((turn) => {
+    const existing = new Map([...body.children].map(node => [node.dataset.turnKey,node]));
+    const keep = new Set();
+    turns.forEach((turn, ordinal) => {
       const turnKind = String(turn.index).endsWith('-ack') ? 'ack' : (turn.identity.key === 'operator' ? 'prompt' : 'answer');
-      return `<article data-turn-kind="${turnKind}" data-reflex-correlation="${esc(turn.reflexCorrelation || '')}" class="biggy-argus-dialog is-${turn.identity.key}${turn.pending ? ' is-pending' : ''}">`
+      const key = turn.key || 'working:' + ordinal;
+      let article = existing.get(key);
+      if (!article) article = document.createElement('article');
+      keep.add(article); article.dataset.turnKey = key;
+      const rendered = JSON.stringify([turnKind,turn.identity,turn.pending,turn.text,turn.reflexCorrelation,turn.sourceLinks,turn.paperclipTask]);
+      if (article.dataset.rendered !== rendered) {
+      article.dataset.turnKind = turnKind; article.dataset.reflexCorrelation = turn.reflexCorrelation || '';
+      article.className = `biggy-argus-dialog is-${turn.identity.key}${turn.pending ? ' is-pending' : ''}`;
+      article.innerHTML = ''
       + `<div class="biggy-argus-dialog-role">${esc(turn.identity.label)}${turn.pending ? ' // WORKING' : ''}</div>`
       + `<div class="biggy-argus-dialog-copy">${esc(turn.text).replace(/\n/g, '<br>')}</div>`
-      + '</article>';
-    }).join('');
+      ;
+      if (turn.paperclipTask) appendPaperclipConversationTask(article, turn.paperclipTask);
+      article.dataset.rendered = rendered;
+      }
+      if (body.children[ordinal] !== article) body.insertBefore(article, body.children[ordinal] || null);
+    });
+    for (const node of [...body.children]) if (!keep.has(node)) node.remove();
+    appendArgusSourceLinks(body, turns);
+    // Native retained Listen remains available elsewhere; no conversation-row controls.
     if (window.__coreReflexDecorate) window.__coreReflexDecorate(lane, activeSid);
     body.scrollTop = body.scrollHeight;
     noteDialogAfterPaint(activeSid, lane);
@@ -7519,27 +8451,76 @@
 
   // API Voice owns only this exact current session/turn presentation. It cannot
   // publish arbitrary rows, alter durable history, or rebind the physical pedal.
+  function physicalHandoffPresentationRows(sid, requestId, rows) {
+    const p = physicalDocumentIntent;
+    if (!Array.isArray(rows) || S.session?.session_id !== sid || S.activeProfile !== 'biggy' || S.session?.profile !== 'biggy') return null;
+    if (!p || p.sid !== sid || p.serial !== window.__biggyPromptSelectionSerial?.()
+        || p.generation !== documentPresentationSerial || !p.current()) return null;
+    const finals = rows.filter(row => row?.role === 'assistant' && row.request_id === requestId
+      && row.biggy_physical_press_id === p.pressId && row.biggy_physical_selection_epoch === p.selectionEpoch);
+    if (finals.length !== 1) return null;
+    const wrappers = rows.filter(row => { const m=row?.biggy_realtime,d=m?.handoff_disposition;
+      return row?.role === 'assistant' && m?.transport === 'physical_pedal' && m.state === 'transferred'
+        && m.physical_press_id === p.pressId && m.selection_epoch === p.selectionEpoch
+        && d?.session_id === sid && d.request_id === requestId && d.turn_id === m.turn_id && d.state === 'completed'; });
+    // The coordinator commits a verified document before managed speech ends.
+    // Its exact turn, press, selection and decision binding remains required;
+    // a pending wrapper may therefore present the document during speech.
+    if (!wrappers.length) {
+      const final=finals[0],b=final.biggy_coordinator_binding;
+      const documentBound = final.backend==='argus_document_location' && final.answer_mode==='document_location'
+        && b?.schema==='biggy.voice-document-binding.v1';
+      const evidenceBound = final.source==='realtime_source_quotation' && !!schematicPresentationLink(final)
+        && b?.schema==='biggy.voice-evidence-document-binding.v1';
+      if ((!documentBound&&!evidenceBound)||b.session_id!==sid||b.request_id!==requestId
+          ||b.physical_press_id!==p.pressId||b.selection_epoch!==p.selectionEpoch
+          ||typeof b.turn_id!=='string'||!/^v_[a-z0-9]{28}$/.test(b.turn_id)
+          ||typeof b.decision_sha256!=='string'||!/^[a-f0-9]{64}$/.test(b.decision_sha256)) return null;
+      wrappers.push(...rows.filter(row=>row?.role==='assistant'&&row.biggy_realtime?.transport==='physical_pedal'
+        &&['pending','completed'].includes(row.biggy_realtime.state)&&row.biggy_realtime.turn_id===b.turn_id
+        &&row.biggy_realtime.physical_press_id===p.pressId&&row.biggy_realtime.selection_epoch===p.selectionEpoch));
+    }
+    if (wrappers.length !== 1) return null;
+    const meta = wrappers[0].biggy_realtime;
+    const users = rows.filter(row => row?.role === 'user' && row.biggy_realtime?.transport === 'physical_pedal'
+      && row.biggy_realtime.turn_id === meta.turn_id && row.biggy_realtime.physical_press_id === p.pressId
+      && row.biggy_realtime.selection_epoch === p.selectionEpoch);
+    if (users.length !== 1 || rows.indexOf(users[0]) >= rows.indexOf(wrappers[0])
+        || rows.indexOf(wrappers[0]) >= rows.indexOf(finals[0])) return null;
+    if ([...rows].reverse().find(row=>row?.role==='user') !== users[0]
+        || [...rows].reverse().find(row=>row?.role==='assistant') !== finals[0]) return null;
+    return [users[0],wrappers[0],finals[0]];
+  }
+  window.__biggyPhysicalHandoffPresentationCurrent = (sid,rid,rows) => !!physicalHandoffPresentationRows(sid,rid,rows);
   window.__biggyPresentApiVoiceTurn = function presentApiVoiceTurn(sid, turnId) {
     if (typeof sid !== 'string' || sid !== currentHermesSessionId()
         || typeof turnId !== 'string' || !/^[A-Za-z0-9_]{1,32}$/.test(turnId)) return false;
     if (typeof S === 'undefined' || !S || !S.session || S.session.session_id !== sid
         || S.session.profile !== 'biggy' || !Array.isArray(S.messages)) return false;
-    const selected = S.messages.filter((row) => row && (row.biggy_realtime?.turn_id === turnId
+    let selected = S.messages.filter((row) => row && (row.biggy_realtime?.turn_id === turnId
       || row.biggy_native_request_id === turnId
       || (row.role === 'assistant' && row.voice_timing?.request_id === turnId)));
-    if (selected.length !== 2 || selected[0].role !== 'user' || selected[1].role !== 'assistant') return false;
+    const physicalHandoff = physicalHandoffPresentationRows(sid,turnId,S.messages);
+    if (physicalHandoff) selected = physicalHandoff;
+    else if (selected.length !== 2 || selected[0].role !== 'user' || selected[1].role !== 'assistant') return false;
     const realtimePair = selected.every((row) => row.biggy_realtime?.turn_id === turnId);
     const nativePair = selected.every((row) => row.biggy_native_request_id === turnId)
       && selected[1].voice_timing?.request_id === turnId
       && selected[1].tts_owner === 'api_realtime_austin';
-    if (!realtimePair && !nativePair) return false;
+    if (!physicalHandoff && !realtimePair && !nativePair) return false;
     if ([...S.messages].reverse().find((row) => row?.role === 'user') !== selected[0]
-        || [...S.messages].reverse().find((row) => row?.role === 'assistant') !== selected[1]) return false;
+        || [...S.messages].reverse().find((row) => row?.role === 'assistant') !== selected.at(-1)) return false;
+    const physical = coordinatedPhysicalPair(selected);
+    if ((physical && isHomeDismissedTurn(selected, sid)) || regressesPhysicalPresentation(sid, selected)) return false;
     // Freshness is presentation identity here, not a wall-clock guess. Current
     // generated text can change while its persisted timestamp stays constant.
     liveTurn.begin(S.messages.filter((row) => !selected.includes(row)));
     completionMessages = selected.map((row) => ({ ...row, _current_turn: true }));
     completionMessagesSessionId = sid;
+    if (physical) {
+      if (serverTurnSession !== sid) { serverTurnSession = sid; serverTurnFloor = 0; }
+      serverTurnFloor = Math.max(serverTurnFloor, Number(selected[0].timestamp || 0));
+    }
     clearHomeDismissForOutgoingTurn(sid);
     window.__biggyBootHydrationPhase = false;
     const lane = ensureArgusConversationLane();
@@ -7550,6 +8531,18 @@
       lane.hidden = false;
     }
     renderArgusConversationLane();
+    const answer = selected.at(-1);
+    const presentedTurn = liveTurn.serial();
+    if (lane && !lane.hidden && answer.biggy_realtime?.transport === 'physical_pedal') {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (currentHermesSessionId() === sid && liveTurn.serial() === presentedTurn && !lane.hidden) {
+          window.__biggyRoundTrip?.physicalPresented?.(sid, selected[0], answer);
+        }
+      }));
+    }
+    const owner=capturePhysicalDocumentCompletion(sid,answer,liveTurn.serial());
+    if(owner)requestAnimationFrame(()=>requestAnimationFrame(()=>window.__biggyHandleDocumentResult(answer,owner)));
+    if(lane)lane.dataset.documentPresentation = owner ? 'pending' : 'blocked_context';
     return true;
   };
 
@@ -7602,6 +8595,7 @@
     if (dialog) return dialog;
     dialog = el('section', 'biggy-argus-ingest-dialog');
     dialog.id = 'biggyArgusIngestDialog';
+    dialog.style.zIndex = 'calc(var(--biggy-layer-reactor, 10) + 2)';
     dialog.dataset.biggyLayer = 'workspace';
     dialog.hidden = true;
     dialog.setAttribute('role', 'dialog');
@@ -7616,74 +8610,165 @@
     if (dialog) dialog.hidden = true;
   }
 
-  function openArgusIngestDialog(row) {
+  function argusLocalIngestJobStatus(item, expected) {
+    const job = item?.job;
+    if (!item || item.source !== expected.source || item.source_hash !== expected.sourceHash
+        || !job || job.id !== expected.jobId || job.source !== expected.source
+        || job.hash !== expected.sourceHash) {
+      return {terminal: true, text: 'Ingestion result identity changed. Close and reopen this source to reconcile; nothing was retried.'};
+    }
+    const state = job.state;
+    if (state === 'QUEUED') return {terminal: false, text: 'Local re-ingestion queued · ' + job.id + '. No completion is claimed.'};
+    if (state === 'RUNNING') return {terminal: false, text: 'Local re-ingestion job: RUNNING (saved state) · ' + job.id + '. Completion is pending; process liveness is not verified here.'};
+    if (state === 'READY') {
+      let receipt = job.result;
+      try { if (typeof receipt === 'string') receipt = JSON.parse(receipt); } catch (_) { receipt = null; }
+      if (!receipt || receipt.state !== 'READY' || receipt.source !== expected.source
+          || !/^[a-f0-9]{32}$/.test(receipt.active_generation || '') || receipt.canary?.passed !== true) {
+        return {terminal: true, text: 'Local ingestion returned READY without a qualified terminal receipt. Reopen this source to reconcile; no success is claimed.'};
+      }
+      return {terminal: true, text: 'Local re-ingestion completed · generation ' + receipt.active_generation
+        + '. Retrieval canary passed. Source-content answer verification remains separate.'};
+    }
+    if (['FAILED', 'BLOCKED', 'NEEDS_REVIEW', 'UNCERTAIN'].includes(state)) {
+      let receipt = job.result;
+      try { if (typeof receipt === 'string') receipt = JSON.parse(receipt); } catch (_) { receipt = null; }
+      const preserved = receipt?.state === state && receipt.source === expected.source
+        && receipt.old_index_preserved === true;
+      return {terminal: true, text: 'Local re-ingestion ' + state + ' · ' + job.id
+        + (preserved ? '. Prior index preservation confirmed by the saved receipt. ' : '. ')
+        + 'See the saved outcome evidence; no automatic retry.'};
+    }
+    return {terminal: true, text: 'Local ingestion job state unavailable. Close and reopen to reconcile; no automatic retry.'};
+  }
+
+  async function followArgusLocalIngestJob(dialog, token, request, expected, result, initial) {
+    const deadline = Date.now() + 630000;
+    let item = initial;
+    const current = () => dialog.dataset.request === token && !dialog.hidden && result.isConnected !== false;
+    while (current()) {
+      const view = argusLocalIngestJobStatus(item, expected);
+      result.textContent = view.text;
+      if (view.terminal) { invalidateArgusPaneSource(expected.source); pollRagWorldState().catch(() => {}); return; }
+      if (Date.now() >= deadline) {
+        result.textContent = 'Local ingestion is still unconfirmed. Reopen this source for the saved outcome; no automatic retry.';
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      if (!current()) return;
+      try {
+        item = (await request({source: expected.source, action: 'problem-inspect'})).current;
+      } catch (_) {
+        if (current()) result.textContent = 'Local ingestion status unavailable. The submitted job was not retried. Reopen this source to reconcile.';
+        return;
+      }
+      if (!current()) return;
+    }
+  }
+
+  async function openArgusIngestDialog(row) {
     const dialog = ensureArgusIngestDialog();
     if (!dialog || !row) return;
     const source = String(row.source || '');
-    const file = String(row.file || source || 'unknown file');
-    const phase = String(row.phase || row.state || 'ingestion issue');
-    const reason = String(row.reason || phase);
+    const file = String(row.file || source.split('/').pop() || 'unknown file');
+    const token = crypto.randomUUID();
     dialog.dataset.source = source;
+    dialog.dataset.request = token;
     dialog.hidden = false;
-    if (String(row.phase || '').toLowerCase() === 'needs_review') {
-      dialog.innerHTML = '<div class="biggy-argus-ingest-dialog-kicker">LIBRARY // REVIEW REQUIRED</div>'
-        + `<strong>${esc(file)}</strong><small>${esc(source)}</small><p>${esc(reason)}</p>`
-        + `<p>${esc(row.quality_state || '')}</p><p>Review the source and extraction evidence. This screen does not approve, resolve or re-ingest it.</p>`
-        + '<div class="biggy-argus-ingest-dialog-actions"><button type="button" data-argus-ingest-review-close>CLOSE</button></div>';
-      dialog.querySelector('[data-argus-ingest-review-close]').addEventListener('click', closeArgusIngestDialog);
+    dialog.innerHTML = `<strong>${esc(file)}</strong><small>${esc(source)}</small><p>Checking the current source and saved decisions…</p><div class="biggy-argus-ingest-dialog-actions"><button type="button" data-problem-close>CLOSE</button></div>`;
+    const wireClose = () => dialog.querySelector('[data-problem-close]')?.addEventListener('click', closeArgusIngestDialog);
+    wireClose();
+    const request = async (body) => {
+      const response = await fetch(V6_WORLD_DISPOSITION_PATH, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const value = await response.json().catch(() => ({}));
+      if (!response.ok || !value.ok) throw new Error(value.error || 'RAG action unavailable');
+      return value;
+    };
+    let item;
+    try { item = (await request({source,action:'problem-inspect'})).current; }
+    catch (error) {
+      if (dialog.dataset.request !== token) return;
+      dialog.querySelector('p').textContent = `Unable to inspect this source: ${String(error.message || error)}`;
       return;
     }
-    dialog.innerHTML = '<div class="biggy-argus-ingest-dialog-kicker">ARGUS // INGEST ACTION</div>'
+    if (dialog.dataset.request !== token || dialog.hidden) return;
+    const held = item.held === true;
+    const deferred = item.disposition === 'deferred';
+    const job = item.job;
+    const inFlight = job && ['QUEUED','RUNNING','UNCERTAIN'].includes(job.state);
+    dialog.innerHTML = '<div class="biggy-argus-ingest-dialog-kicker">LIBRARY // SOURCE DECISION</div>'
       + `<strong>${esc(file)}</strong><small>${esc(source)}</small>`
-      + `<p>${esc(reason)}</p><div class="biggy-argus-ingest-dialog-actions">`
-      + '<button type="button" data-argus-ingest-disposition="keep">KEEP ON RADAR</button>'
-      + '<button type="button" data-argus-ingest-disposition="resolve">RESOLVE</button>'
-      + '<button type="button" data-argus-ingest-disposition="retry">RE-INGEST</button></div>';
-    dialog.querySelector('[data-argus-ingest-disposition="keep"]').addEventListener('click', closeArgusIngestDialog);
-    dialog.querySelector('[data-argus-ingest-disposition="resolve"]').addEventListener('click', async (event) => {
-      const button = event.currentTarget;
-      button.disabled = true;
-      button.textContent = 'RESOLVING…';
-      try {
-        const response = await fetch(V6_WORLD_DISPOSITION_PATH, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source, action: 'resolve' }),
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || !payload.ok) throw new Error(payload.error || 'disposition unavailable');
-        dialog.innerHTML = '<div class="biggy-argus-ingest-dialog-kicker">ARGUS // ISSUE RESOLVED</div>'
-          + `<strong>${esc(file)}</strong><p>The operator disposition is recorded. The row will age out normally.</p>`
-          + '<div class="biggy-argus-ingest-dialog-actions"><button type="button" data-argus-ingest-disposition="keep">CLOSE</button></div>';
-        dialog.querySelector('[data-argus-ingest-disposition="keep"]').addEventListener('click', closeArgusIngestDialog);
-        pollRagWorldState().catch(() => {});
-      } catch (error) {
-        button.disabled = false;
-        button.textContent = 'RESOLVE';
-        dialog.querySelector('p').textContent = `Unable to resolve: ${String(error.message || error)}`;
-      }
+      + `<p>${esc(item.reason || row.reason || 'Review the current source before acting.')}</p>`
+      + `<p>${held ? 'OWNER REVIEW HELD · ' + esc(item.hold_reason || 'The existing review workflow controls this hold.') : deferred ? 'DEFERRED · original source and index retained.' : esc(formatArgusIngestPhase(item))}</p>`
+      + (job ? `<p>Last re-ingestion: ${esc(job.state)}${job.ended ? ' · ' + esc(new Date(job.ended * 1000).toISOString()) : ''}</p>` : '')
+      + (!item.available ? '<p>Original is currently missing or inaccessible. Re-ingestion is unavailable.</p>' : '')
+      + (item.retry_allowed === true && !inFlight ? '<p>Local re-ingestion is eligible for this exact source version. RE-INGEST submits one source-bound job; it does not assign an AI worker.</p>' : '')
+      + '<p>Defer removes this version from the active radar. It preserves the file, index and review evidence. It does not approve extraction quality.</p>'
+      + '<div class="biggy-argus-ingest-dialog-actions">'
+      + (item.available ? '<button type="button" data-problem-source>OPEN SOURCE</button>' : '')
+      + (!held && item.problem && item.source_hash && !inFlight ? `<button type="button" data-problem-action="${deferred ? 'restore' : 'defer'}">${deferred ? 'RETURN TO RADAR' : 'DEFER'}</button>` : '')
+      + (item.retry_allowed === true && !inFlight ? '<button type="button" data-problem-action="retry">RE-INGEST</button>' : '')
+      + '<button type="button" data-problem-close>CLOSE</button></div><p data-problem-result role="status"></p>';
+    wireClose();
+    dialog.querySelector('[data-problem-source]')?.addEventListener('click', () => openGalaxyFilterDocument(source));
+    dialog.querySelectorAll('[data-problem-action]').forEach(button => {
+      const operationId = crypto.randomUUID();
+      button.addEventListener('click', async () => {
+        const action = button.dataset.problemAction;
+        dialog.querySelectorAll('[data-problem-action]').forEach(control => { control.disabled = true; });
+        const result = dialog.querySelector('[data-problem-result]');
+        result.textContent = 'Saving this source-bound action…';
+        try {
+          const receipt = await request({source,action:'problem-' + action,source_hash:item.source_hash,expected_revision:item.revision,operation_id:operationId});
+          invalidateArgusPaneSource(source, receipt);
+          if (dialog.dataset.request !== token) return;
+          const saved = (await request({source,action:'problem-inspect'})).current;
+          if (dialog.dataset.request !== token) return;
+          const matched = action === 'retry' ? saved.job?.id === receipt.job_id : saved.revision === receipt.revision && saved.disposition === receipt.disposition;
+          if (!matched) throw new Error('Saved result is not yet qualified; inspect before retrying.');
+          if (action === 'retry') {
+            await followArgusLocalIngestJob(dialog, token, request,
+              {source, sourceHash: item.source_hash, jobId: receipt.job_id}, result, saved);
+          } else {
+            result.textContent = `${action === 'defer' ? 'Deferred' : 'Returned to radar'} · saved revision ${receipt.revision}. Original and index preserved.`;
+          }
+          pollRagWorldState().catch(() => {});
+        } catch (error) {
+          if (dialog.dataset.request === token) result.textContent = `Action not confirmed: ${String(error.message || error)} Close and reopen to reconcile the saved result before retrying.`;
+        }
+      }, {once:true});
     });
-    dialog.querySelector('[data-argus-ingest-disposition="retry"]').addEventListener('click', async (event) => {
-      const button = event.currentTarget;
-      button.disabled = true;
-      button.textContent = 'QUEUING…';
-      try {
-        const response = await fetch(V6_WORLD_RETRY_PATH, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source }),
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || !payload.ok) throw new Error(payload.error || 'retry unavailable');
-        dialog.innerHTML = '<div class="biggy-argus-ingest-dialog-kicker">ARGUS // RE-INGEST QUEUED</div>'
-          + `<strong>${esc(file)}</strong><p>The watcher now owns this file again.</p>`
-          + '<div class="biggy-argus-ingest-dialog-actions"><button type="button" data-argus-ingest-disposition="keep">CLOSE</button></div>';
-        dialog.querySelector('[data-argus-ingest-disposition="keep"]').addEventListener('click', closeArgusIngestDialog);
-        pollRagWorldState().catch(() => {});
-      } catch (error) {
-        button.disabled = false;
-        button.textContent = 'RE-INGEST';
-        dialog.querySelector('p').textContent = `Unable to queue: ${String(error.message || error)}`;
-      }
-    });
+  }
+
+  async function openArgusProblemInventory() {
+    const dialog = ensureArgusIngestDialog();
+    if (!dialog) return;
+    const token = crypto.randomUUID();
+    dialog.dataset.request = token;
+    dialog.hidden = false;
+    dialog.innerHTML = '<strong>LIBRARY PROBLEM FILES</strong><p>Loading current source-bound inventory…</p><div class="biggy-argus-ingest-dialog-actions"><button type="button" data-problem-close>CLOSE</button></div>';
+    dialog.querySelector('[data-problem-close]').addEventListener('click', closeArgusIngestDialog);
+    try {
+      const response = await fetch(V6_WORLD_STATUS_PATH, {cache:'no-store'});
+      const data = await response.json();
+      if (!response.ok || !data.ledger_available) throw new Error('Current Library inventory unavailable');
+      if (dialog.dataset.request !== token || dialog.hidden) return;
+      const rows = (Array.isArray(data.recent) ? data.recent : []).filter(row => ['issue','parked','deferred','ingesting'].includes(row.state));
+      const active = rows.filter(row => row.state === 'issue').length;
+      const deferred = rows.filter(row => row.state === 'deferred').length;
+      const held = rows.filter(row => row.state === 'parked').length;
+      dialog.innerHTML = '<div class="biggy-argus-ingest-dialog-kicker">LIBRARY // PROBLEM FILES</div>'
+        + `<strong>${active} active · ${deferred} deferred · ${held} parked</strong><p>${rows.length} returned sources. Saved deferrals and owner holds preserve the source and quality warnings. Select a source for its current state and available actions.</p>`
+        + `<select data-problem-select aria-label="Problem source" style="width:100%;max-width:100%">${rows.map((row,index) => `<option value="${index}">${esc(row.file || row.source)} · ${esc(row.state)} · ${esc(row.source)}</option>`).join('')}</select>`
+        + '<div class="biggy-argus-ingest-dialog-actions"><button type="button" data-problem-review>REVIEW SELECTED</button><button type="button" data-problem-close>CLOSE</button></div>';
+      dialog.querySelector('[data-problem-close]').addEventListener('click', closeArgusIngestDialog);
+      dialog.querySelector('[data-problem-review]').addEventListener('click', () => {
+        const row = rows[Number(dialog.querySelector('[data-problem-select]').value)];
+        if (row) openArgusIngestDialog(row);
+      });
+    } catch (error) {
+      if (dialog.dataset.request === token) dialog.querySelector('p').textContent = String(error.message || error);
+    }
   }
 
   async function argusRagIngestJson(path, options = {}) {
@@ -7832,40 +8917,39 @@
     const renderQueue = (status) => {
       const box = panel.querySelector('#biggyArgusIngestQueue');
       if (!status || !Array.isArray(status.queue)) {
-        box.innerHTML = '<div class="biggy-argus-ingest-empty">LIBRARY ATTENTION FEED UNAVAILABLE</div>';
+        box.innerHTML = '<div class="biggy-argus-ingest-empty">WATCHER FEED UNAVAILABLE · Library radar retains its separate source records.</div>';
         return;
       }
-      const rows = status.queue.filter((row) => ['failed', 'quarantined', 'needs_review'].includes(String(row && row.phase || '').toLowerCase()));
+      const pane = currentArgusPaneProjection(undefined, status);
+      if (!pane?.complete) {
+        box.innerHTML = '<div class="biggy-argus-ingest-empty">Library status check incomplete.</div>';
+        return;
+      }
+      const rows = argusPaneWatcherRows(status, pane).filter((row) => ['failed', 'quarantined', 'needs_review'].includes(String(row && row.phase || '').toLowerCase()));
       if (!rows.length) {
-        box.innerHTML = '<div class="biggy-argus-ingest-empty">No Library failures or reviews in this feed.</div>';
+        box.innerHTML = '<div class="biggy-argus-ingest-empty">No actionable rows in this bounded feed.</div>';
         return;
       }
-      box.innerHTML = '<div class="biggy-argus-ingest-empty">GLOBAL LIBRARY · BOUNDED ATTENTION FEED · SHOWING ' + Math.min(rows.length, 8) + ' OF ' + rows.length + ' RETURNED</div>' + rows.slice(0, 8).map((row) => {
+      box.innerHTML = '<div class="biggy-argus-ingest-empty">WATCHER FEED · SHOWING ' + Math.min(rows.length, 8) + ' OF ' + rows.length + ' VISIBLE HISTORY ROWS</div>' + rows.slice(0, 8).map((row) => {
         const phaseName = String(row && row.phase || 'issue').toLowerCase();
-        const path = encodeURIComponent(String(row && row.path || ''));
-        const reason = row && row.reason ? `<small>${esc(row.reason)}</small>` : '';
-        const review = phaseName === 'needs_review';
-        const detail = encodeURIComponent(JSON.stringify({file: row.pub_id || row.basename || '', source: row.source || row.path || '', phase: phaseName, reason: row.reason || 'Review required', quality_state: row.quality_state || ''}));
-        return `<div class="biggy-argus-ingest-queue-row is-${esc(phaseName)}"><b>${esc(row && (row.pub_id || row.basename) || 'UNKNOWN FILE')}</b>`
-          + `<span>${review ? 'REVIEW REQUIRED' : esc(phaseName.toUpperCase())} · ${esc(row && (row.folder || row.source) || '')}</span>${reason}<small>Retained record updated ${esc(row.updated_at || 'clock unavailable')}</small>`
-          + (review ? `<button type="button" data-argus-ingest-review="${detail}">REVIEW DETAILS</button>` : `<button type="button" data-argus-ingest-retry="${path}">RETRY</button>`) + '</div>';
+        const resolved = row && row.acceptance_bound === true;
+        const displayPhase = resolved && row.watcher_display ? String(row.watcher_display) : (phaseName === 'needs_review' ? 'QUALITY REVIEW REQUIRED' : phaseName.toUpperCase());
+        const rowClass = resolved ? 'resolved' : phaseName;
+        const source = String(row.source || row.path || '');
+        const file = String(row.basename || source.replace(/\\/g, '/').split('/').pop() || row.pub_id || 'Unknown file');
+        const reason = row.reason ? `<small>${esc(row.reason)}</small>` : '';
+        const detail = encodeURIComponent(JSON.stringify({file, source, phase:phaseName, reason:row.reason || 'Attention required', quality_state:row.quality_state || '', acceptance_bound: !!resolved, watcher_display: row.watcher_display || ''}));
+        // Only the strict served-acceptance boolean distinguishes resolved
+        // history; a producer label or retained failure phase cannot do so.
+        const historyStyle = resolved ? ' style="border-color:rgba(96,173,139,.42);background:rgba(21,48,39,.3);color:#b2c9bd"' : '';
+        return `<div class="biggy-argus-ingest-queue-row is-${esc(rowClass)}"${historyStyle}><b>${esc(file)}</b>`
+          + `<span>${esc(displayPhase)} · ${esc(row.folder || source)}</span>${reason}<small>Retained record updated ${esc(row.updated_at || 'clock unavailable')}</small>`
+          + `<button type="button" data-argus-ingest-review="${detail}">SOURCE &amp; ACTIONS</button></div>`;
       }).join('');
+      // Every entry uses the same current-source/hash/revision and saved-receipt gate.
+      // A watcher row alone is never permission to replay ingestion or release a hold.
       box.querySelectorAll('[data-argus-ingest-review]').forEach((button) => button.addEventListener('click', () => {
         try { openArgusIngestDialog(JSON.parse(decodeURIComponent(button.dataset.argusIngestReview))); } catch (_) {}
-      }));
-      box.querySelectorAll('[data-argus-ingest-retry]').forEach((button) => button.addEventListener('click', async () => {
-        const path = decodeURIComponent(button.dataset.argusIngestRetry || '');
-        if (!path) return;
-        button.disabled = true;
-        button.textContent = 'QUEUED';
-        try {
-          await argusRagIngestJson('/ingest-retry', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }),
-          });
-        } catch (_) {
-          button.textContent = 'FAILED';
-        }
-        refreshArgusRagIngestStatus().catch(() => {});
       }));
     };
 
@@ -7874,23 +8958,40 @@
       panel.querySelector('#biggyArgusCorpusVectors').textContent = `${count ?? '—'} VECTORS`;
       panel.querySelector('#biggyArgusCorpusCollection').textContent = String(health && (health.collection || health.qdrant_collection) || 'argus_kb');
       const stale = !status || heartbeatAgeSeconds(status.heartbeat) > 90;
-      const active = !!(status && (status.indicator === 'red' || status.status === 'active' || status.indicator_state === 'ACTIVE' || status.indicator_state === 'ALARM'));
-      const alarm = stale || active;
-      const phaseName = String(status && (status.current_phase || status.indicator_state || status.status) || (stale ? 'WATCHER UNREACHABLE' : 'RUNNING'));
+      if (argusPaneProjection && argusPaneProjection.watcherKey !== argusPaneWatcherKey(status)) {
+        argusPaneProjection = null;
+        renderArgusRagOverview(lastGoodRagWorldStatus);
+      }
+      const pane = currentArgusPaneProjection(undefined, status);
+      const active = !!(pane?.activeJobs || status && (status.status === 'active' || status.indicator_state === 'ACTIVE'
+        || /^(detected|queued|indexing|extracting|embedding|active)$/i.test(status.current_phase || '')));
+      const retainedSource = argusPaneSource(status?.last_file);
+      const knownLastSource = retainedSource.includes('/') ? retainedSource
+        : pane?.monitorSource?.endsWith('/' + retainedSource) ? pane.monitorSource : '';
+      const heldLastFailure = pane?.complete && pane.qualified.get(knownLastSource)?.aside === true;
+      const failure = !!(status && (status.status === 'error' || /^(failed|quarantined)$/i.test(status.current_phase || ''))) && !heldLastFailure;
+      const alarm = stale || active || failure || !pane?.complete || pane.attention > 0;
+      const phaseName = pane?.activeJobs && !/^(detected|queued|indexing|extracting|embedding|active)$/i.test(status?.current_phase || '') ? 'SAVED INGEST JOB PENDING' : String(status && (status.current_phase || status.indicator_state || status.status) || (stale ? 'WATCHER UNREACHABLE' : 'RUNNING'));
       const file = String(status && status.last_file || '');
       const reason = String(status && status.last_error || '');
       const job = panel.querySelector('#biggyArgusIngestJobs');
       job.className = `biggy-argus-ingest-job ${alarm ? 'is-active' : 'is-ready'}`;
-      job.innerHTML = `● <span>${esc(phaseName.toUpperCase())}${file ? ` · ${esc(file)}` : ''}</span>`;
+      const idle = !stale && !active && !failure;
+      job.innerHTML = !pane?.complete ? '● <span>Library status check incomplete.</span>'
+        : idle && pane.attention === 0 ? '● <span>Library ready</span>'
+          : idle ? '● <span>Library attention required</span>'
+            : `● <span>${esc(phaseName.toUpperCase())}${file && !heldLastFailure && !pane?.activeJobs ? ` · ${esc(file)}` : ''}</span>`;
       panel.querySelector('#biggyArgusWatcherDot').className = alarm ? 'is-active' : 'is-ready';
-      panel.querySelector('#biggyArgusIngestIdentity').textContent = reason || '';
-      const quarantined = status && (status.quarantine_count ?? status.quarantined);
-      panel.querySelector('#biggyArgusQuarantine').textContent = quarantined ? `${quarantined} QUARANTINED FILE(S) // LISTED ABOVE` : '';
+      const identity = panel.querySelector('#biggyArgusIngestIdentity');
+      identity.textContent = !idle && !heldLastFailure ? reason : '';
+      // Raw historical quarantine totals remain canonical; they are not the
+      // actionable count for this pane and must not reintroduce set-aside items.
+      panel.querySelector('#biggyArgusQuarantine').textContent = '';
       renderQueue(status);
       return active ? 1000 : 4000;
     };
     panel.__setStatusError = (error) => {
-      panel.querySelector('#biggyArgusCorpusVectors').textContent = 'CORPUS OFFLINE';
+      panel.querySelector('#biggyArgusCorpusVectors').textContent = 'CORPUS HEALTH UNAVAILABLE';
       const job = panel.querySelector('#biggyArgusIngestJobs');
       job.className = 'biggy-argus-ingest-job is-active';
       job.innerHTML = '<span>● STATUS PATH UNAVAILABLE</span>';
@@ -8013,19 +9114,267 @@
     ragIngestPollTimer = null;
   }
 
+  let argusPaneProjection = null;
+  let argusPaneProjectionPending = null;
+  let argusPaneExpiryTimer = null;
+  const argusPaneInspectionCache = new Map();
+  let argusPaneEpoch = 0;
+  const argusPaneDecisionBarriers = new Map();
+  const argusPaneInspectionPending = new Map();
+  const argusPaneInspectionQueue = [];
+  let argusPaneInspectionActive = 0;
+  function invalidateArgusPaneSource(source, receipt) {
+    argusPaneDecisionBarriers.set(argusPaneSource(source), receipt || {forceInspection: true});
+    argusPaneInspectionCache.delete(argusPaneSource(source));
+    argusPaneEpoch += 1;
+    argusPaneProjection = null;
+    clearTimeout(argusPaneExpiryTimer);
+    const hud = typeof document !== 'undefined' && document.getElementById('biggyArgusRagOverview');
+    if (hud && !hud.hidden) renderArgusRagOverview(lastGoodRagWorldStatus);
+  }
+  function argusPaneInventoryKey(data, watcher) {
+    return JSON.stringify([data?.attention_count, data?.recent, data?.registry_coverage_gaps,
+      data?.ledger_available, data?.ledger_partial, argusPaneWatcherKey(watcher)]);
+  }
+  function refreshCachedArgusPaneInspection(source) {
+    if (argusPaneInspectionPending.has(source)) return argusPaneInspectionPending.get(source);
+    const epoch = argusPaneEpoch;
+    let resolve, reject;
+    const pending = new Promise((yes, no) => { resolve = yes; reject = no; });
+    argusPaneInspectionPending.set(source, pending);
+    const pump = () => {
+      while (argusPaneInspectionActive < 2 && argusPaneInspectionQueue.length) {
+        argusPaneInspectionActive += 1;
+        void argusPaneInspectionQueue.shift()();
+      }
+    };
+    argusPaneInspectionQueue.push(async () => {
+      try {
+        if (epoch !== argusPaneEpoch) throw new Error('Source decision changed before inspection');
+        const inspectedAt = Date.now(), current = await inspectArgusPaneSource(source);
+        if (epoch !== argusPaneEpoch) throw new Error('Source decision changed during inspection');
+        if (current.source !== source || !/^[a-f0-9]{64}$/.test(current.source_hash || '')
+            || typeof current.problem !== 'boolean' || typeof current.held !== 'boolean') {
+          throw new Error('Source identity unavailable');
+        }
+        const saved = {current, inspectedAt};
+        if (argusPaneInspectionCache.size >= 128) argusPaneInspectionCache.clear();
+        argusPaneInspectionCache.set(source, saved);
+        resolve(saved);
+      } catch (error) { reject(error); }
+      finally {
+        argusPaneInspectionPending.delete(source);
+        argusPaneInspectionActive -= 1;
+        pump();
+      }
+    });
+    pump();
+    return pending;
+  }
+  async function cachedArgusPaneInspection(source, expectedHash, expected = {}) {
+    const saved = argusPaneInspectionCache.get(source);
+    const valid = saved && Date.now() >= saved.inspectedAt && Date.now() - saved.inspectedAt < 60000
+      && (!expectedHash || expectedHash === saved.current.source_hash)
+      && (expected.revision === undefined || expected.revision === saved.current.revision)
+      && (expected.jobState === undefined || expected.jobState === saved.current.job?.state);
+    if (valid) {
+      // Renew ahead of the unchanged hard60s evidence expiry. Foreground uses
+      // still-valid evidence; the shared queue caps foreground/background at2.
+      if (Date.now() - saved.inspectedAt >= 20000) void refreshCachedArgusPaneInspection(source).catch(() => {});
+      return {...saved.current, __paneInspectedAt: saved.inspectedAt};
+    }
+    const fresh = await refreshCachedArgusPaneInspection(source);
+    return {...fresh.current, __paneInspectedAt: fresh.inspectedAt};
+  }
+  function argusPaneCanonicalAside(row, expectedHash) {
+    const source = argusPaneSource(row?.source), hash = row?.problem_action_source_hash;
+    const revision = row?.radar_disposition_revision;
+    const jobState = row?.job_state ?? row?.rpa_job_state ?? row?.reingest_job?.state ?? row?.latest_job?.state;
+    const barrier = argusPaneDecisionBarriers.get(source);
+    if (!source || source !== row.source || row.state !== 'deferred' || row.radar_disposition !== 'deferred'
+        || !Number.isSafeInteger(revision) || revision < 1 || !/^[a-f0-9]{64}$/.test(hash || '')
+        || (expectedHash && expectedHash !== hash) || ['QUEUED','RUNNING','UNCERTAIN'].includes(jobState)) return null;
+    if (barrier && (barrier.forceInspection || barrier.action === 'retry'
+        || !Number.isSafeInteger(barrier.revision) || revision < barrier.revision
+        || barrier.source_hash !== hash || (revision === barrier.revision && barrier.disposition !== 'deferred'))) return null;
+    return {hash, aside: true, problem: true, active: false, uncertain: false, revision,
+      authority: 'fresh_hash_bound_server_decision'};
+  }
+  function argusPaneStatusKey(data) {
+    return JSON.stringify([data?.ledger_snapshot_at, data?.attention_count, data?.recent,
+      data?.registry_coverage_gaps, data?.ledger_available, data?.ledger_partial,
+      data?.monitor_heartbeat_at, data?.monitor_fresh, data?.state, data?.phase, data?.last_file, data?.ok]);
+  }
+  function argusPaneWatcherKey(status) {
+    return JSON.stringify([status?.queue, status?.status, status?.current_phase,
+      status?.last_file, status?.last_error, status?.indicator_state]);
+  }
+  function argusPaneSource(value) {
+    const source = String(value || '').replace(/\\/g, '/').replace(/^.*?\/Library\//, '');
+    return source && source.length <= 2048 && !/[\x00-\x1f\x7f:%?#]/.test(source)
+      && !source.split('/').some(part => !part || part === '.' || part === '..') ? source : '';
+  }
+  async function inspectArgusPaneSource(source) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(V6_WORLD_DISPOSITION_PATH, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
+        body: JSON.stringify({source, action: 'problem-inspect'}),
+      });
+      const value = await response.json();
+      if (!response.ok || value.ok !== true || !value.current) throw new Error('Source inspection unavailable');
+      return value.current;
+    } finally { clearTimeout(timer); }
+  }
+  async function buildArgusPaneProjection(data, watcher, inspect = cachedArgusPaneInspection) {
+    const now = Date.now(), snapshot = Date.parse(data?.ledger_snapshot_at || '');
+    const rows = Array.isArray(data?.recent) ? data.recent : [];
+    const issues = rows.filter(row => row?.state === 'issue');
+    const issueKeys = new Set(issues.map(row => argusPaneSource(row.source)));
+    const watchRows = Array.isArray(watcher?.queue) ? watcher.queue : [];
+    const hashBySource = new Map([...rows, ...watchRows, ...(Array.isArray(data?.registry_coverage_gaps) ? data.registry_coverage_gaps : [])]
+      .map(row => [argusPaneSource(row.source || row.path), row.manifest_source_hash || row.source_hash || row.sha256])
+      .filter(([source, hash]) => source && /^[a-f0-9]{64}$/.test(hash || '')));
+    const requested = new Set(rows.filter(row => ['issue','parked','deferred','ingesting'].includes(row?.state))
+      .map(row => argusPaneSource(row.source)));
+    watchRows.filter(row => ['failed','quarantined','needs_review'].includes(String(row?.phase || '').toLowerCase())
+      && row.acceptance_bound !== true).forEach(row => requested.add(argusPaneSource(row.source || row.path)));
+    const qualified = new Map();
+    const factsBySource = new Map(rows.map(row => [argusPaneSource(row.source), {
+      revision: Number.isSafeInteger(row.radar_disposition_revision) ? row.radar_disposition_revision : undefined,
+      jobState: row.job_state ?? row.rpa_job_state ?? row.job?.state ?? row.latest_job?.state}]));
+    let complete = data?.ledger_available === true && data.ledger_partial === false
+      && Number.isSafeInteger(data.attention_count) && data.attention_count >= 0
+      && issueKeys.size === issues.length && !issueKeys.has('') && issueKeys.size === data.attention_count
+      && Number.isFinite(snapshot) && now >= snapshot && now - snapshot <= 30000
+      && Array.isArray(watcher?.queue) && requested.size <= 128 && !requested.has('');
+    for (const row of rows) {
+      const source = argusPaneSource(row.source), trusted = argusPaneCanonicalAside(row, hashBySource.get(source));
+      if (trusted) {
+        qualified.set(source, {...trusted, inspectedAt: snapshot});
+        requested.delete(source);
+      }
+    }
+    const sources = [...requested].filter(Boolean), deadline = now + 45000;
+    let next = 0;
+    async function worker() {
+      while (next < sources.length) {
+        const source = sources[next++];
+        if (Date.now() > deadline) { complete = false; continue; }
+        try {
+          const expectedHash = hashBySource.get(source), current = await inspect(source, expectedHash, factsBySource.get(source));
+          if (current.source !== source || !/^[a-f0-9]{64}$/.test(current.source_hash || '')
+              || (expectedHash && current.source_hash !== expectedHash)
+              || typeof current.problem !== 'boolean' || typeof current.held !== 'boolean') {
+            throw new Error('Source identity changed');
+          }
+          const jobState = current.job?.state;
+          const active = ['QUEUED','RUNNING'].includes(jobState), uncertain = jobState === 'UNCERTAIN';
+          qualified.set(source, {hash: current.source_hash,
+            aside: !active && !uncertain && (current.disposition === 'deferred' || current.held === true),
+            inspectedAt: current.__paneInspectedAt ?? now, problem: current.problem, accepted: current.acceptance_bound === true, active, uncertain});
+          if (uncertain) complete = false;
+        } catch (_) { complete = false; }
+      }
+    }
+    await Promise.all([worker(), worker()]);
+    const actionable = issues.filter(row => {
+      const value = qualified.get(argusPaneSource(row.source));
+      return !value || (!value.aside && value.problem);
+    });
+    // An independently observed nonheld problem missing from the full inventory
+    // is an inconsistency, never permission to declare zero from arithmetic.
+    for (const [source, value] of qualified) {
+      if (!value.aside && value.problem && !issueKeys.has(source)) complete = false;
+    }
+    for (const row of watchRows) {
+      const value = qualified.get(argusPaneSource(row.source || row.path));
+      const rowHash = row.source_hash || row.sha256;
+      if (value && rowHash && rowHash !== value.hash) complete = false;
+    }
+    const activeJobs = [...qualified.values()].some(value => value.active);
+    const inspectionsExpire = Math.min(...[...qualified.values()].map(value => value.inspectedAt + 60000));
+    if (Date.now() >= inspectionsExpire) complete = false;
+    const view = {complete: complete && Date.now() - snapshot <= 30000,
+      attention: complete ? actionable.length : null, qualified, activeJobs,
+      snapshotKey: argusPaneStatusKey(data), watcherKey: argusPaneWatcherKey(watcher),
+      monitorSource: argusPaneSource(data.last_file),
+      recent: rows.filter(row => !qualified.get(argusPaneSource(row.source))?.aside).map(row => {
+        const current = qualified.get(argusPaneSource(row.source));
+        return current && !current.problem && row.state === 'issue' ? {...row, state: 'complete'} : row;
+      }),
+      validUntil: Math.min(Date.now() + 15000, snapshot + 30000, inspectionsExpire)};
+    return view;
+  }
+  async function refreshArgusPaneProjection(data) {
+    if (argusPaneProjectionPending) return argusPaneProjectionPending;
+    argusPaneProjectionPending = (async () => {
+      const epoch = argusPaneEpoch;
+      const watcher = await argusRagIngestJson('/ingest-status').catch(() => null);
+      await buildArgusPaneProjection(data, watcher);
+      // A cold bounded scan may outlast the overview clock. Qualify against a
+      // freshly fetched identical inventory, never an old zero against new rows.
+      const response = await fetch(V6_WORLD_STATUS_PATH, {cache: 'no-store'});
+      if (!response.ok) throw new Error('Fresh Library inventory unavailable');
+      const fresh = await response.json();
+      if (epoch !== argusPaneEpoch || argusPaneInventoryKey(fresh, watcher) !== argusPaneInventoryKey(data, watcher)) {
+        argusPaneProjection = null;
+        return {data: fresh, view: null};
+      }
+      const refreshed = await buildArgusPaneProjection(fresh, watcher);
+      if (epoch !== argusPaneEpoch) return {data: fresh, view: null};
+      argusPaneProjection = refreshed;
+      clearTimeout(argusPaneExpiryTimer);
+      const installed = argusPaneProjection;
+      argusPaneExpiryTimer = setTimeout(() => {
+        if (argusPaneProjection !== installed) return;
+        argusPaneProjection = null;
+        const hud = document.getElementById('biggyArgusRagOverview');
+        if (hud && !hud.hidden) renderArgusRagOverview(lastGoodRagWorldStatus);
+      }, Math.max(0, installed.validUntil - Date.now() + 1));
+      return {data: fresh, view: argusPaneProjection};
+    })();
+    try { return await argusPaneProjectionPending; }
+    finally { argusPaneProjectionPending = null; }
+  }
+  function currentArgusPaneProjection(data = lastGoodRagWorldStatus, watcher) {
+    return argusPaneProjection?.validUntil > Date.now()
+      && argusPaneProjection.snapshotKey === argusPaneStatusKey(data)
+      && (watcher === undefined || argusPaneProjection.watcherKey === argusPaneWatcherKey(watcher))
+        ? argusPaneProjection : null;
+  }
+  function argusPaneWatcherRows(status, view) {
+    return (Array.isArray(status?.queue) ? status.queue : []).filter(row => {
+      const value = view?.qualified.get(argusPaneSource(row.source || row.path));
+      const rowHash = row.source_hash || row.sha256;
+      return row.acceptance_bound !== true && !(value?.aside && (!rowHash || rowHash === value.hash));
+    });
+  }
+
   function renderArgusRagOverview(status) {
     const hud = ensureArgusRagOverview();
     if (!hud) return;
     const summary = hud.querySelector('#biggyArgusRagSummary');
     if (!summary) return;
+    const evidenceOpen = summary.querySelector('.biggy-argus-rag-evidence')?.open === true;
+    // Owner presentation preference, 2026-10-29: keep the five-item preview off.
+    // Do not restore automatically when issues clear; discuss restoration first.
+    // Counts, full problem inventory, dispositions and source records are unchanged.
+    const showRecentPreview = false;
     const data = status && typeof status === 'object' ? status : {};
+    const pane = currentArgusPaneProjection(data);
     const state = String(data.state || 'offline').toLowerCase();
     const phase = String(data.phase || '').trim();
-    const monitorFresh = data.monitor_fresh === true;
-    const ingesting = monitorFresh && (state === 'active' || /^(detected|queued|indexing|extracting|embedding|active)$/i.test(phase));
+    const monitorAt = Date.parse(data.monitor_heartbeat_at || '');
+    const monitorFresh = data.monitor_fresh === true && Number.isFinite(monitorAt)
+      && Date.now() >= monitorAt && Date.now() - monitorAt <= 90000;
+    const ingesting = pane?.activeJobs || (monitorFresh && (state === 'active' || /^(detected|queued|indexing|extracting|embedding|active)$/i.test(phase)));
     const reconnecting = state === 'monitor_offline' || phase === 'reconnecting' || !monitorFresh;
-    const issue = !data.ok || state === 'error' || /^(failed|quarantined)$/i.test(phase);
-    const attention = Number.isSafeInteger(data.attention_count) ? data.attention_count : null;
+    const heldLastFailure = pane?.complete && pane.qualified.get(argusPaneSource(data.last_file))?.aside === true;
+    const issue = !data.ok || ((state === 'error' || /^(failed|quarantined)$/i.test(phase)) && !heldLastFailure);
+    const attention = pane?.complete ? pane.attention : null;
     const ledgerKnown = data.ledger_available === true;
     const ledgerPartial = data.ledger_partial === true;
     const stateClass = issue || attention > 0 ? 'is-issue' : ((ingesting || reconnecting || !ledgerKnown || ledgerPartial || attention === null) ? 'is-ingesting' : 'is-ready');
@@ -8033,12 +9382,12 @@
       : (reconnecting ? (state === 'monitor_offline' || phase === 'reconnecting' ? 'INGEST MONITOR RECONNECTING' : 'INGEST MONITOR UNAVAILABLE OR STALE')
         : !ledgerKnown || attention === null ? 'MONITOR READY · LIBRARY ATTENTION UNKNOWN'
           : ledgerPartial ? 'MONITOR READY · LIBRARY COVERAGE PARTIAL'
-        : (attention > 0 ? 'LIBRARY ATTENTION REQUIRED' : ingesting ? `INGESTING${phase ? ` // ${phase.toUpperCase()}` : ''}` : 'INGEST READY'));
+        : (attention > 0 ? 'LIBRARY ATTENTION REQUIRED' : ingesting ? (pane?.activeJobs && !/^(detected|queued|indexing|extracting|embedding|active)$/i.test(phase) ? 'SAVED INGEST JOB PENDING' : `INGESTING${phase ? ` // ${phase.toUpperCase()}` : ''}`) : 'Library ready'));
     const metric = (value) => value !== null && value !== undefined && Number.isFinite(Number(value)) ? Number(value).toLocaleString() : '—';
     const latency = data.latency_ms != null && Number.isFinite(Number(data.latency_ms)) ? `${Math.round(Number(data.latency_ms))} ms` : '—';
     const currentSource = String(data.last_file || '').replace(/\\/g, '/').replace(/^.*?\/Library\//, '').replace(/^\/+/, '');
     const currentFile = currentSource.split('/').filter(Boolean).pop() || '';
-    const recent = Array.isArray(data.recent) ? data.recent.slice() : [];
+    const recent = pane?.recent || [];
     const failures = recent.filter((row) => String(row && row.state || '').toLowerCase() === 'issue');
     const currentRow = ingesting && currentFile && !failures.some(row => row.source === currentSource) ? {
       state: 'ingesting', file: currentFile, source: currentSource,
@@ -8055,14 +9404,18 @@
       const rowState = String(row && row.state || 'unknown').toLowerCase();
       const rowPhase = String(row && row.phase || 'unknown').toLowerCase();
       const file = String(row && row.file || row && row.source || 'unknown file');
-      const review = rowPhase === 'needs_review' && rowState === 'issue';
-      const detail = review ? 'REVIEW REQUIRED'
+      const review = ['needs_review', 'project_review_required'].includes(rowPhase);
+      const detail = rowState === 'deferred' ? 'DEFERRED · QUALITY WARNING RETAINED'
+        : rowState === 'parked' ? 'PARKED · OWNER DECISION'
+        : review ? 'REVIEW REQUIRED'
         : rowState === 'issue' ? String(row.reason || row.phase || 'Attention required')
           : rowState === 'ingesting' ? (row.current ? 'LIVE ' : 'RETAINED PHASE: ') + rowPhase
             : row.resolution === 'indexed_metadata' ? 'INDEXED · PRODUCER METADATA'
               : rowState === 'complete' && ['indexed', 'indexed_via_sidecar', 'duplicate', 'resolved'].includes(rowPhase) ? rowPhase : 'UNKNOWN PHASE: ' + rowPhase;
-      const actionable = (rowState === 'issue' || rowPhase === 'detected') && /^(detected|failed|quarantined|quarantine|error|needs_review)$/i.test(rowPhase);
-      const details = `<small>${esc(detail)}</small><small>${esc(clockText(row))}</small>`;
+      const actionable = review || ['issue', 'deferred', 'parked'].includes(rowState);
+      const source = String(row.source || '');
+      const folder = source.includes('/') ? source.slice(0, source.lastIndexOf('/')) : '';
+      const details = `${folder ? `<small class="biggy-argus-rag-source">${esc(folder)}</small>` : ''}<small class="biggy-argus-rag-detail">${esc(detail)}</small><small class="biggy-argus-rag-clock">${esc(clockText(row))}</small>`;
       if (actionable) {
         const encoded = encodeURIComponent(JSON.stringify({ file, source: String(row.source || ''), reason: String(row.reason || (review ? 'Review required' : '')), phase: rowPhase, quality_state: String(row.quality_state || '') }));
         return `<li class="is-${esc(rowState)}"><button type="button" data-argus-ingest-action="${encoded}" title="${review ? 'Show review details' : 'Single-click for ingestion actions'}"><i>◆</i><b>${esc(file)}</b>${details}</button></li>`;
@@ -8071,9 +9424,9 @@
     }).join('') : `<li class="is-empty"><small>${ledgerKnown && !ledgerPartial ? 'No Library failures or reviews in this feed.' : ledgerPartial ? 'Library coverage is partial; attention may be incomplete.' : 'Library ledger unavailable; attention is unknown.'}</small></li>`;
     const shownAttention = cards.filter(row => row.state === 'issue').length;
     const coverage = data.ledger_available === true
-      ? `${shownAttention} of ${attention ?? 'unknown'} known attention items shown · ${cards.length} radar rows · Global Library${ledgerPartial ? ' · PARTIAL COVERAGE' : ''}`
+      ? `${showRecentPreview ? `${shownAttention} of ${attention ?? 'unknown'} actionable items shown · ${cards.length} radar rows` : `${attention ?? 'unknown'} actionable items`} · Global Library${ledgerPartial ? ' · PARTIAL COVERAGE' : ''}`
       : 'Library ledger unavailable; retained evidence is not a complete queue';
-    const noAttention = ledgerKnown && !ledgerPartial && attention === 0 ? '<small>No Library failures or reviews in this feed.</small>' : '';
+    const noAttention = ledgerKnown && !ledgerPartial && attention === 0 ? '<small>No active Library attention.</small>' : '';
     const monitorClock = (data.monitor_heartbeat_at || 'unavailable') + ' · ' + (data.monitor_clock_state || 'unqualified') + (Number.isFinite(data.monitor_age_seconds) ? ' · age ' + data.monitor_age_seconds + 's' : '');
     summary.innerHTML = '<div class="biggy-argus-rag-title">A.R.G.U.S.</div>'
       + '<div class="biggy-argus-rag-subtitle">AUGMENTED RETRIEVAL &amp; GROUNDED UNDERSTANDING SYSTEM</div>'
@@ -8087,9 +9440,13 @@
       + '</dl>'
       + '<div class="biggy-argus-rag-radar-label">LIBRARY INGEST RADAR // ATTENTION FIRST</div>'
       + `<small>${esc(coverage)}</small>${noAttention}`
-      + `<ol class="biggy-argus-rag-radar">${radar}</ol>`
-      + `<small>${esc(data.ledger_coverage || 'Coverage unavailable')}</small>`
-      + `<small>Ledger saved ${esc(data.ledger_observed_at || 'unavailable')} · Monitor heartbeat ${esc(monitorClock)}</small>`;
+      + '<div class="biggy-argus-ingest-dialog-actions biggy-argus-rag-problem-actions"><button type="button" data-problem-inventory>VIEW ALL PROBLEM FILES</button></div>'
+      + (showRecentPreview ? `<ol class="biggy-argus-rag-radar">${radar}</ol>` : '')
+      + `<small class="biggy-argus-rag-monitor">${monitorFresh ? 'Ingest monitor current' : 'Ingest monitor stale or unavailable'}${ingesting ? ' · ' + esc(phase) + (currentFile && !heldLastFailure ? ' · ' + esc(currentFile) : '') : ''}</small>`
+      + `<details class="biggy-argus-rag-evidence"${evidenceOpen ? ' open' : ''}><summary>Coverage &amp; freshness details</summary>`
+      + `<small>${ledgerKnown && !ledgerPartial ? 'Global Library actionable inventory.' : 'Library coverage is incomplete or unavailable.'}</small>`
+      + `<small>Ledger saved ${esc(data.ledger_observed_at || 'unavailable')} · Monitor heartbeat ${esc(monitorClock)}</small></details>`;
+    summary.querySelector('[data-problem-inventory]')?.addEventListener('click', openArgusProblemInventory);
     summary.querySelectorAll('[data-argus-ingest-action]').forEach((button) => {
       button.addEventListener('pointerdown', (event) => event.stopPropagation());
       button.addEventListener('dblclick', (event) => {
@@ -8134,14 +9491,27 @@
     }
   }
 
+  let ragWorldPollInFlight = false;
   async function pollRagWorldState() {
+    if (ragWorldPollInFlight) return;
+    ragWorldPollInFlight = true;
     try {
       const response = await fetch(V6_WORLD_STATUS_PATH, { cache: 'no-store' });
       if (!response.ok) {
         noteRagWorldStatusFailure();
         return;
       }
-      const status = await response.json();
+      let status = await response.json();
+      if (argusPaneProjection && (JSON.stringify([status.attention_count, status.recent, status.registry_coverage_gaps, status.ledger_available, status.ledger_partial])
+          !== JSON.stringify([lastGoodRagWorldStatus?.attention_count, lastGoodRagWorldStatus?.recent, lastGoodRagWorldStatus?.registry_coverage_gaps, lastGoodRagWorldStatus?.ledger_available, lastGoodRagWorldStatus?.ledger_partial])
+          || status.monitor_fresh !== true || status.ok !== true || status.state === 'error' || status.state === 'active'
+          || /^(detected|queued|indexing|extracting|embedding|active|failed|quarantined|reconnecting)$/i.test(status.phase || ''))) {
+        argusPaneProjection = null;
+        lastGoodRagWorldStatus = status;
+        renderArgusRagOverview(status);
+      }
+      const projection = await refreshArgusPaneProjection(status);
+      status = projection.data;
       ragWorldStatusFailures = 0;
       lastGoodRagWorldStatus = status;
       renderArgusRagOverview(status);
@@ -8159,7 +9529,7 @@
       }
     } catch (_) {
       noteRagWorldStatusFailure();
-    }
+    } finally { ragWorldPollInFlight = false; }
   }
 
   function clearBiggyV6World(mainChat) {
@@ -8395,7 +9765,8 @@
     ptt.type = 'button';
     ptt.setAttribute('data-testid', 'biggy-ptt');
     ptt.title = 'Foot-pedal PTT status';
-    ptt.textContent = '● PTT';
+    ptt.dataset.pttReadiness = 'unavailable';
+    ptt.textContent = 'PTT · Link';
     controls.appendChild(ptt);
     controls.appendChild(makeVisionControl());
     const route = el('button');
@@ -9043,10 +10414,31 @@
     return true;
   }
 
+  function ragLibraryViewerUrl(rel) {
+    const s = String(rel || '').trim();
+    if (!s || s.startsWith('/') || s.startsWith('~') || s.includes('\\') || s.includes('\0')) return null;
+    if (s.split('/').some((p) => p === '' || p === '.' || p === '..')) return null;
+    const lower = s.toLowerCase();
+    const encoded = encodeURIComponent(s).replace(/%2F/g, '/');
+    if (/\.(pdf|docx?|xlsx?|pptx?)$/.test(lower)) return `/api/biggy/rag/preview/${encoded}`;
+    return `/api/biggy/rag-file?path=${encodeURIComponent(s)}`;
+  }
+
+  function formatArgusIngestPhase(item) {
+    if (!item || typeof item !== 'object') return 'UNKNOWN';
+    if (item.acceptance_bound && item.historical_ledger_phase) {
+      return `ACCEPTED · was ${String(item.historical_ledger_phase).toUpperCase()}`;
+    }
+    if (item.acceptance_bound) return 'ACCEPTED · served retrieval bound to current generation';
+    return String(item.phase || 'unknown').toUpperCase();
+  }
+
   function openGalaxyFilterDocument(path) {
     const rel = String(path || '').trim();
     if (!rel) return;
-    documentViewerReady.then(() => window.BiggyDocumentViewer.open(`/api/biggy/rag-file?path=${encodeURIComponent(rel)}`, rel.split('/').pop()));
+    const url = ragLibraryViewerUrl(rel);
+    if (!url) return;
+    documentViewerReady.then(() => window.BiggyDocumentViewer.open(url, rel.split('/').pop()));
   }
 
   function markGalaxyFilterSelection(path, nodeCount) {
@@ -9175,6 +10567,7 @@
     tree.replaceChildren();
     const root = payload && payload.root;
     if (!root || !Array.isArray(root.children)) {
+      dlg.dataset.galaxyDirectoryState = 'error';
       status.textContent = 'Directory tree unavailable.';
       return;
     }
@@ -9183,9 +10576,11 @@
       ? galaxyFilterSelectedPath
       : `Full galaxy · ${Number(payload.node_count || 0).toLocaleString()} browsable nodes`;
     markGalaxyFilterSelection(galaxyFilterSelectedPath, galaxyFilterSelectedCount);
+    dlg.dataset.galaxyDirectoryState = 'ready';
   }
 
   async function refreshGalaxyFilterPanel(dlg) {
+    if (dlg) dlg.dataset.galaxyDirectoryState = 'loading';
     const status = dlg && dlg.querySelector('#biggyGalaxyFilterStatus');
     if (status) status.textContent = 'Loading bounded RAG directory tree…';
     if (!galaxyFilterTreePromise) {
@@ -9205,6 +10600,7 @@
     try {
       renderGalaxyFilterPanel(dlg, await galaxyFilterTreePromise);
     } catch (error) {
+      if (dlg) dlg.dataset.galaxyDirectoryState = 'error';
       if (status) status.textContent = `Directory tree unavailable: ${String(error && error.message || 'unknown error')}`;
     } finally {
       galaxyFilterTreePromise = null;
@@ -9394,10 +10790,39 @@
     panel.appendChild(wrap);
   }
 
+  function phoneLineField(phone, kind) {
+    // Which number the text or call leaves from. Never switched silently by the server.
+    const lines = phone.lines && typeof phone.lines === 'object' ? phone.lines : {};
+    const label = document.createElement('label');
+    label.className = 'biggy-operator-field biggy-phone-line-field';
+    const caption = document.createElement('span');
+    caption.textContent = kind === 'sms' ? 'Send from' : 'Call from';
+    const select = document.createElement('select');
+    select.name = 'line';
+    [['rick', 'My number (this phone)'], ['biggy', "Biggy's number"]].forEach(([value, text]) => {
+      const info = lines[value] || {};
+      const ready = Boolean(kind === 'sms' ? info.sms_ready : info.voice_ready);
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = ready ? text : `${text} — unavailable`;
+      option.disabled = !ready;
+      select.appendChild(option);
+    });
+    const first = Array.from(select.options).find((option) => !option.disabled);
+    if (first) select.value = first.value;
+    label.appendChild(caption);
+    label.appendChild(select);
+    return label;
+  }
+
+  function phoneLineName(line) {
+    return line === 'biggy' ? "Biggy's number" : 'your own number';
+  }
+
   function renderPhoneHistory(panel, items) {
     panel.appendChild(operatorHeading('Recent calls and messages'));
     if (!items.length) {
-      appendOperatorRow(panel, 'No recent phone activity.', 'Twilio call and fallback-text activity will appear here.', 'muted');
+      appendOperatorRow(panel, 'No recent phone activity.', 'Calls and texts from either number will appear here.', 'muted');
       return;
     }
     items.slice(0, 20).forEach((item) => {
@@ -9413,7 +10838,7 @@
 
   async function renderPhoneWorkspace(panel, dlg, phone) {
     clearOperatorPanel(panel);
-    panel.appendChild(operatorHeading('Galaxy S25 Ultra'));
+    panel.appendChild(operatorHeading(String(phone.device_label || 'Phone')));
     const deviceControls = operatorButton('Device apps and screen → planner', '');
     deviceControls.type = 'button';
     deviceControls.addEventListener('click', () => {
@@ -9427,18 +10852,27 @@
     panel.appendChild(deviceControls);
 
     const state = String(phone.state || 'disconnected');
-    const google = phone.google_messages && typeof phone.google_messages === 'object' ? phone.google_messages : {};
-    const googleReady = Boolean(google.ready);
-    const twilioFallback = Boolean(phone.twilio_fallback_ready);
-    const twilioConfigured = Boolean(phone.twilio_configured);
-    const twilioDetail = String(phone.twilio_fallback_detail || 'Twilio fallback is unavailable.');
+    const lines = phone.lines && typeof phone.lines === 'object' ? phone.lines : {};
+    const mine = lines.rick || {};
+    const his = lines.biggy || {};
+    const mineReady = Boolean(mine.sms_ready || mine.voice_ready);
     appendOperatorRow(
       panel,
-      `${String(phone.device_label || 'Galaxy S25 Ultra')} · ${String(phone.carrier || 'Verizon')}`,
-      googleReady
-        ? 'Google Messages is primary. Twilio is retained as the SMS fallback and voice bridge.'
-        : `Google Messages needs attention. ${String(google.detail || 'Pair the dedicated Messages window.')} ${twilioFallback ? 'Twilio fallback is ready.' : (twilioConfigured ? `Twilio fallback is blocked: ${twilioDetail}` : 'Twilio fallback is unavailable.')}`,
-      googleReady ? 'ready' : 'warning',
+      `My number · ${String(phone.device_label || 'Phone')} · ${String(phone.carrier || 'Verizon')}`,
+      mineReady
+        ? 'Linked. Calls and texts go out on the phone itself, from your own number.'
+        : `Not reachable. ${String(mine.detail || 'Plug the phone in or put it on the same Wi-Fi.')}`,
+      mineReady ? 'ready' : 'warning',
+    );
+    const hisReady = Boolean(his.sms_ready || his.voice_ready);
+    const hisDetail = String(his.detail || '');
+    appendOperatorRow(
+      panel,
+      "Biggy's number",
+      hisReady
+        ? `Ready for ${[his.sms_ready ? 'texts' : '', his.voice_ready ? 'calls' : ''].filter(Boolean).join(' and ')}. People see Biggy's number, not yours.${hisDetail && hisDetail !== 'ready' ? ` ${hisDetail}` : ''}`
+        : (hisDetail || "Biggy's line is not configured."),
+      hisReady ? 'ready' : 'warning',
     );
     if (!phone.connected) {
       const missing = Array.isArray(phone.missing) ? phone.missing.join(', ') : '';
@@ -9496,6 +10930,7 @@
     sms.appendChild(operatorHeading('Text message'));
     sms.appendChild(operatorField('Mobile number', 'to', 'tel'));
     sms.appendChild(operatorField('Message', 'body', 'textarea'));
+    if (phone.lines) sms.appendChild(phoneLineField(phone, 'sms'));
     const smsActions = document.createElement('div');
     smsActions.className = 'biggy-operator-actions';
     const send = operatorButton('Review and send', 'primary');
@@ -9509,19 +10944,18 @@
       const to = phoneNumberValue(sms);
       const body = String(data.get('body') || '').trim();
       if (!to || !body) return operatorFormStatus(sms, 'A mobile number and message are required.', 'warning');
-      if (!window.confirm(`Send this text to ${to}?\n\n${body}`)) return;
+      const line = String(data.get('line') || '');
+      if (!window.confirm(`Send this text to ${to}${line ? ` from ${phoneLineName(line)}` : ''}?\n\n${body}`)) return;
       send.disabled = true;
       operatorFormStatus(sms, 'Sending text…', 'loading');
       try {
-        const result = await operatorFetch('/api/biggy/phone/sms/send', { method: 'POST', body: { to, body, confirmed: true } });
+        const result = await operatorFetch('/api/biggy/phone/sms/send', { method: 'POST', body: line ? { to, body, line, confirmed: true } : { to, body, confirmed: true } });
         sms.reset();
-        const transport = String(result.transport || '');
+        if (line) sms.elements.line.value = line;
         operatorFormStatus(
           sms,
-          transport === 'google_messages'
-            ? 'Text submitted through Google Messages.'
-            : `Google Messages was unavailable; text ${String(result.status || 'queued')} through Twilio fallback.`,
-          'ready',
+          String(result.detail || `Text ${String(result.status || 'sent')}.`),
+          result.status === 'uncertain' ? 'warning' : 'ready',
         );
         window.setTimeout(() => refreshOperatorPanel(dlg, 'phone'), 900);
       } catch (error) {
@@ -9535,6 +10969,7 @@
     call.className = 'biggy-operator-form biggy-phone-call-form';
     call.appendChild(operatorHeading('Voice call'));
     call.appendChild(operatorField('Mobile number', 'to', 'tel'));
+    if (phone.lines) call.appendChild(phoneLineField(phone, 'call'));
     const callActions = document.createElement('div');
     callActions.className = 'biggy-operator-actions';
     const dial = operatorButton('Review and call', 'primary');
@@ -9542,17 +10977,18 @@
     dial.disabled = !phone.voice_ready;
     callActions.appendChild(dial);
     call.appendChild(callActions);
-    if (phone.connected && !phone.voice_ready) operatorFormStatus(call, 'Voice requires an HTTPS TwiML URL in the local phone profile.', 'warning');
+    if (phone.connected && !phone.voice_ready) operatorFormStatus(call, 'No line can place a call right now. Link the phone, or add the HTTPS TwiML URL for Biggy\'s number.', 'warning');
     call.addEventListener('submit', async (event) => {
       event.preventDefault();
       const to = phoneNumberValue(call);
       if (!to) return operatorFormStatus(call, 'A mobile number is required.', 'warning');
-      if (!window.confirm(`Call ${to} through Biggy Phone?`)) return;
+      const line = String(new FormData(call).get('line') || '');
+      if (!window.confirm(line ? `Call ${to} from ${phoneLineName(line)}?` : `Call ${to} through Biggy Phone?`)) return;
       dial.disabled = true;
       operatorFormStatus(call, 'Starting call…', 'loading');
       try {
-        const result = await operatorFetch('/api/biggy/phone/call/start', { method: 'POST', body: { to, confirmed: true } });
-        operatorFormStatus(call, `Call ${String(result.status || 'queued')} through the Twilio voice bridge.`, 'ready');
+        const result = await operatorFetch('/api/biggy/phone/call/start', { method: 'POST', body: line ? { to, line, confirmed: true } : { to, confirmed: true } });
+        operatorFormStatus(call, String(result.detail || `Call ${String(result.status || 'queued')} through the Twilio voice bridge.`), 'ready');
         window.setTimeout(() => refreshOperatorPanel(dlg, 'phone'), 900);
       } catch (error) {
         operatorFormStatus(call, String(error && error.message || 'Call failed.'), 'warning');
@@ -9774,6 +11210,31 @@
     });
   }
 
+  function googleReconnectButton(panel, dlg) {
+    // One Google sign-in covers Mail, Calendar, Contacts and YouTube. Used when it is missing, and when it needs one more permission.
+    const reconnect = operatorButton('Reconnect Google', 'primary');
+    reconnect.addEventListener('click', async () => {
+      reconnect.disabled = true;
+      try {
+        const started = await operatorFetch('/api/biggy/pa/google/reconnect');
+        window.open(String(started.auth_url || ''), '_blank', 'noopener,noreferrer');
+        const code = typeof showPromptDialog === 'function' ? await showPromptDialog({
+          title: 'Complete Google reconnect',
+          message: 'Approve Biggy in the Google window. If localhost:1 is blocked, copy the complete URL from that page\'s address bar and paste it here.',
+          placeholder: 'Authorization callback URL or code',
+          confirmLabel: 'Reconnect',
+        }) : '';
+        if (!code) { reconnect.disabled = false; return; }
+        await operatorFetch('/api/biggy/pa/google/reconnect/complete', { method: 'POST', body: { code } });
+        await refreshOperatorPanel(dlg, 'calendar');
+      } catch (error) {
+        appendOperatorRow(panel, 'Google reconnect failed.', String(error && error.message || 'Try again.'), 'warning');
+        reconnect.disabled = false;
+      }
+    });
+    return reconnect;
+  }
+
   function renderCalendarWorkspace(panel, dlg, calendar) {
     const state = calendarWorkspaceState(dlg);
     clearOperatorPanel(panel);
@@ -9791,30 +11252,13 @@
     if (calendar.operational_state) appendOperatorRow(panel, `Google: ${calendar.operational_state.replaceAll('_', ' ')}`, 'Configuration alone does not verify connectivity or write permission.', 'muted');
     if (!calendar.connected) {
       appendOperatorRow(panel, 'Biggy needs to reconnect to Google.', calendar.oauth_ready ? 'The saved Google approval expired or was revoked.' : 'Biggy needs its profile-scoped Google OAuth connection.', 'warning');
-      if (calendar.oauth_ready) {
-        const reconnect = operatorButton('Reconnect Google', 'primary');
-        panel.appendChild(reconnect);
-        reconnect.addEventListener('click', async () => {
-          reconnect.disabled = true;
-          try {
-            const started = await operatorFetch('/api/biggy/pa/google/reconnect');
-            window.open(String(started.auth_url || ''), '_blank', 'noopener,noreferrer');
-            const code = typeof showPromptDialog === 'function' ? await showPromptDialog({
-              title: 'Complete Google reconnect',
-              message: 'Approve Biggy in the Google window. If localhost:1 is blocked, copy the complete URL from that page\'s address bar and paste it here.',
-              placeholder: 'Authorization callback URL or code',
-              confirmLabel: 'Reconnect',
-            }) : '';
-            if (!code) { reconnect.disabled = false; return; }
-            await operatorFetch('/api/biggy/pa/google/reconnect/complete', { method: 'POST', body: { code } });
-            await refreshOperatorPanel(dlg, 'calendar');
-          } catch (error) {
-            appendOperatorRow(panel, 'Google reconnect failed.', String(error && error.message || 'Try again.'), 'warning');
-            reconnect.disabled = false;
-          }
-        });
-      }
+      if (calendar.oauth_ready) panel.appendChild(googleReconnectButton(panel, dlg));
       return;
+    }
+    const permissionUpgrade = Array.isArray(calendar.permission_upgrade) ? calendar.permission_upgrade.map(String).filter(Boolean) : [];
+    if (permissionUpgrade.length && calendar.oauth_ready) {
+      appendOperatorRow(panel, 'Google sign-in needs one more approval.', `Reconnect once so Biggy can ${permissionUpgrade.join(', ')}. Mail, Calendar and Contacts keep working until you do.`, 'warning');
+      panel.appendChild(googleReconnectButton(panel, dlg));
     }
 
     const toolbar = document.createElement('div');
@@ -10369,6 +11813,7 @@
     mountTravelRailInWorkspace(dlg);
 
     const setCollapsed = (collapsed) => {
+      if (collapsed) delete dlg.__biggyFilterOwner;
       if (collapsed && dlg.getAttribute('data-active-category') === 'notes') dlg.__biggyNotesEpoch = (dlg.__biggyNotesEpoch || 0) + 1;
       dlg.classList.toggle('is-collapsed', !!collapsed);
       if (collapsed) clearCalendarConflictHighlight(dlg);
@@ -10392,7 +11837,9 @@
     };
 
     const setActiveCategory = (category, { open = true } = {}) => {
+      documentPresentationSurfaceSerial++;
       const key = mapRecCategoryToRail(category);
+      if (key !== 'filter') delete dlg.__biggyFilterOwner;
       if (open && ['travel', 'lodging', 'meals', 'entertainment', 'fuel', 'weather'].includes(key)) {
         setArgusRagPanelVisible(false, null, true);
       }
@@ -10622,7 +12069,7 @@
       message.radar_view_model, message.calendar_evidence]);
   }
 
-  function invalidateTravelVisuals() {
+  function invalidateTravelVisuals({ preserveFilter = false } = {}) {
     travelVisualEpoch += 1;
     travelHydrationKey = '';
     lastMapModelKey = '';
@@ -10632,7 +12079,7 @@
     pendingMapViewModel = null;
     mapZoomStep = 0;
     mapZoomRouteKey = '';
-    hideTravelMap();
+    if (!preserveFilter) hideTravelMap();
     const dlg = document.getElementById('biggyTravelMapDialog');
     if (dlg) {
       const meta = dlg.querySelector('#biggyTravelMapMeta');
@@ -11000,7 +12447,7 @@
       zoomStep: mapZoomStep,
     });
     pendingMapCameraViewport = plan.pendingViewport || '';
-    if (plan.action === 'render') renderMapViewModel(lastMapViewModel);
+    if (plan.action === 'render') return renderMapViewModel(lastMapViewModel);
   }
 
   function scheduleTravelMapCameraFit(reason) {
@@ -11072,7 +12519,7 @@
     const mapSchema = String(mvm.schema || '');
     const mapEmitter = String(mvm.emitted_by || '');
     if (!['argus.map_view_model.v1', 'jarvis.map_view_model.v1'].includes(mapSchema) ||
-        !['A.R.G.U.S. PA Tool', '3 AI Agent', 'Jarvis II PA Tool'].includes(mapEmitter)) {
+        !['A.R.G.U.S. PA Tool', '3 AI Agent', 'Jarvis II PA Tool', 'VoiceModule'].includes(mapEmitter)) {
       finishOwnedSurface(captureRoundTripOwner(mvm.correlation_id), 'map', {outcome: 'unavailable', map: 'unavailable'});
       return false; // refuse untrusted map models
     }
@@ -11264,7 +12711,9 @@
       pendingMapCameraViewport = plan.pendingViewport || '';
       return mapRenderPromise;
     }
-    mapRenderPromise = renderMapViewModelOnce(mvm).finally(() => {
+    // A finally callback discards the retry's boolean result. Resolve with
+    // the final queued render so the caller's map acknowledgment is accurate.
+    mapRenderPromise = renderMapViewModelOnce(mvm).then((mapOk) => {
       mapRenderPromise = null;
       const queuedModel = pendingMapViewModel;
       pendingMapViewModel = null;
@@ -11272,12 +12721,18 @@
         return renderMapViewModel(queuedModel);
       }
       const pending = pendingMapCameraViewport;
-      if (!pending) return;
+      if (!pending) return mapOk;
       if (pending === lastAttemptedViewportKey || pending === lastMapViewportKey) {
         pendingMapCameraViewport = '';
-        return;
+        return mapOk;
       }
-      applyTravelMapCameraFit();
+      return applyTravelMapCameraFit() || mapOk;
+    }).catch((error) => {
+      mapRenderPromise = null;
+      const queuedModel = pendingMapViewModel;
+      pendingMapViewModel = null;
+      if (queuedModel) return renderMapViewModel(queuedModel);
+      throw error;
     });
     return mapRenderPromise;
   }
@@ -11287,7 +12742,7 @@
   // The response that produced a document result owns this transition.  Apply
   // its receipt directly instead of waiting for a later session scan that can
   // race stale travel hydration or select an older assistant turn.
-  window.__biggyHandleDocumentResult = function handleDocumentResult(payload) {
+  window.__biggyHandleDocumentResult = function handleDocumentResult(payload, presentationOwner) {
     if (payload && payload.document_progress) { showDocumentProgress(payload); return; }
     invalidateTravelVisuals();
     clearRagTrace();
@@ -11296,6 +12751,7 @@
       ? payload
       : { ...(payload || {}), retrieval_receipt: citation };
     traceFromRagPayload(tracePayload);
+    return autoPresentQualifiedDocument(payload,presentationOwner).catch(()=>false);
   };
 
   function safeLodgingHref(url) {
@@ -11673,7 +13129,21 @@
       const corr = String(correlationId || m._correlation_id || window.__askArgusActiveCorrelation || '');
       if (corr && corr === dismissedTravelCorrelation) return true;
       if (corr) window.__askArgusActiveCorrelation = corr;
-      const mvm = m.map_view_model;
+      const mvm = m.route_display === 'olympus' ? null : m.map_view_model;
+      // Only an exact live completion can yield an open OLYMPUS frame to the
+      // original travel pane. History hydration may render evidence behind it.
+      const sid = currentHermesSessionId();
+      if (liveCompletion && corrFilter && m._correlation_id === corrFilter
+          && mvm?.available === true && document.getElementById('biggyNativePanel')) {
+        const stillCurrent = () => {
+          if (currentHermesSessionId() !== sid || document.hidden || isHomeDismissedTurn(list, sid)) return false;
+          const rows = (typeof S !== 'undefined' && S && S.messages) || list;
+          const latest = rows.at(-1);
+          return latest?.role === 'assistant' && latest._correlation_id === corrFilter;
+        };
+        if (stillCurrent()) await window.biggyNativeInstrument?.revealTravel(stillCurrent);
+        if (!stillCurrent()) return false;
+      }
       const rvm = m.recommendation_view_model;
       const tpm = m.trip_plan_view_model;
       const lvm = m.lodging_view_model;
@@ -11826,6 +13296,8 @@
         postRenderAck({
           correlation_id: corr,
           map_rendered: mapRendered,
+          error: !mapRendered && mvm && !noaaDelivery
+            ? String(dlg?.querySelector('#biggyTravelMapNote')?.textContent || 'map_not_rendered') : null,
           recommendations_rendered: !!recInfo.rendered,
           recommendation_card_count: recInfo.count || 0,
           category: recInfo.category || (visualActionOk ? 'weather' : null),
@@ -11908,6 +13380,7 @@
       const session = payload && payload.session;
       const messages = session && Array.isArray(session.messages) ? session.messages : null;
       if (!messages || session.active_stream_id || session.pending_user_message) return false;
+      if (regressesPhysicalPresentation(sid, messages)) return false;
       settled = true;
       if (isHomeDismissedTurn(messages, sid)) return false;
       const signature = activeSessionCompletionSignature(sid, session, messages);
@@ -11956,7 +13429,23 @@
       const latestAssistant = [...messages].reverse().find((message) => message
         && message.role === 'assistant'
         && !(message.ask_argus_pending || message.ask_jarvis_pending));
-      invalidateTravelVisuals();
+      if (!isUsableTravelVisual(latestAssistant?.map_view_model, 'map')) {
+        // A current committed GUI receipt must not immediately erase its own
+        // filter card. This only retains an existing view; history cannot open it.
+        const filterDock = document.getElementById('biggyTravelMapDialog');
+        const owner = filterDock?.__biggyFilterOwner;
+        const timing = latestAssistant?.voice_timing;
+        const filterShown = !!filterDock && filterDock.dataset.activeCategory === 'filter'
+          && !filterDock.hidden && !filterDock.classList.contains('is-collapsed');
+        // A filter Biggy opened by voice has no typed receipt row; keep it while its page receipt is recent.
+        const recentOwner = !!owner && owner.session_id === sid && Number.isFinite(owner.at) && Date.now() - owner.at < 120000;
+        const preserveFilter = filterShown && (recentOwner || !!owner && owner.session_id === sid
+          && owner.request_id === timing?.request_id
+          && latestAssistant.backend === 'gui_fast_path'
+          && timing.lane === 'gui_fast_path' && timing.action === 'galaxy_filter_open'
+          && timing.state === 'committed');
+        invalidateTravelVisuals({ preserveFilter });
+      }
       if (latestAssistant && isGalaxyTraceEligibleMessage(latestAssistant)
           && galaxyTraceCitation(latestAssistant)) {
         window.__biggyHandleDocumentResult(latestAssistant);
@@ -11998,6 +13487,10 @@
   }
 
   async function scanMessagesForMapModel() {
+    // Direct links to a saved OpenCode conversation retain its transcript.
+    // HOME still clears visuals when explicitly selected by the user.
+    if (initialOpenCodeHistoryId && currentHermesSessionId() === initialOpenCodeHistoryId
+        && typeof S !== 'undefined' && S.session?.agent_runtime === 'opencode') return;
     // Boot/refresh must land on HOME — never replay persisted travel/RAG cards.
     presentBiggyCleanHomeVisuals({
       markHomeDismissed: true,
@@ -12014,7 +13507,7 @@
     if (!customElements.get('argus-cockpit-pet') && !document.getElementById('argusCockpitObjectRuntime')) {
       const objectScript = document.createElement('script');
       objectScript.id = 'argusCockpitObjectRuntime';
-      objectScript.src = `/static/argus-cockpit-pet-poc.js?v=${BUILD_ID}&layout=inset-20260909`;
+      objectScript.src = `/static/argus-cockpit-pet-poc.js?v=${BUILD_ID}&layout=model-readout-8a052a0d80cbec34`;
       objectScript.onerror = () => {
         objectScript.remove();
         if (document.getElementById('argusOrbLoadRetry')) return;
@@ -12093,11 +13586,11 @@
     else if (!document.getElementById('biggyPetsRuntime')) {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = `/static/biggy-pets.css?v=${BUILD_ID}`;
+      css.href = `/static/biggy-pets.css?v=${BUILD_ID}-rag-visibility-v1`;
       document.head.appendChild(css);
       const script = document.createElement('script');
       script.id = 'biggyPetsRuntime';
-      script.src = `/static/biggy-pets.js?v=orb-object-listener-20261004-v1`;
+      script.src = `/static/biggy-pets.js?v=${BUILD_ID}-brain-source-e42ebb897536e4d8`;
       script.onload = () => window.BiggyPets?.mount(document.getElementById('biggyPromptDeck'));
       script.onerror = () => script.remove();
       document.head.appendChild(script);
@@ -12174,11 +13667,11 @@ document.addEventListener('click',event=>{
   if (document.getElementById('biggyLiveDialogLoader')) return;
   const script = document.createElement('script');
   script.id = 'biggyLiveDialogLoader';
-  script.src = '/static/biggy-live-dialog.js?v=92a04e720ae0556e';
+  script.src = '/static/biggy-live-dialog.js?v=d222df74298a70f5';
   script.addEventListener('load', () => {
     const adapter = document.createElement('script');
     adapter.id = 'chiefLiveDialogAdapter';
-    adapter.src = '/static/chief-live-dialog-adapter.js?v=947e064fd118b9bb';
+    adapter.src = '/static/chief-live-dialog-adapter.js?v=f5f9b453b48a2d3e';
     const provider = document.createElement('script');
     provider.id = 'chiefGuiPageProvider';
     provider.src = '/static/chief-gui-page-provider.js?v=80543933a32e8343';
@@ -12187,3 +13680,8 @@ document.addEventListener('click',event=>{
   }, {once:true});
   document.head.appendChild(script);
 })();
+
+/* Owner-authorized Settings worker/project monitor, 2026-10-29. */
+import("/static/paperclip-monitor/live-monitor.js?v=20261113-pc-home-15").catch(error=>console.warn("Workers monitor unavailable",error));
+
+;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=bca89657862cc522';document.head.append(script);})();
