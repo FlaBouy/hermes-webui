@@ -116,7 +116,7 @@ import urllib.error
 import urllib.request
 
 PREFIX = '/sentinel/network'
-READS = {'/api/office/snapshot', '/api/office/operations/status', '/api/office/operations/changes'}
+READS = {'/api/office/snapshot', '/api/office/catalog', '/api/office/operations/status', '/api/office/operations/changes'}
 LIMIT = 32 * 1024 * 1024
 POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
 BOOT = r'''<script>
