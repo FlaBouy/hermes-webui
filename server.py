@@ -446,6 +446,8 @@ class Handler(BaseHTTPRequestHandler):
             if not check_auth(self, parsed): return
             from api.workshop_gateway import handle as handle_workshop
             if handle_workshop(self, parsed): return
+            from api.biggy_a2a_settings import handle as handle_a2a_settings
+            if handle_a2a_settings(self, parsed): return
             from api.temporal_gateway import handle as handle_temporal
             if handle_temporal(self, parsed): return
             from api.biggy_native_gateway import handle as handle_native
@@ -493,6 +495,8 @@ class Handler(BaseHTTPRequestHandler):
             if not _is_csp_report_post and not check_auth(self, parsed): return
             from api.workshop_gateway import handle as handle_workshop
             if handle_workshop(self, parsed): return
+            from api.biggy_a2a_settings import handle as handle_a2a_settings
+            if handle_a2a_settings(self, parsed): return
             from api.temporal_gateway import handle as handle_temporal
             if handle_temporal(self, parsed): return
             from api.biggy_native_gateway import handle as handle_native
