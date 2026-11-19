@@ -407,6 +407,14 @@
       if (viewShown(window.BiggyPersonalViews, p)) out.add(name);
     for (const [p, name] of [['rules', 'email_filters'], ['subscriptions', 'subscriptions']])
       if (viewShown(window.BiggyMailListViews, p)) out.add(name);
+    // Native OLYMPUS is separate from the travel-map dock: report its actual ready, rendered mount only.
+    try {
+      const native = window.biggyNativeInstrument?.inspect?.();
+      const panel = $('biggyNativePanel');
+      const rendered = node => { if (!upNow(node)) return false; const box = node.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility !== 'hidden'; };
+      if (biggy() && native?.ready === true && native.panel === panel && panel?.isConnected && rendered(panel)
+        && native.frame?.isConnected && panel.contains(native.frame) && rendered(native.frame)) out.add('olympus');
+    } catch (_) {}
     if (shown($('biggySettingsSessionControls'))) out.add('settings');
     return [...out];
   }

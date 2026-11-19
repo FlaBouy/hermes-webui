@@ -92,12 +92,18 @@
       if (options.token) h.Authorization = "Bearer " + options.token;
       return h;
     }
-    function call(path, init) {
+    function call(path, init, timeoutMs) {
       init = init || {};
       init.headers = headers(init.headers);
+      var timer = null;
+      if (timeoutMs && root.AbortController) {
+        var controller = new root.AbortController();
+        init.signal = controller.signal;
+        timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+      }
       return fetch(base + path, init).then(function (r) {
         return r.json().then(function (body) { if (!r.ok) throw new Error(body.error || ("HTTP " + r.status)); return body; });
-      });
+      }).finally(function () { if (timer !== null) clearTimeout(timer); });
     }
 
     // ---- wake: tell the harness Rick has started, so hearing and the model are warm when his words arrive ----
@@ -180,13 +186,16 @@
       setState(mode === "voice" ? "listening" : "idle", turn.failed_link);
       return turn;
     }
-    function sendText(text) {
+    function sendText(text, options) {
       text = String(text || "").trim();
       if (!text) return Promise.resolve(null);
       busy = true; stopPlayback(); setState("thinking"); touched();
-      return call("/v1/turn", { method: "POST", headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ source: "typed", text: text, client_id: clientId }) })
-        .then(finish, function (e) { return failed("typed", e); });
+      // Report the just-opened pane before a contextual question; a failed heartbeat preserves the turn route.
+      var freshPane = root.AbortController ? pollPanes(500) : Promise.resolve();
+      return Promise.resolve(freshPane).catch(function () {}).then(function () {
+        return call("/v1/turn", { method: "POST", headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify(Object.assign({ source: "typed", text: text, client_id: clientId }, options && options.memory_context === true ? {memory_context: true, text_only: options.text_only === true, ...(options.owner_procedure === true ? {owner_procedure:true} : {})} : {})) });
+      }).then(finish, function (e) { return failed("typed", e); });
     }
     function sendAudio(source, samples) {
       if (samples.length < RATE * VAD.minMs / 1000) { setState(mode === "voice" ? "listening" : "idle", "too short"); return Promise.resolve(null); }
@@ -274,12 +283,12 @@
         emit("onStatus", status);
       }, function () { emit("onStatus", null); });
     }
-    function pollPanes() {
-      if (!options.runPane) return;
+    function pollPanes(timeoutMs) {
+      if (!options.runPane) return Promise.resolve();
       var panes = []; try { panes = (options.getPanes && options.getPanes()) || []; } catch (e) {}
-      call("/v1/gui/poll", { method: "POST", headers: { "Content-Type": "application/json" },
+      return call("/v1/gui/poll", { method: "POST", headers: { "Content-Type": "application/json" },
                              body: JSON.stringify({ client_id: clientId, panes: panes, visible: !document.hidden,
-                                                    idle_s: Math.round((Date.now() - lastTouch) / 100) / 10 }) })
+                                                    idle_s: Math.round((Date.now() - lastTouch) / 100) / 10 }) }, timeoutMs)
         .then(function (reply) {
           if (reply && (reply.watch_selected === true) !== watchSelected) {
             watchSelected = reply.watch_selected === true; emit("onWatch", watchSelected);
@@ -308,6 +317,7 @@
       // play one reply this page did not ask for (a watch request set to act on this screen): by its audio id
       playAudio: function (id) { return play({ speech: { audio_id: String(id || "") } }); },
       playAudioStarted: function (id) { return playStarted(String(id || "")); },
+      sendApprovedOwnerProcedureText: function (text) { return sendText(text, {memory_context:true, text_only:true, owner_procedure:true}); },
       wake: wake, sendText: sendText, pttDown: pttDown, pttUp: pttUp, startVoice: startVoice, stopVoice: stopVoice, stop: stop,
       selectWatch: selectWatch, clientId: clientId,
       state: function () { return { state: state, mode: mode, watchSelected: watchSelected }; },

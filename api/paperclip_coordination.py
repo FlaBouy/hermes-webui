@@ -201,7 +201,10 @@ def planner_context(owner_text):
                 continue
             if binding['role'].startswith('hermes-'):
                 training_state = binding.get('hermesTraining')
-                if not isinstance(training_state, dict) or training_state.get('ownerWorkAllowed') is not True:
+                if training_state is None:
+                    if binding.get('optionalTrainingPolicy') != 'owner-released-20261117-bounded-staging':
+                        continue
+                elif not isinstance(training_state, dict) or training_state.get('ownerWorkAllowed') is not True:
                     continue
             workspace = binding['workspace']
             workspace_policy = workspaces[workspace]
@@ -236,7 +239,7 @@ def planner_context(owner_text):
             'cases': [{'args': [False], 'expected': 'quiet'}, {'args': [True], 'expected': 'active'}]}},
         {'path': 'example.md', 'contains': ['Example heading']},
     ]}
-    return (INSTRUCTION + '\nUse live hermesTraining.qualifiedCapabilities only for Hermes; workerCapability is an audit snapshot, not authorization. Refuse or decompose work beyond a qualified capability, declared inputs, output types, size and source revisions. Configuration/binding availability alone never grants work.\nCurrent Paperclip selection data:\n' + json.dumps(guidance,ensure_ascii=False)
+    return (INSTRUCTION + '\nThe exact observed November 17 owner-released bounded staging bindings may have optionalTrainingPolicy=owner-released-20261117-bounded-staging; this removes the retired training hold and confers no capability certification. Without that marker, absent Hermes training metadata is unavailable, not cleared. Present hermesTraining.qualifiedCapabilities and ownerWorkAllowed remain binding. Historical workerCapability training-locked text does not override the owner release. Use only current requested sources, tools and staged output contracts; require independent checks and Docs/ECC; no role substitution, production effects or procedure promotion.\nCurrent Paperclip selection data:\n' + json.dumps(guidance,ensure_ascii=False)
         + '\nComplete tool argument envelope (replace paperclip_plan with an object):\n'
         + json.dumps(envelope,ensure_ascii=False)
         + '\nIllustrative taskDefinition shape only. Derive actual files, names and checks from the owner request:\n'

@@ -57,7 +57,13 @@ def observe_resources():
         except Exception:
             pass
         try:
-            metrics['compressed_physical_bytes'] = compressed_bytes(native(['/usr/bin/vm_stat']))
+            vm = native(['/usr/bin/vm_stat'])
+            metrics['compressed_physical_bytes'] = compressed_bytes(vm)
+            page = re.search(r'page size of (\d+) bytes', vm)
+            for label, key in [('Swapins', 'swapins_total_bytes'), ('Swapouts', 'swapouts_total_bytes')]:
+                count = re.search(r'(?m)^'+label+r':\s+(\d+)\.', vm)
+                if page and count:
+                    metrics[key] = int(page[1])*int(count[1])
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
         try:
@@ -78,6 +84,8 @@ def observe_resources():
         result['available'] = bool(metrics)
         result['sampled_at_ms'] = int(time.time()*1000)
         result['semantics'] = 'GiB = 2³⁰ bytes. RAM used = physical total − available; macOS available = free + inactive (psutil). Cached/reclaimable pages may become available. Compressed is physical compressor occupancy, included in used; never added to RAM used. CPU is system-wide utilization between samples; first sample is unavailable.'
+        from api.smedley_pressure import observe_breakdown
+        result['pressure_breakdown'] = observe_breakdown(metrics)
         _cached = result
         _at = time.monotonic()
         return copy.deepcopy(result)

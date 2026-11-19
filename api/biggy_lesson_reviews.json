@@ -37,14 +37,14 @@
       "lesson_id": "biggy-olympus",
       "title": "biggy-olympus",
       "status": "accepted",
-      "revision": "e3c74e20716499c2dcf05ac15fdd64bab1b5c020b05353d30b17d80d2306ebd6",
-      "provenance_sha256": "eb69bc537f2681502ee3d948dac4e1324212b5e41c38400e5d82ad8a313d00db",
+      "revision": "3a78839fdd9acb21281c63d027c722fe9c70efdfe7ea7e99cb1ce6a3c22481e7",
+      "provenance_sha256": "0ae4ddda381a0351417e407f0a1c9898d38f58b98604121c469766f9586cef26",
       "material_sources": {
         "api/olympus_control.py": "fe00b5aacb9a2281c56f83970c32e37509b18d74f23349d7c684b0c672672c5a",
         "api/shared_backend_contract.py": "23e9031006262ff163d1f2a054b73e1d2be99d3fab81a8432911eb699b142af6",
         "api/voice_olympus_control.py": "f7738aa55f42893a0cc06a7755272c17e73f4a1c572ea6c0604cd35b51647ca9",
         "static/biggy-native-config.js": "8615cbfca0996bd312d0956dd21022528b74988580139ed1387cbf8152e8bef5",
-        "static/biggy-native-instrument.js": "ef6590d5c8ed4396744e5bfc673fb8618342f89e19c8c6f7109ac7427dde52f2"
+        "static/biggy-native-instrument.js": "dbd8c8abeb837385d9301ffb62653b67b67fa6575427da3a2cdd171f696da048"
       }
     },
     {
@@ -79,11 +79,11 @@
       "lesson_id": "biggy-sentinel",
       "title": "biggy-sentinel",
       "status": "accepted",
-      "revision": "d146c36dc46101c0c4cad6acd0f7fc0d7f90e9062427f695ec8881c45d6550a7",
-      "provenance_sha256": "fd5f16c69a932566e045e12c7062c13f6c10b2cd60fcac716653822a7316c565",
+      "revision": "9b7ff3683cb984cb353a408c871431dea0941586650e08826cbdd3720e71e219",
+      "provenance_sha256": "d68fcee5ab5901c80a64ff8cb996a7b87f70267b0667ed21e5f874f683c39798",
       "material_sources": {
         "api/biggy_gui_control.py": "e4c1fde1fed54880b78e0714ddacba949c1caf11a4053f934654710430ca182e",
-        "api/sentinel.py": "48c17b36098bd570d4c2d8e590124019655130d0e8ab0e9621d255d08212a7a9",
+        "api/sentinel.py": "fcc079452f17e8da50c696829ef25f26363b873ea2c2906a55e627c70b764288",
         "static/biggy-gui-executor.js": "7f5dc2db0afb4ba55f7d030f290cb89e2547102f28d04d705fa4c5c8c8e1f3b1",
         "static/sentinel-host.js": "85bdd0ee2b90439e024057ab4ddca98b3fc30f8bd34110173ff4c76a4046e5f8",
         "api/shared_backend_contract.py": "23e9031006262ff163d1f2a054b73e1d2be99d3fab81a8432911eb699b142af6"

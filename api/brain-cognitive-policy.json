@@ -1,0 +1,15 @@
+{
+  "schema": "biggy.brain.cognitive-policy.v1",
+  "enabled": true,
+  "mapping": "cognitive_notes_evidence_v1",
+  "outbox_root": "/Users/rick/Projects/biggy-cognitive-core/data/brain-outbox/v1",
+  "source_pins": {
+    "/Users/rick/Projects/biggy-cognitive-core/cogcore/service.py": "89faaf7991d56b6b9dc604f6a814d65ec100e7df678fc2f717dc1c93bfc81fb1",
+    "/Users/rick/Projects/biggy-cognitive-core/cogcore/store.py": "72d86003966e7793e8d85960ac9f54fd8c8eb2a74a7378f6c71e5c82dd989dca",
+    "/Users/rick/Projects/biggy-cognitive-core/cogcore/outbox.py": "7892910b73b8a87549e5881dd19f22db13385798728465618cc2d0eb836744b3",
+    "/Users/rick/Projects/biggy-cognitive-core/cogcore/qualify.py": "dcb74869e6c7bb15b9c368e5a2e897322b4c06248f130b369f39bb0bbd128537",
+    "/Users/rick/Projects/biggy-cognitive-core/cogcore/subject.py": "b04585ae1a4c9d0b3e23e4e844d2c5836cc55505358c3bcaaa78239b53acae4d"
+  },
+  "note": "Read-only independent Brain extension; Tasks admission bytes unchanged.",
+  "versions_sha256": "7b753aea90563ce012983d52f5c6b794acce8ed7a2b543e4a48d2394d5b75ad2"
+}

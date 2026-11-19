@@ -13655,6 +13655,13 @@
     updateIdentityChip();
     ensureTravelMapDialog();
     installPaRailToggle(mainChat);
+    if (!document.getElementById('biggyBrainLearningRuntime')) {
+      const learning = document.createElement('script');
+      learning.id = 'biggyBrainLearningRuntime';
+      learning.src = `/static/brain-cognitive-adapter.js?v=${BUILD_ID}-4b7ff7fe7fcfb068`;
+      learning.onerror = () => learning.remove();
+      document.head.appendChild(learning);
+    }
     if (window.BiggyPets) window.BiggyPets.mount(document.getElementById('biggyPromptDeck'));
     else if (!document.getElementById('biggyPetsRuntime')) {
       const css = document.createElement('link');

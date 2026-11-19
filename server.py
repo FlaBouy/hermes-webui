@@ -448,6 +448,10 @@ class Handler(BaseHTTPRequestHandler):
             if handle_workshop(self, parsed): return
             from api.biggy_a2a_settings import handle as handle_a2a_settings
             if handle_a2a_settings(self, parsed): return
+            from api.temporal_webui import handle as handle_temporal_webui
+            if handle_temporal_webui(self, parsed): return
+            from api.brain_cognitive import serve as serve_brain_learning
+            if serve_brain_learning(self, parsed): return
             from api.temporal_gateway import handle as handle_temporal
             if handle_temporal(self, parsed): return
             from api.biggy_native_gateway import handle as handle_native
@@ -497,6 +501,8 @@ class Handler(BaseHTTPRequestHandler):
             if handle_workshop(self, parsed): return
             from api.biggy_a2a_settings import handle as handle_a2a_settings
             if handle_a2a_settings(self, parsed): return
+            from api.temporal_webui import handle as handle_temporal_webui
+            if handle_temporal_webui(self, parsed): return
             from api.temporal_gateway import handle as handle_temporal
             if handle_temporal(self, parsed): return
             from api.biggy_native_gateway import handle as handle_native

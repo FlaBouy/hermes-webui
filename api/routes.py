@@ -12899,6 +12899,9 @@ def _handle_biggy_workspace_embed(handler, parsed, method: str):
 
 def handle_get(handler, parsed) -> bool:
     """Handle all GET routes. Returns True if handled, False for 404."""
+    if parsed.path == '/api/biggy/typed-knowledge/status':
+        from api.typed_sentinel_learning import canary_status
+        return canary_status(handler, parsed)
     if parsed.path.startswith('/api/biggy/dialogue/'):
         from api.biggy_dialogue import handle_http
         return handle_http(handler,parsed,'GET',None,get_session=get_session,visible=_session_visible_to_active_profile,respond=j)
@@ -15512,6 +15515,9 @@ def _validate_session_toolsets_shape(toolsets):
 
 def handle_post(handler, parsed) -> bool:
     """Handle all POST routes. Returns True if handled, False for 404."""
+    if parsed.path == '/api/biggy/typed-knowledge':
+        from api.typed_sentinel_learning import handle as typed_knowledge
+        return typed_knowledge(handler, parsed, 'POST')
     if parsed.path.startswith('/api/biggy/dialogue/'):
         from api.biggy_dialogue import handle_http
         return handle_http(handler,parsed,'POST',read_body(handler),get_session=get_session,visible=_session_visible_to_active_profile,respond=j)

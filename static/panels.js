@@ -394,6 +394,7 @@ async function switchPanel(name, opts = {}) {
   if (prevPanel === 'kanban' && nextPanel !== 'kanban') {
     if (typeof _kanbanStopPolling === 'function') _kanbanStopPolling();
   }
+  if (prevPanel === 'skills' && nextPanel !== 'skills') ++_skillDetailRequest;
   _currentPanel = nextPanel;
   // Update nav tabs (rail + mobile sidebar-nav share data-panel)
   document.querySelectorAll('[data-panel]').forEach(t => t.classList.toggle('active', t.dataset.panel === nextPanel));
@@ -4854,7 +4855,8 @@ function renderSkills(skills) {
   }
   const box = $('skillsList');
   box.innerHTML = '';
-  if (!filtered.length) { box.innerHTML = `<div style="padding:12px;color:var(--muted);font-size:12px">${esc(t('skills_no_match'))}</div>`; return; }
+  window.BiggyBrainLearning?.renderSkills(box, query);
+  if (!filtered.length && !box.querySelector('[data-cognitive-category]')) { box.innerHTML = `<div style="padding:12px;color:var(--muted);font-size:12px">${esc(t('skills_no_match'))}</div>`; return; }
   for (const [cat, items] of Object.entries(cats).sort()) {
     const collapsed = _collapsedCats.has(cat);
     const sec = document.createElement('div');
@@ -4920,6 +4922,7 @@ async function toggleSkill(name, currentlyEnabled) {
 
 // Currently selected skill detail — kept across panel switches so re-entering
 // the Skills view shows the last-viewed skill.
+let _skillDetailRequest = 0;
 let _currentSkillDetail = null; // { name, category, content }
 let _skillMode = 'empty'; // 'empty' | 'read' | 'create' | 'edit'
 let _skillPreFormDetail = null; // snapshot of previously-viewed skill when entering a form
@@ -5005,12 +5008,30 @@ function _setSkillHeaderButtons(mode) {
   const saveBtn = $('btnSaveSkillDetail');
   const show = b => b && (b.style.display = '');
   const hide = b => b && (b.style.display = 'none');
-  if (mode === 'read') { if (header) header.style.display = 'flex';  show(editBtn); show(delBtn); hide(cancelBtn); hide(saveBtn); }
+  if (mode === 'evidence') { if (header) header.style.display = 'flex'; hide(editBtn); hide(delBtn); hide(cancelBtn); hide(saveBtn); }
+  else if (mode === 'read') { if (header) header.style.display = 'flex';  show(editBtn); show(delBtn); hide(cancelBtn); hide(saveBtn); }
   else if (mode === 'create' || mode === 'edit') { if (header) header.style.display = 'flex'; hide(editBtn); hide(delBtn); show(cancelBtn); show(saveBtn); }
   else { if (header) header.style.display = 'none';  hide(editBtn); hide(delBtn); hide(cancelBtn); hide(saveBtn); }
 }
 
+function openEvidenceSkill(id, el) {
+  if (_skillMode === 'create' || _skillMode === 'edit') {
+    setStatus('Finish or cancel the current skill draft before opening evidence.');
+    return;
+  }
+  ++_skillDetailRequest;
+  _currentSkillDetail = null;
+  _skillMode = 'evidence';
+  document.querySelectorAll('.skill-item').forEach(row => row.classList.remove('active'));
+  if (el) el.classList.add('active');
+  _setSkillHeaderButtons('evidence');
+  window.BiggyBrainLearning?.selectSkill(id);
+  _closeMobileSidebarAfterPanelSelection();
+}
+
 async function openSkill(name, el) {
+  const request = ++_skillDetailRequest;
+  window.BiggyBrainLearning?.leaveSkillDetail();
   // Highlight active skill in the sidebar list
   document.querySelectorAll('.skill-item').forEach(e => e.classList.remove('active'));
   if (el) el.classList.add('active');
@@ -5018,6 +5039,7 @@ async function openSkill(name, el) {
   _editingSkillName = null;
   try {
     const data = await api(`/api/skills/content?name=${encodeURIComponent(name)}`);
+    if (request !== _skillDetailRequest) return;
     if (data && (data.success === false || data.error)) {
       const message = data.error || t('skill_load_failed');
       _renderSkillError(name, message);
@@ -5027,12 +5049,15 @@ async function openSkill(name, el) {
     _currentSkillDetail = { name, content: data.content || '', linked_files: data.linked_files || {} };
     _renderSkillDetail(name, data.content || '', data.linked_files || {});
     _closeMobileSidebarAfterPanelSelection();
-  } catch(e) { setStatus(t('skill_load_failed') + e.message); }
+  } catch(e) { if (request === _skillDetailRequest) setStatus(t('skill_load_failed') + e.message); }
 }
 
 async function openSkillFile(skillName, filePath) {
+  const request = ++_skillDetailRequest;
+  window.BiggyBrainLearning?.leaveSkillDetail();
   try {
     const data = await api(`/api/skills/content?name=${encodeURIComponent(skillName)}&file=${encodeURIComponent(filePath)}`);
+    if (request !== _skillDetailRequest) return;
     if (data && data.error) {
       _renderSkillError(skillName, data.error);
       setStatus(t('skill_file_load_failed') + data.error);
@@ -5067,10 +5092,12 @@ async function openSkillFile(skillName, filePath) {
     });
     if (isMd) _enhanceSkillMarkdown(body);
     else requestAnimationFrame(() => { if (typeof highlightCode === 'function') highlightCode(); });
-  } catch(e) { setStatus(t('skill_file_load_failed') + e.message); }
+  } catch(e) { if (request === _skillDetailRequest) setStatus(t('skill_file_load_failed') + e.message); }
 }
 
 function editCurrentSkill() {
+  ++_skillDetailRequest;
+  window.BiggyBrainLearning?.leaveSkillDetail();
   if (!_currentSkillDetail) return;
   const s = _currentSkillDetail;
   let category = '';
@@ -5085,6 +5112,8 @@ function editCurrentSkill() {
 }
 
 function openSkillCreate() {
+  ++_skillDetailRequest;
+  window.BiggyBrainLearning?.leaveSkillDetail();
   if (typeof switchPanel === 'function' && _currentPanel !== 'skills') switchPanel('skills');
   _skillPreFormDetail = _currentSkillDetail ? { ..._currentSkillDetail } : null;
   _editingSkillName = null;
