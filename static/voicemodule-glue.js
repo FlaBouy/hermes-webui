@@ -560,6 +560,14 @@
 
   // ---- pane commands: the page's existing executor, external safety, local confirm --------------------------
   let executor = null, active = null;
+  // Rick 2026-11-19 08:43: "when he closes the Brief, he leaves the Workspace open". The Daily Brief, the Daily
+  // Planner and the Planner reviews live inside the Workspace. When Biggy's own open brought the Workspace up for
+  // one of them, closing that view takes the Workspace down too. A Workspace Rick already had open is left alone.
+  const INSIDE_WORKSPACE = /^(daily_brief|daily_planner|planner_reviews)_(open|close)$/;
+  const broughtWorkspaceUp = new Set();
+  const workspaceUp = () => { const p = $('biggyPlannerWorkspace'); return !!p && shown(p); };
+  setInterval(() => { if (broughtWorkspaceUp.size && !workspaceUp()) broughtWorkspaceUp.clear(); }, 1500);   // Rick closed it himself
+
   async function runPane(command) {
     if (command.refused) return {ok: false, detail: command.refused};
     if (command.action === 'route') {
@@ -604,8 +612,18 @@
       const job = {action, command_id: command.id, expires_at: expiresAt,
         owner: {session_id: owned, generation: GEN, request_id: me.rid, profile: 'biggy'}};
       if (SCREEN.test(action)) job.detail = command.detail || {};
+      const inside = INSIDE_WORKSPACE.exec(action), hadWorkspace = workspaceUp();
       const result = await Promise.race([executor.execute(job), after(expiresAt - Date.now() + 500, {state: 'outcome_unknown', reason: 'timed out on the page'})]);
-      if (result && result.state === 'committed') return {ok: true, detail: ''};
+      if (result && result.state === 'committed') {
+        if (inside && inside[2] === 'open' && !hadWorkspace) broughtWorkspaceUp.add(inside[1]);
+        if (inside && inside[2] === 'close' && broughtWorkspaceUp.delete(inside[1]) && !broughtWorkspaceUp.size && workspaceUp()) {
+          try {       // the view is already closed: a Workspace that will not close is not a failure of what Rick asked
+            await Promise.race([executor.execute({action: 'workspace_close', command_id: command.id + ':workspace', expires_at: expiresAt,
+              owner: {session_id: owned, generation: GEN, request_id: me.rid, profile: 'biggy'}}), after(Math.max(500, expiresAt - Date.now()), null)]);
+          } catch (_) { /* left open */ }
+        }
+        return {ok: true, detail: ''};
+      }
       const why = {active_or_unsaved_work: 'there is unsaved or running work on the screen',
         existing_central_editor_preserved: 'another editor is open in the middle of the screen',
         another_editor_surface_open: 'another editor is open in the middle of the screen',

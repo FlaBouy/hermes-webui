@@ -28,3 +28,9 @@ body.biggy-brand.biggy-left-conversation-visible main.main>#mainSettings.main-vi
  /* Existing narrow overlays share one usable column; the foreground conversation owns input. */
  body.biggy-left-conversation-visible #mainSettings{visibility:hidden;pointer-events:none}
 }
+/* Rick 2026-11-19 08:43: a pane Biggy opened sat UNDER the dialogue pane. While the dialogue pane is showing, the wide
+   centre panes (Workspace, Paperclip board, Sentinel) start at its right edge: the same published boundary Settings uses. */
+@media(min-width:801px){
+ body.biggy-brand.biggy-left-conversation-visible :is(#biggyPlannerWorkspace,#biggyPaperclipWorkspace).biggy-planner-workspace:not([data-surface-kind=photometrics-studio]),
+ body.biggy-brand.biggy-left-conversation-visible #argusSentinelPanel{left:var(--biggy-dialogue-centre-left)!important}
+}
