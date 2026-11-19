@@ -83,6 +83,71 @@
   const BIGGY_VISION_PANEL_IDS = Object.freeze(
     BIGGY_VISION_PANELS.map((entry) => entry.panel),
   );
+  // One catalog (Sentinel Network module): Vision keeps no camera list of its own. Network cameras come from the
+  // Network catalog and their live state from the Network snapshot, both read through the view-only Sentinel bridge.
+  const BIGGY_VISION_NETWORK_CATALOG_URL = '/sentinel/network/api/office/catalog';
+  const BIGGY_VISION_NETWORK_SNAPSHOT_URL = '/sentinel/network/api/office/snapshot';
+  let biggyVisionNetworkCameras = null; // null until read; then { ok, cameras: [{ id, name, room, address, state }] }
+  let biggyVisionNetworkCamerasFetch = null;
+  function biggyVisionNetworkEscape(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+  function summarizeBiggyVisionNetworkCameras(catalog, snapshot) {
+    const assets = Array.isArray(catalog && catalog.assets) ? catalog.assets : [];
+    const targets = Array.isArray(snapshot && snapshot.signals && snapshot.signals.targets)
+      ? snapshot.signals.targets : [];
+    return assets
+      .filter((a) => a && a.kind === 'camera' && a.connectionState !== 'disconnected')
+      .map((a) => {
+        const t = targets.find((x) => x && x.deviceId === a.id && x.group === 'device');
+        const state = !t ? 'no address mapped'
+          : (t.state === 'up' ? 'answering' : (t.state === 'down' ? 'not answering' : 'not read yet'));
+        return {
+          id: String(a.id), name: String(a.name || a.id), room: String(a.locationId || '').replace(/-/g, ' '),
+          address: t && t.address ? String(t.address) : '', state,
+        };
+      });
+  }
+  function refreshBiggyVisionNetworkCameras() {
+    if (biggyVisionNetworkCamerasFetch) return biggyVisionNetworkCamerasFetch;
+    const read = (url) => fetch(url, { cache: 'no-store', credentials: 'same-origin' }).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    });
+    biggyVisionNetworkCamerasFetch = Promise.all([
+      read(BIGGY_VISION_NETWORK_CATALOG_URL),
+      read(BIGGY_VISION_NETWORK_SNAPSHOT_URL).catch(() => null),
+    ])
+      .then(([catalog, snapshot]) => {
+        if (!catalog || !Array.isArray(catalog.assets)) throw new Error('No catalog');
+        biggyVisionNetworkCameras = { ok: true, cameras: summarizeBiggyVisionNetworkCameras(catalog, snapshot) };
+      })
+      .catch(() => { biggyVisionNetworkCameras = { ok: false, cameras: [] }; })
+      .then(() => { biggyVisionNetworkCamerasFetch = null; return biggyVisionNetworkCameras; });
+    return biggyVisionNetworkCamerasFetch;
+  }
+  function visionNetworkCameraRow() {
+    const data = biggyVisionNetworkCameras;
+    let state = 'checking';
+    let detail = 'Reading the Network catalog…';
+    if (data && !data.ok) {
+      state = 'unavailable';
+      detail = 'The Network module could not be read. Vision keeps no camera list of its own.';
+    } else if (data && !data.cameras.length) {
+      state = 'none';
+      detail = 'The Network catalog lists no network cameras.';
+    } else if (data) {
+      state = `${data.cameras.length} in catalog`;
+      detail = `${data.cameras.map((c) => [c.name, c.room, c.address, c.state].filter(Boolean).join(' · ')).join('; ')}. `
+        + 'Read from the Network catalog. None is connected to Vision yet.';
+    }
+    return '<li data-testid="biggy-vision-overview-network-cameras">'
+      + '<b>Network cameras</b>'
+      + `<span class="biggy-vision-sense-state">${biggyVisionNetworkEscape(state)}</span>`
+      + `<small>${biggyVisionNetworkEscape(detail)}</small></li>`;
+  }
   // Capture-only Workspace embed — same-origin authenticated proxy; never secrets in URL.
   const BIGGY_VISION_CAPTURE_URL = '/biggy-workspace/?panel=vision&surface=capture';
   // Owner-facing defaults. Vision capability is refreshed from live Workspace/Hermes.
@@ -2648,7 +2713,7 @@
             + `<b>${item.label}</b>`
             + `<span class="biggy-vision-sense-state">${row.state}</span>`
             + `<small>${row.detail}</small></li>`;
-        }).join('');
+        }).join('') + visionNetworkCameraRow();
       }
     }
   }
@@ -2772,7 +2837,7 @@
         + `<b>${item.label}</b>`
         + `<span class="biggy-vision-sense-state">${row.state}</span>`
         + `<small>${row.detail}</small></li>`;
-    }).join('');
+    }).join('') + visionNetworkCameraRow();
 
     let mainHtml = '';
     if (active === 'overview') {
@@ -2842,6 +2907,14 @@
     if (active === 'focus' || active === 'guidance') {
       mountBiggyFocusGuidancePanel(body.querySelector('[data-testid="biggy-focus-host"]'));
     }
+    if (active === 'overview') {
+      // One catalog: fill the Network cameras row from the Network module.
+      refreshBiggyVisionNetworkCameras().then(() => {
+        if (!biggyVisionSurfacePanel || biggyVisionSurfaceActive !== 'overview') return;
+        const row = panel.querySelector('[data-testid="biggy-vision-overview-network-cameras"]');
+        if (row) row.outerHTML = visionNetworkCameraRow();
+      });
+    }
     // Refresh live capability into overview/vision copy without blocking first paint.
     refreshBiggyVisionCapability(false).then((cap) => {
       if (!biggyVisionSurfacePanel || biggyVisionSurfaceActive !== active) return;
@@ -2864,7 +2937,7 @@
             + `<b>${item.label}</b>`
             + `<span class="biggy-vision-sense-state">${row.state}</span>`
             + `<small>${row.detail}</small></li>`;
-        }).join('');
+        }).join('') + visionNetworkCameraRow();
       }
       void cap;
     });
