@@ -34,10 +34,10 @@ HARNESS_HOST, HARNESS_PORT = "127.0.0.1", 8820
 PREFIX = "/api/voicemodule"
 MAX_BODY = 25 * 1024 * 1024
 GET_PATHS = re.compile(r"^/v1/(?:health|status|turns|audio/[a-f0-9]{12})$")
-POST_PATHS = re.compile(r"^/v1/(?:turn|stop|wake|forget|workmode|gui/poll|gui/ack|gui/watch)$")
+POST_PATHS = re.compile(r"^/v1/(?:turn|stop|stop-work|wake|forget|workmode|gui/poll|gui/ack|gui/watch)$")
 CLIENT_ID = re.compile(r"^[A-Za-z0-9_.:\-]{1,160}$")      # the page's own id: which screen a turn came from
 GUI_SOURCES = ("typed", "ptt", "biggy_voice")       # the three inputs the GUI provides
-TURN_OPTIONS = ("text_only", "memory_context", "exercise")
+TURN_OPTIONS = ("text_only", "memory_context", "exercise", "owner_procedure")
 TURN_TIMEOUT_S, OTHER_TIMEOUT_S = 250, 10
 # Harness module name -> the page executor's family name, where they differ.
 MODULE_NAMES = {"planner": "daily_planner", "project_review": "planner_reviews"}
