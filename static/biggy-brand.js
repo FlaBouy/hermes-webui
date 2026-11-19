@@ -13757,4 +13757,4 @@ document.addEventListener('click',event=>{
 /* Owner-authorized Settings worker/project monitor, 2026-10-29. */
 import("/static/paperclip-monitor/live-monitor.js?v=20261113-pc-home-15").catch(error=>console.warn("Workers monitor unavailable",error));
 
-;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=bca89657862cc522';document.head.append(script);})();
+;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=35ab3cc5792d84b3';document.head.append(script);})();
