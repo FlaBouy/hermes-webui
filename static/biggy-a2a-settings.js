@@ -21,8 +21,8 @@ async function load(fresh){
  if(loading||!panel)return;loading=true;say('Reading the nodes…');
  try{
   const response=await fetch(api+'overview'+(fresh?'?fresh=1':''),{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(20000)});
-  const next=await response.json();
-  if(next?.schema!==schema)throw Error('unavailable');
+  let next=null;try{next=await response.json();}catch{throw Error('the Biggy server gave no answer; it may be restarting');}
+  if(next?.schema!==schema)throw Error('the Biggy server gave no A2A answer');
   if(!response.ok||!next.ok)throw Error(next.error||'unavailable');
   data=next;render();
   const up=data.nodes.filter(isUp).length;
@@ -34,7 +34,7 @@ async function flip(name,value,control){
  control.disabled=true;say('Changing '+labels[name]+'…');
  try{
   const response=await fetch(api+'toggle',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,value}),signal:AbortSignal.timeout(15000)});
-  const result=await response.json();
+  let result=null;try{result=await response.json();}catch{throw Error('the Biggy server gave no answer; it may be restarting. Refresh to see how the toggle stands');}
   if(!response.ok||!result?.ok)throw Error(result?.error||'not changed');
   say(labels[name]+' is now '+(value?'on':'off')+' on this machine.');
   loading=false;await load(true);
