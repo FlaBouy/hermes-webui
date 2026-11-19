@@ -10,6 +10,9 @@ const config=window.BIGGY_NATIVE_CONFIG;
 if(!config||location.origin!==config.hostOrigin)return;
 const labels={ask:'Ask the model',status:'Status report',seats:'Seat inboxes',exec:'Run commands',headless:'Headless seats'};
 let button=null,panel=null,body=null,status=null,trigger=null,queued=false,loading=false,data=null;
+/* A node with Status report switched off still answers: it is up, it just gives no details. */
+function statusOff(node){return !!node.status_off||(!node.up&&/switched off/.test(node.error||''));}
+function isUp(node){return !!node.up||statusOff(node);}
 function profile(){return typeof S==='undefined'?'':String(S.activeProfile||S.session?.profile||'');}
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
 function closePanel({focus=true}={}){panel?.remove();panel=body=status=null;if(focus&&trigger?.isConnected)trigger.focus({preventScroll:true});}
@@ -22,7 +25,7 @@ async function load(fresh){
   if(next?.schema!==schema)throw Error('unavailable');
   if(!response.ok||!next.ok)throw Error(next.error||'unavailable');
   data=next;render();
-  const up=data.nodes.filter(node=>node.up).length;
+  const up=data.nodes.filter(isUp).length;
   say(up+' of '+data.nodes.length+' nodes up · read '+data.generated);
  }catch(error){say('A2A is unavailable: '+(error?.name==='TimeoutError'?'no answer in 20 seconds':error?.message||'no answer')+'. Refresh to retry.');}
  finally{loading=false;}
@@ -60,12 +63,16 @@ function render(){
  const nodes=section('NODES','Toggles on this machine can be changed here. Other machines are changed at that machine. Run commands and Headless seats are locked off.');
  const grid=el('div','biggy-a2a-grid');
  for(const node of data.nodes){
-  const card=el('article','biggy-a2a-card'+(node.up?'':' is-down'));
+  const off=statusOff(node),up=isUp(node);
+  const card=el('article','biggy-a2a-card'+(up?'':' is-down'));
   const head=el('div','biggy-a2a-card-head');const dot=el('span','biggy-a2a-dot');dot.setAttribute('aria-hidden','true');
-  head.append(dot,el('b','',node.name.toUpperCase()),el('span','biggy-a2a-state',node.up?'up':'down'));
+  head.append(dot,el('b','',node.name.toUpperCase()),el('span','biggy-a2a-state',up?'up':'down'));
   if(node.this)head.append(el('span','biggy-a2a-here','this machine'));
   card.append(head);
-  if(node.up){
+  if(off){
+   card.append(el('div','biggy-a2a-line','Status report is switched off, so this node gives no details.'+(node.this?' Turn it back on below.':' It is turned back on at that machine.')));
+   if(node.this&&data.toggles)card.append(toggleRow(node));
+  }else if(node.up){
    card.append(el('div','biggy-a2a-line',[node.host,node.platform].filter(Boolean).join(' · ')));
    const disk=typeof node.disk_free_gb==='number'&&typeof node.disk_total_gb==='number'?'Disk '+Math.round(node.disk_free_gb)+' of '+Math.round(node.disk_total_gb)+' GB free':'';
    card.append(el('div','biggy-a2a-line',[disk,'LM Studio '+(node.lm_reachable?'reachable':'not reachable')].filter(Boolean).join(' · ')));

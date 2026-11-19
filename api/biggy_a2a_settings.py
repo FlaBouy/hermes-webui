@@ -66,6 +66,10 @@ def _why(res, default):
 def _node(name, url, this):
     out = {'name': name, 'url': _clean(url, 120), 'this': this, 'up': False}
     res = _run(['call', name, '', '--skill', 'status'], timeout=8)
+    if isinstance(res, dict) and res.get('state') == 'rejected':
+        # The node answered and refused: it is up, with Status report switched off.
+        out.update(up=True, status_off=True, error=_clean(res.get('note') or 'status is switched off', 200))
+        return out
     if not isinstance(res, dict) or res.get('error') or res.get('state') != 'completed':
         note = res.get('error') or res.get('note') or res.get('state') if isinstance(res, dict) else ''
         out['error'] = _clean(note or 'no status report', 200)

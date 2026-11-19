@@ -18,6 +18,7 @@ class FakeCli:
     def __init__(self):
         self.toggles = {'ask': True, 'status': True, 'seats': True, 'exec': False, 'headless': False}
         self.down = set()
+        self.status_off = set()
         self.seen = []
 
     def __call__(self, args, timeout=10):
@@ -25,6 +26,8 @@ class FakeCli:
         if args == ['nodes']:
             return {'smedley': {'url': 'http://127.0.0.1:9900'}, 'td': {'url': 'http://192.168.0.20:9900'}}
         if args[0] == 'call':
+            if args[1] in self.status_off:
+                return {'state': 'rejected', 'note': 'status is switched off on this node', 'artifacts': {}}
             if args[1] in self.down:
                 return {'error': 'no answer in 8 seconds'}
             return {'state': 'completed', 'artifacts': {'status.json': json.dumps(dict(STATUS, node=args[1]))}}
@@ -107,6 +110,18 @@ def test_a_node_that_does_not_answer_shows_down_with_the_reason(cli):
     td = data['nodes'][1]
     assert td['up'] is False and td['error'] == 'no answer in 8 seconds' and 'toggles' not in td
     assert data['nodes'][0]['up'] is True
+
+
+def test_status_switched_off_is_up_and_this_machine_toggles_still_come_back(cli):
+    """Rick 2026-11-19 09:19: with Status report off the card showed down and gave no way to turn it back on."""
+    cli.status_off.add('smedley')
+    cli.toggles['status'] = False
+    data = call('GET', '/api/biggy-a2a/overview?fresh=1')[1].json()
+    node = data['nodes'][0]
+    assert node['up'] is True and node['status_off'] is True and node['this'] is True
+    assert data['toggles']['status'] is False
+    assert call('POST', '/api/biggy-a2a/toggle', {'name': 'status', 'value': True})[1].status == 200
+    assert cli.toggles['status'] is True
 
 
 def test_toggle_changes_this_machine_only_through_the_command_line(cli):
