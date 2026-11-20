@@ -13928,6 +13928,20 @@ def handle_get(handler, parsed) -> bool:
         from api.smedley_resources import observe_resources
         return j(handler, observe_resources(), status=200)
 
+    if parsed.path == "/api/biggy/core/assurance":
+        # Cognitive Assurance (Rick 2026-11-20): read-only pass-through of Core's /v1/assurance on loopback.
+        import json as _json, urllib.request as _ur
+        try:
+            _opener = _ur.build_opener(_ur.ProxyHandler({}))
+            with _opener.open("http://127.0.0.1:8840/v1/assurance", timeout=4) as _r:
+                _raw = _r.read(1048577)
+            if len(_raw) > 1048576:
+                raise ValueError("oversized")
+            return j(handler, _json.loads(_raw), status=200)
+        except Exception as exc:
+            return j(handler, {"schema": "biggy.cogcore.assurance.v1", "available": False,
+                               "error": "Cognitive Core did not answer (%s)" % type(exc).__name__}, status=502)
+
     if parsed.path in ("/api/biggy/v6/health", "/api/biggy/v6/status"):
         try:
             from api.argus_bridge import ArgusBridge
