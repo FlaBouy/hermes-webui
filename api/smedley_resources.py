@@ -45,6 +45,7 @@ def observe_resources():
             return copy.deepcopy(_cached)
         result = unavailable()
         metrics = result['metrics']
+        vm = None
         try:
             memory = psutil.virtual_memory()
             metrics.update(ram_total_bytes=memory.total, ram_available_bytes=memory.available,
@@ -86,6 +87,11 @@ def observe_resources():
         result['semantics'] = 'GiB = 2³⁰ bytes. RAM used = physical total − available; macOS available = free + inactive (psutil). Cached/reclaimable pages may become available. Compressed is physical compressor occupancy, included in used; never added to RAM used. CPU is system-wide utilization between samples; first sample is unavailable.'
         from api.smedley_pressure import observe_breakdown
         result['pressure_breakdown'] = observe_breakdown(metrics)
+        try:
+            from api.smedley_overview import build
+            result['overview'] = build(metrics, vm)
+        except Exception:
+            result['overview'] = None
         _cached = result
         _at = time.monotonic()
         return copy.deepcopy(result)
