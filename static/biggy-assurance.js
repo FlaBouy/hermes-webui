@@ -30,6 +30,19 @@ function render(r){
  const notes=r.lesson_notes||[];
  if(notes.length){const d=el('details');d.append(el('summary',null,notes.length+' other miss'+(notes.length===1?'':'es')+' that are not lessons'));const nl=el('ul','as-list');for(const n of notes)nl.append(el('li',null,n.exercise_id+' — '+n.cause));d.append(nl);ls.append(d);}
  ls.append(el('p','as-muted','Proposals only. Nothing is taught to Biggy or changed until you decide.'));body.append(ls);
+ const at=r.action_tiers||{},ts=section('Action tiers'+(at.ratified_by?' (ratified by '+at.ratified_by+')':' (proposed — awaiting your ratification)'));
+ if(at.error){ts.append(el('p','as-high','Could not check: '+at.error));}
+ else{
+  const c=at.counts||{};ts.append(el('p','as-muted',(c.read_only??0)+' read-only · '+(c.reversible??0)+' reversible · '+(c.high_impact??0)+' high-impact · '+(c.unclassified??0)+' unclassified. '+((at.problems||[]).length?'':'Every rule is met.')));
+  const order=['high_impact','reversible','read_only','unclassified'],names={high_impact:'High-impact',reversible:'Reversible',read_only:'Read-only',unclassified:'Unclassified'};
+  for(const tier of order){const rows=(at.tools||[]).filter(t=>t.tier===tier);if(!rows.length)continue;
+   const d=el('details');d.open=tier==='high_impact'||tier==='unclassified'||rows.some(t=>!t.rule_met);d.append(el('summary',null,names[tier]+' ('+rows.length+')'));
+   const ul=el('ul','as-list');for(const t of rows){const li=el('li',t.rule_met?null:'as-high');li.append(el('strong',null,t.tool+' · '+t.path+(t.rule_met?'':' · RULE NOT MET')),el('span',null,t.why+(t.note?' — '+t.note:'')));ul.append(li);}
+   d.append(ul);ts.append(d);}
+  const sc=at.self_promotion_scan||{};ts.append(el('p',sc.clean?'as-muted':'as-high',(sc.clean?'No self-promotion found: ':'Self-promotion risk: ')+(sc.clean?'the voice code does not reach owner credentials or approval endpoints ('+(sc.scope||'')+').':(sc.findings||[]).join('; '))));
+  if(at.rules)ts.append(el('p','as-muted','Rules: read-only — '+at.rules.read_only+' Reversible — '+at.rules.reversible+' High-impact — '+at.rules.high_impact));
+ }
+ body.append(ts);
  const sk=section('Skills on the installed build');const tbl=el('table','as-skills');
  const hd=el('tr');for(const h of ['Skill','Now','Before','Last verified'])hd.append(el('th',null,h));tbl.append(hd);
  for(const x of (r.skills||[])){const tr=el('tr',x.lost_standing?'as-lost':(x.label!=='proven on this build'?'as-unproven':null));
