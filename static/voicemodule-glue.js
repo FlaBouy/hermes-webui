@@ -229,7 +229,7 @@
     // Short rows only (2026-11-15: long rows wrapped in the narrow menu, ran down over the brain and could not be
     // read). One summary row when all is well, one row per link that is not; the detail goes in the dialogue box.
     const links = [line('whisper', 'HEARING'), line('model', 'MODEL', 'OK'), line('speech', 'SPEECH', 'OK'),
-      line('internet', 'INTERNET'), line('core', 'CORE GATE')].filter(Boolean);
+      line('internet', 'INTERNET'), line('core', 'CORE GATE'), line('memory', 'MEMORY')].filter(Boolean);
     const bad = links.filter(row => row.tone === BAD).map(row => ({text: row.text.slice(0, 26), tone: BAD}));
     const screen = reachable && gui.connected;
     const noMic = /microphone/.test(lastState.note || '');
@@ -298,7 +298,9 @@
         + (workMode ? ' Work mode: Core path, heavy model.' : '')
         + (faults.length ? ' Not ok: ' + faults.join(', ') + '.' : '')
         + (lastNote ? ' Last turn: ' + lastNote + '.' : '') + ' Click for connection status.';
-    const label = text + (state === 'down' ? ' · FAULT' : '');
+    // Rick 2026-11-20: a memory-only problem is not a voice fault. MEMORY when the memory flag is the only one down.
+    const voiceFaults = faults.filter(f => !/^memory /.test(f));
+    const label = text + (state !== 'down' ? '' : (!reachable || voiceFaults.length || noMic) ? ' · FAULT' : ' · MEMORY');
     if (voiceChip.textContent !== label) voiceChip.textContent = label;
     if (voiceChip.title !== title) { voiceChip.title = title; voiceChip.setAttribute('aria-label', title); }
     // The GUI's own lit states for its two buttons (style.css: .mic-btn.recording, .gpt-voice-btn.active).
