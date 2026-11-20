@@ -94,3 +94,7 @@ docs/ui-ux/review-shots/
 P:\DATA/
 P:\\DATA/
 **/agent-feeds/
+
+# YouTube dashboard data refreshes itself daily (Rick 2026-11-20: stop tracking)
+/static/biggy-youtube-dashboard.json
+/static/biggy-youtube-thumbnails/
