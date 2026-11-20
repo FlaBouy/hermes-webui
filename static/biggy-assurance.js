@@ -23,6 +23,13 @@ function render(r){
  for(const x of (r.routines||[])){const li=el('li',x.served?null:'as-high');li.append(el('strong',null,x.task_key+' · '+(x.served?'served':'NOT served')),el('span',null,x.served?(x.intent||''):(x.reason||x.state)));rl.append(li);}
  if(!rl.children.length)rl.append(el('li','as-muted','No owner routines defined.'));
  rt.append(rl);body.append(rt);
+ const ls=section('Lessons proposed (awaiting your review)');const ll=el('ul','as-list');
+ for(const x of (r.lessons||[])){const li=el('li','as-medium');li.append(el('strong',null,x.skill+' · '+x.variant+' · failed '+x.failures+' of '+x.runs),el('span',null,x.lesson),el('span',null,'Recheck after: '+(x.recheck_after||[]).join(', ')+' · last failed '+local(x.last_failed)));ll.append(li);}
+ if(!ll.children.length)ll.append(el('li','as-muted','None. No exercise is still failing because of Biggy’s own behaviour.'));
+ ls.append(ll);
+ const notes=r.lesson_notes||[];
+ if(notes.length){const d=el('details');d.append(el('summary',null,notes.length+' other miss'+(notes.length===1?'':'es')+' that are not lessons'));const nl=el('ul','as-list');for(const n of notes)nl.append(el('li',null,n.exercise_id+' — '+n.cause));d.append(nl);ls.append(d);}
+ ls.append(el('p','as-muted','Proposals only. Nothing is taught to Biggy or changed until you decide.'));body.append(ls);
  const sk=section('Skills on the installed build');const tbl=el('table','as-skills');
  const hd=el('tr');for(const h of ['Skill','Now','Before','Last verified'])hd.append(el('th',null,h));tbl.append(hd);
  for(const x of (r.skills||[])){const tr=el('tr',x.lost_standing?'as-lost':(x.label!=='proven on this build'?'as-unproven':null));
@@ -73,6 +80,7 @@ const style=document.createElement('style');style.textContent=`#biggyAssurance{p
 #biggyAssurance table{border-collapse:collapse;width:calc(100% - 32px);font-size:11px}
 #biggyAssurance th{text-align:left;color:#9db6c2;font-weight:normal;border-bottom:1px solid rgba(98,219,255,.2);padding:4px 6px}
 #biggyAssurance td{padding:4px 6px;border-bottom:1px solid rgba(98,219,255,.08)}
+#biggyAssurance details{margin:6px 16px}#biggyAssurance summary{cursor:pointer;color:#9db6c2;font-size:11px;padding:4px 0}
 #biggyAssurance tr.as-lost td{color:#f3d9a4}#biggyAssurance tr.as-unproven td{color:#ffb4b4}`;document.head.append(style);
 function mount(){const profile=typeof S==='undefined'?'':String(S.activeProfile||S.session?.profile||'');const row=document.querySelector('#biggySettingsSessionControls .biggy-settings-session-control-row');
  if(profile!=='biggy'||!row){if(button&&!button.hidden)button.hidden=true;if(panel)close({focus:false});return;}
