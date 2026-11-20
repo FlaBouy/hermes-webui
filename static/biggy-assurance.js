@@ -20,7 +20,8 @@ function render(r){
  if(!al.children.length)al.append(el('li','as-muted','Nothing. Everything Rick relies on is proven and served on this build.'));
  a.append(al);body.append(a);
  const rt=section('Your routines');const rl=el('ul','as-list');
- for(const x of (r.routines||[])){const li=el('li',x.served?null:'as-high');li.append(el('strong',null,x.task_key+' · '+(x.served?'served':'NOT served')),el('span',null,x.served?(x.intent||''):(x.reason||x.state)));rl.append(li);}
+ for(const x of (r.routines||[])){const li=el('li',x.served?null:'as-high');li.append(el('strong',null,x.task_key+' · '+(x.served?'served':'NOT served')),el('span',null,x.served?(x.intent||''):(x.reason||x.state)));
+  if(x.evidence_recorded_at)li.append(el('span',null,'Evidence '+(x.auto_reattached?'re-attached automatically by Core':'recorded by '+(x.evidence_recorded_by||'?'))+' '+local(x.evidence_recorded_at)+'.'));rl.append(li);}
  if(!rl.children.length)rl.append(el('li','as-muted','No owner routines defined.'));
  rt.append(rl);body.append(rt);
  const ls=section('Lessons proposed (awaiting your review)');const ll=el('ul','as-list');
