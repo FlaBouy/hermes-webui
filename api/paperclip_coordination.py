@@ -40,6 +40,10 @@ _SELECT = {
     'taskDefinition': _TASK_DEFINITION,
 }
 _ACTIONS = {'prepare', 'assign', 'status', 'cancel', 'close'}
+# Rick 2026-11-20: "Get Hermes locked down until after we can do focused training." No prepare or assign for these
+# roles, whatever the binding's training metadata says. Status, cancel and close of existing tasks are unaffected.
+HELD_ROLES = frozenset({'hermes-gui', 'hermes-docs'})
+HELD_REASON = 'Rick has Hermes locked until focused training. Refuse; do not substitute another worker.'
 _ACTION_WORDS = {
     'prepare': r'prepare|draft|stage|plan',
     'assign': r'assign|run|start|delegate|have|dispatch',
@@ -100,6 +104,8 @@ def validate_selection(value, *, require_contract=True):
             validate_schema(value.get(name), schema)
         except (ValueError, TypeError) as exc:
             raise ValueError(f'paperclip_selection_{name}') from exc
+    if value['action'] in {'prepare','assign'} and value.get('role') in HELD_ROLES:
+        raise ValueError('paperclip_selection_role_held')
     definition = value.get('taskDefinition')
     if require_contract and value['action'] in {'prepare','assign'} and value.get('role') == 'hermes-gui' and not definition:
         raise ValueError('paperclip_selection_taskDefinition_required')
@@ -199,6 +205,8 @@ def planner_context(owner_text):
             role = roles.get(binding['role'])
             if not role or binding.get('brokerBindingObserved') is not True or binding['scope'] != 'workspace':
                 continue
+            if binding['role'] in HELD_ROLES:
+                continue
             if binding['role'].startswith('hermes-'):
                 training_state = binding.get('hermesTraining')
                 if training_state is None:
@@ -221,9 +229,11 @@ def planner_context(owner_text):
                 contracts[role['key']] = contract
     except (OSError, KeyError, ValueError, TypeError):
         return None
+    held = {key: HELD_REASON for key in sorted(HELD_ROLES)}
     if not choices:
-        return INSTRUCTION + '\nNo qualified Paperclip assignment choices are currently available. Refuse or decompose unsupported owner work; configured bindings are not qualification.'
-    guidance = {'worker_capability_map':[{key:row.get(key) for key in ('role','model','workerCapability','hermesTraining','toolSurface')} for row in result['bindings']],
+        return INSTRUCTION + '\nNo qualified Paperclip assignment choices are currently available. Refuse or decompose unsupported owner work; configured bindings are not qualification.\nHeld roles: ' + json.dumps(held)
+    guidance = {'held_roles': held,
+        'worker_capability_map':[{key:row.get(key) for key in ('role','model','workerCapability','hermesTraining','toolSurface')} for row in result['bindings'] if row.get('role') not in HELD_ROLES],
         'paperclip_plan_choices': choices,
         'role_names': {key: role['name'] for key, role in roles.items()},
         'task_contracts': contracts, 'task_definition_roles': task_definition_roles}
