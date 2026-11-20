@@ -94,14 +94,61 @@ const style=document.createElement('style');style.textContent=`#biggyAssurance{p
 #biggyAssurance th{text-align:left;color:#9db6c2;font-weight:normal;border-bottom:1px solid rgba(98,219,255,.2);padding:4px 6px}
 #biggyAssurance td{padding:4px 6px;border-bottom:1px solid rgba(98,219,255,.08)}
 #biggyAssurance details{margin:6px 16px}#biggyAssurance summary{cursor:pointer;color:#9db6c2;font-size:11px;padding:4px 0}
+#biggySettingsAssurance[data-level="watch"]{border-color:rgba(228,181,92,.7)!important;color:#f3d9a4!important}
+#biggySettingsAssurance[data-level="attention"]{border-color:rgba(255,107,107,.75)!important;color:#ffb4b4!important}
+#biggySettingsAssurance[data-level="ok"]{border-color:rgba(110,231,183,.6)!important}
+#biggyAssuranceToast{position:fixed;right:22px;bottom:96px;z-index:200001;width:min(420px,calc(100vw - 28px));background:#140707;border:1px solid rgba(255,107,107,.7);border-radius:8px;padding:10px 12px;color:#ffd6d6;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 10px 50px rgba(0,0,0,.6)}
+#biggyAssuranceToast b{font-size:11px;letter-spacing:.1em;color:#ffb4b4}#biggyAssuranceToast p{margin:6px 0 8px;line-height:1.45}
+#biggyAssuranceToast div{display:flex;gap:8px}#biggyAssuranceToast button{min-height:32px;background:#1f0b0b;color:#ffd6d6;border:1px solid rgba(255,107,107,.5);border-radius:5px;padding:4px 10px;cursor:pointer;font:11px inherit}
 #biggyAssurance tr.as-lost td{color:#f3d9a4}#biggyAssurance tr.as-unproven td{color:#ffb4b4}`;document.head.append(style);
+// ---- Phase 4 alerts on the glass (Rick 2026-11-20 05:18). The button always shows the state; a new serious problem
+// raises a toast once. Kept in the GUI on purpose: alerts must not change Biggy's build (a VoiceModule change
+// switches off Rick's approved routines until they are re-proven).
+let watchTimer=0,watching=false,lastState=null,toast=null;
+const SEEN='biggyAssuranceSeenAlerts';
+function seenGet(){try{return JSON.parse(localStorage.getItem(SEEN)||'{}')||{};}catch{return {};}}
+function seenPut(map){try{const keep=Object.entries(map).sort((a,b)=>b[1]-a[1]).slice(0,200);localStorage.setItem(SEEN,JSON.stringify(Object.fromEntries(keep)));}catch{}}
+function paintButton(){
+ if(!button||!lastState)return;
+ const high=(lastState.alerts||[]).filter(a=>a.level==='high').length,all=(lastState.alerts||[]).length;
+ const label='Assurance'+(high?' · '+high+' !':all?' · '+all:'');
+ if(button.textContent!==label)button.textContent=label;
+ const lvl=lastState.verdict||'';if(button.dataset.level!==lvl)button.dataset.level=lvl;
+ const title='Cognitive Assurance: '+(lastState.headline||'')+(all?' '+all+' item'+(all===1?'':'s')+' need a look.':'');
+ if(button.title!==title){button.title=title;button.setAttribute('aria-label',title);}
+}
+function showToast(alert){
+ toast?.remove();toast=el('div');toast.id='biggyAssuranceToast';toast.setAttribute('role','alert');
+ const t=el('b',null,'COGNITIVE ASSURANCE');const m=el('p',null,alert.text);const actions=el('div');
+ const openB=el('button',null,'Open Assurance');openB.type='button';openB.addEventListener('click',()=>{toast?.remove();toast=null;open();});
+ const x=el('button',null,'Dismiss');x.type='button';x.addEventListener('click',()=>{toast?.remove();toast=null;});
+ actions.append(openB,x);toast.append(t,m,actions);document.body.append(toast);
+ setTimeout(()=>{if(toast&&toast.contains(m)){toast.remove();toast=null;}},60000);
+}
+async function watch(){
+ clearTimeout(watchTimer);
+ if(!button||button.hidden||document.hidden||watching){watchTimer=setTimeout(watch,60000);return;}
+ watching=true;
+ try{const ctl=new AbortController(),dl=setTimeout(()=>ctl.abort(),6000);
+  const res=await fetch('/api/biggy/core/assurance',{credentials:'same-origin',cache:'no-store',signal:ctl.signal});clearTimeout(dl);
+  const r=await res.json();
+  if(res.ok&&r.schema==='biggy.cogcore.assurance.v1'&&r.available!==false){
+   lastState=r;paintButton();
+   const seen=seenGet(),now=Date.now();let fresh=null;
+   for(const a of r.alerts||[]){if(a.level==='high'&&!seen[a.text]&&!fresh)fresh=a;if(a.level==='high')seen[a.text]=seen[a.text]||now;}
+   seenPut(seen);if(fresh&&!panel)showToast(fresh);
+  }
+ }catch{}
+ finally{watching=false;watchTimer=setTimeout(watch,60000);}
+}
 function mount(){const profile=typeof S==='undefined'?'':String(S.activeProfile||S.session?.profile||'');const row=document.querySelector('#biggySettingsSessionControls .biggy-settings-session-control-row');
  if(profile!=='biggy'||!row){if(button&&!button.hidden)button.hidden=true;if(panel)close({focus:false});return;}
  if(!button){button=document.createElement('button');button.type='button';button.id='biggySettingsAssurance';button.className='biggy-settings-session-control';button.textContent='Assurance';button.title='Cognitive Assurance: what Biggy has proven on this build';button.addEventListener('click',open);}
  if(button.hidden)button.hidden=false;if(button.parentElement!==row)row.append(button);
+ if(!watchTimer&&!watching)watch();
 }
 function schedule(){if(queued)return;queued=true;setTimeout(()=>{queued=false;mount();},100);}
 const observer=new MutationObserver(schedule);observer.observe(document.documentElement,{childList:true,subtree:true});
-document.addEventListener('visibilitychange',()=>{pause();if(panel&&!document.hidden)sample();});
+document.addEventListener('visibilitychange',()=>{pause();if(panel&&!document.hidden)sample();if(!document.hidden)watch();});
 window.addEventListener('pagehide',()=>{observer.disconnect();close({focus:false});});window.addEventListener('pageshow',()=>{observer.observe(document.documentElement,{childList:true,subtree:true});schedule();});mount();
 })();
