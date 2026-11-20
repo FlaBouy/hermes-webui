@@ -6,6 +6,7 @@
 'use strict';
 let button=null,busy=false,queued=false,resetTimer=0;
 const LABEL='Stop all workers';
+const CHAIN=new Set(['biggySettingsTemporalOpen','fleetNatsStatusToggle']);
 function show(text,state){
  if(!button)return;
  button.textContent=text;button.dataset.state=state||'';button.title=text;
@@ -33,7 +34,11 @@ function mount(){
   button.addEventListener('click',()=>void stopAll());
  }
  if(button.hidden)button.hidden=false;
- if(paperclip.nextElementSibling!==button)paperclip.after(button);
+ // Sit after the Paperclip -> Temporal -> NATS chain. Temporal claims the slot right after Paperclip and puts NATS
+ // after itself; claiming that same slot here made the two scripts swap places ~10x a second (Rick 2026-11-20 flicker).
+ let anchor=paperclip;
+ while(anchor.nextElementSibling&&CHAIN.has(anchor.nextElementSibling.id))anchor=anchor.nextElementSibling;
+ if(anchor.nextElementSibling!==button)anchor.after(button);
 }
 function schedule(){if(queued)return;queued=true;setTimeout(()=>{queued=false;mount();},100);}
 const style=document.createElement('style');
