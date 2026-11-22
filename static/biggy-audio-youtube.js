@@ -28,7 +28,7 @@
   }
 
   function validateDashboard(payload) {
-    if (!payload || payload.schema !== 1 || !Array.isArray(payload.channels) || payload.channels.length !== 12) {
+    if (!payload || payload.schema !== 1 || !Array.isArray(payload.channels) || payload.channels.length < 1) {
       throw new Error('Subscription data is unavailable.');
     }
     const keys = new Set();
