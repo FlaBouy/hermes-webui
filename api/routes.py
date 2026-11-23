@@ -12905,6 +12905,9 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path.startswith('/api/biggy/dialogue/'):
         from api.biggy_dialogue import handle_http
         return handle_http(handler,parsed,'GET',None,get_session=get_session,visible=_session_visible_to_active_profile,respond=j)
+    if parsed.path.startswith('/api/reolink/'):        # Reolink cameras via local go2rtc relay (2026-11-23)
+        from api.reolink_relay import handle as _reolink
+        return _reolink(handler, parsed, 'GET')
     if parsed.path.startswith('/api/voicemodule/'):     # VoiceModule (cutover 2026-11-15)
         from api.voicemodule_proxy import handle as _voicemodule
         return _voicemodule(handler, parsed, 'GET')
