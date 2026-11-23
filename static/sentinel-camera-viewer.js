@@ -103,8 +103,10 @@ export function createCameraPane(win,doc,id,onClosed=()=>{}){
   state.textContent='Connecting to '+target.label+' · waiting for video frames…';
   const fail=()=>{if(media!==video)return;stop();state.textContent='No playable video received. Check this camera’s exact binding and relay, then retry manually.';const retry=doc.createElement('button');retry.textContent='Retry '+target.label;retry.onclick=startView;body.replaceChildren(retry);};
   video.addEventListener('error',fail);
-  const decoded=()=>{if(media!==video)return;if(video.videoWidth>0&&video.videoHeight>0&&video.readyState>=2){if(timeout)win.clearTimeout(timeout);timeout=0;state.textContent='Playing '+target.label+' · video frames received.';}};
-  if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(decoded);else video.addEventListener('timeupdate',decoded);
+  let confirmed=false;
+  const decoded=()=>{if(media!==video||confirmed)return;if(video.videoWidth>0&&video.videoHeight>0&&video.readyState>=2){confirmed=true;if(timeout)win.clearTimeout(timeout);timeout=0;state.textContent='Playing '+target.label+' · video frames received.';}else if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(decoded);};
+  if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(decoded);
+  for(const ev of ['playing','loadeddata','timeupdate'])video.addEventListener(ev,decoded);
   timeout=win.setTimeout(fail,30000);body.append(video);video.src=route;video.load();const playing=video.play();if(playing&&playing.catch)playing.catch(()=>{if(media===video)state.textContent='Press Play to start '+target.label+' · no frames confirmed yet.';});
  }
  const key=event=>{

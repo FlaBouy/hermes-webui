@@ -2,7 +2,7 @@
 (() => {
  'use strict';
  import('/static/sentinel-glass-viewer.js?v=20261110-owner-nav-1').catch(()=>{});
- import('/static/sentinel-camera-viewer.js?v=20261123.3').catch(()=>{});
+ import('/static/sentinel-camera-viewer.js?v=20261123.4').catch(()=>{});
  if(window.__sentinelHost)return;window.__sentinelHost=true;
  let button,panel,frame,healthTimer=0;
  const HEALTH_PATH='/sentinel/health';
