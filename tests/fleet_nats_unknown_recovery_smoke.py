@@ -16,6 +16,7 @@ from api.fleet_nats import runtime
 parser=argparse.ArgumentParser()
 parser.add_argument('--baseline-source',type=Path,required=True)
 parser.add_argument('--css',type=Path,required=True)
+parser.add_argument('--source',type=Path,default=ROOT/'static/fleet-nats-status.js')
 parser.add_argument('--output',type=Path,required=True)
 args=parser.parse_args()
 OUTPUT=args.output;OUTPUT.mkdir(parents=True,exist_ok=True)
@@ -31,7 +32,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as p:
  initial=r.snapshot('test-owner')
  browser=p.chromium.launch(headless=True)
  posts=[];errors=[];layouts=[]
- def setup(source):
+ def setup(source,snapshot=None):
   page=browser.new_page(viewport={'width':1440,'height':900})
   page.on('pageerror',lambda e:errors.append(str(e)))
   page.route('https://fleet.test/',lambda route:route.fulfill(status=200,content_type='text/html',body='<body data-biggy-shell-ready="true" class="biggy-brand" style="background:#080f14;font:13px system-ui"><main class="main showing-settings"><div id="biggySettingsSessionControls"><div class="biggy-settings-session-control-row"></div></div></main></body>'))
@@ -46,7 +47,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as p:
      # No helper dispatch: prove the client requires a separate fresh identity/click.
      code=202;value=copy.deepcopy(r.snapshot('test-owner'));value.update(request_id=body['request_id'],state='pending',running=True,can_refresh=False)
     route.fulfill(status=code,content_type='application/json',body=json.dumps(value))
-   else:route.fulfill(status=200,content_type='application/json',body=json.dumps(r.snapshot('test-owner')))
+   else:route.fulfill(status=200,content_type='application/json',body=json.dumps(snapshot if snapshot is not None else r.snapshot('test-owner')))
   page.route('https://fleet.test/api/biggy/fleet-nats/**',api)
   page.goto('https://fleet.test/')
   page.add_style_tag(path=str(args.css))
@@ -58,7 +59,20 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as p:
  for w,h in [(1440,900),(390,844)]:
   before.set_viewport_size({'width':w,'height':h});before.locator('#fleetNatsStatusPanel').screenshot(path=str(OUTPUT/f'before-{w}.png'))
  assert posts==[];before.close()
- page=setup(ROOT/'static/fleet-nats-status.js');panel=page.locator('#fleetNatsStatusPanel')
+ # Only an eligible retained trace for this owner may offer disposition.
+ for overrides in [dict(can_abandon_unknown=False),dict(recovery_token=None),dict(running=True,can_abandon_unknown=False),dict(owner_recovery_hold=True),dict(unknown_hold=False,can_abandon_unknown=False)]:
+  value=copy.deepcopy(initial);value.update(overrides)
+  held=setup(args.source,value)
+  assert held.locator('#fleetNatsStatusAbandon').is_hidden(), overrides
+  held.get_by_role('button',name='Close',exact=True).click()
+  assert held.locator('#fleetNatsStatusPanel').is_hidden()
+  held.close()
+ assert posts==[]
+ page=setup(args.source);panel=page.locator('#fleetNatsStatusPanel')
+ # An older feed cannot revoke/replace the reviewed snapshot.
+ stale=copy.deepcopy(initial);stale.update(snapshot_at=initial['snapshot_at']-10,can_abandon_unknown=False)
+ page.evaluate('v=>window.__fleetStreams.at(-1).emit(v)',stale)
+ assert page.get_by_role('button',name='Close unresolved check',exact=True).is_visible()
  for w,h in [(1440,900),(390,844),(320,568)]:
   page.set_viewport_size({'width':w,'height':h})
   geometry=panel.evaluate('''n=>{const list=n.querySelector('ul'),b=list.getBoundingClientRect();return {overflow:n.scrollWidth>n.clientWidth,right:n.getBoundingClientRect().right,x:n.getBoundingClientRect().x,allRowsVisible:[...list.children].every(r=>{const a=r.getBoundingClientRect();return a.top>=b.top-1&&a.bottom<=b.bottom+1})}}''')
@@ -73,6 +87,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as p:
  page.once('dialog',lambda dialog:dialog.accept())
  page.get_by_role('button',name='Close unresolved check',exact=True).click()
  page.get_by_text('Recovery response lost. Reopen this panel to read the saved decision.',exact=True).wait_for()
+ assert len(posts)==1
+ # SSE is observation-only and must not unlock a lost decision response.
+ page.evaluate('v=>window.__fleetStreams.at(-1).emit(v)',r.snapshot('test-owner'))
+ assert page.get_by_role('button',name='Check fleet now',exact=True).is_disabled()
  assert len(posts)==1
  page.get_by_role('button',name='Close',exact=True).click()
  page.locator('#fleetNatsStatusToggle').click()

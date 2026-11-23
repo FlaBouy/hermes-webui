@@ -4,7 +4,7 @@
   if (window.__fleetNatsStatusLoaded) return;
   window.__fleetNatsStatusLoaded = true;
   const base = '/api/biggy/fleet-nats/';
-  let panel, button, list, notice, connection, refresh, stream, timer, pending = null, open = false, lastSnapshotAt = 0;
+  let panel, button, list, notice, connection, refresh, abandon, stream, timer, recoveryToken = null, recoveryBusy = false, recoveryReadRequired = false, pending = null, open = false, lastSnapshotAt = 0;
   const el = (tag, text) => { const node = document.createElement(tag); if (text) node.textContent = text; return node; };
   const profile = () => typeof S === 'undefined' ? '' : String(S.activeProfile || S.session?.profile || '');
   function closeStream() { if (stream) stream.close(); stream = null; clearTimeout(timer); }
@@ -41,6 +41,7 @@
       receipt_time_outside_request: 'Clock mismatch', completion_timeout: 'Completion overdue',
       nats_connection_unavailable: 'NATS unavailable', worker_heartbeat_unavailable: 'No heartbeat',
       no_recent_worker_heartbeat: 'No recent heartbeat',
+      unknown_correlation_no_io: 'Original check record missing', retained_ssh_report_missing: 'Original NAS report missing',
       existing_ssh_authorization_or_host_unavailable: 'SSH unavailable', ssh_report_timeout: 'SSH timeout',
       ssh_report_invalid_or_unavailable: 'Report unavailable', storage_or_service_health_failed: 'NAS health issue',
       REJECTED: 'Request refused', FAILED: 'Worker reported failure', TIMED_OUT: 'Timed out', CANCELLED: 'Cancelled'
@@ -88,10 +89,17 @@
       item.append(name, result, timing); list.append(item);
     }
     if (value.request_id && (value.unknown_hold || !pending || pending === value.request_id)) pending = value.request_id;
-    refresh.disabled = value.running === true || value.owner_recovery_hold === true || (value.can_refresh === false && value.can_trace !== true);
+    refresh.disabled = recoveryBusy || recoveryReadRequired || value.running === true || value.owner_recovery_hold === true || (value.can_refresh === false && value.can_trace !== true);
     refresh.textContent = value.unknown_hold ? 'Trace previous check' : 'Check fleet now';
     refresh.dataset.mode = value.unknown_hold ? 'trace' : 'refresh';
+    recoveryToken = value.recovery_token || null;
+    abandon.hidden = !(value.can_abandon_unknown === true && value.unknown_hold === true &&
+      !value.owner_recovery_hold && value.request_id === pending && typeof recoveryToken === 'string' && /^[a-f0-9]{64}$/.test(recoveryToken));
+    abandon.disabled = recoveryBusy || recoveryReadRequired || value.running === true;
     showError(value.running ? 'Reading status…' : value.unknown_hold ? 'Previous check incomplete. Trace it before checking again.' : '');
+    if (value.state === 'abandoned_unknown') showError('Previous check closed with outcome unknown. Check fleet now starts a separate check.');
+    else if (value.unknown_hold && !abandon.hidden) showError('Previous outcome is unconfirmed. Trace it, or close it without claiming success.');
+    if (recoveryReadRequired) showError('Recovery response lost. Reopen this panel to read the saved decision.');
     if (value.owner_recovery_hold) showError('Unresolved check in another session. Resolve it there.');
     if (value.inventory_state === 'unavailable') showError('Fleet registry unavailable. New checks held.');
     if (value.state === 'disabled') showError('Live status unavailable.');
@@ -102,6 +110,8 @@
       const response = await fetch(base + 'status', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(8000) });
       const value = await response.json();
       if (!response.ok) { if (!showAdmissionRefusal(value)) showError('Status unavailable.'); return false; }
+      if (value.schema !== 'biggy.fleet-nats.status.v1' || (Number.isFinite(value.snapshot_at) && value.snapshot_at < lastSnapshotAt)) return false;
+      recoveryReadRequired = false;
       render(value); return true;
     } catch (_) { showError('Status unavailable.'); return false; }
   }
@@ -117,7 +127,7 @@
     if (refresh.disabled || profile() !== 'biggy') return;
     const mode = refresh.dataset.mode === 'trace' || pending ? 'trace' : 'refresh';
     const requestId = pending || crypto.randomUUID(); pending = requestId;
-    refresh.disabled = true; showError('Reading status…');
+    refresh.disabled = true; abandon.disabled = true; recoveryToken = null; showError('Reading status…');
     try {
       const response = await fetch(base + 'refresh', { method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Hermes-CSRF-Token': window.__HERMES_CONFIG__?.csrfToken || '' },
@@ -137,6 +147,27 @@
       refresh.textContent = 'Trace previous check'; refresh.dataset.mode = 'trace'; refresh.disabled = false;
     }
   }
+  async function closeUnknown() {
+    if (abandon.disabled || abandon.hidden || !pending || !recoveryToken || profile() !== 'biggy') return;
+    if (!window.confirm('Close the previous check with its outcome still unknown? Its evidence stays saved and it will never be replayed. A separate check will require another click.')) return;
+    const requestId = pending, token = recoveryToken;
+    recoveryBusy = true; abandon.disabled = true; refresh.disabled = true;
+    try {
+      const response = await fetch(base + 'refresh', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Hermes-CSRF-Token': window.__HERMES_CONFIG__?.csrfToken || '' },
+        body: JSON.stringify({ request_id: requestId, mode: 'abandon_unknown', recovery_token: token }),
+        signal: AbortSignal.timeout(10000) });
+      const value = await response.json();
+      recoveryBusy = false;
+      if (value.schema === 'biggy.fleet-nats.status.v1' && value.request_id === requestId) render(value);
+      else { await read(); if (!showAdmissionRefusal(value)) showError('Recovery was not confirmed. Review the saved check before continuing.'); }
+    } catch (_) {
+      // A lost decision response is never permission to start or replay a check.
+      recoveryBusy = false; recoveryReadRequired = true;
+      refresh.disabled = true; abandon.disabled = true;
+      showError('Recovery response lost. Reopen this panel to read the saved decision.');
+    }
+  }
   async function showStatus(){open=true;panel.hidden=false;button.setAttribute('aria-expanded','true');panel.focus();if(await read())if(open)connect();}
   function hideStatus(){open=false;if(panel)panel.hidden=true;if(button)button.setAttribute('aria-expanded','false');closeStream();button?.focus();}
   (window.BiggyOperationsViews ||= {}).nats=Object.freeze({open:guard=>{if(!guard()||profile()!=='biggy'||!button||!panel)throw Error('nats_unavailable');return showStatus();},close:guard=>{if(!guard()||profile()!=='biggy')throw Error('nats_unavailable');hideStatus();}});
@@ -154,11 +185,12 @@
       notice = el('p'); notice.hidden = true; notice.setAttribute('aria-live', 'polite'); panel.append(notice);
       connection = el('small'); connection.hidden = true; panel.append(connection);
       refresh = el('button', 'Check fleet now'); refresh.className = 'biggy-settings-session-control'; refresh.type = 'button'; refresh.id = 'fleetNatsStatusRefresh'; refresh.addEventListener('click', check); panel.append(refresh);
+      abandon = el('button', 'Close unresolved check'); abandon.type = 'button'; abandon.id = 'fleetNatsStatusAbandon'; abandon.className = 'biggy-settings-session-control'; abandon.hidden = true; abandon.addEventListener('click', closeUnknown);
       const close = el('button', 'Close'); close.className = 'biggy-settings-session-control'; close.type = 'button'; close.addEventListener('click', hideStatus); panel.append(close);
-      const actions = el('div'); actions.className = 'fleet-status-actions'; actions.append(refresh, close); panel.insertBefore(actions, list);
+      const actions = el('div'); actions.className = 'fleet-status-actions'; actions.append(refresh, abandon, close); panel.insertBefore(actions, list);
       panel.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close.click(); } });
       document.body.append(panel);
-      const style = el('style'); style.textContent = '#fleetNatsStatusPanel{box-sizing:border-box;position:fixed;z-index:2200;right:16px;top:100px;width:min(480px,calc(100vw - 32px));max-height:calc(100dvh - 116px);overflow:hidden;display:flex;flex-direction:column;min-width:0;padding:16px;border:1px solid #577080;border-radius:12px;background:#17232b;color:#edf4f7;box-shadow:0 10px 30px #0008;font:13px/1.35 ui-sans-serif,system-ui,sans-serif}#fleetNatsStatusPanel[hidden],#fleetNatsStatusPanel [hidden]{display:none}#fleetNatsStatusPanel h2{margin:0 0 10px;font-size:18px}#fleetNatsStatusPanel ul{list-style:none;margin:4px 0 0;padding:0;min-height:0;overflow-y:auto;overflow-x:hidden}#fleetNatsStatusPanel li{display:grid;grid-template-columns:92px minmax(0,1fr) 54px;gap:8px;align-items:center;min-width:0;min-height:54px;padding:8px 0;box-sizing:border-box;border-top:1px solid #57708055}#fleetNatsStatusPanel li>div{min-width:0;overflow-wrap:anywhere}#fleetNatsStatusPanel strong{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#fleetNatsStatusPanel small{display:block;color:#a9bdca;font-size:11px;line-height:1.35}#fleetNatsStatusPanel .fleet-status-timing{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}#fleetNatsStatusPanel [data-state=verified] .fleet-status-result>span{color:#86c08b}#fleetNatsStatusPanel [data-state=attention] .fleet-status-result>span{color:#e0b15d}#fleetNatsStatusPanel p{margin:10px 0 0;font-size:12px;color:#e0b15d;overflow-wrap:anywhere}#fleetNatsStatusPanel button{margin:0 7px 0 0;font:inherit}#fleetNatsStatusPanel button:disabled{opacity:.55;cursor:default}#fleetNatsStatusPanel .fleet-status-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;flex-shrink:0}#fleetNatsStatusPanel .fleet-status-actions button{margin:0}@media(max-width:420px){#fleetNatsStatusPanel{padding:12px}#fleetNatsStatusPanel li{grid-template-columns:92px minmax(0,1fr) 46px;gap:6px;min-height:54px}#fleetNatsStatusPanel .fleet-status-result>span{font-size:12px}}'; document.head.append(style);
+      const style = el('style'); style.textContent = '#fleetNatsStatusPanel{box-sizing:border-box;position:fixed;z-index:2200;right:16px;top:100px;width:min(480px,calc(100vw - 32px));max-height:calc(100dvh - 116px);overflow:hidden;display:flex;flex-direction:column;min-width:0;padding:16px;border:1px solid #577080;border-radius:12px;background:#17232b;color:#edf4f7;box-shadow:0 10px 30px #0008;font:13px/1.35 ui-sans-serif,system-ui,sans-serif}#fleetNatsStatusPanel[hidden],#fleetNatsStatusPanel [hidden]{display:none!important}#fleetNatsStatusPanel h2{margin:0 0 10px;font-size:18px}#fleetNatsStatusPanel ul{list-style:none;margin:4px 0 0;padding:0;min-height:0;overflow-y:auto;overflow-x:hidden}#fleetNatsStatusPanel li{display:grid;grid-template-columns:92px minmax(0,1fr) 54px;gap:8px;align-items:center;min-width:0;min-height:54px;padding:8px 0;box-sizing:border-box;border-top:1px solid #57708055}#fleetNatsStatusPanel li>div{min-width:0;overflow-wrap:anywhere}#fleetNatsStatusPanel strong{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#fleetNatsStatusPanel small{display:block;color:#a9bdca;font-size:11px;line-height:1.35}#fleetNatsStatusPanel .fleet-status-timing{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}#fleetNatsStatusPanel [data-state=verified] .fleet-status-result>span{color:#86c08b}#fleetNatsStatusPanel [data-state=attention] .fleet-status-result>span{color:#e0b15d}#fleetNatsStatusPanel p{margin:10px 0 0;font-size:12px;color:#e0b15d;overflow-wrap:anywhere}#fleetNatsStatusPanel button{margin:0 7px 0 0;font:inherit}#fleetNatsStatusPanel button:disabled{opacity:.55;cursor:default}#fleetNatsStatusPanel .fleet-status-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;flex-shrink:0}#fleetNatsStatusPanel .fleet-status-actions button{margin:0}@media(max-width:420px){#fleetNatsStatusPanel{padding:12px}#fleetNatsStatusPanel li{grid-template-columns:92px minmax(0,1fr) 46px;gap:6px;min-height:54px}#fleetNatsStatusPanel .fleet-status-result>span{font-size:12px}}'; document.head.append(style);
     }
     button.hidden = false;
     if (button.parentNode !== controls) controls.append(button);

@@ -89,3 +89,15 @@ Deployment changes the private helper package digest and therefore needs a scope
 digest update and coordinated existing WebUI service reload; retain the current
 journals and preimages. Refresh the NATS asset cache version without changing
 canonical CSS. Until that deployment is approved, the running GUI is unchanged.
+
+## Fleet pane disposition control restored · November 23, 2026
+
+The existing pane exposes **Close unresolved check** only for the current owner’s
+eligible retained trace and recovery token. It asks for confirmation, preserves
+normal **Close**, and labels a closed check’s outcome as unknown. A lost decision
+response holds actions until saved-state readback; feed reconnects cannot repeat
+the decision or start a check. A new check still requires a separate click.
+
+This release restores static UI against the already installed owner-decision
+contract; the helper, private runtime configuration and journals are unchanged.
+Static cache invalidation is sufficient and no service restart is required.
