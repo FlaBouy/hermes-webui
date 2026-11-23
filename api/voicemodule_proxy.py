@@ -60,7 +60,7 @@ def page_command(command, control=None):
     executor_action (+ detail when that action takes one) or refused (a short reason). Never raises."""
     out = dict(command)
     module, action = str(command.get("module") or ""), str(command.get("action") or "")
-    if action in ("route", "document"):   # a map route or a library document: the page glue does these itself
+    if action in ("route", "document", "camera"):   # a map route, a library document or an OLYMPUS camera: the page glue does these itself
                                            # with the map module and the document viewer the GUI already has
         return out
     if module == "cockpit" and action == "home" and not str(command.get("query") or "").strip():

@@ -586,6 +586,13 @@
       if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
       return drawRoute(command);
     }
+    if (command.action === 'camera') {
+      // Rick 2026-11-23: one camera on OLYMPUS by his own words; OLYMPUS opens first when it is closed.
+      if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
+      const run = window.__biggyOlympusCamera;
+      if (typeof run !== 'function') return {ok: false, detail: 'OLYMPUS is not available on this screen'};
+      return run(String(command.query || ''), 45000);
+    }
     if (command.action === 'document' && command.payload && command.payload.speak) {
       // A watch reply to be spoken HERE, not on the phone (the Watch chip is set to this screen). It travels as a
       // 'document' command because the WebUI proxy already passes that through; a name of its own ('speak') needs

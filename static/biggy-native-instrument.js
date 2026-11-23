@@ -3,6 +3,22 @@ import {validateReleaseConfig} from './native-contract.js';
 const config=validateReleaseConfig(window.BIGGY_NATIVE_CONFIG);if(!config?.enabled||location.origin!==config.hostOrigin)return;
 const origin=config.nativeOrigin,revision=config.sourceRevision,key='biggy.native.review.view.v1';let frame,panel,ready=false,seq=0,epoch=0,readyTimer=0,poll=0,pendingView,closing=false,latestId=null;const outstanding=new Map(),captures=new Map();
 let receiver=null, browserCommand=null, leaseTimer=0, closedPage=false, nativePrompt=null;
+// Rick 2026-11-23: VoiceModule (pedal, watch, Biggy Voice) asks OLYMPUS for one camera by the owner's words.
+// Opens OLYMPUS when it is closed, waits for it to be ready, sends the camera command, returns the camera it chose.
+const localJobs=new Map();
+window.__biggyOlympusCamera=async(query,budgetMs=27000)=>{
+ const words=String(query||'').trim().slice(0,200);if(!words)return{ok:false,detail:'no camera was named'};
+ if(browserCommand)return{ok:false,detail:'OLYMPUS is busy with another command'};
+ const until=performance.now()+Math.max(3000,Math.min(48000,budgetMs));
+ if(!panel)open();
+ while(!(ready&&frame)&&performance.now()<until)await new Promise(r=>setTimeout(r,200));
+ if(!(ready&&frame))return{ok:false,detail:'OLYMPUS did not finish opening'};
+ // The map accepts at most 22 s per command (embed.js); opening OLYMPUS above is outside that budget.
+ const ttl_ms=Math.min(21500,Math.floor(until-performance.now()));if(ttl_ms<1000)return{ok:false,detail:'OLYMPUS ran out of time'};
+ const id=`biggy-${epoch}-${++seq}`;   // the map accepts only biggy-<epoch>-<seq>, increasing
+ return new Promise(resolve=>{const timer=setTimeout(()=>{localJobs.delete(id);resolve({ok:false,detail:'OLYMPUS did not confirm in time'});},ttl_ms+500);
+  localJobs.set(id,{timer,resolve});frame.contentWindow.postMessage({type:'gev:olympus-command',id,command:{action:'camera',query:words},ttl_ms},origin);});
+};
 const usedPromptEvents=new WeakSet();
 let knowledgePreparation=null,openedWithoutSession=false,knowledgeLayoutObserver=null;
 function layoutKnowledge(){
@@ -41,6 +57,7 @@ const bar=document.createElement('div');bar.style.cssText='display:flex;flex-wra
 function send(payload,restore=false){if(!ready||!frame)return null;for(const c of captures.values()){clearTimeout(c.timer);c.resolve(false);}captures.clear();const id=`biggy-${epoch}-${++seq}`;status().textContent=restore?'Restoring saved view…':'Applying view…';latestId=id;outstanding.set(id,{restore,timer:setTimeout(()=>{if(outstanding.delete(id)&&id===latestId&&status())status().textContent='View request timed out';},30000)});frame.contentWindow.postMessage({type:'gev:view',id,...payload},origin);return id;}
 function handoff(view){pendingView=null;if(!ready){pendingView=view;return null;}return send({view});}
 window.addEventListener('message',e=>{if(e.origin!==origin||e.source!==frame?.contentWindow)return;const d=e.data;if(d?.type==='gev:snapshot'&&captures.has(d.id)){const c=captures.get(d.id);captures.delete(d.id);clearTimeout(c.timer);if(d.ok&&valid(d.record)){c.resolve(persist(d.record));}else c.resolve(false);return;}
+if(d?.type==='gev:olympus-result'&&localJobs.has(d.id)){const j=localJobs.get(d.id);localJobs.delete(d.id);clearTimeout(j.timer);j.resolve({ok:d.ok===true,detail:d.ok===true?String(d.camera||'').slice(0,160):'OLYMPUS found no camera matching that'});return;}
 if(d?.type==='gev:olympus-result'&&browserCommand?.frameId===d.id){
   finishCommand(d.ok===true,d.view);return;
 }
@@ -98,7 +115,7 @@ async function dispatchCommand(){
     job.expires=Math.min(job.expires,before+(permit?.ttl_ms||0));
     if(!permit?.ok||job.expires<=performance.now()){finishCommand(false);return;}
     job.permitted=true;
-    if(action==='home'||(!panel&&['open','display_route','location'].includes(action))){
+    if(action==='home'||(!panel&&['open','display_route','location','camera'].includes(action))){
       // The normal open path disposes any old command or view; retain only
       // this exact browser job for the replacement iframe's ready reply.
       browserCommand=null;open();browserCommand=job;

@@ -39,6 +39,8 @@ _ACTION_ARGS = {
     "layer": {"layerId": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"}, "enabled": {"type": "boolean"}},
     "track": {"query": {"type": "string", "minLength": 1, "maxLength": 128},
               "layerId": {"enum": ["flights", "military", "satellites", "ships"]}},
+    # Rick 2026-11-23: open one public/traffic camera by the owner's own words; OLYMPUS matches it.
+    "camera": {"query": {"type": "string", "minLength": 1, "maxLength": 200}},
     "fly_route": {"speed": {"enum": ["slow", "normal", "fast"]}},
 }
 
@@ -55,6 +57,8 @@ def action_schema(*, operation_id=True):
     return {"description": (
         "Control only the active OLYMPUS display. Use for a current explicit OLYMPUS command. "
         "For a new road route, use maps_read with the actual endpoints instead. "
+        "To show a specific traffic or public camera, use action camera with the owner's words for it "
+        "(for example 'US 61 at Florida Blvd'); OLYMPUS turns cameras on and picks the closest name match. "
         "The browser and native map must acknowledge before reporting success."
     ), "oneOf": variants}
 
@@ -94,6 +98,7 @@ _ACTION_VERBS = {
     "location": r"go|fly|move|zoom|show|center|focus",
     "layer": r"layer|show|hide|enable|disable|turn (?:on|off)",
     "track": r"track|follow",
+    "camera": r"camera|cam|cctv|feed",
     "stop_tracking": r"stop|end|cancel|untrack",
     "clear_route": r"clear|remove|delete",
     "fit_route": r"fit|frame|zoom|show",
@@ -452,6 +457,7 @@ _ACTION_CONFIRMATION = {
     "location": "OLYMPUS applied the location view.",
     "layer": "OLYMPUS applied the layer setting.",
     "track": "OLYMPUS started tracking the requested target.",
+    "camera": "OLYMPUS opened the best-matching camera; its name is on the camera card.",
     "stop_tracking": "OLYMPUS tracking stopped.",
     "clear_route": "OLYMPUS cleared the route.",
     "fit_route": "OLYMPUS fitted the route.",
