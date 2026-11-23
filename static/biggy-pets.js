@@ -15,7 +15,7 @@
   const PATHWAYS_URL='/static/neural-brain/neural-pathways.js?v=3b3d08866c5f4590';
   const ASKS_URL='/static/neural-brain/neural-asks.js?v=caedf9fd358949ed';
   // Visual phone follows Biggy's phone tools (independent of any Animator object).
-  (function(){if(window.BiggyPhoneView||document.querySelector('script[data-biggy-phone-view]'))return;const script=document.createElement('script');script.src='/static/biggy-phone-view.js?v=f798b96a6eb0fd2b';script.dataset.biggyPhoneView='1';document.head.appendChild(script);})();
+  (function(){if(window.BiggyPhoneView||document.querySelector('script[data-biggy-phone-view]'))return;const script=document.createElement('script');script.src='/static/biggy-phone-view.js?v=e9e5cd79bc5b9f5d';script.dataset.biggyPhoneView='1';document.head.appendChild(script);})();
   const ARTIFACTS_URL='/static/brain-artifact-adapter.js?v=6213affab84f6986';
   let artifactsLoad=null,artifactsClient=null,artifactsReady=false;
   const loadArtifacts=()=>artifactsLoad||(artifactsLoad=new Promise((resolve,reject)=>{if(window.BiggyBrainArtifacts){resolve(window.BiggyBrainArtifacts);return;}const script=document.createElement('script');script.src=ARTIFACTS_URL;script.onload=()=>window.BiggyBrainArtifacts?resolve(window.BiggyBrainArtifacts):reject(Error('artifact adapter'));script.onerror=()=>{script.remove();artifactsLoad=null;reject(Error('artifact adapter'));};document.head.appendChild(script);}));

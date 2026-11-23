@@ -89,8 +89,10 @@ class CuffStore(Store):
         self.db.execute('BEGIN IMMEDIATE')
         try:
             self._rate(who,now);epoch=str(uuid.uuid4())
+            self._retain_others(who,ORIGIN)       # previous phone's cuff readings stay on the charts (2026-11-22)
             self.db.execute('UPDATE admission SET active=0 WHERE owner=? AND origin=?',(who.owner,ORIGIN))
             self.db.execute('INSERT OR REPLACE INTO admission VALUES(?,?,?,?,?,?,1)',(who.owner,who.device,epoch,ORIGIN,canonical([METRIC]),None))
+            self._unretain(who)
             self.db.execute('INSERT INTO cuff_source_context VALUES(?,?,?,?)',(who.owner,who.device,epoch,int(data['calibration_reference_for_watch'])))
             self.db.execute('COMMIT')
             return {'admission_epoch':epoch,'expires_at':None,'admission_mode':'until_revoked','metrics':[METRIC],
@@ -106,6 +108,7 @@ class CuffStore(Store):
             row=self.db.execute('SELECT epoch FROM admission WHERE owner=? AND device=?',(who.owner,who.device)).fetchone()
             if not row or row['epoch']!=data['admission_epoch']:reject('health_admission_unavailable',403)
             self.db.execute('UPDATE admission SET active=0 WHERE owner=? AND device=?',(who.owner,who.device))
+            self._unretain(who)
             if data['delete_data']:
                 for table in ('samples','coverage','batches','cuff_source_context'):
                     self.db.execute('DELETE FROM '+table+' WHERE owner=? AND device=?',(who.owner,who.device))
@@ -140,7 +143,7 @@ class CuffStore(Store):
                 self.db.execute('DELETE FROM samples WHERE owner=? AND device=? AND origin=? AND metric=? AND at>=? AND at<?',(who.owner,who.device,ORIGIN,METRIC,start.isoformat(),end.isoformat()))
             for(rid,at),(revision,value,metadata)in validated.items():
                 self.db.execute('INSERT INTO samples(owner,device,origin,metric,rid,at,revision,value,ingested,unit,source_metadata)VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,device,origin,metric,rid,at)DO UPDATE SET revision=excluded.revision,value=excluded.value,ingested=excluded.ingested,unit=excluded.unit,source_metadata=excluded.source_metadata WHERE excluded.revision>=samples.revision',(who.owner,who.device,ORIGIN,METRIC,rid,at,revision,value,now.timestamp(),'mmHg',metadata))
-            if not retain:self.db.execute('DELETE FROM samples WHERE owner=? AND at<?',(who.owner,(now-timedelta(days=30)).isoformat()))
+            if not retain:self.db.execute('DELETE FROM samples WHERE owner=? AND at<? AND NOT EXISTS (SELECT 1 FROM retained r WHERE r.owner=samples.owner AND r.device=samples.device AND r.origin=samples.origin)',(who.owner,(now-timedelta(days=90)).isoformat()))  # previous phone kept (2026-11-22)
             if self.db.execute('SELECT count(*) FROM samples WHERE owner=?',(who.owner,)).fetchone()[0]>30000:reject('owner_storage_bound',429)
             self.db.execute('INSERT OR REPLACE INTO coverage VALUES(?,?,?,?,?,?,?,?)',(who.owner,who.device,ORIGIN,METRIC,end.isoformat(),data['export']['window_days'],int(data['export']['complete']),data['export']['state']))
             self.db.execute('INSERT INTO batches VALUES(?,?,?,?,?)',(who.owner,who.device,batch,fingerprint,now.timestamp()))
@@ -153,11 +156,12 @@ class CuffStore(Store):
         # UTC measurement Instants, not inferred local clocks. Exact IDs stay in
         # private records; colliding clocks are withheld, never deduped/averaged.
         who.require();sources=[];series=[]
-        for admission in self.db.execute('SELECT * FROM admission WHERE owner=? AND origin=? AND active=1 AND (expires IS NULL OR expires>?)',(who.owner,ORIGIN,now.timestamp())):
+        for admission in self._shown(who,now,ORIGIN):
             device=admission['device'];ident='phone_cuff_hc_'+digest(device+ORIGIN)[:12]
             coverage=self.db.execute('SELECT * FROM coverage WHERE owner=? AND device=? AND origin=? AND metric=?',(who.owner,device,ORIGIN,METRIC)).fetchone()
             if not coverage:continue
-            rows=self.db.execute('SELECT * FROM samples WHERE owner=? AND device=? AND origin=? AND metric=? AND at>=? ORDER BY at,rid',(who.owner,device,ORIGIN,METRIC,(now-timedelta(days=coverage['days'])).isoformat())).fetchall()
+            days=self._window(who,device,ORIGIN,METRIC,coverage['days'],now)   # all readings on disk up to 90 days (2026-11-22)
+            rows=self.db.execute('SELECT * FROM samples WHERE owner=? AND device=? AND origin=? AND metric=? AND at>=? ORDER BY at,rid',(who.owner,device,ORIGIN,METRIC,(now-timedelta(days=days)).isoformat())).fetchall()
             clocks={};metadata_missing=0;offset_unknown=0;manual=0;unknown_method=0
             for row in rows:
                 try:
@@ -173,12 +177,13 @@ class CuffStore(Store):
             state='conflict_omitted'if collision or metadata_missing else'partial'if not complete else'complete_empty'if not rows else'complete'
             context=self.db.execute('SELECT calibration_reference FROM cuff_source_context WHERE owner=? AND device=? AND epoch=?',(who.owner,device,admission['epoch'])).fetchone()
             age=max(0,int((now-stamp(coverage['observed'])).total_seconds()))
-            sources.append({'id':ident,'label':'Phone · 1byone Health · cuff source (owner reported)',
-                'state':'stale'if age>3600 else'available'if points else'empty',
-                'observed_at':coverage['observed'],'last_sync_at':coverage['observed'],'age_seconds':age,'stale_after_seconds':3600,
+            archived=admission['archived']     # previous phone: shown, never flagged as an old sync (2026-11-22)
+            sources.append({'id':ident,'label':('Previous phone' if archived else 'Phone')+' · 1byone Health · cuff source (owner reported)',
+                'state':'archived'if archived else'stale'if age>3600 else'available'if points else'empty','archived':archived,
+                'observed_at':coverage['observed'],'last_sync_at':coverage['observed'],'age_seconds':age,'stale_after_seconds':None if archived else 3600,
                 'reason':'cuff_clock_collision_or_metadata_omitted'if collision or metadata_missing else'phone_snapshot_partial'if not complete else'phone_snapshot_empty'if not rows else None})
             series.append({'metric':METRIC,'source_id':ident,'origin_package':ORIGIN,'unit':'mmHg','time_basis':'measurement',
-                'coverage_days':coverage['days'],'points':points,'complete':complete,'sync_observed_at':coverage['observed'],
+                'coverage_days':days,'previous_phone':bool(admission['archived']),'points':points,'complete':complete,'sync_observed_at':coverage['observed'],
                 'reader_state':coverage['state'],'sync_state':state,'provenance_label':'1byone Health via Health Connect',
                 'source_type':'owner_reported_physical_bp_cuff','calibration_reference_for_watch':bool(context and context[0]),
                 'calibration_event':None,'original_offset_unknown_count':offset_unknown,'manual_entry_count':manual,'recording_method_unknown_count':unknown_method,

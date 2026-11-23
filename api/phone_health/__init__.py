@@ -66,7 +66,7 @@ def _rate(who):
    if not _rates[k]:del _rates[k]
   if key not in _rates and len(_rates)>=4096:reject('rate_capacity',429)
   events=_rates.setdefault(key,deque())
-  if len(events)>=12:reject('rate_limited',429)
+  if len(events)>=60:reject('rate_limited',429)  # one full S26 cycle (BP, 7 daily feeds, HR/O2, cuff + status) is ~16 requests (2026-11-22)
   events.append(tick)
 def _decode(body):
  def pairs(items):

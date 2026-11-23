@@ -27,6 +27,7 @@
    env.render({key:record.body.request_id,status:'Request retained',turns:[{via:'typed',heard:record.body.text,reply:message,core:false,speaker:'Biggy'}]});
   }
   async function send(text){
+   if(root.BiggySynologyAction?.isActionRequest(text))return false;
    text=text.trim();let start=env.state();if(start.profile!=='biggy'||!titles[subjectOf(start)]||!start.sentinel||!text||text.startsWith('/')||start.attachments||currentDraft()!==text)return false;
    if(!start.session_id){
     if(!env.ensureSession){env.notify('Conversation preparation is unavailable. Your draft is retained.');return true;}
@@ -140,7 +141,7 @@
   render:view=>root.__biggyLiveDialogue?.showVoiceConversation(view,{ownerOpened:true})===true,
   notify:text=>root.showToast?.(text,7000,'info')});root.__typedSentinelLearning=adapter;
  const take=e=>{e.preventDefault();e.stopImmediatePropagation();};
- function input(e){const s=state(),box=document.getElementById('msg');if(s.profile!=='biggy'||!s.sentinel||s.attachments||!box?.value.trim()||box.value.startsWith('/'))return;take(e);void adapter.send(box.value.trim());}
+ function input(e){const s=state(),box=document.getElementById('msg');if(root.BiggySynologyAction?.isActionRequest(box?.value||''))return;if(s.profile!=='biggy'||!s.sentinel||s.attachments||!box?.value.trim()||box.value.startsWith('/'))return;take(e);void adapter.send(box.value.trim());}
  document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.target===document.getElementById('msg'))input(e);},true);
  document.addEventListener('click',e=>{if(e.target.closest?.('#btnSend'))input(e);},true);
 })(typeof window==='undefined'?globalThis:window);

@@ -18,6 +18,8 @@
     } catch (_) { return 'Phone'; }
   }
   async function open(device) {
+    // Rick 2026-11-21: when Biggy takes the phone, the Phantom pane (live mirror) opens instead of the old dock.
+    if (typeof window.openPhantomPane === 'function') { window.openPhantomPane('activity'); return; }
     const module = await import(MODULE);
     module.openPhoneScreen(device, phoneName(device));
   }

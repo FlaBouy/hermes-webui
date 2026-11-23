@@ -12,7 +12,7 @@ from api.olympus_control import (
     _biggy_browser_allowed,
 )
 
-ACTIONS = ('workspace_open', 'resources_open', 'object_controls_open', 'workspace_comms', 'workspace_content', 'workspace_workshop', 'workspace_library', 'workspace_whiteboard', 'sentinel_open', 'rag_open', 'workspace_notes', 'galaxy_filter_open', 'galaxy_focus_selected_document')
+ACTIONS = ('cockpit_home', 'workspace_open', 'resources_open', 'object_controls_open', 'workspace_comms', 'workspace_content', 'workspace_workshop', 'workspace_library', 'workspace_whiteboard', 'sentinel_open', 'rag_open', 'workspace_notes', 'galaxy_filter_open', 'galaxy_focus_selected_document')
 # Screen actions: the Audio pane and the Visual Phone. Same receiver, ticket and page confirmation as the
 # panes above. The server resolves what to show (a subscribed channel's newest video, a Library show,
 # the linked phone); the page only opens it. They are never exact-phrase shortcuts.
@@ -178,9 +178,11 @@ def screen_detail(args):
             while len(_LOOKED) >= 20:
                 _LOOKED.pop(next(iter(_LOOKED)))
             _LOOKED[str(args.get('operation_id'))] = looked
-        return {'phone': 'open', 'device': pa_phone_agent._device()}
+        return {'phone': 'open', 'device': pa_phone_agent._device(), 'requested_at': __import__('time').time() * 1000}
     except ScreenRefused:
         raise
+    except pa_phone_agent.PhoneStopped as exc:      # Rick pressed Stop in the Phantom pane
+        raise ScreenRefused('phone_stopped') from exc
     except PermissionError as exc:
         raise ScreenRefused('phone_locked') from exc
     except Exception as exc:
@@ -219,6 +221,8 @@ def _screen_reply_plain(args, outcome, confirmed, reason=None):
     """The sentence Biggy says for one screen action. Built from the same lookup the action used."""
     action, query = args.get('action'), str(args.get('query') or '').strip()
     said = query[:60] or 'that'
+    if action == 'cockpit_home':
+        return 'The Biggy Home screen is ready.' if outcome == 'committed' and confirmed else 'I could not confirm GUI Home. The handset was not changed.'
     if action in OPERATIONS_ACTIONS:
         name = {'nats': 'NATS status', 'temporal': 'Temporal', 'paperclip': 'Paperclip', 'resources': 'Smedley Resources'}[action.rsplit('_', 1)[0]]
         verb = 'closed' if action.endswith('_close') else 'open'
@@ -303,6 +307,7 @@ def _screen_reply_plain(args, outcome, confirmed, reason=None):
             'audio_view_unknown': 'The Audio pane has receiver, speakers, shield, library and YouTube. Tell me which.',
             'audio_source_unavailable': "I couldn't read that list just now. Ask me again.",
             'phone_locked': 'The phone is locked. Unlock it and ask me again.',
+            'phone_stopped': "You stopped me on the phone. Press Resume in the Phantom pane and I'll carry on.",
             'phone_not_connected': "The phone isn't connected. Plug it in, unlock it, and ask me again.",
             'phone_app_not_found': "I don't find an app called " + said + ' on the phone.',
             'phone_app_ambiguous': 'More than one app on the phone matches ' + said + '. Tell me which one.',
@@ -328,6 +333,15 @@ class GuiCommands(BrowserCommands):
             self._prune()
             row=self._pending.get(receiver)
             if not row or row['id']!=command_id:return False
+            if row['command']['action'] in ('synology_find','synology_login'):
+                if not row['started'] or row['reply'] is not None:return False
+                if ok:
+                    try:
+                        from api.synology_action import validate_receipt
+                        validate_receipt(view,row['command']['action'],command_id)
+                    except (ValueError,TypeError,KeyError):return False
+                elif view is not None:return False
+                row['reply']=ok;row['view']=deepcopy(view);self._condition.notify_all();return True
             if row['command']['action'] not in PHASEWORKS_ACTIONS:
                 if view is not None:return False
                 return super().ack(receiver,command_id,ok)
@@ -762,3 +776,17 @@ def browser_http(handler, body, *, respond):
         else {"ok": COMMANDS.ack(receiver, body["command_id"], body["ok"], body.get("view"))}
     )
     return respond(handler, result, status=200 if result["ok"] else 409)
+
+
+def bind_synology_stream(target, session_id, text):
+    """Carry only an authenticated exact GUI request into its NAS chat worker."""
+    from api.synology_action import domain
+    values=_SCOPE.get()
+    ticket=request_ticket(session_id) if domain(text) else None
+    if not values or not ticket:return target
+    def bound(*args,**kwargs):
+        # The captured tuple never enrolls or selects a receiver; normal live-ticket resolution still applies.
+        token=_SCOPE.set(values)
+        try:return target(*args,**kwargs)
+        finally:_SCOPE.reset(token)
+    return bound

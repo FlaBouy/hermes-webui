@@ -16,7 +16,48 @@ const METRICS={
  spo2:'Average Oura SpO₂',bdi:'Breathing disturbance index',stress_high:'High-stress time',recovery_high:'High-recovery time',
  steps:'Steps',active_calories:'Active calories',total_calories:'Total calories',vascular_age:'Estimated vascular age',
  pwv:'Estimated pulse wave velocity',
+ // S26 (Samsung Health) daily series, 2026-11-22
+ s26_sleep_duration:'S26 sleep',s26_sleep_score:'S26 sleep score',s26_energy_score:'S26 energy score',s26_steps:'S26 steps',
+ s26_active_calories:'S26 active calories',s26_active_time:'S26 active time',s26_skin_temperature:'S26 skin temperature',
+ s26_hr_avg:'S26 average heart rate',s26_hr_min:'S26 lowest heart rate',s26_spo2:'S26 blood oxygen',
+ s26_bp_systolic:'S26 systolic blood pressure',s26_bp_diastolic:'S26 diastolic blood pressure',
 };
+const PHONE_GRAPHS={
+ sleep:['s26_sleep_duration','s26_sleep_score'],recovery:['s26_energy_score','s26_hr_min','s26_hr_avg','s26_skin_temperature'],
+ oxygen:['s26_spo2'],activity:['s26_steps','s26_active_calories','s26_active_time'],stress:[],
+ heart:['s26_bp_systolic','s26_bp_diastolic','s26_hr_avg','s26_hr_min'],
+};
+const PHONE_TILES=[['s26_sleep_duration','S26 sleep','sleep'],['s26_energy_score','S26 energy score','recovery'],['s26_steps','S26 steps','activity'],
+ ['s26_hr_avg','S26 heart rate','heart'],['s26_spo2','S26 blood oxygen','oxygen'],['s26_bp_systolic','S26 blood pressure','heart']];
+function phoneBlock(doc,payload,section){
+ // S26 section (2026-11-22): full width at the top of the tab; readings older than the range still show, dated.
+ const series=payload.phone?.series??{},wanted=PHONE_GRAPHS[section]??[];
+ const block=element(doc,'section',undefined,'health-chart health-v2-phone');block.style.gridColumn='1 / -1';
+ block.append(element(doc,'h3','Phone (S26) · Samsung Health'));
+ if(section==='stress'){block.append(element(doc,'p','Samsung Health does not share stress through its data feed, so stress here is Oura only.','health-muted'));return block;}
+ const inRange=wanted.filter(name=>series[name]?.points?.length),older=wanted.filter(name=>!series[name]?.points?.length&&series[name]?.latest);
+ if(!inRange.length&&!older.length){block.append(element(doc,'p','No S26 readings yet.','health-muted'));return block;}
+ if(older.length){
+  const tiles=element(doc,'div',undefined,'health-readings');
+  const shown=new Set();
+  for(const name of older){
+   if(shown.has(name))continue;
+   const latest=series[name].latest,card=element(doc,'section',undefined,'health-reading');
+   let label=METRICS[name],value=displayValue(latest.value,series[name].unit);
+   if(name==='s26_bp_systolic'||name==='s26_bp_diastolic'){
+    const sys=series.s26_bp_systolic?.latest,dia=series.s26_bp_diastolic?.latest;shown.add('s26_bp_systolic');shown.add('s26_bp_diastolic');
+    label='S26 blood pressure';value=`${sys?Math.round(sys.value):'?'}/${dia?Math.round(dia.value):'?'} mmHg`;
+   }
+   card.append(element(doc,'h3',label),element(doc,'div',value,'health-value'),
+    element(doc,'small',`Latest reading ${latest.day} · none in the selected ${payload.range_days} days`,'health-muted'));
+   tiles.append(card);
+  }
+  block.append(tiles);
+ }
+ if(inRange.length){const grid=element(doc,'div',undefined,'health-charts');for(const name of inRange)grid.append(trend(doc,name,series[name],payload.date));block.append(grid);}
+ return block;
+}
+
 const GRAPHS={
  sleep:['sleep_score','sleep_duration','respiration'],
  recovery:['readiness_score','lowest_sleeping_hr','average_sleeping_hr','hrv','temperature','temperature_trend'],
@@ -30,7 +71,7 @@ const STATE={
  error:'Update failed',missing_scope:'Oura permission required',access_unverified:'Source access unverified',
  rate_limited:'Provider asked Biggy to wait',disconnected:'Connection needs attention',pending:'Checking source',
  source_not_configured:'Source connection unavailable',source_not_admitted:'Source connection unavailable',
- phone_update_pending:'Phone update pending',
+ phone_update_pending:'Phone update pending',selected_phone_enrollment_pending:'Monitor BP waiting for first S26 reading',
  background_permission_required:'Android background permission required',health_connect_unavailable:'Phone source unavailable',
  health_connect_busy:'Phone is completing another check',local_deadline:'Phone check delayed',companion_pending:'Waiting for phone',
  accepted:'Checked',complete_empty:'Checked, no source readings',deferred:'Check delayed',observed:'Checked',
@@ -77,6 +118,7 @@ function svg(doc,tag,attrs){
 function displayValue(value,unit){
  if(value===null||value===undefined)return 'Unavailable';
  if(typeof value==='boolean')return value?'Yes':'No';
+ if(validNumber(value)&&unit==='s'&&value>=60)return `${Math.floor(value/3600)}h ${Math.round(value%3600/60)}m`;  // durations read as hours and minutes
  if(validNumber(value))return localNumber(value)+(unit?' '+unit:'');
  return readable(value);
 }
@@ -231,7 +273,7 @@ function laneCard(doc,name,lane,selection){
  if(lane.complete===false&&shown.length)card.append(element(doc,'p','Source range has incomplete coverage.','health-muted'));
  return card;
 }
-export function mountFullHealth(root,{request,onSavedChange}={}){
+export function mountFullHealth(root,{request,onSavedChange,onRefreshState}={}){
  const doc=root.ownerDocument;
  let active='overview',day=null,range=7,source='all',sleep='all',payload=null,pending=null,timer=null,disposed=false,profile=false,checked=null;
  const toolbar=element(doc,'div',undefined,'health-v2-toolbar'),tabs=element(doc,'nav',undefined,'health-categories'),
@@ -269,7 +311,9 @@ export function mountFullHealth(root,{request,onSavedChange}={}){
    (d.closest('[data-health-v2-lane]')?.dataset.healthV2Lane??'')+':'+d.dataset.healthV2Record));
   body.replaceChildren();
   const updates=payload.refresh?.states??{};
-  const parts=[['oura','Oura'],['hc','Phone HR and oxygen'],['cuff','Cuff'],['ecg','ECG']].filter(([key])=>updates[key]).map(([key,label])=>label+' · '+(STATE[updates[key]]??'Checking'));
+  const phonePending=['hc','cuff'].some(key=>updates[key]==='selected_phone_enrollment_pending');
+  const parts=[['oura','Oura'],['hc','Phone HR and oxygen'],['cuff','Cuff'],['ecg','ECG']].filter(([key])=>updates[key]&&updates[key]!=='selected_phone_enrollment_pending').map(([key,label])=>label+' · '+(STATE[updates[key]]??'Checking'));
+  if(phonePending)parts.push('Monitor BP waiting for first S26 reading · Saved readings shown');
   status.textContent=parts.join('  |  ');
   if(updates.hc==='background_permission_required'){
    body.append(element(doc,'p','On the Galaxy phone, open Health Connect → App permissions → Biggy Phone & Watch → Access data in the background. Previously granted measurement access still applies.','health-muted'));
@@ -284,17 +328,40 @@ export function mountFullHealth(root,{request,onSavedChange}={}){
    for(const [metric,label,lane,target] of CORE){
     const card=element(doc,'section',undefined,'health-reading'),state=payload.collections[lane];
     const values=payload.series[metric],point=values?.points?.at(-1);
+    const s26={spo2:'s26_spo2',lowest_sleeping_hr:'s26_hr_min'}[metric],phone=s26&&!point?payload.phone?.series?.[s26]:null,phonePoint=phone?.latest;
+    if(phonePoint){
+     card.append(element(doc,'h3',label),element(doc,'div',displayValue(phonePoint.value,phone.unit),'health-value'),
+                 element(doc,'small',`S26 · ${phonePoint.day} · Oura: ${STATE[state?.state]??'unavailable'}`,'health-muted'));
+     card.append(trend(doc,s26,phone,payload.date,true));
+    }else{
     card.append(element(doc,'h3',label),element(doc,'div',point?displayValue(point.value,values.unit):'Unavailable','health-value'),
                 element(doc,'small',point?`Oura · ${point.day} · ${STATE[state?.state]??'Checked'}`:(STATE[state?.state]??'Source unavailable'),'health-muted'));
     card.append(trend(doc,metric,values,payload.date,true));
+    }
     const more=element(doc,'button','View details');more.type='button';more.setAttribute('aria-label','View '+label+' details');more.onclick=()=>{active=target;render();map.get(target)?.focus();};card.append(more);
     tiles.append(card);
    }
    body.append(tiles);
+   const phoneTiles=element(doc,'div',undefined,'health-readings');
+   for(const [metric,label,target] of PHONE_TILES){
+    const values=payload.phone?.series?.[metric],point=values?.latest??values?.points?.at(-1),card=element(doc,'section',undefined,'health-reading');
+    let shown=point?displayValue(point.value,values.unit):'No S26 reading yet';
+    if(point&&metric==='s26_bp_systolic'){const dia=payload.phone.series.s26_bp_diastolic?.latest;shown=`${Math.round(point.value)}/${dia?Math.round(dia.value):'?'} mmHg`;}
+    card.append(element(doc,'h3',label),element(doc,'div',shown,'health-value'),element(doc,'small',point?`S26 · ${point.day}`:'S26 · Samsung Health','health-muted'));
+    if(values?.points?.length)card.append(trend(doc,metric,values,payload.date,true));
+    const more=element(doc,'button','View details');more.type='button';more.onclick=()=>{active=target;render();map.get(target)?.focus();};card.append(more);
+    phoneTiles.append(card);
+   }
+   body.append(element(doc,'h3','Phone (S26) · Samsung Health'),phoneTiles);
   }else if(active==='compare'){
    const compare=element(doc,'section',undefined,'health-chart');
    compare.append(element(doc,'h3','Compare independent sources'),element(doc,'p','A comparison needs compatible units and measurement context, plus matching timestamps or intervals. Oura, Samsung and CPAP values remain separate.'),
-    element(doc,'p','Comparable phone heart-rate context and a qualified CPAP interval are unavailable.','health-muted'));
+    element(doc,'p','Day-by-day values from each source, side by side. Each keeps its own measurement method; differences are not corrected.','health-muted'));
+   const pairs=[['Sleep','sleep_duration','s26_sleep_duration','s'],['Sleep score','sleep_score','s26_sleep_score','score / 100'],['Steps','steps','s26_steps','steps'],['Active calories','active_calories','s26_active_calories','kcal']];
+   const days=[...new Set(pairs.flatMap(([,o,p])=>[...(payload.series[o]?.points??[]),...(payload.phone?.series?.[p]?.points??[])].map(x=>x.day)))].sort().reverse();
+   const cell=(series,day,unit)=>{const point=series?.points?.find(x=>x.day===day);return point?displayValue(point.value,unit):'—';};
+   compare.append(table(doc,['Day',...pairs.flatMap(([label])=>['Oura '+label.toLowerCase(),'S26 '+label.toLowerCase()])],
+    days.map(day=>[day,...pairs.flatMap(([,o,p,unit])=>[cell(payload.series[o],day,unit),cell(payload.phone?.series?.[p],day,unit)])]),'Oura and S26 by day'));
    grid.append(compare);
   }else{
    if(active==='sleep'){
@@ -310,6 +377,7 @@ export function mountFullHealth(root,{request,onSavedChange}={}){
      ['Source offset changed',stats.offset_changes?'Yes':'No']],'Sleep consistency'));
    }
    for(const metric of GRAPHS[active]??[])grid.append(trend(doc,metric,payload.series[metric],payload.date));
+   if(active!=='devices')grid.prepend(phoneBlock(doc,payload,active));  // S26 first, full width
    for(const name of payload.sections[active]??[])if(payload.collections[name])grid.append(laneCard(doc,name,payload.collections[name],sleep));
    if(active==='oxygen'){
     const cpap=element(doc,'section',undefined,'health-chart');
@@ -319,6 +387,10 @@ export function mountFullHealth(root,{request,onSavedChange}={}){
    }
    if(active==='devices'){
     const sourceStatus=element(doc,'section',undefined,'health-chart');
+    const phoneStatus=element(doc,'section',undefined,'health-chart');
+    phoneStatus.append(element(doc,'h3','Phone (S26) and previous phone sources'),table(doc,['Source','Status','Last sync'],
+     (payload.phone?.sources??[]).map(src=>[src.label,src.state==='archived'?'Previous phone (kept)':(STATE[src.state]??src.state),clock(src.last_sync_at)]),'Phone sources'));
+    grid.append(phoneStatus);
     sourceStatus.append(element(doc,'h3','All Oura collection states'));
     const rows=Object.values(payload.collections).sort((a,b)=>a.label.localeCompare(b.label)).map(lane=>[
      lane.label,STATE[lane.state]??'Source status unavailable',
@@ -389,6 +461,7 @@ export function mountFullHealth(root,{request,onSavedChange}={}){
    if(next.schema!=='biggy.health-full.v2'||!next.collections||!next.series||!next.sections)throw Error('health details contract');
    if(disposed||current.signal.aborted||pending!==current)return;
    payload=next;
+   onRefreshState?.(next.refresh?.states??{});
    render();
    const states=next.refresh?.states??{};
    const receipt=JSON.stringify([next.refresh?.request_id,states.hc,states.cuff,states.ecg]);
@@ -398,7 +471,7 @@ export function mountFullHealth(root,{request,onSavedChange}={}){
    const stillChecking=Object.values(states).some(s=>['pending','companion_pending'].includes(s));
    timer=setTimeout(()=>void refresh(),stillChecking?9000:60000);
   }catch(_){
-   if(!disposed&&!current.signal.aborted&&pending===current)
+   if(!disposed&&pending===current)
     status.textContent=payload?'Update unavailable. Last saved Health details are still shown.':'Additional Health sources are unavailable.';
   }finally{
    clearTimeout(deadline);

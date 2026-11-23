@@ -44,6 +44,9 @@ def verify_scope(root, owner, lane):
         return None
     item = binding["scopes"][lane]
     fields(item, {"device", "epoch", "days", "paired_bound"})
+    from .selected_phone import allows
+    if not allows(root, owner, item["device"]):
+        return None
     who = Identity(owner, item["device"])
     who.require(True)
     uid(item["epoch"])
@@ -80,6 +83,9 @@ def paired_configuration(root, who, item):
 
 
 def pending(root, who, lane, item):
+    from .selected_phone import allows
+    if not allows(root, who.owner, who.device):
+        reject("selected_phone_enrollment_pending", 409)
     key = root, who.owner, lane
     with _LOCK:
         existing = _PENDING.get(key)
@@ -133,10 +139,16 @@ def fallback_state(root, owner, lane):
 def read(root, owner, lane):
     active = verify_scope(root, owner, lane)
     if not active:
-        return "source_not_admitted"
+        from .selected_phone import allows
+        return "selected_phone_enrollment_pending" if not allows(root, owner, None) else "source_not_admitted"
     who, item = active
     if not item["paired_bound"]:
         pending(root, who, lane, item)
+        try:  # wake the companion now through Phantom (2026-11-22)
+            from api.phantom_watch import _link
+            _link("POST", "/health/sync", {}, timeout=8)
+        except Exception:
+            pass
         return "companion_pending"
     try:
         result, _, issued = exchange(root, paired_configuration(root, who, item), str(uuid.uuid4()), "read_" + lane)

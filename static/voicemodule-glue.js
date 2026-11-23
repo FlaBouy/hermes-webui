@@ -272,8 +272,8 @@
       + (heard ? 'Last watch or phone request: ' + ago.toLowerCase() + ' (' + phone.device + '). ' : 'No watch or phone request on record. ')
       + 'Watch requests act on: ' + (watchSelected ? 'this screen' : 'the phone') + '. '
       + 'IF THE WATCH SAYS IT CAN’T REACH THE PHONE: the watch is not paired to this phone. Pair it in Galaxy Wearable. '
-      + 'IF THE PHONE SAYS IT IS NOT ENROLLED: open the Biggy app on the phone, save its token, then tap Test. '
-      + 'IF NOTHING HAPPENS AT ALL: the phone must be on Tailscale, and the Biggy app must be allowed to run in the background.';
+      + 'IF THE PHONE SAYS IT IS NOT ENROLLED: open the Phantom app on the phone, save its token, then tap Test. '
+      + 'IF NOTHING HAPPENS AT ALL: the phone must be on Tailscale, and the Phantom app must be allowed to run in the background.';
     return [
       !reachable ? {text: 'GATE · DOWN', tone: BAD}
         : online ? {text: 'PHONE · ONLINE', tone: GOOD}
@@ -282,6 +282,8 @@
       {text: 'ACTS ON · ' + (watchSelected ? 'THIS SCREEN' : 'PHONE')},
       watchSelected ? {text: 'SWITCH TO PHONE', run: () => vm.selectWatch(false)}
                     : {text: 'SWITCH TO THIS SCREEN', run: () => vm.selectWatch(true)},
+      // Rick 2026-11-21: the Phantom pane (phone configuration and control) opens from this menu.
+      {text: 'PHANTOM', run: () => { if (typeof window.openPhantomPane === 'function') window.openPhantomPane('phone'); }},
       {text: 'TROUBLESHOOT', run: () => showHelp('Watch', help)},
     ];
   }
@@ -620,8 +622,8 @@
         ack: async () => ({ok: true}),    // local only; the harness gets its own acknowledgement below
       });
       const job = {action, command_id: command.id, expires_at: expiresAt,
-        owner: {session_id: owned, generation: GEN, request_id: me.rid, profile: 'biggy'}};
-      if (SCREEN.test(action)) job.detail = command.detail || {};
+        owner: {session_id: owned, generation: GEN, request_id: me.rid, client_id:vm.clientId, profile: 'biggy'}};
+      if (SCREEN.test(action)||/^synology_(?:find|login)$/.test(action)) job.detail = command.detail || {};
       const inside = INSIDE_WORKSPACE.exec(action), hadWorkspace = workspaceUp();
       const result = await Promise.race([executor.execute(job), after(expiresAt - Date.now() + 500, {state: 'outcome_unknown', reason: 'timed out on the page'})]);
       if (result && result.state === 'committed') {
@@ -631,6 +633,15 @@
             await Promise.race([executor.execute({action: 'workspace_close', command_id: command.id + ':workspace', expires_at: expiresAt,
               owner: {session_id: owned, generation: GEN, request_id: me.rid, profile: 'biggy'}}), after(Math.max(500, expiresAt - Date.now()), null)]);
           } catch (_) { /* left open */ }
+        }
+        if(/^synology_(?:find|login)$/.test(action)){
+          if(!result.view||result.view.command_id!==command.id)return {ok:false,detail:'missing fixed Synology browser receipt'};
+          return {ok:true,detail:JSON.stringify({...result.view,request_id:command.detail.request_id,...(command.detail.typed_request_id?{synology_request_id:command.detail.typed_request_id}:{})})};
+        }
+        if(action==='phone_open'){
+          const frame=document.getElementById('biggyPhantomDialog')?.__phoneMirror?.();
+          if(!frame?.live || frame.view!=='activity' || !frame.connected || !frame.device)return {ok:false,detail:'no fresh source phone frame'};
+          return {ok:true,detail:JSON.stringify({schema:'biggy.phone-mirror.frame.v1',device:frame.device,frame_at:frame.frame_at,stream_id:frame.stream_id})};
         }
         return {ok: true, detail: ''};
       }
@@ -645,27 +656,49 @@
     } finally { if (active === me) active = null; }
   }
 
+  let visualTouch = null;
+  for (const name of ['pointerdown','keydown','wheel','touchstart']) window.addEventListener(name, e => { if(e.isTrusted)visualTouch=Date.now(); }, {capture:true,passive:true});
+  const getVisualContext = () => ({protocol:window.BiggyPhoneMirrorProtocol===1 && window.BiggyGuiExecutor?.phoneMirrorProtocol===1 ? 1 : 0,profile:profile(),session_id:sid(),focused:document.hasFocus(),
+    cockpit:biggy() && document.body.dataset.biggyShellReady==='true' && shown($('biggyCockpitStrip')) && /^\/(?:session\/[A-Za-z0-9-]+)?\/?$/.test(location.pathname),
+    preview:navigator.webdriver === true || /(?:preview|worker|exercise|test)=/i.test(location.search),
+    touched_age_s:visualTouch === null ? null : (Date.now()-visualTouch)/1000});
+
   // ---- the client ---------------------------------------------------------------------------------------------
   const vm = window.VoiceModule.create({
     base: '/api/voicemodule',
     headers: () => ({'X-Hermes-CSRF-Token': window.__HERMES_CONFIG__?.csrfToken || ''}),
-    onTurn, onState, onStatus, getPanes, runPane, onWatch: paintWatch,
+    onTurn, onState, onStatus, getPanes, getVisualContext, runPane, onWatch: paintWatch,
   });
   window.__voicemodule = vm;
   // Chip clicks open the chip's drop-down (chipMenu); the actions that used to be on the click are rows in it.
 
   // ---- inputs (capture phase, so the old handlers never see what this takes) --------------------------------
   const take = event => { event.preventDefault(); event.stopImmediatePropagation(); };
+  let pendingSynology=null;
+  const releaseSynology=()=>{if(pendingSynology){window.BiggySynologyAction?.release(pendingSynology.id);pendingSynology=null;}};
+  const nativeStop=vm.stop;vm.stop=(...args)=>{releaseSynology();return nativeStop(...args);};
+  window.addEventListener('pagehide',releaseSynology);
+  window.addEventListener('biggy:session-adopted',releaseSynology);
+  window.addEventListener('biggy:cancel-olympus',releaseSynology);
   function typedTurn(event) {
     const box = $('msg');
     if (!box || !biggy()) return false;
     const text = box.value.trim();
     const files = typeof S !== 'undefined' && Array.isArray(S.pendingFiles) ? S.pendingFiles.length : 0;
     if (!text || text.startsWith('/') || files) return false;      // slash commands and attachments: old path
+    const namedView=window.BiggySynologyAction?.isActionRequest(text)===true;
+    const binding=vm.synologyBinding?.();
+    if(namedView&&(!binding||binding.client_id!==vm.clientId)){take(event);window.showToast?.('The Synology viewer is still connecting. Your message is retained; try Send again.',7000,'info');return true;}
     take(event);
     box.value = '';
     box.dispatchEvent(new Event('input', {bubbles: true}));
-    vm.sendText(text);
+    let nonce=namedView?crypto.randomUUID():'';
+    if(namedView)window.BiggySynologyAction.markTypedTurn(text);
+    const safety=window.__biggyGuiSafetyExternal?.('synology_login');
+    if(!pendingSynology&&binding?.eligible===true&&binding.session_id===sid()&&window.BiggySynologyAction?.clearLogin(text)&&safety&&['dirty','pending','voice','capture'].every(k=>safety[k]===false)){
+      const id=nonce;if(id&&window.BiggySynologyAction.reserveTyped({text,request_id:id,client_id:vm.clientId,session_id:owner()})){nonce=id;pendingSynology={id,owner:owner()};}
+    }
+    const mine=nonce;vm.sendText(text,nonce?{synology_request_id:nonce}:undefined).finally(()=>{if(mine&&pendingSynology?.id===mine)releaseSynology();});
     return true;
   }
   document.addEventListener('keydown', event => {
@@ -678,7 +711,7 @@
     if (target.closest('#btnSend')) { typedTurn(event); return; }
     if (target.closest(MIC)) { take(event); return; }             // hold-to-talk is handled on pointer events
     if (target.closest(VOICE)) { take(event); if (vm.state().mode === 'voice') vm.stopVoice(); else vm.startVoice(); return; }
-    if (target.closest(STOP)) { take(event); vm.stop(); }
+    if (target.closest(STOP)) { take(event); releaseSynology(); vm.stop(); }
   }, true);
   document.addEventListener('input', event => {                   // he is typing to Biggy: warm the model now
     if (event.target === $('msg') && biggy() && !$('msg').value.startsWith('/')) vm.wake(false);
@@ -706,7 +739,7 @@
     if (event.target instanceof Element && biggy() && event.target.closest(MIC)) event.preventDefault();
   }, true);
   document.addEventListener('keydown', event => {                 // Escape while Biggy is talking: Stop
-    if (event.key === 'Escape' && biggy() && lastState.state === 'speaking') vm.stop();
+    if (event.key === 'Escape' && biggy() && lastState.state === 'speaking'){releaseSynology();vm.stop();}
   });
 
   mount(); paintHead(); paintWatch(false);

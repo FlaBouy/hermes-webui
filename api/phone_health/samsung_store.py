@@ -6,7 +6,10 @@ import hashlib,json,math,os,re,sqlite3,stat,uuid
 
 from .store import Identity,Refused,MAX_BYTES,READ_STATES,reject,fields,canonical,digest,stamp,uid,origin
 MONITOR_BP_ORIGIN="com.samsung.android.shealthmonitor"
-METRICS={'blood_pressure':('mmHg',1,500),'oxygen_saturation':('%',0,100)}
+METRICS={'blood_pressure':('mmHg',1,500),'oxygen_saturation':('%',0,100),
+ # S26 daily Samsung Health feeds (2026-11-22)
+ 'sleep_duration':('s',0,86400),'sleep_score':('score',0,100),'energy_score':('score',0,100),
+ 'skin_temperature':('°C',20,45),'steps':('steps',0,200000),'active_calories':('kcal',0,20000),'active_time':('s',0,86400)}
 class SamsungStore:
  def __init__(self,root):
   root=Path(root)
@@ -29,27 +32,30 @@ class SamsungStore:
    CREATE TABLE IF NOT EXISTS coverage(owner TEXT,device TEXT,origin TEXT,metric TEXT,observed TEXT,days INTEGER,complete INTEGER,state TEXT,PRIMARY KEY(owner,device,origin,metric));
    CREATE TABLE IF NOT EXISTS batches(owner TEXT,device TEXT,batch TEXT,fingerprint TEXT,received REAL,origin TEXT,PRIMARY KEY(owner,device,batch));
    CREATE TABLE IF NOT EXISTS attempts(owner TEXT,device TEXT,at REAL);
+   CREATE TABLE IF NOT EXISTS retained(owner TEXT,device TEXT,origin TEXT,epoch TEXT,metrics TEXT,PRIMARY KEY(owner,device,origin));
   ''')
  def close(self):self.db.close()
  def _rate(self,who,now):
   self.db.execute('DELETE FROM attempts WHERE at<?',(now.timestamp()-60,))
   n=self.db.execute('SELECT count(*) FROM attempts WHERE owner=? AND device=?',(who.owner,who.device)).fetchone()[0]
-  if n>=6:reject('rate_limited',429)
+  if n>=30:reject('rate_limited',429)   # one sync posts consent + BP + 7 daily feeds
   self.db.execute('INSERT INTO attempts VALUES(?,?,?)',(who.owner,who.device,now.timestamp()))
  def consent(self,who,d,now):
   who.require(True);fields(d,{'origin_package','metrics','purpose_accepted'})
   selected=d['metrics'];app=origin(d['origin_package'])
-  if d['purpose_accepted']is not True or not isinstance(selected,list)or not 1<=len(selected)<=3 or len(set(selected))!=len(selected)or any(m not in METRICS for m in selected):reject('explicit_health_purpose_required',403)
+  if d['purpose_accepted']is not True or not isinstance(selected,list)or not 1<=len(selected)<=len(METRICS) or len(set(selected))!=len(selected)or any(m not in METRICS for m in selected):reject('explicit_health_purpose_required',403)
   self.db.execute('BEGIN IMMEDIATE')
   try:
    self._rate(who,now);epoch=str(uuid.uuid4());expiry=None # Health-purpose choice, not a timed credential
    # A single selected phone source per owner. Switching never heuristically merges.
    # One active origin per metric; different BP/O2 origins remain separate.
+   self._retain_others(who)    # previous phone's readings stay on the charts, with their full metrics (2026-11-22)
    for old in self.db.execute('SELECT device,origin,metrics FROM admission WHERE owner=? AND active=1',(who.owner,)).fetchall():
     if old['device']==who.device and old['origin']==app:continue
     remaining=set(json.loads(old['metrics']))-set(selected)
     self.db.execute('UPDATE admission SET metrics=?,active=? WHERE owner=? AND device=? AND origin=?',(canonical(sorted(remaining)),int(bool(remaining)),who.owner,old['device'],old['origin']))
    self.db.execute('INSERT OR REPLACE INTO admission VALUES(?,?,?,?,?,?,1)',(who.owner,who.device,epoch,app,canonical(sorted(selected)),expiry))
+   self._unretain(who)
    self.db.execute('COMMIT')
    return {'admission_epoch':epoch,'expires_at':None,'admission_mode':'until_revoked','metrics':sorted(selected),'origin_package':app,'platform_grant_verified_by_server':False}
   except BaseException:self.db.execute('ROLLBACK');raise
@@ -66,6 +72,7 @@ class SamsungStore:
    row=self.db.execute('SELECT epoch,origin FROM admission WHERE owner=? AND device=? AND epoch=?',(who.owner,who.device,d['admission_epoch'])).fetchone()
    if not row or row['epoch']!=d['admission_epoch']:reject('health_admission_unavailable',403)
    self.db.execute('UPDATE admission SET active=0 WHERE owner=? AND device=? AND epoch=?',(who.owner,who.device,d['admission_epoch']))
+   self._unretain(who)
    if d['delete_data']:
     for table in ('samples','coverage','batches'):self.db.execute('DELETE FROM '+table+' WHERE owner=? AND device=?'+(' AND origin=?'if table in('samples','coverage','batches')else''),(who.owner,who.device,row['origin'])if table in('samples','coverage','batches')else(who.owner,who.device))
    self.db.execute('COMMIT');return {'revoked':True,'data_deleted':d['delete_data']}
@@ -125,7 +132,7 @@ class SamsungStore:
     self.db.execute('DELETE FROM samples WHERE owner=? AND device=? AND origin=? AND metric=? AND rid=? AND revision<?',(who.owner,who.device,app,metric,rid,rev))
     self.db.execute('INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,device,origin,metric,rid,at) DO UPDATE SET revision=excluded.revision,value=excluded.value,end_at=excluded.end_at,ingested=excluded.ingested,provider_device=excluded.provider_device,unit=excluded.unit WHERE excluded.revision>=samples.revision',(who.owner,who.device,app,metric,rid,at,end_at,rev,value,now.timestamp(),provider_device,unit))
    if not retain_unseen:
-    self.db.execute('DELETE FROM samples WHERE at<?',((now-timedelta(days=30)).isoformat(),))
+    self.db.execute('DELETE FROM samples WHERE at<? AND NOT EXISTS (SELECT 1 FROM retained r WHERE r.owner=samples.owner AND r.device=samples.device AND r.origin=samples.origin)',((now-timedelta(days=90)).isoformat(),))  # previous phone kept (2026-11-22)
    count=self.db.execute('SELECT count(*) FROM samples WHERE owner=?',(who.owner,)).fetchone()[0]
    if count>30000:reject('owner_storage_bound',429)
    self.db.execute('INSERT OR REPLACE INTO coverage VALUES(?,?,?,?,?,?,?,?)',(who.owner,who.device,app,metric,end.isoformat(),days,int(e['complete']),e['state']))
@@ -135,13 +142,14 @@ class SamsungStore:
   except BaseException:self.db.execute('ROLLBACK');raise
  def display(self,who,now):
   who.require();output=[];sources=[]
-  admissions=self.db.execute('SELECT * FROM admission WHERE owner=? AND active=1 AND (expires IS NULL OR expires>?)',(who.owner,now.timestamp())).fetchall()
+  admissions=self._shown(who,now)
   for a in admissions:
    ident='phone_samsung_sdk_'+digest(a['device']+a['origin'])[:12]
    cover=self.db.execute('SELECT * FROM coverage WHERE owner=? AND device=? AND origin=?',(who.owner,a['device'],a['origin'])).fetchall()
    for c in cover:
     if c['metric']not in json.loads(a['metrics']):continue
-    rows=self.db.execute('SELECT at,end_at,value FROM samples WHERE owner=? AND device=? AND origin=? AND metric=? AND at>=? ORDER BY at',(who.owner,a['device'],a['origin'],c['metric'],(now-timedelta(days=c['days'])).isoformat())).fetchall()
+    days=self._window(who,a['device'],a['origin'],c['metric'],c['days'],now)   # all readings on disk up to 90 days (2026-11-22)
+    rows=self.db.execute('SELECT at,end_at,value FROM samples WHERE owner=? AND device=? AND origin=? AND metric=? AND at>=? ORDER BY at',(who.owner,a['device'],a['origin'],c['metric'],(now-timedelta(days=days)).isoformat())).fetchall()
     # Conflicting same-clock provider rows are not combined into invented values.
     points={};conflict=set()
     for r in rows:
@@ -153,7 +161,7 @@ class SamsungStore:
     empty_proven=not snapshot_rows and stamp(c['observed'])>=now-timedelta(days=30)
     # Accepted empty coverage is evidence, not an absent/disconnected adapter.
     output.append({'metric':metric,'source_id':ident,'unit':METRICS[c['metric']][0],
-      'time_basis':'measurement','coverage_days':c['days'],'points':values,
+      'time_basis':'measurement','coverage_days':days,'points':values,'previous_phone':bool(a['archived']),
       'complete':bool(c['complete'])and not conflict,'sync_observed_at':c['observed'],
       'reader_state':c['state'],'provenance_label':'Samsung Health Data SDK',
       'sync_state':'conflict_omitted'if conflict else'partial'if not c['complete']else'complete_empty'if empty_proven else'complete'})
@@ -162,8 +170,39 @@ class SamsungStore:
     selected=[s for s in output if s['source_id']==ident]
     has_values=any(s['points']for s in selected)
     partial=any(not s['complete']for s in selected)
-    sources.append({'id':ident,'label':'Phone · Samsung Health Data SDK',
-      'state':'stale'if age>3600 else'available'if has_values else'empty',
-      'observed_at':observed,'last_sync_at':observed,'age_seconds':age,'stale_after_seconds':3600,
+    archived=a['archived']      # previous phone: shown, never flagged as an old sync (2026-11-22)
+    sources.append({'id':ident,'label':('Previous phone' if archived else 'Phone')+' · Samsung Health Data SDK','archived':archived,
+      'state':'archived'if archived else'stale'if age>3600 else'available'if has_values else'empty',
+      'observed_at':observed,'last_sync_at':observed,'age_seconds':age,'stale_after_seconds':None if archived else 3600,
       'reason':'phone_snapshot_partial'if partial else'phone_snapshot_empty'if not has_values else None})
+  # Sleep score is for the main sleep: Samsung also scores naps (e.g. 6 for an hour nap). Keep scores of sleeps of 3 h or more (2026-11-22).
+  long_sleep={(s['source_id'],p['measured_at'])for s in output if s['metric']=='samsung_sdk_sleep_duration' for p in s['points']if p['value']>=10800}
+  for s in output:
+   if s['metric']=='samsung_sdk_sleep_score':s['points']=[p for p in s['points']if(s['source_id'],p['measured_at'])in long_sleep]
+  # Sleep duration: one main sleep per night (wake-up day, Chicago). Samsung keeps one record per recording
+  # device, so overlapping records are the same sleep (count once, longest); naps are separate shorter blocks.
+  from zoneinfo import ZoneInfo
+  zone=ZoneInfo('America/Chicago')
+  for s in output:
+   if s['metric']!='samsung_sdk_sleep_duration':continue
+   blocks=[]
+   for p in sorted(s['points'],key=lambda p:p['measured_at']):
+    a,b=stamp(p['measured_at']),stamp(p['measurement_end_at']or p['measured_at'])
+    if blocks and a<blocks[-1]['end']:
+     blocks[-1]['end']=max(blocks[-1]['end'],b)
+     if p['value']>blocks[-1]['point']['value']:blocks[-1]['point']=p
+    else:blocks.append({'end':b,'point':p})
+   nights={}
+   for block in blocks:
+    day=block['end'].astimezone(zone).date()
+    if day not in nights or block['point']['value']>nights[day]['value']:nights[day]=block['point']
+   s['points']=[nights[day]for day in sorted(nights)]
   return {'sources':sources,'series':output}
+
+
+# Retained previous-phone history (2026-11-22): same helpers as the Health Connect store.
+from .store import Store as _HCStore
+SamsungStore._retain_others = _HCStore._retain_others
+SamsungStore._unretain = _HCStore._unretain
+SamsungStore._shown = _HCStore._shown
+SamsungStore._window = _HCStore._window

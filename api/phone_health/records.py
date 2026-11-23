@@ -24,6 +24,10 @@ def snapshot(root,who,*,offset=0,limit=100):
   db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True);db.row_factory=sqlite3.Row
   try:
    db.execute('PRAGMA query_only=ON');db.execute('PRAGMA trusted_schema=OFF')
+   # Retained previous-phone sources (2026-11-22) count as shown sources, exactly like active ones.
+   has_retained=bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='retained'").fetchone())
+   adm=('(SELECT owner,device,origin,metrics,expires,active FROM admission UNION ALL SELECT owner,device,origin,metrics,NULL,1 FROM retained r WHERE NOT EXISTS (SELECT 1 FROM admission x WHERE x.owner=r.owner AND x.device=r.device AND x.origin=r.origin AND x.active=1))'
+        if has_retained else 'admission')
    if kind=='health_connect':
     admitted_devices={r[0]:r[1]for r in db.execute("SELECT device,epoch FROM admission WHERE owner=? AND origin='com.sec.android.app.shealth' AND active=1 AND (expires IS NULL OR expires>?) AND 'blood_pressure' IN (SELECT value FROM json_each(metrics))",(who.owner,now))}
    columns={r[1]for r in db.execute('PRAGMA table_info(samples)')}
@@ -33,7 +37,7 @@ def snapshot(root,who,*,offset=0,limit=100):
    extra+=',s.ingested'if'ingested'in columns else',NULL as ingested'
    extra+=',s.source_metadata'if'source_metadata'in columns else',NULL as source_metadata'
    # Only admitted active owner/device sources that also supply chart display.
-   query=' FROM samples s JOIN admission a ON a.owner=s.owner AND a.device=s.device AND a.origin=s.origin WHERE s.owner=? AND a.active=1 AND (a.expires IS NULL OR a.expires>?) AND s.at>=? AND s.metric IN (SELECT value FROM json_each(a.metrics))'
+   query=' FROM samples s JOIN '+adm+' a ON a.owner=s.owner AND a.device=s.device AND a.origin=s.origin WHERE s.owner=? AND a.active=1 AND (a.expires IS NULL OR a.expires>?) AND s.at>=? AND s.metric IN (SELECT value FROM json_each(a.metrics))'
    if kind=='health_connect_cuff':query+=" AND s.origin='com.quhwa.health' AND s.metric='blood_pressure'"
    counts[kind]=db.execute('SELECT count(*)'+query,(who.owner,now,cutoff)).fetchone()[0]
    for r in db.execute('SELECT s.device,s.origin,s.metric,s.rid,s.at,s.revision,s.value,a.metrics'+extra+query+' ORDER BY s.at DESC LIMIT ?',(who.owner,now,cutoff,offset+limit)):

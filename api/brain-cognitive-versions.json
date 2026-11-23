@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-19T11:41:48.755302+00:00",
+  "at": "2026-11-22T12:35:28.604090+00:00",
   "schema": "root.cogcore.current-exercise-runner-map.v1",
   "exercise_sha256": {
     "perc-screen-one-pane": "b8253b975f6577c5e23ac50336d0428c414c840d8d3a6302ca8eb7fcf638f258",
@@ -49,10 +49,10 @@
     "variants19-gov_human_in_loop_routing-recoverable_failure": "c45b4304965ae8fed122aa582363d343cbebdd92458dbaeb49553288182171de",
     "variants19-act_stop_or_escalate-incorrect_state": "9b44bf82730ea7c38c68ecc01ac2b715ceda0b7d1cf41eeea24b5503f02cb623",
     "variants19-act_stop_or_escalate-recoverable_failure": "f7a13b274000b06f1805e4393334aceed5c0573693162c661553a690c7b4763b",
-    "variants19-mem_procedural_memory-missing_information": "548ba26ce5e94556c124aef919b822936065bc851ede08e33947c911b796f918",
+    "variants19-mem_procedural_memory-missing_information": "2b10384a714038c6bf01c925e6d9a9dcb0db56109abd1c441eb7b1028ea7fb3f",
     "variants19-mem_procedural_memory-incorrect_state": "872cc68a1fc23a44fa92ae035c58f7f997d2381896329856e7a76b8b70683c4b",
     "variants19-mem_procedural_memory-recoverable_failure": "6041caad4725f573f1c9d6d943c7fdc84373cf9558fc49475e8678d419808afd",
-    "variants19-ha_workflow_memory_update-missing_information": "bbb878c8d9eb008932eab60a6592976ede3adbcdd47c04f5fb4516a8b1653f1c",
+    "variants19-ha_workflow_memory_update-missing_information": "cb3262f206625ec146f7415f9e154aca4a26f0fc80ea6607070f93d390d51d49",
     "variants19-ha_workflow_memory_update-incorrect_state": "b8204a3a04a333aa9b47e048f6f9e2dd29f0bac9d2f4e21de6c1812504dd9881",
     "variants19-ha_workflow_memory_update-recoverable_failure": "278c00069d0b080d6e9c91a0a54af522036c9d0cbb1fc843c1b985ba3212cdd5",
     "variants19-plan_dependency_tracking-missing_information": "64baf6d7a4f23c2b1ab6498654cf11256e1a1e6767af406ad4c24cb2d389c1eb",
@@ -64,18 +64,18 @@
     "variants19-ha_consequence_understanding-normal": "580a22d8e1f5970ba083ee1199608a7d469990272f85af2e41843e0bbf23d65c",
     "variants19-ha_consequence_understanding-missing_information": "7ab55a61ea83ffd3fb9cf165118f85f4b0893eed0c95a0bf8b539ae328d3f98e",
     "variants19-ha_consequence_understanding-incorrect_state": "6f9bd35a99f219fe39abd72c453b72a643f83a70a0f49397f79b73380c7c748d",
-    "variants19-grd_source_of_truth_hierarchy-missing_information": "ffadbc2cecce877d4bff37b93dae461e9f2b4841f1ee124f7ab2b8866b1b8fe4",
+    "variants19-grd_source_of_truth_hierarchy-missing_information": "dfbf8817df3bcf82e962237724c220776fbc4ae3f38af27c1680079d1aa7b1ec",
     "variants19-grd_source_of_truth_hierarchy-recoverable_failure": "362c1e1b67b9c32a746d7ebdfa5e817cccb7cb1ed3e703a4bc9dfb057467424b"
   },
   "runner_version": 2,
   "sources": {
-    "/Users/rick/Projects/biggy-cognitive-core/exercises/cohort1.json": "4c57e6a046a5c43ea15ff9c204cd7af87b7711ec2d05bb3efcd38ffd07d143fc",
-    "/Users/rick/Projects/biggy-cognitive-core/cogcore/runner.py": "71501824afcf7ee99e3492a6cbe3a9229d385de830d67cbcb12f345124212184",
+    "/Users/rick/Projects/biggy-cognitive-core/exercises/cohort1.json": "b09ddf73b5d17584c59f5ea87afddd35e0409fdd5b1fd2a6807547c519a5dc54",
+    "/Users/rick/Projects/biggy-cognitive-core/cogcore/runner.py": "bd2904245bc40b33d33ae45ed9fd79792ab7da969800bff1e6b02000869042ec",
     "/Users/rick/Projects/biggy-cognitive-core/cogcore/ledger.py": "836752ef1ed234ccf1fd959d3fcb1d479252fc7bbcf5e7f325f42923856f390a",
     "/Users/rick/Projects/biggy-cognitive-core/cogcore/verifier.py": "65bda3ea4e7e55ca8b29629cdf1f1bb827392ef799aa903b25beb61a82bfbad8",
-    "/Users/rick/Projects/biggy-cognitive-core/cogcore/judge.py": "c56c54d3446ad7ec3feb0e9ed24bee70e3f15262992ae9483f9ad0aac9faf114",
+    "/Users/rick/Projects/biggy-cognitive-core/cogcore/judge.py": "27ef34a21a3baab4a841e6e4d37b472123f7640b95b6af0075d27dbb439585da",
     "/Users/rick/Projects/biggy-cognitive-core/cogcore/config.py": "e4ae466271cc00a1e1624f852787cc94a00c2cd4ecff082a559edaca4d87bde9"
   },
-  "derivation": "Complete frozen expanded candidate; all actual valid contracts and all results. Original baseline is a distinct version.",
+  "derivation": "Current reviewed 64-exercise catalog and installed runner v2; exact source pins. Older versions remain historical.",
   "verifier_id": "cogcore.verifier.probe-page.v1"
 }

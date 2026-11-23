@@ -1,5 +1,5 @@
 // Health lives inside the existing Workspace document; no parent DOM or navigation.
-import {mountHealth} from '/static/biggy-health.js?v=6d0fa2e9e1f1da9b99d8';
+import {mountHealth} from '/static/biggy-health.js?v=7c2ca1ed0291be1555b7';
 const HEALTH_THEME_TOKENS=['--bg','--surface','--text','--muted','--border','--accent','--blue','--warning','--error','--radius-sm','--radius-card','--space-1','--space-2','--space-3','--space-4','--font-ui','--font-size-xs','--font-size-sm','--font-size-md'];
 function bindHealthTheme(root){
  let owner=window;try{while(owner.parent&&owner.parent!==owner&&owner.parent.location.origin===window.location.origin)owner=owner.parent;}catch{}

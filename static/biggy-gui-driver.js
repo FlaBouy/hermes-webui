@@ -3,7 +3,7 @@
   'use strict';
   let owner=null, request=null, stopped=false, timer=null, polling=false, preparing=false, pollPromise=null, preparationEpoch=0;
   const moduleActions=new Set(['phaseworks_open','phaseworks_close','luminous_open','luminous_close','visual_ies_open','visual_ies_close','vision_open','vision_close','rea_open','rea_close','uglys_open','uglys_close','armory_open','armory_close']);
-  const awarenessActions=new Set(["uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
+  const awarenessActions=new Set(['synology_find','synology_login',"uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
   const phaseworksActions=new Set(['phaseworks_read','phaseworks_set_inputs','phaseworks_set_settings','phaseworks_calculate']);
   const key=/^[A-Za-z0-9_.:-]{1,160}$/;
   const current=()=>typeof S!=='undefined'&&S.activeProfile==='biggy'&&S.session?.profile==='biggy'?S.session.session_id:'';
@@ -33,7 +33,7 @@
       return await abortable(response.json(),controller?.signal);
     }finally{clearTimeout(timer);options.signal?.removeEventListener('abort',stop);}
   }
-  function reset(invalidate=true){if(invalidate)preparationEpoch++;const prior=owner;owner=null;request=null;pollPromise=null;if(prior)post(prior,'revoke',{},true).catch(()=>{});}
+  function reset(invalidate=true){if(invalidate)preparationEpoch++;const prior=owner;if(request?.nas)window.BiggySynologyAction?.release(request.id);owner=null;request=null;pollPromise=null;if(prior)post(prior,'revoke',{},true).catch(()=>{});}
   function safety(action,external=false){
     // These are existing canonical state owners. Missing instrumentation is unknown.
     if(typeof _previewDirty!=='boolean'||typeof S?.busy!=='boolean'||!Array.isArray(S.pendingFiles)
@@ -42,6 +42,7 @@
        ||typeof window.__hermesNativeTtsBusy!=='function')return {};
     const settings=/^(?:settings|model_selector|model_effort)_(?:open|close)$/.test(action||'');
     if(settings&&typeof _settingsDirty!=='boolean')return {};
+    const nas=/^synology_(?:find|login)$/.test(action||'');
     const sid=current(), own=!external&&!!request&&request.sid===sid&&request.expires>Date.now()
       &&(request.voice===true||request.inflight===INFLIGHT[sid]&&request.inflight!==undefined);
     // Never replace an existing central surface: its embedded editor state is
@@ -73,7 +74,7 @@
     const capture=window.BiggyCapture.busy(),voice=window.__hermesNativeTtsBusy();
     if(typeof capture!=='boolean'||typeof voice!=='boolean')return {};
     return {dirty,pending:S.pendingFiles.length>0||otherInflight||(SESSION_QUEUES[sid]?.length||0)>0
-      ||(S.busy&&!own)||!!S.activeStreamId,
+      ||(S.busy&&!own)||(!!S.activeStreamId&&!(nas&&own&&request?.nas===true&&(!request.streamId||request.streamId===S.activeStreamId))),
       voice,capture};
   }
   // Voice gate pane commands: same probes, never the pedal/native own-request exemption.
@@ -81,13 +82,17 @@
   window.__biggyGuiBeginRequest=async(path,body,options={})=>{
     const epoch=++preparationEpoch;
     if(preparing)return null; // A concurrent attempt also invalidates the older waiter.
+    if(request?.nas&&request.inflight!==INFLIGHT[request.sid]&&!S.activeStreamId)request=null;
     if(request){reset();return null;}
     if(!['/api/chat/start','/api/chat'].includes(path)||!key.test(body?.request_id||''))return null;
     const sid=body?.session_id,deadline=Math.min(Date.now()+3000,options.deadline??Infinity);
     const valid=()=>epoch===preparationEpoch&&sid===current()&&!document.hidden&&!stopped
       &&Date.now()<deadline&&!options.signal?.aborted;
     if(!sid||!valid())return null;
-    const controller=new AbortController(),stop=()=>controller.abort();
+    // Reserve only while the originating explicit Send still has native activation and a live receiver.
+    const reservationFlags=safety('synology_login');
+    const reservation=owner?.sid===sid&&owner.active&&reservationFlags.dirty===false&&reservationFlags.voice===false&&reservationFlags.capture===false&&S.pendingFiles.length===0&&!Object.keys(INFLIGHT).some(id=>id!==sid)&&!(SESSION_QUEUES[sid]?.length)&&window.BiggySynologyAction?.reserveTyped({text:body.message,request_id:body.request_id,client_id:owner.client,session_id:sid});
+    const controller=new AbortController(),stop=()=>{controller.abort();if(reservation)window.BiggySynologyAction?.release(body.request_id);};
     const timeout=setTimeout(stop,Math.max(0,deadline-Date.now()));
     options.signal?.addEventListener('abort',stop,{once:true});
     preparing=true;
@@ -96,12 +101,13 @@
       const pending=polling?pollPromise:(!owner||owner.sid!==sid||!owner.active?(owner?.sid===sid&&pollPromise?pollPromise:poll({deadline,signal:controller.signal})):null);
       if(pending)await abortable(pending,controller.signal);
       if(!valid()||controller.signal.aborted||request||!owner||owner.sid!==sid||!owner.active)return null;
-      request={id:body.request_id,sid:owner.sid,inflight:INFLIGHT[owner.sid],expires:Date.now()+180000};
+      request={id:body.request_id,sid:owner.sid,inflight:INFLIGHT[owner.sid],nas:window.BiggySynologyAction?.isActionRequest(body.message||'')===true,expires:Date.now()+180000};
+      if(request.nas)window.BiggySynologyAction?.markTypedTurn(body.message,owner.sid);
       return {generation:owner.generation,client:owner.client,request:request.id};
-    }catch(_){return null;}
-    finally{preparing=false;clearTimeout(timeout);options.signal?.removeEventListener('abort',stop);controller.abort();}
+    }catch(_){if(reservation)window.BiggySynologyAction?.release(body.request_id);return null;}
+    finally{if(reservation&&request?.id!==body.request_id)window.BiggySynologyAction?.release(body.request_id);preparing=false;clearTimeout(timeout);options.signal?.removeEventListener('abort',stop);controller.abort();}
   };
-  window.__biggyGuiEndRequest=bound=>{if(request?.id===bound.request&&owner?.generation===bound.generation)request=null;};
+  window.__biggyGuiEndRequest=(bound,result)=>{if(request?.id===bound.request&&owner?.generation===bound.generation){if(request.nas&&result?.stream_id){request.streamId=result.stream_id;return;}window.BiggySynologyAction?.release(request.id);request=null;}};
   function poll(options={}){
     if(polling||stopped)return pollPromise;
     const pending=runPoll(options);pollPromise=pending;
@@ -134,12 +140,12 @@
       }
       const scope=()=>({session_id:current(),generation:owner===o?o.generation:'',request_id:request?.id||'',profile:typeof S!=='undefined'?S.activeProfile:''});
       if(!o.executor)o.executor=BiggyGuiExecutor.create({scope,state:safety,
-        confirm:id=>post(o,'confirm',{command_id:id}),ack:(id,ok,view)=>post(o,'ack',{command_id:id,ok,...(view===undefined?{}:{view})})});
+        confirm:id=>post(o,'confirm',{command_id:id}),onSynologyTab:id=>{if(o.synologyCommand===id)o.synologyTerminalUntil=Date.now()+1500;},ack:(id,ok,view)=>post(o,'ack',{command_id:id,ok,...(view===undefined?{}:{view})})});
       const renew=setInterval(()=>{if(owner===o&&current()===sid&&!document.hidden)post(o,'poll').catch(()=>{o.active=false;});},1000);
-      let result;
+      let result;if(/^synology_(?:find|login)$/.test(data.command.action))o.synologyCommand=data.command_id;
       try{result=await o.executor.execute({action:data.command.action,command_id:data.command_id,
         expires_at:Date.now()+Math.min(data.ttl_ms,22000),owner:{session_id:sid,generation:o.generation,request_id:rid,client_id:o.client,profile:'biggy'},...(data.command.action==='galaxy_focus_selected_document'?{selection:data.command.selection}:{}),
-        ...((/^(?:audio|phone)_/.test(data.command.action||'')||moduleActions.has(data.command.action)||phaseworksActions.has(data.command.action)||awarenessActions.has(data.command.action))?{detail:data.command.detail}:{})});}finally{clearInterval(renew);}
+        ...((/^(?:audio|phone)_/.test(data.command.action||'')||moduleActions.has(data.command.action)||phaseworksActions.has(data.command.action)||awarenessActions.has(data.command.action))?{detail:data.command.detail}:{})});}finally{clearInterval(renew);o.synologyCommand=null;o.synologyTerminalUntil=0;if(request?.nas&&request.id===rid){window.BiggySynologyAction?.release(rid);request=null;}if(document.hidden)reset();}
       // Early safety rejection has not confirmed: terminally acknowledge false,
       // never click again or replay after transport uncertainty.
       if(result.state==='rejected'&&['active_or_unsaved_work','safety_state_unavailable','stale_scope'].includes(result.reason)){
@@ -150,7 +156,9 @@
     finally{if(voiceRequest&&request===voiceRequest)request=null;polling=false;if(!stopped)timer=setTimeout(poll,650);}
   }
   window.addEventListener('biggy:session-adopted',reset);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
+  // Existing explicit Stop/interrupt event; scoped to this pending NAS action.
+  window.addEventListener('biggy:cancel-olympus',()=>{if(request?.nas)reset();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&!(owner?.synologyTerminalUntil>Date.now()))reset();});
   window.addEventListener('pagehide',()=>{stopped=true;clearTimeout(timer);reset();});
   poll();
 })();

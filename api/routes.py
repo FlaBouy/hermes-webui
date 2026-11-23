@@ -13667,6 +13667,34 @@ def handle_get(handler, parsed) -> bool:
         from api.pa_phone_device import handle
         return handle(handler, parsed, post=False)
 
+    if parsed.path == "/api/biggy/pa/phone-use":
+        from api.pa_phone_use import handle
+        return handle(handler, parsed, post=False)
+
+    if parsed.path == "/api/biggy/pa/phantom":
+        from api.phantom_pane import handle
+        return handle(handler, parsed, post=False)
+
+    if parsed.path == "/api/biggy/pa/phantom/control":
+        from api.phantom_pane import handle_control
+        return handle_control(handler, parsed, post=False)
+
+    if parsed.path in ("/api/biggy/pa/phantom/watch", "/api/biggy/pa/phantom/watch/preview"):
+        from api.phantom_watch import handle as _watch
+        return _watch(handler, parsed, post=False)
+
+    if parsed.path == "/api/biggy/pa/phantom/notifications":
+        from api.phantom_notify import handle as _notify
+        return _notify(handler, parsed, post=False)
+
+    if parsed.path == "/api/biggy/pa/phantom/layout":
+        from api.phantom_layout import handle as _layout
+        return _layout(handler, parsed, post=False)
+
+    if parsed.path == "/api/biggy/pa/phantom/stream":
+        from api.phantom_stream import stream
+        return stream(handler)
+
     if parsed.path == "/api/biggy/pa/daily-brief/youtube/status":
         from api.pa_brief_youtube_auth import handle as youtube_handle
         return youtube_handle(handler, parsed, post=False)
@@ -16019,6 +16047,30 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path == "/api/biggy/pa/phone-device":
         from api.pa_phone_device import handle
         return handle(handler, parsed, post=True)
+
+    if parsed.path == "/api/biggy/pa/phone-use":
+        from api.pa_phone_use import handle
+        return handle(handler, parsed, post=True)
+
+    if parsed.path == "/api/biggy/pa/phantom/control":
+        from api.phantom_pane import handle_control
+        return handle_control(handler, parsed, post=True)
+
+    if parsed.path in ("/api/biggy/pa/phantom/watch/install", "/api/biggy/pa/phantom/watch/rpc", "/api/biggy/pa/phantom/watch/delete"):
+        from api.phantom_watch import handle as _watch
+        return _watch(handler, parsed, post=True)
+
+    if parsed.path == "/api/biggy/pa/phantom/notifications/allow":
+        from api.phantom_notify import handle as _notify
+        return _notify(handler, parsed, post=True)
+
+    if parsed.path == "/api/biggy/pa/phantom/layout":
+        from api.phantom_layout import handle as _layout
+        return _layout(handler, parsed, post=True)
+
+    if parsed.path == "/api/biggy/pa/phantom/input":
+        from api.phantom_stream import handle_input
+        return handle_input(handler)
 
     if parsed.path in ("/api/biggy/pa/daily-brief/youtube/connect", "/api/biggy/pa/daily-brief/youtube/complete"):
         from api.pa_brief_youtube_auth import handle as youtube_handle
@@ -24749,6 +24801,9 @@ def _start_chat_stream_for_session(
         STREAM_GOAL_RELATED[stream_id] = True
     diag.stage("worker_thread_start") if diag else None
     worker_target = _run_gateway_chat_streaming if backend_is_gateway else _run_agent_streaming
+    if not backend_is_gateway and str(getattr(s, "profile", "") or "").lower()=="biggy":
+        from api.biggy_gui_control import bind_synology_stream
+        worker_target=bind_synology_stream(worker_target,s.session_id,msg)
     worker_kwargs = {"model_provider": model_provider, "goal_related": goal_related}
     if moa_config and not backend_is_gateway:
         worker_kwargs["moa_config"] = moa_config
@@ -25901,6 +25956,14 @@ def _handle_chat_start(handler, body, diag=None):
                     pedal_owned=_pedal_owned,
                 )
         if not workspace_governed_continue and "workspace_discussion" not in body:
+            from api.synology_action import directions
+            _fixed_directions=directions(msg) if getattr(s,'profile',None)=='biggy' and not attachments else None
+            if _fixed_directions is not None:
+                _pedal_owned,_server_speak=_sync_voice_route_flags(body)
+                return _return_biggy_fast_voice_route(handler,s,msg,{'reply':_fixed_directions,'spoken_text':_fixed_directions,
+                    'backend':'source_guidance','provider_calls':0,'delivery_state':'completed',
+                    'timing':{'request_id':body.get('request_id'),'source':'fixed_synology_directions','no_effect':True,'live_observation':False}},
+                    server_speak=_server_speak,personality='biggy',pedal_owned=_pedal_owned)
             from api.biggy_gpt_governed_bridge import record_pending_gpt_handoff
             from api.biggy_voice_route import request_fast_voice_reply, resolve_fast_voice_personality
             from api.native_gpt_entry import run_composer_gpt_primary_gate

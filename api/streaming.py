@@ -8747,6 +8747,8 @@ def _run_agent_streaming(
             require_local_model(resolved_base_url)
             if _fallback_resolved:
                 require_local_model(_fallback_resolved.get('base_url') if isinstance(_fallback_resolved,dict) else None)
+            from api.synology_action import constrained_toolsets
+            _toolsets=constrained_toolsets(_toolsets,msg_text) if str(getattr(s,'profile','')).lower()=='biggy' else _toolsets
             _agent_kwargs = dict(
                 model=resolved_model,
                 provider=resolved_provider,
@@ -9228,7 +9230,9 @@ def _run_agent_streaming(
                     cfg=_cfg,
                 )
                 _run_conversation_kwargs["user_message"] = user_message
-            result = agent.run_conversation(**_run_conversation_kwargs)
+            from api.synology_action import owner_turn
+            with owner_turn(session_id,msg_text):
+                result = agent.run_conversation(**_run_conversation_kwargs)
             # #4729: the run is done — flush any reasoning tail still in the coalescing
             # buffer (the agent never calls reasoning_callback(None), and a turn can end on
             # reasoning with no trailing token/tool boundary to trigger a flush) so the last

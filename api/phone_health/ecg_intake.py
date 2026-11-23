@@ -29,7 +29,8 @@ def _paired(root, owner):
     from . import _decode
     try:
         config = _decode(_private_file(root / "paired-monitor-v1.json", 4096))
-        if config.get("owner") != owner:
+        from .selected_phone import allows
+        if config.get("owner") != owner or not allows(root, owner, config.get("device")):
             return
         route, _ = _transport(config)
         names = _adb([*route, "shell", "find", _DEVICE, "-maxdepth", "1", "-type", "f"], bound=8192)

@@ -50,6 +50,9 @@ class Coordinator:
                 del self.active[key]
 
     def request(self, root, admission, now):
+        from .selected_phone import allows
+        if not allows(root, admission.who.owner, admission.who.device):
+            reject("selected_phone_enrollment_pending", 409)
         key = (root, admission.who.owner)
         tick = time.monotonic()
         with self.lock:
@@ -83,6 +86,12 @@ class Coordinator:
                 state = "companion_pending" if current == receipt.admission else "unavailable"
                 if state == "companion_pending":
                     transport = "tailscale_companion"
+                    # Wake the companion now through Phantom (2026-11-22) instead of waiting for its next background run.
+                    try:
+                        from api.phantom_watch import _link
+                        _link("POST", "/health/sync", {}, timeout=8)
+                    except Exception:
+                        pass  # the companion's own background run still answers the request
             except Exception:
                 state = "unavailable"
         except Exception:
@@ -99,6 +108,9 @@ class Coordinator:
             return receipt.summary() if receipt and receipt.admission == admission else {"state": "idle"}
 
     def command(self, root, who, epoch, days):
+        from .selected_phone import allows
+        if not allows(root, who.owner, who.device):
+            return None
         with self.lock:
             receipt = self._find((root, who.owner), time.monotonic())
             if (receipt and receipt.state == "companion_pending" and
@@ -156,9 +168,15 @@ def authorize(handler, base, checked, *, identify=None):
         admission = current_admission(base, actor.owner, checked)
         if (not admission or policy["device"] != admission.who.device or
                 policy["epoch"] != admission.epoch or policy["days"] != admission.days):
+            from .selected_phone import allows
+            if not admission and not allows(base, actor.owner, None):
+                reject("selected_phone_enrollment_pending", 409)
             reject("monitor_refresh_admission_unavailable", 403)
         return actor, admission
     admission = current_admission(base, actor.owner, checked)
     if not admission:
+        from .selected_phone import allows
+        if not allows(base, actor.owner, None):
+            reject("selected_phone_enrollment_pending", 409)
         reject("monitor_refresh_admission_unavailable", 403)
     return actor, admission

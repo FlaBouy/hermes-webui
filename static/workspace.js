@@ -1557,9 +1557,9 @@ if (typeof document !== 'undefined') {
 
 // Separate finite GUI executor, loaded without changing protected Voice assets.
 window.__biggyGuiDriverReady=(async()=>{
-  for(const file of ['biggy-gui-executor.js','biggy-gui-driver.js']){
+  for(const file of ['biggy-synology-action.js','biggy-gui-executor.js','biggy-gui-driver.js']){
     await new Promise((resolve,reject)=>{const script=document.createElement('script');
-      script.src=new URL('static/'+file+'?v='+({'biggy-gui-executor.js':'7f5dc2db0afb4ba5','biggy-gui-driver.js':'25a5798f29ea7625'}[file]),document.baseURI);script.onload=resolve;script.onerror=reject;document.head.append(script);});
+      script.src=new URL('static/'+file+'?v='+({'biggy-synology-action.js': 'e184cb00b65d08cb', 'biggy-gui-executor.js': 'e15272e41c8d0ac5', 'biggy-gui-driver.js': '5fb46dbb0bc3baa9'}[file]),document.baseURI);script.onload=resolve;script.onerror=reject;document.head.append(script);});
   }
 })().catch(()=>{});
 
@@ -1590,6 +1590,6 @@ async function api(path,opts={}){
     }catch(_){bound=null;}
     finally{clearTimeout(timer);opts.signal?.removeEventListener('abort',cancel);controller.abort();}
   }
-  try{return await _apiWithoutGuiBinding(path,opts);}
-  finally{if(bound)window.__biggyGuiEndRequest?.(bound);}
+  let outcome;try{outcome=await _apiWithoutGuiBinding(path,opts);return outcome;}
+  finally{if(bound)window.__biggyGuiEndRequest?.(bound,outcome);}
 }

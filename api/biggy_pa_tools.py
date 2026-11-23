@@ -324,7 +324,13 @@ def music_library(args, **_):
     return _call('pa_music_library', lambda: biggy_music.library(args.get('query', '')))
 
 
+def synology(args, **kwargs):
+    from api.synology_action import run
+    return _call('pa_synology', lambda:run(args,**kwargs))
+
 TOOLS: list[tuple[str, str, dict, Callable]] = [
+    ('pa_synology', 'Find/select the fixed Synology DS1618+ LastImages_NAS card in Sentinel Network Photo Rack, or request its already vetted DSM sign-in in a new tab. mode find NEVER opens login. mode login requires explicit owner action, exact target or current bound clarification. Generic NAS with TrueNAS ambiguity asks which. Never phone/terminal, URL input, credentials, submit, or NAS configuration. Report the actual structured receipt; queued is not selected/opened. Browser refusal means owner clicks existing card link.',
+     _p(mode={'type':'string','enum':['find','login'],'required':True}),synology),
     ('pa_music_library', 'Search the local Navidrome music library by artist, album or song; empty query lists a limited selection. '
      'This is local music, not a subscription catalog. Empty results mean no matching indexed files. Does not start playback. '
      'Open AUDIO → Music library for the browser player; HEOS transfer is not yet connected.',

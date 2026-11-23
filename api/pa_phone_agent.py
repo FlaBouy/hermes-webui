@@ -5,6 +5,8 @@ link keeper (USB first, fixed Wi-Fi port otherwise). Password fields are never r
 """
 from __future__ import annotations
 
+import contextvars
+
 import re
 import threading
 import time
@@ -12,6 +14,43 @@ import xml.etree.ElementTree as ET
 
 _lock = threading.Lock()
 _view = {'seq': 0, 'rev': 0, 'open': False, 'device': '', 'at': 0.0}
+# Phantom (Rick 2026-11-21): Stop holds Biggy off the phone until Rick resumes; Rick's own controls are not affected.
+# The last thing Biggy did on the phone is kept so the Phantom pane can open and caption it live.
+_control = {'stopped': False, 'since': 0.0, 'last': '', 'last_at': 0.0, 'act': 0, 'recent': []}
+
+
+class PhoneStopped(PermissionError):
+    """Rick pressed Stop in the Phantom pane: Biggy does nothing on the phone until Resume."""
+
+
+def stop(on: bool) -> dict:
+    with _lock:
+        _control['stopped'] = bool(on)
+        _control['since'] = time.time()
+    return control_state()
+
+
+def check_stop() -> None:
+    if _control['stopped']:
+        raise PhoneStopped('phone_stopped')
+
+
+VISUAL_MANAGED = contextvars.ContextVar("phone_visual_managed", default=False)
+
+def note(text: str) -> None:
+    """Biggy is about to act on the phone: caption it for the Phantom pane (which opens on it)."""
+    with _lock:
+        _control['last'] = ' '.join(str(text or '').split())[:120]
+        _control['last_at'] = time.time()
+        _control['act'] += 1
+        _control['recent'] = (_control['recent'] + [{'n': _control['act'], 'text': _control['last'], 'at': _control['last_at'], 'visual_managed': VISUAL_MANAGED.get()}])[-12:]
+
+
+def control_state() -> dict:
+    with _lock:
+        return {'stopped': _control['stopped'], 'since': _control['since'], 'act': _control['act'],
+                'last': _control['last'], 'last_at': _control['last_at'], 'rev': _view['rev'],
+                'recent': list(_control['recent'])}
 _DUMP = '/sdcard/argus-window.xml'
 _GENERIC = {'com', 'org', 'net', 'io', 'co', 'android', 'google', 'apps', 'app', 'mobile', 'sec', 'samsung',
             'client', 'main', 'free', 'pro', 'www', 'us', 'inc', 'katana', 'gm', 'activity', 'launcher'}
@@ -83,7 +122,8 @@ def _device() -> str:
 
 
 def _ready(device: str) -> None:
-    """Wake the display; Biggy never unlocks the phone himself."""
+    """Wake the display; Biggy never unlocks the phone himself. Refused while Rick has pressed Stop."""
+    check_stop()
     from api import pa_phone_screen
     pa_phone_screen.wake(device)
     if pa_phone_screen.locked(device):
@@ -110,7 +150,7 @@ def _signal(device: str, *, want_open) -> None:
         _view['at'] = time.time()
         if device:
             _view['device'] = device
-        if want_open is not None:
+        if want_open is not None and not VISUAL_MANAGED.get():
             _view['open'] = bool(want_open)
             _view['seq'] += 1
 
@@ -232,6 +272,7 @@ def _word_matches(q: str, packages: list[str]) -> list[str]:
 def open_app(name: str) -> dict:
     device = _device()
     _ready(device)
+    note('Open ' + str(name or '')[:60])
     packages = _launcher_packages(device)
     package, candidates = resolve_app(name, packages)
     if not package:
@@ -241,14 +282,33 @@ def open_app(name: str) -> dict:
         return {'ok': False, 'error': f'No app matching "{str(name)[:60]}" has an icon on the phone. Use pa_phone_apps to see '
                                       'what is installed, or read the home screen with pa_phone_screen and tap its icon.'}
     _phone().run(['-s', device, 'shell', 'monkey', '-p', package, '-c', 'android.intent.category.LAUNCHER', '1'])
+    _settle(device, fallback=0)
     _signal(device, want_open=True)
-    return {'ok': True, 'opened': _guess_name(package), 'package': package,
+    return {'ok': True, 'device':device, 'opened': _guess_name(package), 'package': package,
             'detail': 'App opened on the phone and the visual phone is showing it. Use pa_phone_screen to see what is on screen.'}
 
 
 # -- Screen reading and input --------------------------------------------------
 
+def _settle(device: str, fallback: float = .6) -> None:
+    """Wait for the screen to stop changing. Uses the Phantom reader; without it, the old fixed pause."""
+    try:
+        from api import pa_phone_reader
+        pa_phone_reader.settle(device)
+        return
+    except Exception:
+        pass
+    if fallback:
+        time.sleep(fallback)
+
+
 def _nodes(device: str) -> list[dict]:
+    # phantom-reader01: fast read through the Phantom phone app; any failure falls back to the adb dump below.
+    try:
+        from api import pa_phone_reader
+        return pa_phone_reader.nodes(device)
+    except Exception:
+        pass
     phone = _phone()
     try:
         phone.run(['-s', device, 'shell', 'uiautomator', 'dump', _DUMP])
@@ -274,6 +334,7 @@ def _nodes(device: str) -> list[dict]:
 def screen() -> dict:
     device = _device()
     _ready(device)
+    note('Read the screen')
     seen, items = set(), []
     for row in _nodes(device):
         key = row['label'].casefold()
@@ -309,6 +370,9 @@ def act(action: str, target: str = '', text: str = '') -> dict:
     action = str(action or '').strip().casefold()
     device = _device()
     _ready(device)
+    # Plain words for the pane: a finger swipe up scrolls the page down.
+    note({'tap': 'Tap ' + str(target or '')[:60], 'type': 'Type text', 'swipe_up': 'Scroll down', 'swipe_down': 'Scroll up',
+          'swipe_left': 'Swipe left', 'swipe_right': 'Swipe right'}.get(action, action.capitalize()))
     phone = _phone()
     if action in _KEYS:
         phone.run(['-s', device, 'shell', 'input', 'keyevent', _KEYS[action]])
@@ -334,7 +398,7 @@ def act(action: str, target: str = '', text: str = '') -> dict:
             if row['password']:
                 raise PermissionError(_NO_PASSWORD)
             phone.run(['-s', device, 'shell', 'input', 'tap', str(row['x']), str(row['y'])])
-            time.sleep(.5)
+            _settle(device, fallback=.5)
             rows = _nodes(device)
         if any(r['password'] and r['focused'] for r in rows):
             raise PermissionError(_NO_PASSWORD)
@@ -343,6 +407,6 @@ def act(action: str, target: str = '', text: str = '') -> dict:
         done = 'Typed the text.'
     else:
         raise ValueError('Action must be tap, type, back, home, recents, enter, swipe_up, swipe_down, swipe_left or swipe_right.')
-    time.sleep(.6)
+    _settle(device)
     _signal(device, want_open=True)
     return {'ok': True, 'detail': done + ' Read the screen with pa_phone_screen to confirm the result before the next step.'}

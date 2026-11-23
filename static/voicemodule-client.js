@@ -61,6 +61,7 @@
   function create(options) {
     options = options || {};
     var base = (options.base || "").replace(/\/$/, "");
+    var synologyBinding=null;
     var clientId = options.clientId || ("page-" + Math.random().toString(36).slice(2) + Date.now().toString(36));
     var state = "idle";             // idle | listening | hearing | thinking | speaking
     var mic = null;                 // { stream, context, node, source }
@@ -194,7 +195,7 @@
       var freshPane = root.AbortController ? pollPanes(500) : Promise.resolve();
       return Promise.resolve(freshPane).catch(function () {}).then(function () {
         return call("/v1/turn", { method: "POST", headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify(Object.assign({ source: "typed", text: text, client_id: clientId }, options && options.memory_context === true ? {memory_context: true, text_only: options.text_only === true, ...(options.owner_procedure === true ? {owner_procedure:true} : {})} : {})) });
+                                  body: JSON.stringify(Object.assign({ source: "typed", text: text, client_id: clientId }, options && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(options.synology_request_id||'') ? {synology_request_id:options.synology_request_id} : {}, options && options.memory_context === true ? {memory_context: true, text_only: options.text_only === true, ...(options.owner_procedure === true ? {owner_procedure:true} : {})} : {})) });
       }).then(finish, function (e) { return failed("typed", e); });
     }
     function sendAudio(source, samples) {
@@ -288,8 +289,11 @@
       var panes = []; try { panes = (options.getPanes && options.getPanes()) || []; } catch (e) {}
       return call("/v1/gui/poll", { method: "POST", headers: { "Content-Type": "application/json" },
                              body: JSON.stringify({ client_id: clientId, panes: panes, visible: !document.hidden,
+                                                    visual: options.getVisualContext ? options.getVisualContext() : null,
                                                     idle_s: Math.round((Date.now() - lastTouch) / 100) / 10 }) }, timeoutMs)
         .then(function (reply) {
+          var binding=reply&&reply.synology_binding;
+          synologyBinding=binding&&binding.schema==='biggy.synology.binding.v1'&&binding.protocol===1&&binding.client_id===clientId&&typeof binding.session_id==='string'&&typeof binding.eligible==='boolean'?Object.assign({},binding,{at:Date.now()}):null;
           if (reply && (reply.watch_selected === true) !== watchSelected) {
             watchSelected = reply.watch_selected === true; emit("onWatch", watchSelected);
           }
@@ -320,6 +324,7 @@
       sendApprovedOwnerProcedureText: function (text) { return sendText(text, {memory_context:true, text_only:true, owner_procedure:true}); },
       wake: wake, sendText: sendText, pttDown: pttDown, pttUp: pttUp, startVoice: startVoice, stopVoice: stopVoice, stop: stop,
       selectWatch: selectWatch, clientId: clientId,
+      synologyBinding: function(){return synologyBinding&&Date.now()-synologyBinding.at<3000?Object.assign({},synologyBinding):null;},
       state: function () { return { state: state, mode: mode, watchSelected: watchSelected }; },
       close: function () { if (closed) return; closed = true; timers.forEach(clearInterval); stopVoice(); closeMic(); stopPlayback(); }
     };

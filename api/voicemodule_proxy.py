@@ -63,11 +63,29 @@ def page_command(command, control=None):
     if action in ("route", "document"):   # a map route or a library document: the page glue does these itself
                                            # with the map module and the document viewer the GUI already has
         return out
+    if module == "cockpit" and action == "home" and not str(command.get("query") or "").strip():
+        out["executor_action"] = "cockpit_home"
+        return out
+    if module=='synology':
+        payload=command.get('payload')or{}
+        if action!='open' or str(command.get('query')or'').strip() or set(payload) not in ({'schema','request_id','mode'},{'schema','request_id','mode','synology_request_id'}) or payload.get('schema')!='biggy.synology.request.v1' or payload.get('mode')not in ('find','login'):
+            out['refused']='invalid fixed Synology view request';return out
+        if payload.get('synology_request_id') and (not isinstance(payload['synology_request_id'],str) or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',payload['synology_request_id'])):
+            out['refused']='invalid typed Synology binding';return out
+        out.update(executor_action='synology_'+payload['mode'],detail={'target':'net-ds1618','mode':payload['mode'],'request_id':payload['request_id'],**({'typed_request_id':payload['synology_request_id']} if payload.get('synology_request_id') else {})})
+        return out
     if action not in ("open", "close"):
         out["refused"] = "the page cannot do '%s' from the voice module yet" % action
         return out
     # OLYMPUS has its own existing native mount, not a pa_gui_control action.
     # Translate only these two pane intents into the private page executor.
+    if module == "phone" and action == "open":
+        after = (command.get("payload") or {}).get("phone_mirror_after",0)
+        if type(after) not in (int,float) or not 0 <= after < 1e16:
+            out["refused"]="invalid phone mirror boundary"
+            return out
+        out.update(executor_action="phone_open",detail={"phone":"open","after":after,"requested_at":(command.get("payload") or {}).get("phone_view_requested_at",0)})
+        return out
     if module == "olympus":
         if str(command.get("query") or "").strip():
             out["refused"] = "OLYMPUS open/close does not navigate to a location"
@@ -159,7 +177,34 @@ def handle(handler, parsed, method, connect=http.client.HTTPConnection, control=
             for option in TURN_OPTIONS:
                 if asked.get(option) is True:
                     data[option] = True
+            if 'synology_request_id' in asked:
+                from api.olympus_control import _biggy_browser_allowed
+                if not _biggy_browser_allowed(handler):return _send(handler,403,{'error':'authenticated Biggy browser required'})
+                nonce=asked['synology_request_id']
+                if data['source']!='typed' or not data.get('client_id') or not isinstance(nonce,str) or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',nonce):
+                    return _send(handler,400,{'error':'invalid typed Synology binding'})
+                data['synology_request_id']=nonce
             body = json.dumps(data).encode("utf-8")
+    if method == "POST" and path == "/v1/gui/poll":
+        try:
+            request_data = json.loads(body)
+            visual = request_data.get("visual") or {}
+            from api.brain_artifacts import principal
+            identity = principal(handler)
+            eligible = (visual.get("protocol") == 1 and visual.get("profile") == "biggy" and visual.get("cockpit") is True and visual.get("preview") is False)
+            session_id = visual.get("session_id")
+            if session_id:
+                from api.models import get_session
+                session = get_session(session_id)
+                eligible = eligible and session.profile == "biggy" and not getattr(session,"read_only",False)
+            request_data["visual"] = {"eligible": bool(eligible), "account": identity["account"],
+                "session_id": str(session_id or "")[:160], "focused": visual.get("focused") is True,
+                "touched_age_s": visual.get("touched_age_s") if type(visual.get("touched_age_s")) in (int,float) else None}
+            body = json.dumps(request_data).encode()
+        except Exception:
+            try:
+                request_data = json.loads(body); request_data["visual"]={"eligible":False}; body=json.dumps(request_data).encode()
+            except Exception: return _send(handler,400,{"error":"bad GUI poll"})
     try:
         status, mime, data = _forward(method, path, query, body, content_type, connect)
     except (OSError, http.client.HTTPException) as error:

@@ -105,12 +105,20 @@ const style=document.createElement('style');style.textContent=`#biggyAssurance{p
 // ---- Phase 4 alerts on the glass (Rick 2026-11-20 05:18). The button always shows the state; a new serious problem
 // raises a toast once. Kept in the GUI on purpose: alerts must not change Biggy's build (a VoiceModule change
 // switches off Rick's approved routines until they are re-proven).
-let watchTimer=0,watching=false,lastState=null,toast=null;
+let watchTimer=0,watching=false,lastState=null,toast=null,watchAvailable=null,lastObservedAt=0;
 const SEEN='biggyAssuranceSeenAlerts';
 function seenGet(){try{return JSON.parse(localStorage.getItem(SEEN)||'{}')||{};}catch{return {};}}
 function seenPut(map){try{const keep=Object.entries(map).sort((a,b)=>b[1]-a[1]).slice(0,200);localStorage.setItem(SEEN,JSON.stringify(Object.fromEntries(keep)));}catch{}}
+// Rick 2026-11-21: same problem, same toast once. Counts and times in the text change as passes land, so they
+// are not part of what makes an alert new.
+function alertKey(a){return String(a.text||'').replace(/[0-9]+/g,'#').replace(/\s+/g,' ').trim();}
 function paintButton(){
- if(!button||!lastState)return;
+ if(!button||(!lastState&&watchAvailable!==false))return;
+ if(watchAvailable===false){
+  button.textContent='Assurance · unavailable';button.dataset.level='attention';
+  const title='Cognitive Assurance is unavailable. '+(lastObservedAt?'Last successful check '+new Date(lastObservedAt).toLocaleTimeString()+'. Last known: '+(lastState?.headline||'unknown'):'No successful check in this page.');
+  button.title=title;button.setAttribute('aria-label',title);return;
+ }
  const high=(lastState.alerts||[]).filter(a=>a.level==='high').length,all=(lastState.alerts||[]).length;
  const label='Assurance'+(high?' · '+high+' !':all?' · '+all:'');
  if(button.textContent!==label)button.textContent=label;
@@ -134,12 +142,12 @@ async function watch(){
   const res=await fetch('/api/biggy/core/assurance',{credentials:'same-origin',cache:'no-store',signal:ctl.signal});clearTimeout(dl);
   const r=await res.json();
   if(res.ok&&r.schema==='biggy.cogcore.assurance.v1'&&r.available!==false){
-   lastState=r;paintButton();
+   lastState=r;watchAvailable=true;lastObservedAt=Date.now();paintButton();
    const seen=seenGet(),now=Date.now();let fresh=null;
-   for(const a of r.alerts||[]){if(a.level==='high'&&!seen[a.text]&&!fresh)fresh=a;if(a.level==='high')seen[a.text]=seen[a.text]||now;}
+   for(const a of r.alerts||[]){const k=alertKey(a);if(a.level==='high'&&!seen[k]&&!seen[a.text]&&!fresh)fresh=a;if(a.level==='high')seen[k]=seen[k]||now;}
    seenPut(seen);if(fresh&&!panel)showToast(fresh);
-  }
- }catch{}
+  }else{watchAvailable=false;paintButton();}
+ }catch{watchAvailable=false;paintButton();}
  finally{watching=false;watchTimer=setTimeout(watch,60000);}
 }
 function mount(){const profile=typeof S==='undefined'?'':String(S.activeProfile||S.session?.profile||'');const row=document.querySelector('#biggySettingsSessionControls .biggy-settings-session-control-row');

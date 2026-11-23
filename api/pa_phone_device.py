@@ -179,6 +179,26 @@ def _try_wireless_reconnect() -> list[str]:
         _reconnect_lock.release()
 
 
+# Rick 2026-11-21: meaningful names instead of raw adb ids, the same on every screen and browser.
+# Matched by hardware serial, which appears in the USB id and in the wireless-debugging id (adb-<serial>-...).
+DEVICE_NAMES = {'R3GL90K2ZZV': 'S26 phone', 'RFAT807PHHD': 'Watch5 Pro'}
+
+
+def device_name(ident: str) -> str:
+    ident = str(ident or '')
+    for serial, name in DEVICE_NAMES.items():
+        if serial in ident:
+            return name
+    try:                                    # the S26 on its fixed Wi-Fi port (ip:5555) has no serial in its id
+        from api import pa_phone_link
+        saved = pa_phone_link._load() or {}
+        if saved.get('ip') and ident.startswith(saved['ip'] + ':'):
+            return device_name(saved.get('serial', ''))
+    except Exception:
+        pass
+    return ''
+
+
 def devices():
     """List adb devices. Never raises — always returns a structured connection status."""
     if not adb_path():
@@ -224,6 +244,7 @@ def devices():
     link = pa_phone_link.status()
     if link.get('checked_at'):
         detail = f"{detail} {link['detail']}" if ready else link['detail'] if link.get('endpoint') or link.get('mode') != 'none' else detail
+    rows = [{**row, 'name': device_name(row.get('id'))} for row in rows]
     return {'devices': rows, 'ready': ready, 'detail': detail,
             'link': {'mode': link.get('mode'), 'armed': bool(link.get('armed')), 'endpoint': link.get('endpoint') or ''}}
 

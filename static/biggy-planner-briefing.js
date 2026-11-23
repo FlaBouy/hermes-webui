@@ -450,7 +450,7 @@ function mountBriefing(){
   const brief=document.getElementById('open-daily-brief');if(!brief)return false;
   if(document.getElementById('open-health-dashboard'))return true;
   const button=document.createElement('button');button.id='open-health-dashboard';button.type='button';button.className=brief.className;button.textContent='Health';button.disabled=true;brief.after(button);
-  import('/static/biggy-health-workspace-entry.js?v=b82b314abe2b66cfec23').then(module=>module.bindNativeWorkspaceHealth(button)).catch(()=>{button.disabled=true;button.title='Health could not load. Reopen Workspace to retry.';});return true;
+  import('/static/biggy-health-workspace-entry.js?v=d0fce54d78c01d9ed352').then(module=>module.bindNativeWorkspaceHealth(button)).catch(()=>{button.disabled=true;button.title='Health could not load. Reopen Workspace to retry.';});return true;
  }
  if(!bind()){const observer=new MutationObserver(()=>{if(bind())observer.disconnect();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener('pagehide',()=>observer.disconnect(),{once:true});}
 })();

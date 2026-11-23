@@ -82,11 +82,14 @@ def run(action: str, query: str = '', *, budget: float = 13.0) -> dict:
         raise TapLocked('phone_tap_locked')            # before the phone is touched at all
     device = agent._device()
     agent._ready(device)
+    agent.note({'phone_read': 'Read the screen', 'phone_scroll': 'Scroll ' + (_direction(query) if action == 'phone_scroll' else ''),
+                'phone_find': 'Find ' + str(query or '')[:60], 'phone_tap': 'Tap ' + str(query or '')[:60]}[action])
     if action == 'phone_read':
         return {'labels': _labels(device)}
     if action == 'phone_scroll':
         direction = _direction(query)
         for _ in range(2):                              # two swipes is close to one screenful
+            agent.check_stop()
             agent.act(_DIRECTIONS[direction])
             time.sleep(0.3)
         return {'direction': 'down' if _DIRECTIONS[direction] == 'swipe_up' else direction}
@@ -106,6 +109,7 @@ def run(action: str, query: str = '', *, budget: float = 13.0) -> dict:
              str(round(.5 * width)), str(round(.30 * height)), '180']
     started, last, screens = time.monotonic(), None, 0
     while True:
+        agent.check_stop()                              # Rick's Stop ends a long search between looks
         labels = _labels(device)
         hit = _match(labels, query)
         if hit:
@@ -130,6 +134,7 @@ def close_app(query: str = '') -> dict:
     Raises LookupError with a reason code. Only third-party apps in front are stopped; home and system screens stay."""
     device = agent._device()
     agent._ready(device)
+    agent.note('Close ' + (str(query or '').strip()[:60] or 'the app in front'))
     words = [w for w in agent._norm(query).split() if w not in agent._FILLER and w not in _FRONT_WORDS]
     if words:
         package, candidates = agent.resolve_app(' '.join(words), agent._launcher_packages(device))

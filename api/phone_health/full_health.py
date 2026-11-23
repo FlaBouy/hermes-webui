@@ -110,6 +110,19 @@ def _collect_ecg(key,job,config):
 
 
 def start(root,owner,config):
+    from .selected_phone import allows
+    selected = not allows(root, owner, None)
+    ready = {"hc": True, "cuff": True}
+    phone_states = {"hc": "pending", "cuff": "pending"}
+    if selected and config["phone_vitals"]:
+        for lane in ("hc", "cuff"):
+            try:
+                ready[lane] = vitals_refresh.verify_scope(root, owner, lane) is not None
+                if not ready[lane]:
+                    phone_states[lane] = "selected_phone_enrollment_pending"
+            except Exception:
+                ready[lane] = False
+                phone_states[lane] = "unavailable"
     key=(root,owner)
     tick=time.monotonic()
     with _LOCK:
@@ -120,13 +133,13 @@ def start(root,owner,config):
             reject("full_health_capacity",429)
         job={"id":str(uuid.uuid4()),"tick":tick,"states":{
             "oura":"pending" if config["oura_bridge"] else "source_not_configured",
-            "hc":"pending" if config["phone_vitals"] else "phone_update_pending",
-            "cuff":"pending" if config["phone_vitals"] else "phone_update_pending",
+            "hc":phone_states["hc"] if config["phone_vitals"] else "phone_update_pending",
+            "cuff":phone_states["cuff"] if config["phone_vitals"] else "phone_update_pending",
             "ecg":"pending" if config["local_ecg_inbox"] or config["paired_ecg_inbox"] else "export_required"}}
         _JOBS[key]=job
     if config["oura_bridge"]:
         _POOL.submit(_collect_oura,key,job)
-    if config["phone_vitals"]:
+    if config["phone_vitals"] and any(ready.values()):
         _POOL.submit(_collect_phone,key,job)
     if config["local_ecg_inbox"] or config["paired_ecg_inbox"]:
         _POOL.submit(_collect_ecg,key,job,config)
@@ -186,6 +199,13 @@ def handle(handler,parsed,method,base,reply,identify):
                 states[lane]=vitals_refresh.fallback_state(base,actor.owner,lane) or "deferred"
         result=health_v2_model.project(snapshot,now(),q.get("day",[None])[0],int(days),profile=profile=="1")
         result["refresh"]={"request_id":job["id"] if job else None,"states":states}
+        # S26 daily series for every tab (2026-11-22). Isolated: a phone failure never hides Oura.
+        try:
+            from . import phone_v2
+            from datetime import date as _date
+            result["phone"]=phone_v2.collect(base,actor.owner,_date.fromisoformat(result["date"]),int(days))
+        except Exception:
+            result["phone"]={"state":"unavailable","series":{},"sources":[]}
         return reply(result)
     except Refused as error:
         return reply({"error_code":error.code},error.status)

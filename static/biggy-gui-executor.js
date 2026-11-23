@@ -1,8 +1,9 @@
 /* Staged actual frontend executor. No receiver auto-registration or production activation. */
 (() => {
   'use strict';
-  const ACTIONS = Object.freeze(["olympus_open", "olympus_close", "workspace_open", "resources_open", "object_controls_open", "workspace_comms", "workspace_content", "workspace_workshop", "workspace_library", "workspace_whiteboard", "sentinel_open", "rag_open", "workspace_notes", "galaxy_filter_open", "galaxy_focus_selected_document", "audio_open", "audio_close", "audio_youtube", "audio_podcast", "phone_open", "phone_close", "phone_app", "phone_read", "phone_scroll", "phone_find", "phone_tap", "phaseworks_open", "phaseworks_close", "luminous_open", "luminous_close", "visual_ies_open", "visual_ies_close", "vision_open", "vision_close", "rea_open", "rea_close", "workspace_close", "resources_close", "object_controls_close", "sentinel_close", "rag_close", "galaxy_filter_close", "paperclip_open", "paperclip_close", "phaseworks_read", "phaseworks_set_inputs", "phaseworks_set_settings", "phaseworks_calculate", "uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
+  const ACTIONS = Object.freeze(["synology_find","synology_login","cockpit_home", "olympus_open", "olympus_close", "workspace_open", "resources_open", "object_controls_open", "workspace_comms", "workspace_content", "workspace_workshop", "workspace_library", "workspace_whiteboard", "sentinel_open", "rag_open", "workspace_notes", "galaxy_filter_open", "galaxy_focus_selected_document", "audio_open", "audio_close", "audio_youtube", "audio_podcast", "phone_open", "phone_close", "phone_app", "phone_read", "phone_scroll", "phone_find", "phone_tap", "phaseworks_open", "phaseworks_close", "luminous_open", "luminous_close", "visual_ies_open", "visual_ies_close", "vision_open", "vision_close", "rea_open", "rea_close", "workspace_close", "resources_close", "object_controls_close", "sentinel_close", "rag_close", "galaxy_filter_close", "paperclip_open", "paperclip_close", "phaseworks_read", "phaseworks_set_inputs", "phaseworks_set_settings", "phaseworks_calculate", "uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
   // Audio pane and Visual Phone: the server names what to show in job.detail; nothing central is replaced.
+  const SYNOLOGY=/^synology_(?:find|login)$/;
   const OLYMPUS = /^olympus_(?:open|close)$/;
   const PHASEWORKS = new Set(['phaseworks_read','phaseworks_set_inputs','phaseworks_set_settings','phaseworks_calculate']);
   const MODULE = /^(?:phaseworks|luminous|visual_ies|vision|rea|uglys|armory)_(?:open|close)$/;
@@ -13,7 +14,7 @@
   const MAIL_LISTS = /^(?:email_filters|subscriptions)_(?:open|close)$/;
   const SCREEN = /^(?:audio|phone|phaseworks|luminous|visual_ies|vision|rea|uglys|settings|model_selector|model_effort|nats|temporal|webui|daily_brief|daily_planner|planner_reviews|email_filters|subscriptions|armory)_/;
   const visible = node => !!node && !!(node.offsetWidth || node.offsetHeight || node.getClientRects().length);
-  function create({scope, confirm, ack, state}) {
+  function create({scope, confirm, ack, state, onSynologyTab=()=>{}}) {
     if (![scope,confirm,ack,state].every(value => typeof value === 'function')) throw Error('explicit_scope_and_safety_probes_required');
     const seen = new Set();
     const same = (left, right) => left && right && ['session_id','generation','request_id'].every(key => left[key] === right[key]);
@@ -55,7 +56,7 @@
         && document.getElementById('biggyTravelMapDialog').dataset.galaxyDirectoryState === 'ready';
     };
     async function execute(job) {
-      const screenAction = !!job && typeof job.action === 'string' && SCREEN.test(job.action);
+      const screenAction = !!job && typeof job.action === 'string' && (SCREEN.test(job.action)||SYNOLOGY.test(job.action));
       if (!job || Object.keys(job).sort().join(',') !== (job.action==='galaxy_focus_selected_document'?'action,command_id,expires_at,owner,selection':screenAction?'action,command_id,detail,expires_at,owner':'action,command_id,expires_at,owner')
           || screenAction && (!job.detail || typeof job.detail !== 'object')
           || OPERATIONS.test(job.action) && (!job.detail || Object.keys(job.detail).join(',')!=='operations' || job.detail.operations!==job.action.replace(/_(?:open|close)$/, ''))
@@ -87,7 +88,7 @@
       const paneClose=PANE_CLOSE.test(job.action)||/^paperclip_(?:open|close)$/.test(job.action);
       const workspaceAction=job.action.startsWith('workspace_')&&!paneClose;
       const existing=document.getElementById('biggyPlannerWorkspace');
-      if(!workspaceAction&&!screenAction&&!paneClose&&existing){
+      if(job.action!=='cockpit_home'&&!workspaceAction&&!screenAction&&!paneClose&&existing){
         try{await ack(job.command_id,false);}catch(_){return {state:'outcome_unknown',reason:'refusal_ack_transport_unconfirmed'};}
         return {state:'rejected',reason:'existing_central_editor_preserved'};
       }
@@ -130,7 +131,30 @@
         return ![...doc.querySelectorAll('textarea,input:not([type]),input[type="text"],input[type="file"],[contenteditable="true"]')].some(n=>visible(n)&&!n.readOnly&&(n.files?.length||String(n.value??n.textContent??'').trim()));
       };
       try {
-        if (OLYMPUS.test(job.action)) {
+        if(SYNOLOGY.test(job.action)){
+          if(!['mode,target','mode,request_id,target','mode,request_id,target,typed_request_id'].includes(Object.keys(job.detail||{}).sort().join(',')))throw Error('synology_invalid_detail');
+          if(job.detail.target!=='net-ds1618'||job.detail.mode!==job.action.slice(9)||typeof window.BiggySynologyAction?.run!=='function')throw Error('synology_actor_unavailable');
+          const view=await window.BiggySynologyAction.run({mode:job.detail.mode,command_id:job.command_id,expires_at:job.expires_at,request_id:job.detail.typed_request_id||job.detail.request_id||job.owner.request_id,client_id:job.owner.client_id||'',session_id:job.owner.session_id,reservation_required:!!job.detail.typed_request_id,admitted:()=>!refusal(job.owner,job.action),onTabCreated:onSynologyTab});
+          const accepted=await ack(job.command_id,true,view);
+          return {state:accepted?.ok?'committed':'outcome_unknown',action:job.action,command_id:job.command_id,view};
+        } else if (job.action === 'cockpit_home') {
+          const buttons = [...document.querySelectorAll('button.biggy-fleet-home[data-machine="HOME"]')].filter(visible);
+          if (buttons.length !== 1 || buttons[0].disabled) throw Error('home_control_unavailable');
+          const button = buttons[0];
+          button.click();
+          const receipt = await button.__biggyHomeRun;
+          const live = scope(), flags = state(job.action);
+          const previousMatches = receipt?.previousSid === job.owner.session_id
+            || receipt?.previousSid === '' && job.owner.session_id === 'voicemodule-page-' + job.owner.generation;
+          ok = receipt?.ok === true && previousMatches && receipt.sid === live.session_id
+            && live.generation === job.owner.generation && live.profile === 'biggy' && !document.hidden
+            && Date.now() < job.expires_at && !document.getElementById('biggyPhantomDialog')
+            && !document.getElementById('biggyPlannerWorkspace') && flags && ['dirty','pending','voice','capture'].every(key => flags[key] === false);
+          if (!ok) throw Error('home_result_unconfirmed');
+          // The existing HOME action intentionally creates a new conversation; all other scope changes still refuse.
+          const accepted = await ack(job.command_id, true);
+          return {state: accepted?.ok ? 'committed' : 'outcome_unknown', action: job.action, command_id: job.command_id};
+        } else if (OLYMPUS.test(job.action)) {
           const native=window.biggyNativeInstrument;
           if(typeof native?.inspect!=='function'||typeof native.open!=='function'||typeof native.close!=='function')throw Error('olympus_native_unavailable');
           const admitted=()=>!refusal(job.owner,job.action)&&Date.now()<job.expires_at;
@@ -403,8 +427,19 @@
             ok=d.view==='close'?await longer(()=>!visible(dialog()))
               :await longer(()=>visible(dialog())&&dialog().querySelector('button[data-audio-view="'+CSS.escape(d.view)+'"]')?.getAttribute('aria-pressed')==='true');
           }else if(d.phone==='close'){
+            // Rick 2026-11-21: the phone view is the Phantom pane (live mirror); the old dock only if Phantom is absent.
+            window.closePhantomPane?.();
+            const phantom=document.getElementById('biggyPhantomDialog');
+            if(phantom){phantom.querySelector('.biggy-vision-close-surface')?.click();ok=await longer(()=>!document.getElementById('biggyPhantomDialog'));}
+            else{
             document.getElementById('argus-phone-screen')?.dispatchEvent(new Event('phone-close'));
             ok=await longer(()=>!visible(document.getElementById('argus-phone-screen')));
+            }
+          }else if(typeof window.openPhantomPane==='function'){
+            if(d.phone!=='open')throw Error('phone_detail_invalid');
+            if (d.requested_at && d.requested_at <= (window.BiggyPhoneDismissedAt || 0)) throw Error('phone_view_superseded');
+            window.openPhantomPane('activity');
+            ok=await longer(()=>{const p=document.getElementById('biggyPhantomDialog'),s=p?.__phoneMirror?.();return visible(p)&&s?.view==='activity'&&s.frame_at>=(d.after||0)&&s.live===true&&s.connected===true&&typeof s.device==='string'&&!!s.device;});
           }else{
             if(d.phone!=='open'||typeof d.device!=='string'||!d.device)throw Error('phone_detail_invalid');
             const box=document.getElementById('argus-phone-screen');
@@ -525,5 +560,5 @@
     }
     return Object.freeze({execute});
   }
-  window.BiggyGuiExecutor = Object.freeze({ACTIONS, create});
+  window.BiggyGuiExecutor = Object.freeze({ACTIONS, create, phoneMirrorProtocol:1});
 })();

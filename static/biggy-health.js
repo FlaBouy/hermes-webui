@@ -1,10 +1,10 @@
-import {mountFullHealth} from '/static/biggy-health-v2.js?v=bf71ef78a26fee1ef2c6';
+import {mountFullHealth} from '/static/biggy-health-v2.js?v=980277ef4e26cdef42d1';
 // GUI-owned Health child surface. Source data remains ephemeral; no storage or telemetry.
 export const SCHEMA = 'biggy.health-display.v1';
 // HAL data-colour stylesheet revision: e329f084d5e8c2079899.
-const labels = {sleep_lowest_hr:'Sleep lowest HR',sleep_average_hrv:'HRV',sleep_average_breath:'Breathing',temperature_deviation:'Temperature change',blood_pressure:'Blood pressure',current_hr:'Oura heart rate',phone_current_hr:'Phone heart rate',hrv:'HRV',
+const labels = {samsung_sdk_sleep_duration:'Samsung sleep',samsung_sdk_sleep_score:'Samsung sleep score',samsung_sdk_energy_score:'Samsung energy score',samsung_sdk_skin_temperature:'Skin temperature',samsung_sdk_steps:'Steps',samsung_sdk_active_calories:'Active calories',samsung_sdk_active_time:'Active time',sleep_lowest_hr:'Sleep lowest HR',sleep_average_hrv:'HRV',sleep_average_breath:'Breathing',temperature_deviation:'Temperature change',blood_pressure:'Blood pressure',current_hr:'Oura heart rate',phone_current_hr:'Phone heart rate',hrv:'HRV',
   total_sleep_duration:'Sleep duration',sleep_score:'Sleep score',readiness_score:'Readiness',stress_high:'High stress',recovery_high:'Restorative time',resilience_level:'Resilience'};
-const stateLabels = {available:'Available',stale:'Stale',unavailable:'Unavailable',empty:'No values',not_exposed:'Unavailable'};
+const stateLabels = {available:'Available',stale:'Stale',unavailable:'Unavailable',empty:'No values',not_exposed:'Unavailable',archived:'Previous phone'};
 const isClock = v => typeof v === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v));
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 const stamp = value => isClock(value) ? new Date(value).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}) : 'Unknown';
@@ -24,7 +24,7 @@ function validMetric(row) {
 }
 export function validateDisplay(data) {
   if(data?.schema!==SCHEMA || !isClock(data.generated_at) || !Array.isArray(data.sources)
-    || data.sources.length>8 || !Array.isArray(data.observations) || data.observations.length>32
+    || data.sources.length>16 || !Array.isArray(data.observations) || data.observations.length>32
     || !Array.isArray(data.blood_pressure_trend) || data.blood_pressure_trend.length>100)return false;
   const ids=new Set();
   for(const source of data.sources){
@@ -44,14 +44,15 @@ export function validateDisplay(data) {
 }
 
 const HISTORY_SCHEMA='biggy.health-history.v1';
-const historyUnits={samsung_sdk_blood_pressure:'mmHg',samsung_sdk_oxygen_saturation:'%',phone_current_hr:'bpm',stress_high:'s',recovery_high:'s',oxygen_saturation:'%',current_hr:'bpm',hrv:'ms',blood_pressure:'mmHg',total_sleep_duration:'s',sleep_score:'score / 100',readiness_score:'score / 100'};
+const historyUnits={samsung_sdk_sleep_duration:'s',samsung_sdk_sleep_score:'score',samsung_sdk_energy_score:'score',samsung_sdk_skin_temperature:'°C',samsung_sdk_steps:'steps',samsung_sdk_active_calories:'kcal',samsung_sdk_active_time:'s',samsung_sdk_blood_pressure:'mmHg',samsung_sdk_oxygen_saturation:'%',phone_current_hr:'bpm',stress_high:'s',recovery_high:'s',oxygen_saturation:'%',current_hr:'bpm',hrv:'ms',blood_pressure:'mmHg',total_sleep_duration:'s',sleep_score:'score / 100',readiness_score:'score / 100'};
 const DAY=86400000;
 function pointClock(point,basis){return basis==='source_day'?Date.parse(point.day+'T12:00:00Z'):Date.parse(point.measured_at);}
 function validHistory(history,sources,generatedAt){
- if(!history || history.schema!==HISTORY_SCHEMA || !Array.isArray(history.series) || history.series.length>12)return false;
+ if(!history || history.schema!==HISTORY_SCHEMA || !Array.isArray(history.series) || history.series.length>48)return false;
  const ids=new Set(sources.map(source=>source.id)),seen=new Set(),now=Date.parse(generatedAt);
  return history.series.every(series=>{
-  const key=series?.metric==='blood_pressure'&&phoneSyncMeta(series)?series.metric+'/'+series.source_id:series?.metric;
+  // Each phone source is its own lane, so a previous phone's lane sits beside the current one (2026-11-22).
+  const key=phoneSyncMeta(series)?series.metric+'/'+series.source_id:series?.metric;
   if(!series || !Object.hasOwn(historyUnits,series.metric) || !ids.has(series.source_id)
     || series.unit!==historyUnits[series.metric] || !['measurement','source_day'].includes(series.time_basis)
     || !Array.isArray(series.points) || series.points.length>20000 || seen.has(key))return false;
@@ -66,7 +67,7 @@ function validHistory(history,sources,generatedAt){
    if(series.metric.startsWith('samsung_sdk_')&&(!isClock(point.measurement_end_at)||Date.parse(point.measurement_end_at)<at||Date.parse(point.measurement_end_at)>now))return false;
    const value=point.value;
    if(['blood_pressure','samsung_sdk_blood_pressure'].includes(series.metric))return finite(value?.systolic)&&value.systolic>0&&value.systolic<=500&&finite(value?.diastolic)&&value.diastolic>0&&value.diastolic<=500;
-   const limits={samsung_sdk_oxygen_saturation:[0,100],phone_current_hr:[1,300],stress_high:[0,86400],recovery_high:[0,86400],oxygen_saturation:[0,100],current_hr:[1,300],hrv:[0,1000],total_sleep_duration:[0,172800],sleep_score:[0,100],readiness_score:[0,100]}[series.metric];
+   const limits={samsung_sdk_sleep_duration:[0,86400],samsung_sdk_sleep_score:[0,100],samsung_sdk_energy_score:[0,100],samsung_sdk_skin_temperature:[20,45],samsung_sdk_steps:[0,200000],samsung_sdk_active_calories:[0,20000],samsung_sdk_active_time:[0,86400],samsung_sdk_oxygen_saturation:[0,100],phone_current_hr:[1,300],stress_high:[0,86400],recovery_high:[0,86400],oxygen_saturation:[0,100],current_hr:[1,300],hrv:[0,1000],total_sleep_duration:[0,172800],sleep_score:[0,100],readiness_score:[0,100]}[series.metric];
    return finite(value) && value>=limits[0] && value<=limits[1];
   });
  });
@@ -169,7 +170,8 @@ function ecgCard(doc,catalog,request,preference={}){
   body.append(el(doc,'p','No ECG readings available.'));card.append(el(doc,'p','Waveform recordings and PDF reports are separate sources. A PDF report is not sampled waveform data.','health-provenance'));card.append(body);return card;}
  badge.textContent='Historical';
  const controls=el(doc,'div',undefined,'health-chart-controls'),select=el(doc,'select'),info=el(doc,'p',undefined,'health-ecg-info'),status=el(doc,'p',undefined,'health-ecg-status'),paneStatus=el(doc,'p',undefined,'health-pane-status'),plot=el(doc,'div',undefined,'health-ecg-plot'),paging=el(doc,'div',undefined,'health-ecg-paging');select.setAttribute('aria-label','ECG recording');
- for(const record of recordings){const option=el(doc,'option',(record.recorded_local??record.recorded_at).replace('T',' ').slice(0,16));option.value=record.id;select.append(option);}
+ for(const record of recordings){const option=el(doc,'option',record.recorded_local?record.recorded_local.replace('T',' ').slice(0,16):stamp(record.recorded_at));  // exact-time recordings show in local time (2026-11-22)
+option.value=record.id;select.append(option);}
  const latest=recordings.find(r=>r.id===catalog.latest_imported_id)??recordings[0];
  let selected=(preference.userChosen?recordings.find(r=>r.id===preference.id):null)??latest,start=selected.id===preference.id&&Number.isSafeInteger(preference.start)&&preference.start>=0&&preference.start<selected.sample_count?preference.start:0;
  const newest=el(doc,'button','Latest imported ECG');newest.type='button';
@@ -203,20 +205,26 @@ function ecgCard(doc,catalog,request,preference={}){
 }
 
 function svgNode(doc,tag,attrs={}){const node=doc.createElementNS('http://www.w3.org/2000/svg',tag);for(const [key,value]of Object.entries(attrs))node.setAttribute(key,String(value));return node;}
+const SERIES_COLOURS=['#3b82f6','#d97706','#22c55e','#e11d48','#a855f7','#14b8a6'];
 const metricCharts={
  blood_pressure:{title:'Blood Pressure',metrics:['samsung_sdk_blood_pressure','blood_pressure'],unit:'mmHg',colour:'#3b82f6',type:'bar',empty:'Phone blood-pressure records are not connected to Biggy.'},
  current_hr:{title:'Heart Rate',metrics:['current_hr','phone_current_hr'],unit:'bpm',colour:'#3b82f6',type:'line',empty:'Heart-rate history is not exposed by the connected feed.'},
  blood_oxygen:{title:'Blood Oxygen',metrics:['samsung_sdk_oxygen_saturation','oxygen_saturation'],unit:'%',colour:'#0f9d92',type:'line',empty:'No qualified Samsung Health Connect oxygen records are available. Read permission alone does not prove stored measurements.'},
  ecg:{title:'ECG',metrics:[],unit:'',colour:'#9067c6',type:'line',empty:'Unavailable: no supported ECG waveform source is connected. A report or PDF is not waveform samples.'},
- sleep_readiness:{title:'Sleep & Readiness',metrics:['sleep_score','readiness_score'],unit:'score / 100',colour:'#3b82f6',type:'bar',empty:'Sleep and readiness history are not exposed by the connected feed.'},
- total_sleep_duration:{title:'Sleep duration',metrics:['total_sleep_duration'],unit:'h',colour:'#3b82f6',type:'line',empty:'Sleep-duration history is not exposed by the connected feed.'},
- stress:{title:'Stress',metrics:['stress_high','recovery_high'],unit:'min',colour:'#9067c6',type:'bar',empty:'Stress history is not exposed by the connected feed.'}
+ sleep_readiness:{title:'Sleep & Readiness',metrics:['sleep_score','readiness_score','samsung_sdk_sleep_score','samsung_sdk_energy_score'],unit:'score / 100',colour:'#3b82f6',type:'bar',empty:'Sleep and readiness history are not exposed by the connected feed.'},
+ total_sleep_duration:{title:'Sleep duration',metrics:['total_sleep_duration','samsung_sdk_sleep_duration'],unit:'h',colour:'#3b82f6',type:'line',empty:'Sleep-duration history is not exposed by the connected feed.'},
+ stress:{title:'Stress',metrics:['stress_high','recovery_high'],unit:'min',colour:'#9067c6',type:'bar',empty:'Stress history is not exposed by the connected feed.'},
+ // S26 Samsung Health daily feeds (2026-11-22)
+ steps:{title:'Steps',metrics:['samsung_sdk_steps'],unit:'steps',colour:'#22c55e',type:'bar',empty:'No S26 step totals synced yet.'},
+ active_calories:{title:'Active calories',metrics:['samsung_sdk_active_calories'],unit:'kcal',colour:'#f97316',type:'bar',empty:'No S26 activity totals synced yet.'},
+ active_time:{title:'Active time',metrics:['samsung_sdk_active_time'],unit:'min',colour:'#14b8a6',type:'bar',empty:'No S26 active time synced yet.'},
+ skin_temperature:{title:'Skin temperature',metrics:['samsung_sdk_skin_temperature'],unit:'°C',colour:'#e11d48',type:'line',empty:'No S26 skin temperature synced yet.'}
 };
 function phoneSyncMeta(item){
- if(String(item?.source_id??'').startsWith('phone_cuff_hc_'))return item.metric==='blood_pressure'&&item.origin_package==='com.quhwa.health'&&item.source_type==='owner_reported_physical_bp_cuff'&&item.provenance_label==='1byone Health via Health Connect'&&[7,30].includes(item.coverage_days)&&item.time_basis==='measurement'&&Array.isArray(item.points)&&['complete','complete_empty','partial','conflict_omitted'].includes(item.sync_state)&&typeof item.complete==='boolean'&&isClock(item.sync_observed_at)&&['validated_source_record_metadata','no_qualified_records'].includes(item.qualification_state)&&typeof item.calibration_reference_for_watch==='boolean'&&item.calibration_event===null&&item.revision_basis==='health_connect_last_modified_epoch_ms'&&[item.original_offset_unknown_count,item.manual_entry_count,item.recording_method_unknown_count,item.clock_collision_record_count,item.metadata_omitted_count].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=30000)&&(item.qualification_state==='validated_source_record_metadata'||item.points.length===0)&&(['complete','complete_empty'].includes(item.sync_state)?item.complete&&item.reader_state==='read_complete'&&(item.sync_state!=='complete_empty'||item.points.length===0):!item.complete);
- if(String(item?.source_id??'').startsWith('phone_samsung_sdk_'))return ['samsung_sdk_blood_pressure','samsung_sdk_oxygen_saturation'].includes(item.metric)&&[7,30].includes(item.coverage_days)&&item.time_basis==='measurement'&&Array.isArray(item.points)&&['complete','complete_empty','partial','conflict_omitted'].includes(item.sync_state)&&typeof item.complete==='boolean'&&isClock(item.sync_observed_at)&&item.provenance_label==='Samsung Health Data SDK'&&(item.sync_state!=='complete_empty'||item.complete&&item.points.length===0&&item.reader_state==='read_complete');
+ if(String(item?.source_id??'').startsWith('phone_cuff_hc_'))return item.metric==='blood_pressure'&&item.origin_package==='com.quhwa.health'&&item.source_type==='owner_reported_physical_bp_cuff'&&item.provenance_label==='1byone Health via Health Connect'&&[7,30,90].includes(item.coverage_days)&&item.time_basis==='measurement'&&Array.isArray(item.points)&&['complete','complete_empty','partial','conflict_omitted'].includes(item.sync_state)&&typeof item.complete==='boolean'&&isClock(item.sync_observed_at)&&['validated_source_record_metadata','no_qualified_records'].includes(item.qualification_state)&&typeof item.calibration_reference_for_watch==='boolean'&&item.calibration_event===null&&item.revision_basis==='health_connect_last_modified_epoch_ms'&&[item.original_offset_unknown_count,item.manual_entry_count,item.recording_method_unknown_count,item.clock_collision_record_count,item.metadata_omitted_count].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=30000)&&(item.qualification_state==='validated_source_record_metadata'||item.points.length===0)&&(['complete','complete_empty'].includes(item.sync_state)?item.complete&&item.reader_state==='read_complete'&&(item.sync_state!=='complete_empty'||item.points.length===0):!item.complete);
+ if(String(item?.source_id??'').startsWith('phone_samsung_sdk_'))return ['samsung_sdk_blood_pressure','samsung_sdk_oxygen_saturation','samsung_sdk_sleep_duration','samsung_sdk_sleep_score','samsung_sdk_energy_score','samsung_sdk_skin_temperature','samsung_sdk_steps','samsung_sdk_active_calories','samsung_sdk_active_time'].includes(item.metric)&&[7,30,90].includes(item.coverage_days)&&item.time_basis==='measurement'&&Array.isArray(item.points)&&['complete','complete_empty','partial','conflict_omitted'].includes(item.sync_state)&&typeof item.complete==='boolean'&&isClock(item.sync_observed_at)&&item.provenance_label==='Samsung Health Data SDK'&&(item.sync_state!=='complete_empty'||item.complete&&item.points.length===0&&item.reader_state==='read_complete');
  if(!String(item?.source_id??'').startsWith('phone_hc_')||!['blood_pressure','phone_current_hr','oxygen_saturation'].includes(item.metric)
-  ||![7,30].includes(item.coverage_days)||item.time_basis!=='measurement'||!Array.isArray(item.points)
+  ||![7,30,90].includes(item.coverage_days)||item.time_basis!=='measurement'||!Array.isArray(item.points)
   ||!['complete','complete_empty','partial','conflict_omitted'].includes(item.sync_state)||typeof item.complete!=='boolean'
   ||!isClock(item.sync_observed_at)||!['Samsung Health via Health Connect','Phone Health Connect'].includes(item.provenance_label))return false;
  if(item.sync_state==='complete_empty')return item.complete&&item.points.length===0&&item.reader_state==='read_complete';
@@ -224,8 +232,9 @@ function phoneSyncMeta(item){
  return !item.complete;
 }
 function legendName(item,metric){
- if(metric==='current_hr')return item.metric==='current_hr'?'Oura':'Phone';
- if(metric==='blood_oxygen')return item.provenance_label;
+ const prev=item.previous_phone===true;   // a previous phone's lane is named as such (2026-11-22)
+ if(metric==='current_hr')return item.metric==='current_hr'?'Oura':prev?'Previous phone':'Phone';
+ if(metric==='blood_oxygen')return (prev?'Previous phone · ':'')+item.provenance_label;
  return labels[item.metric]??metricCharts[metric].title;
 }
 
@@ -255,9 +264,14 @@ function chart(doc,metric,allSeries,state,generatedAt,onChange,phoneSessionUnava
  const spec=metricCharts[metric],scoped=allSeries.filter(item=>spec.metrics.includes(item.metric)).sort((a,b)=>spec.metrics.indexOf(a.metric)-spec.metrics.indexOf(b.metric));
  const bpSources=metric==='blood_pressure'?scoped.filter(item=>phoneSyncMeta(item)&&(String(item.source_id).startsWith('phone_samsung_sdk_')||String(item.source_id).startsWith('phone_cuff_hc_'))):[];
  const hrSources=metric==='current_hr'?scoped:[];
- const source=metric==='blood_pressure'?(bpSources.find(item=>item.source_id===state.sourceId)??bpSources.find(item=>item.points.length)??bpSources[0]):metric==='current_hr'?(hrSources.find(item=>item.source_id===state.sourceId)??hrSources.find(item=>item.metric==='current_hr'&&item.points.length)??hrSources.find(item=>item.points.length)??hrSources[0]):null;
- const series=['blood_pressure','current_hr'].includes(metric)?(source?[source]:[]):scoped,maxDays=series.length?(metric==='current_hr'?Math.max:Math.min)(...series.map(item=>item.coverage_days??90)):0,isScore=metric==='sleep_readiness';
+ const source=metric==='blood_pressure'?(bpSources.find(item=>item.source_id===state.sourceId)??bpSources.find(item=>item.points.length&&item.previous_phone!==true)??bpSources.find(item=>item.points.length)??bpSources[0]):metric==='current_hr'?(hrSources.find(item=>item.source_id===state.sourceId)??hrSources.find(item=>item.metric==='phone_current_hr'&&item.previous_phone!==true&&item.points.length)??hrSources.find(item=>item.metric==='current_hr'&&item.points.length)??hrSources.find(item=>item.points.length)??hrSources[0]):null;
+ const series=['blood_pressure','current_hr'].includes(metric)?(source?[source]:[]):scoped,maxDays=series.length?Math.max(...(metric==='current_hr'?hrSources:series).map(item=>item.coverage_days??90)):0,isScore=metric==='sleep_readiness';
  if(metric==='current_hr'&&maxDays&&state.days>maxDays)state.days=maxDays;
+ // Until the owner picks a range, open on the shortest range that actually has readings (2026-11-22).
+ if(!state.picked&&series.some(item=>item.points.length)){
+  const g=Date.parse(generatedAt),has=n=>series.some(item=>item.points.some(point=>pointClock(point,item.time_basis)>=g-n*DAY));
+  if(!has(state.days)){const n=[30,90].find(n=>n<=maxDays&&has(n));if(n)state.days=n;}
+ }
  const days=state.days,sourceDays=series.length>0&&series.every(item=>item.time_basis==='source_day'),generated=Date.parse(generatedAt),today=Date.parse(generatedAt.slice(0,10)+'T00:00:00Z'),end=sourceDays?today+DAY:generated,start=sourceDays?end-days*DAY:end-days*DAY;
  const selected=series.map(item=>({...item,points:item.points.filter(point=>{const at=pointClock(point,item.time_basis);return at>=start&&at<=(sourceDays?end-1:end);}).sort((a,b)=>pointClock(a,item.time_basis)-pointClock(b,item.time_basis))}));
  const card=el(doc,'section',undefined,'health-chart');card.dataset.metric=metric;card.id='health-category-'+metric;card.tabIndex=-1;card.dataset.days=String(days);card.dataset.scale=state.scale;card.dataset.format=state.format;card.dataset.chartType=state.type;if(metric==='blood_pressure')card.__healthRangeChanged=days=>onChange({days},`button[data-days="${days}"]`);
@@ -268,7 +282,7 @@ function chart(doc,metric,allSeries,state,generatedAt,onChange,phoneSessionUnava
  const badge=sessionGap?'Session unavailable':syncedEmpty?'Synced · no records':incompleteEmpty?'Sync incomplete':partialSync?'Partial sync · '+maxDays+'D':maxDays?`${maxDays}-day feed`:'Source not connected';
  const head=el(doc,'div',undefined,'health-chart-head');head.append(el(doc,'h3',spec.title),el(doc,'span',badge,'health-chart-coverage'));card.append(head);
  const controls=el(doc,'div',undefined,'health-chart-controls'),ranges=el(doc,'div',undefined,'health-ranges');ranges.setAttribute('role','group');ranges.setAttribute('aria-label',`${spec.title} period`);
- for(const n of [7,30,90]){const button=el(doc,'button',`${n}D`);button.type='button';button.dataset.days=String(n);button.disabled=!observationRange&&n>maxDays;if(button.disabled)button.title='Not exposed by this feed';button.setAttribute('aria-pressed',String(maxDays>0&&n===days));button.onclick=()=>onChange({days:n},`button[data-days="${n}"]`);ranges.append(button);}controls.append(ranges);
+ for(const n of [7,30,90]){const button=el(doc,'button',`${n}D`);button.type='button';button.dataset.days=String(n);button.disabled=!observationRange&&n>maxDays;if(button.disabled)button.title='Not exposed by this feed';button.setAttribute('aria-pressed',String(maxDays>0&&n===days));button.onclick=()=>onChange({days:n,picked:true},`button[data-days="${n}"]`);ranges.append(button);}controls.append(ranges);
  function select(name,label,values,current){const element=el(doc,'select');element.dataset.control=name;element.setAttribute('aria-label',`${spec.title} ${label}`);for(const [value,text]of values){const option=el(doc,'option',text);option.value=value;element.append(option);}element.value=current;element.disabled=!maxDays;element.onchange=()=>onChange({[name]:element.value},`select[data-control="${name}"]`);controls.append(element);}
  select('scale','scale',[['auto','Auto scale'],['zero',isScore?'0–100 scale':'From zero']],state.scale);
  select('type','chart style',metric==='current_hr'?[['line','Line'],['dots','Points']]:[['line','Line'],['bar','Bars']],state.type);
@@ -285,13 +299,13 @@ function chart(doc,metric,allSeries,state,generatedAt,onChange,phoneSessionUnava
   card.classList.add('health-chart-unavailable');card.append(el(doc,'p',message,'health-chart-empty'));return card;
  }
  const unit=metric==='total_sleep_duration'?(state.format==='minutes'?'min':'h'):spec.unit;
- const convert=value=>metric==='stress'?value/60:metric==='total_sleep_duration'?value/(state.format==='minutes'?60:3600):value;
+ const convert=value=>metric==='stress'||metric==='active_time'?value/60:metric==='total_sleep_duration'?value/(state.format==='minutes'?60:3600):value;
  const values=[];for(const item of selected)for(const point of item.points){if(metric==='blood_pressure')values.push(point.value.systolic,point.value.diastolic);else values.push(convert(point.value));}
  let low=Math.min(...values),high=Math.max(...values),pad=Math.max((high-low)*.14,isScore?2:metric==='total_sleep_duration'?(state.format==='minutes'?15:.25):2);
  low=state.scale==='zero'?0:Math.max(0,low-pad);high=isScore&&state.scale==='zero'?100:high+pad;if(high<=low)high=low+1;
  const rawStep=(high-low)/4,magnitude=10**Math.floor(Math.log10(rawStep)),step=isScore&&state.scale==='zero'?25:([1,2,2.5,5,10].find(value=>value*magnitude>=rawStep)??10)*magnitude;low=Math.max(0,Math.floor(low/step)*step);high=Math.ceil(high/step)*step;
  const legend=el(doc,'div',undefined,'health-legend');
- for(const [index,name]of(metric==='blood_pressure'?['Systolic','Diastolic']:['sleep_readiness','stress','current_hr','blood_oxygen'].includes(metric)?selected.map(item=>legendName(item,metric)):[spec.title]).entries()){const line=el(doc,'span',name);const phoneHR=metric==='current_hr'&&name==='Phone';line.style.setProperty('--series-colour',index||phoneHR?'#d97706':spec.colour);line.dataset.lineStyle=index||phoneHR?'dashed':'solid';legend.append(line);}legend.append(el(doc,'small',unit,'health-plot-unit'));card.append(legend);
+ for(const [index,name]of(metric==='blood_pressure'?['Systolic','Diastolic']:['sleep_readiness','stress','current_hr','blood_oxygen','total_sleep_duration'].includes(metric)?selected.map(item=>legendName(item,metric)):[spec.title]).entries()){const line=el(doc,'span',name);const phoneHR=metric==='current_hr'&&name==='Phone';line.style.setProperty('--series-colour',phoneHR?'#d97706':index?SERIES_COLOURS[index%SERIES_COLOURS.length]:spec.colour);line.dataset.lineStyle=index||phoneHR?'dashed':'solid';legend.append(line);}legend.append(el(doc,'small',unit,'health-plot-unit'));card.append(legend);
  if(selected.some(item=>item.metric.startsWith('samsung_sdk_')))card.append(el(doc,'p',selected.filter(item=>item.metric.startsWith('samsung_sdk_')).map(item=>legendName(item,metric)).join(' · '),'health-muted'));
  const svg=svgNode(doc,'svg',{role:'img','aria-label':`${spec.title}, ${days} days, ${unit}`});card.append(svg);
  card.append(el(doc,'p',`${count.toLocaleString()} observations · ${unit} · ${days}-day view${maxDays<90?` · ${maxDays}-day source window`:''}`,'health-chart-caption'));
@@ -308,10 +322,11 @@ function chart(doc,metric,allSeries,state,generatedAt,onChange,phoneSessionUnava
   for(const [seriesIndex,item]of selected.entries()){
    const components=metric==='blood_pressure'?['systolic','diastolic']:[null];
    for(const [componentIndex,component]of components.entries()){
-    const colour=(componentIndex||seriesIndex||metric==='current_hr'&&item.metric==='phone_current_hr')?'#d97706':spec.colour,name=component?(componentIndex?'Diastolic':'Systolic'):['sleep_readiness','stress','current_hr','blood_oxygen'].includes(metric)?legendName(item,metric):spec.title,dashed=componentIndex>0||seriesIndex>0||metric==='current_hr'&&item.metric==='phone_current_hr';let segment=[],previous=null;
+    const colour=componentIndex||metric==='current_hr'&&item.metric==='phone_current_hr'?'#d97706':seriesIndex?SERIES_COLOURS[seriesIndex%SERIES_COLOURS.length]:spec.colour,name=component?(componentIndex?'Diastolic':'Systolic'):['sleep_readiness','stress','current_hr','blood_oxygen','total_sleep_duration'].includes(metric)?legendName(item,metric):spec.title,dashed=componentIndex>0||seriesIndex>0||metric==='current_hr'&&item.metric==='phone_current_hr';let segment=[],previous=null;
     const flush=()=>{if(segment.length>1&&state.type==='line')plot.append(svgNode(doc,'polyline',{points:segment.join(' '),fill:'none',stroke:colour,'stroke-width':2,'stroke-dasharray':dashed?'5 4':'none','vector-effect':'non-scaling-stroke'}));segment=[];};
     const deltas=item.points.slice(1).map((point,index)=>pointClock(point,item.time_basis)-pointClock(item.points[index],item.time_basis)).filter(value=>value>0).sort((a,b)=>a-b),median=deltas[Math.floor(deltas.length/2)]??DAY;
-    const gap=item.time_basis==='source_day'?1.6*DAY:Math.min(6*3600000,Math.max(1800000,median*3)),markerEvery=Math.max(1,Math.ceil(item.points.length/48));
+    const daily=['samsung_sdk_sleep_duration','samsung_sdk_sleep_score','samsung_sdk_energy_score','samsung_sdk_steps','samsung_sdk_active_calories','samsung_sdk_active_time','samsung_sdk_skin_temperature'].includes(item.metric);
+    const gap=item.time_basis==='source_day'||daily?1.6*DAY:Math.min(6*3600000,Math.max(1800000,median*3)),markerEvery=Math.max(1,Math.ceil(item.points.length/48));
     item.points.forEach((point,index)=>{
      const at=pointClock(point,item.time_basis),value=component?point.value[component]:point.value,px=x(at),py=y(value);
      if(previous!==null&&at-previous>gap)flush();segment.push(`${px},${py}`);previous=at;
@@ -352,6 +367,8 @@ function presentHealthCard(doc,card,slot){
 export function mountHealth(root, {request=(url,options)=>fetch(url,options), onBack=()=>{}}={}) {
  const doc=root.ownerDocument;let disposed=false,controller=null,pollTimer=null,queued=false,failed=false;
  let monitorController=null,monitorTimer=null;
+ const phoneSetup={monitor:null,hc:null,cuff:null};
+ const setupPending=lane=>phoneSetup[lane]==='selected_phone_enrollment_pending';
  let lastData=null,refreshedAt=0,chartStates=new Map(),detailsOpen=false,recordsView=null,bpSnapshot=null,ecgPreference={},bpObservationState={type:'line',days:7};
  root.classList.add('biggy-health');root.id='biggyHealthDashboard';root.setAttribute('aria-label','Health dashboard');
  const header=el(doc,'div',undefined,'health-top'),intro=el(doc,'div'),h1=el(doc,'h1','Health');intro.append(h1);
@@ -361,7 +378,7 @@ export function mountHealth(root, {request=(url,options)=>fetch(url,options), on
  const monitor=el(doc,'div',undefined,'health-status');monitor.dataset.monitorRefresh='';monitor.setAttribute('role','status');monitor.hidden=true;
  const fullPanel=el(doc,'section',undefined,'health-full-v2'),content=el(doc,'div'),recordsPanel=el(doc,'section');
  recordsPanel.hidden=true;root.append(header,status,monitor,recordsPanel,fullPanel,content);
- const fullHealth=mountFullHealth(fullPanel,{request,onSavedChange:()=>{if(controller)queued=true;else void load();}});
+ const fullHealth=mountFullHealth(fullPanel,{request,onRefreshState:states=>{phoneSetup.hc=states.hc??null;phoneSetup.cuff=states.cuff??null;updateStatus(!!controller);},onSavedChange:()=>{if(controller)queued=true;else void load();}});
  const dataMenu=el(doc,'details',undefined,'health-details'),dataSummary=el(doc,'summary','Health data'),dataButton=el(doc,'button','Backend data');dataButton.type='button';dataMenu.append(dataSummary,dataButton);actions.append(dataMenu);
  dataButton.onclick=async()=>{dataMenu.open=false;dataButton.disabled=true;try{const module=await import('/static/biggy-health-records.js?v=b0d7dc2f25f3db96');if(disposed)return;recordsView?.dispose();recordsPanel.hidden=false;recordsView=module.mountHealthRecords(recordsPanel,{request,onClose:()=>{recordsView?.dispose();recordsView=null;recordsPanel.hidden=true;dataSummary.focus();}});}catch{if(!disposed)status.textContent='Saved Health data is unavailable. Your charts were preserved.';}finally{if(!disposed)dataButton.disabled=false;}};
  function clearContent(){for(const card of content.querySelectorAll('.health-chart'))card.__healthChartDispose?.();content.replaceChildren();categories.replaceChildren();}
@@ -403,8 +420,10 @@ export function mountHealth(root, {request=(url,options)=>fetch(url,options), on
    button.onclick=()=>{const target=content.querySelector('#health-category-'+metric);target?.scrollIntoView?.({block:'start',behavior:'smooth'});target?.focus({preventScroll:true});};categories.append(button);
   }
   const grid=el(doc,'div',undefined,'health-charts');
-  for(const metric of ['blood_pressure','current_hr','blood_oxygen','ecg','sleep_readiness','total_sleep_duration','stress']){
+  for(const metric of ['blood_pressure','current_hr','blood_oxygen','ecg','sleep_readiness','total_sleep_duration','stress','steps','active_calories','active_time','skin_temperature']){
    if(metric==='ecg'){const report=ecgCard(doc,data.ecg,request,ecgPreference);addCategory(metric,report);grid.append(report);continue;}
+   // S26-only panes appear once the phone has synced readings for them (2026-11-22).
+   if(['steps','active_calories','active_time','skin_temperature'].includes(metric)&&!chartSeriesFor(metric,anyHistory?data.history.series:[]).some(item=>item.points.length))continue;
    const spec=metricCharts[metric];const available=chartSeriesFor(metric,anyHistory?data.history.series:[]);
    const cap=available.length?(metric==='current_hr'?Math.max:Math.min)(...available.map(item=>item.coverage_days??data.history.window_days??90)):0;
    if(!chartStates.has(metric))chartStates.set(metric,{days:7,scale:metric==='sleep_readiness'?'zero':'auto',format:metric==='total_sleep_duration'?'hours':'source',type:spec.type});
@@ -485,14 +504,17 @@ export function mountHealth(root, {request=(url,options)=>fetch(url,options), on
    if(history?.state==='unavailable')messages.push('Oura history is unavailable.');
    else if(sourceStale(history,elapsed))messages.push('Oura history is out of date.');
    for(const [metric,label] of [['phone_current_hr','Phone heart rate'],['oxygen_saturation','Phone blood oxygen']]){
-    const lane=lastData.history?.series?.find(item=>item.metric===metric&&item.provenance_label==='Samsung Health via Health Connect');
+    // Skip a previous phone's retained lane (2026-11-22): staleness is judged on the current phone only.
+    const lane=lastData.history?.series?.find(item=>item.metric===metric&&item.provenance_label==='Samsung Health via Health Connect'&&!lastData.sources.find(s=>s.id===item.source_id)?.archived);
     const source=lane&&lastData.sources.find(item=>item.id===lane.source_id);
-    if(lane&&source&&sourceStale(source,elapsed))messages.push(label+' has an older phone sync.');
+    if(phoneSetup.hc!==null&&!setupPending('hc')&&lane&&source&&sourceStale(source,elapsed))messages.push(label+' has an older phone sync.');
    }
    if(bpSnapshot?.state==='session_unavailable')messages.push('Sign in to view phone readings.');
    else{
     for(const [prefix,label] of [['phone_samsung_sdk_','Samsung BP'],['phone_cuff_hc_','1byone cuff']]){
      const sources=lastData.sources.filter(source=>source.id.startsWith(prefix));
+     const setupLane=prefix==='phone_cuff_hc_'?'cuff':'monitor';
+     if(phoneSetup[setupLane]===null||setupPending(setupLane))continue;
      if(sources.some(source=>sourceStale(source,elapsed)))messages.push(label+' has an older phone sync.');
      else if(sources.some(source=>source.state==='unavailable'))messages.push(label+' readings are unavailable.');
     }
@@ -604,10 +626,18 @@ export function mountHealth(root, {request=(url,options)=>fetch(url,options), on
   }
   try{
    const response=await request('/api/biggy/health/phone/monitor-refresh',options);
+   if(response.status===409){
+    const failure=await response.json();
+    if(failure.error_code==='selected_phone_enrollment_pending'){
+     if(!current.signal.aborted&&!disposed&&visible()){phoneSetup.monitor='selected_phone_enrollment_pending';monitorMessage('Samsung Health Monitor blood pressure is waiting for its first S26 reading. Saved readings are shown.');updateStatus(!!controller);}
+     return;
+    }
+   }
    if(!response.ok)throw Error('phone_refresh_unavailable');
    const receipt=await response.json();
    if(current.signal.aborted||disposed||!visible())return;
    if(typeof receipt.request_id!=='string'||(requestId&&requestId!==receipt.request_id))throw Error('phone_refresh_receipt_changed');
+   phoneSetup.monitor=receipt.state;updateStatus(!!controller);
    if(receipt.state==='local_pending'||receipt.state==='companion_pending'){
     monitorMessage(receipt.state==='local_pending'?'Checking for new phone readings…':'Waiting for the phone to check for new readings…');
     monitorTimer=setTimeout(()=>void monitorRequest('GET',receipt.request_id),10000);
@@ -620,7 +650,7 @@ export function mountHealth(root, {request=(url,options)=>fetch(url,options), on
     monitorMessage('Phone check unavailable. Showing the latest saved readings.');
    }
   }catch(_){
-   if(!disposed&&visible()&&monitorController===current)monitorMessage('Phone check unavailable. Showing the latest saved readings.');
+   if(!disposed&&visible()&&monitorController===current){phoneSetup.monitor='unavailable';monitorMessage('Phone check unavailable. Showing the latest saved readings.');updateStatus(!!controller);}
   }finally{
    clearTimeout(timeout);
    if(monitorController===current)monitorController=null;

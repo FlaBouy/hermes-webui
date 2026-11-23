@@ -57,8 +57,14 @@ def test_devices_reports_unauthorized_without_ready(monkeypatch):
     )
     status = phone.devices()
     assert status["ready"] is False
-    assert status["devices"] == [{"id": "SERIAL", "state": "unauthorized"}]
+    assert status["devices"] == [{"id": "SERIAL", "state": "unauthorized", "name": ""}]   # unknown serial: no name
     assert "debugging prompt" in status["detail"]
+
+
+def test_known_devices_get_meaningful_names():
+    assert phone.device_name("adb-R3GL90K2ZZV-y9PVK4._adb-tls-connect._tcp") == "S26 phone"
+    assert phone.device_name("adb-RFAT807PHHD-NjQkAQ._adb-tls-connect._tcp") == "Watch5 Pro"
+    assert phone.device_name("R3GL90K2ZZV") == "S26 phone"
 
 
 def test_read_succeeds_when_cleanup_rm_fails_and_surfaces_warning(monkeypatch):

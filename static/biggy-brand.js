@@ -1621,7 +1621,7 @@
     const brief = frame.contentDocument?.getElementById('open-daily-brief');
     if (!qualifiedBiggyBriefSource(frame, brief)) return;
     try {
-      const health = await import(`/static/biggy-health.js?v=${encodeURIComponent(BUILD_ID)}-health-6d0fa2e9e1f1da9b`);
+      const health = await import(`/static/biggy-health.js?v=${encodeURIComponent(BUILD_ID)}-health-7c2ca1ed0291be1555b7`);
       if (!qualifiedBiggyBriefSource(frame, brief)) return;
       biggyPlannerHealth?.dispose();
       biggyPlannerHealth = health.bindWorkspaceHealth(frame, {
@@ -2293,6 +2293,7 @@
     window.__biggyRoundTrip?.seal?.(previousSid);
     window.__biggyRoundTrip?.view(sid, []);
     renderArgusConversationLane();
+    return sid;
   }
 
   function makeHomeControl() {
@@ -2302,21 +2303,26 @@
     home.title = 'Start fresh and clear all dialogs';
     home.setAttribute('aria-label', home.title);
     home.innerHTML = '<span class="biggy-fleet-state" aria-hidden="true"></span><span>HOME</span>';
-    home.addEventListener('click', async (event) => {
+    home.addEventListener('click', (event) => {
+      home.__biggyHomeRun = (async () => {
       event.preventDefault();
       if (home.disabled) return;
       home.disabled = true;
       const selectionIntent = !document.hidden
         ? window.__biggyCreateSelectionIntent?.(event, {kind:'new-conversation'}) || null : null;
+      const previousSid = currentHermesSessionId();
+      window.closePhantomPane?.();
       resetBiggyWorkspace();
       try {
-        await startFreshBiggyWorkspace(selectionIntent);
+        const sid = await startFreshBiggyWorkspace(selectionIntent);
+        return {ok: true, previousSid, sid};
       } catch (error) {
         console.error('[biggy] Home reset failed', error);
         if (typeof showToast === 'function') showToast('Home could not start a fresh conversation. Please retry.', 5000);
       } finally {
         home.disabled = false;
       }
+      })();
     });
     home.dataset.railLocalReady = "true";
     return home;
@@ -13670,7 +13676,7 @@
       document.head.appendChild(css);
       const script = document.createElement('script');
       script.id = 'biggyPetsRuntime';
-      script.src = `/static/biggy-pets.js?v=${BUILD_ID}-brain-source-e42ebb897536e4d8`;
+      script.src = `/static/biggy-pets.js?v=${BUILD_ID}-brain-source-e42ebb897536e4d8-phantom1`;
       script.onload = () => window.BiggyPets?.mount(document.getElementById('biggyPromptDeck'));
       script.onerror = () => script.remove();
       document.head.appendChild(script);

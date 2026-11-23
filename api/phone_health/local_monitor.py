@@ -85,7 +85,9 @@ def current_admission(root, owner, now):
             (owner, MONITOR_BP_ORIGIN, now.timestamp()),
         ).fetchall()
     from . import _decode
-    rows = [row for row in rows if "blood_pressure" in _decode(row["metrics"])]
+    from .selected_phone import allows
+    rows = [row for row in rows if "blood_pressure" in _decode(row["metrics"])
+            and allows(root, owner, row["device"])]
     if len(rows) != 1 or rows[0]["days"] not in (7, 30):
         return None
     row = rows[0]
@@ -102,6 +104,9 @@ def _policy(root, admission):
         raise LocalUnavailable() from None
     fields(config, {"schema", "owner", "device", "epoch", "days", "serial_sha256",
                     "tls_transport_sha256", "apk_sha256"})
+    # No adb pairing for the current phone/admission (S26 has none; Rick: no adb in daily use) -> companion route.
+    if config.get("device") != admission.who.device or config.get("epoch") != admission.epoch or config.get("days") != admission.days:
+        raise LocalUnavailable()
     if (config["schema"] != "biggy.paired-monitor.v1" or
             config["owner"] != admission.who.owner or config["device"] != admission.who.device or
             config["epoch"] != admission.epoch or config["days"] != admission.days or
@@ -259,6 +264,9 @@ def dispatch(root, admission, request_id, *, bind=False, policy_root=None):
     if policy_root is not None and not bind:
         reject("local_monitor_binding_changed", 403)
     policy = policy_root if policy_root is not None else root
+    from .selected_phone import allows
+    if not allows(root, admission.who.owner, admission.who.device):
+        reject("selected_phone_enrollment_pending", 409)
     config = _policy(policy, admission)
     result, carrier, issued = exchange(policy, config, request_id, "bind" if bind else "read")
     checked = datetime.now(timezone.utc)
