@@ -222,7 +222,7 @@ export function createProjectReviews(host) {
   const genKey = (kind) => `${st.project.rel}|${kind}`;
   function genText(kind) {
     const g = st.gen[genKey(kind)];
-    if (!g) return 'Ready';
+    if (!g) return (st.project.generators || []).find((x) => x.kind === kind)?.configured ? 'Ready' : 'Not set up yet · GENERATE asks for the files first';
     if (g.state === 'running') return `Generating… ${g.elapsed || 0}s`;
     const r = g.result || {};
     if (g.state === 'failed') return `Failed: ${r.error || (r.verify ? `${r.verify.found} of ${r.verify.expected} units read back` : 'see report')}`;
@@ -233,15 +233,37 @@ export function createProjectReviews(host) {
     const s = st.gen[genKey(g.kind)];
     const busy = s && s.state === 'running';
     return `<div class="bp-row2"><div><b>${esc(g.label)}</b><small data-gen-status="${esc(g.kind)}" title="${esc(s?.result?.dwg || '')}">${esc(genText(g.kind))}</small></div>
-      <span><button class="bp-btn${busy ? '' : ' is-primary'}" data-gen="${esc(g.kind)}"${busy ? ' disabled' : ''}>GENERATE ${esc(g.label.toUpperCase())}</button>${s?.result?.report ? `<button class="bp-btn" data-gen-report="${esc(g.kind)}">REPORT</button>` : ''}</span></div>`;
+      <span><button class="bp-btn${busy ? '' : ' is-primary'}" data-gen="${esc(g.kind)}"${busy ? ' disabled' : ''}>GENERATE ${esc(g.label.toUpperCase())}</button><button class="bp-btn" data-gen-setup="${esc(g.kind)}">SETUP</button>${s?.result?.report ? `<button class="bp-btn" data-gen-report="${esc(g.kind)}">REPORT</button>` : ''}</span></div>`;
   }
   function genSection(p) {
-    return '<h4>DRAWING GENERATORS</h4>' + ((p.generators || []).length
-      ? '<p class="bp-note">Builds the drawing from the Rockwell submittal and the motor list on a copy of the project drawing. Never overwrites: each run saves the next GENERATED drawing and a check report.</p>' + p.generators.map((g) => genRow(g)).join('')
-      : '<p class="bp-note">No generators set up. Add oda-generator.json to the project folder (see /Users/rick/Projects/oda-generator/examples).</p>');
+    return '<h4>DRAWING GENERATORS</h4><p class="bp-note">Builds the drawing from the Rockwell submittal and the motor list on a copy of the project drawing. Never overwrites: each run saves the next GENERATED drawing and a check report.</p>'
+      + (p.generators || []).map((g) => genRow(g)).join('');
   }
   function genRefresh() { const sec = pane.querySelector('[data-sec=gen]'); if (sec && st.project) sec.innerHTML = genSection(st.project); }
+  async function genSetup(kind, runAfter) {
+    const c = await get('/generate/config?rel=' + encodeURIComponent(st.project.rel));
+    const cfg = c.config, sec = cfg[kind] || {}, entry = c.catalog.find((x) => x.kind === kind);
+    const opts = (list, val) => `<option value=""></option>` + list.map((f) => `<option${f === val ? ' selected' : ''}>${esc(f)}</option>`).join('');
+    const sel = (k, list, label, val) => `<label>${label}</label><select data-c="${k}" style="width:100%;max-width:none">${opts(list, val)}</select>`;
+    const txt = (k, label, val, ph = '') => `<label>${label}</label><input type="text" data-c="${k}" value="${esc(val || '')}" placeholder="${esc(ph)}">`;
+    const extraLabels = { source_note: ['INCOMING SOURCE NOTE (\\P = new line)', 'e.g. 8-XX 1000 KVA\\PTRANSFORMER\\PSECONDARY'], panel_secondary: ['LIGHTING PANEL TRANSFORMER SECONDARY (optional)', 'e.g. 120/240V 1PH'] };
+    modal(`Set up ${esc(entry.label)} generator`, `<p class="bp-note">Settings are saved to oda-generator.json in the project folder and shared by all generators. Files are picked from the project folder.</p>
+      ${txt('job_no', 'JOB NUMBER (badge)', cfg.job_no)}${txt('mcc_tag', 'MCC TAG', cfg.mcc_tag, 'e.g. 8-XX')}${txt('old_mcc_text', 'OLD MCC TEXT TO REPLACE ON THE TEMPLATE (optional)', cfg.old_mcc_text, 'e.g. MCC 8-9B')}
+      ${sel('rockwell_submittal', c.files.docx, 'ROCKWELL SUBMITTAL (.docx)', cfg.rockwell_submittal)}${sel('motor_list', c.files.xlsx, 'MOTOR LIST', cfg.motor_list)}${txt('motor_list_sheet', 'MOTOR LIST SHEET (blank = second sheet)', cfg.motor_list_sheet)}
+      ${sel('badge_source', c.files.dwg, 'DRAWING WITH THE EGS BADGE (job number only)', cfg.badge_source)}${txt('output_dir', 'SAVE DRAWINGS IN (project folder path)', cfg.output_dir)}
+      ${sel('k:template', c.files.dwg, `${esc(entry.label.toUpperCase())} DRAWING TO BUILD ON`, sec.template)}${txt('k:base_name', 'DRAWING NUMBER (file name before GENERATED)', sec.base_name)}
+      ${entry.extra.map((k) => txt('k:' + k, extraLabels[k]?.[0] || k, sec[k], extraLabels[k]?.[1] || '')).join('')}`,
+      async (d) => {
+        const out = { [kind]: {} };
+        d.querySelectorAll('[data-c]').forEach((x) => { const k = x.dataset.c; if (k.startsWith('k:')) out[kind][k.slice(2)] = x.value; else out[k] = x.value; });
+        const r = await post('/generate/config', { rel: st.project.rel, config: out });
+        st.project.generators = r.generators; closeModal(); genRefresh();
+        if (runAfter && r.generators.find((x) => x.kind === kind)?.configured) await generate(kind);
+        else if (runAfter) status('Some settings are still missing for this generator.', true);
+      }, runAfter ? 'Save and generate' : 'Save');
+  }
   async function generate(kind) {
+    if (!(st.project.generators || []).find((x) => x.kind === kind)?.configured) return genSetup(kind, true);
     const key = genKey(kind);
     const r = await post('/generate', { rel: st.project.rel, kind });
     st.gen[key] = { job: r.job, state: 'running', elapsed: 0 };
@@ -435,11 +457,12 @@ export function createProjectReviews(host) {
 
   // ---------- events ----------
   pane.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-act],[data-chat],[data-out],[data-open],[data-mem],[data-sys],[data-accept],[data-reject],[data-ref-edit],[data-ref-del],[data-tpl-set],[data-tpl-clear],[data-gen],[data-gen-report]');
+    const t = e.target.closest('[data-act],[data-chat],[data-out],[data-open],[data-mem],[data-sys],[data-accept],[data-reject],[data-ref-edit],[data-ref-del],[data-tpl-set],[data-tpl-clear],[data-gen],[data-gen-report],[data-gen-setup]');
     if (!t) return;
     try {
       if (t.dataset.gen) return generate(t.dataset.gen);
       if (t.dataset.genReport) return genReport(t.dataset.genReport);
+      if (t.dataset.genSetup) return genSetup(t.dataset.genSetup, false);
       if (t.dataset.open) return openFile(t.dataset.open);
       if (t.dataset.out) return openFile(t.dataset.out, true);
       if (t.dataset.mem) return memoryEntry(t.dataset.mem);

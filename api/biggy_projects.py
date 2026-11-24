@@ -21,7 +21,7 @@ HTTP (routes.py hook, prefix /api/biggy/projects):
   POST /memory    {rel, name, text}
   POST /upload    {rel, name, b64} add a file to the project folder (never replaces an existing file)
   POST /system/decide {name, file, accept}
-  POST /generate {rel, kind} · GET /generate/status?job= · GET /generate/report?job=   drawing generators (api/biggy_drawing_generators.py)
+  GET/POST /generate/config · POST /generate {rel, kind} · GET /generate/status?job= · GET /generate/report?job=   drawing generators (api/biggy_drawing_generators.py)
 """
 from __future__ import annotations
 
@@ -531,6 +531,8 @@ def handle(handler, parsed, method):
                 return _send_file(handler, file_path(q.get('rel'), q.get('name')))
             if path == '/system':
                 return _send(handler, 200, system())
+            if path == '/generate/config':
+                return _send(handler, 200, _gen.config(_resolve(q.get('rel'))))
             if path == '/generate/status':
                 return _send(handler, 200, _gen.status(q.get('job')))
             if path == '/generate/report':
@@ -557,6 +559,8 @@ def handle(handler, parsed, method):
             return _send(handler, 200, save_memory(body.get('rel'), body.get('name'), body.get('text')))
         if path == '/upload':
             return _send(handler, 200, upload(body.get('rel'), body.get('name'), body.get('b64')))
+        if path == '/generate/config':
+            return _send(handler, 200, _gen.save_config(_resolve(body.get('rel')), body.get('config')))
         if path == '/generate':
             return _send(handler, 200, _gen.start(_resolve(body.get('rel')), body.get('kind')))
         if path == '/system/decide':
