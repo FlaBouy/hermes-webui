@@ -37,6 +37,7 @@ from urllib.parse import parse_qs
 ROOT = Path(os.environ.get('BIGGY_PROJECTS_ROOT', '/Users/rick/Mounts/RAG_Pool/Library/Projects'))
 SYSTEM = ROOT / 'Design Review Instructions' / '_Review System'
 LIBRARY = ROOT.parent          # RAG library root (Projects, Electrical Resources, Vendor Data, CAD Resources, ...)
+DEFAULT_LIBRARIES = ['Electrical Resources', 'Vendor Data', 'CAD Resources']
 TEMPLATE_SLOTS = ['Cable schedule', 'Motor list', 'Drawing register', 'Instrument listing', 'Equipment numbering', 'I/O list', 'Panel schedule', 'Panel BOM', 'Lighting schedule', 'Design review comment log']
 REF_LABELS = ['Code books (NEC / NFPA)', 'Plant specifications', 'Equipment / cut sheets', 'Vendor data', 'CAD standards & templates', 'Calculations & spreadsheets', 'Other']
 TEMPLATE = ROOT / 'Design Review Instructions' / '_Project Template' / '_Project'
@@ -279,6 +280,8 @@ def get_project(rel: str) -> dict:
         'recents': _chats(proj),
         'references': _references(meta), 'reference_labels': REF_LABELS,
         'templates': _templates(meta), 'template_slots': TEMPLATE_SLOTS,
+        'libraries': meta.get('libraries', DEFAULT_LIBRARIES),
+        'library_roots': sorted(c.name for c in LIBRARY.iterdir() if c.is_dir() and not c.name.startswith('.') and c.name != 'Projects') if LIBRARY.is_dir() else [],
         'outputs': [{'name': f.name, 'size': f.stat().st_size, 'modified': _iso(f.stat().st_mtime)}
                     for f in sorted((proj / '_Project' / 'Outputs').glob('*')) if f.is_file()]
         if (proj / '_Project' / 'Outputs').is_dir() else [],
@@ -355,6 +358,8 @@ def update_project(body: dict) -> dict:
             _lib(path)                                   # must be a real Library folder
             refs.append({'label': str(r.get('label') or 'Other')[:80], 'path': path})
         meta['references'] = refs
+    if isinstance(body.get('libraries'), list):
+        meta['libraries'] = [str(x)[:120] for x in body['libraries'] if (LIBRARY / str(x)).is_dir()][:40]
     if isinstance(body.get('templates'), list):
         tps = []
         for r in body['templates'][:40]:

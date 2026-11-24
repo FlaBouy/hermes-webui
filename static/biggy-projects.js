@@ -63,6 +63,14 @@ const CSS = `
 .bp-side .bp-item button:hover{color:#75e5b8}
 .bp-ref{display:grid;gap:2px;padding:8px 2px;border-bottom:1px solid rgba(255,255,255,.07)}.bp-ref b{font-size:11px;color:#e9f7fb}.bp-ref small{color:#7896a6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bp-ref span{display:flex;gap:10px}.bp-ref button{background:none;border:0;color:#9edcff;font:inherit;font-size:10px;cursor:pointer;padding:0}.bp-ref button:hover{color:#75e5b8}
 .bp-browse{border:1px solid rgba(98,219,255,.2);border-radius:4px;max-height:260px;overflow:auto;margin:4px 0 8px}.bp-browse div{padding:6px 8px;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer}.bp-browse div:hover{background:rgba(78,204,163,.12)}.bp-crumbs{margin:4px 0;color:#9edcff}.bp-crumbs a{cursor:pointer;color:#9edcff}.bp-crumbs a:hover{color:#75e5b8}
+.bp-sections{display:grid;grid-template-columns:1fr;gap:12px;margin-top:18px}.bp-sections section{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));column-gap:18px;align-items:start}.bp-sections section>h4,.bp-sections section>p,.bp-sections section>.bp-btn{grid-column:1/-1;justify-self:start}
+.bp-sections section{border:1px solid rgba(98,219,255,.16);border-radius:6px;padding:8px 10px;background:rgba(3,12,19,.55);min-width:0}
+.bp-sections h4{margin:2px 0 6px;color:#8eb4c8;font-size:9px;letter-spacing:.14em}
+.bp-row2{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+.bp-row2>div{flex:1;min-width:0}.bp-row2 b{display:block;font-size:11px;color:#e9f7fb;font-weight:600}.bp-row2 small{display:block;color:#7896a6;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bp-row2 span{display:flex;gap:8px;flex:none}.bp-row2 button{background:none;border:0;color:#9edcff;font:inherit;font-size:10px;cursor:pointer;padding:0}.bp-row2 button:hover{color:#75e5b8}
+.bp-sections .bp-btn{margin-top:8px}.bp-check{cursor:pointer}.bp-check input{flex:none;margin:0}
+
 .bp-switch{display:flex;align-items:center;gap:8px;margin-top:10px;color:#8eb4c8;font-size:10px}
 .bp-modal{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;border-radius:8px}
 .bp-dialog{width:min(760px,92%);max-height:86%;display:flex;flex-direction:column;background:#0a141c;border:1px solid rgba(78,204,163,.4);border-radius:8px;box-shadow:0 20px 50px rgba(0,0,0,.6)}
@@ -194,15 +202,20 @@ export function createProjectReviews(host) {
         <div class="bp-item"><span>Context <small>${p.context.length} files</small></span><button data-act="context">View</button><button data-act="attach">Add</button></div>
         <div class="bp-item"><span>Memory <small>${p.memory.length} entries</small></span><button data-act="memory">View</button></div>
         <div class="bp-item"><span>Scheduled</span><button data-act="scheduled">Add</button></div>
-        <h4>REFERENCES</h4>
-        ${(p.references || []).map((r, i) => `<div class="bp-ref"><b>${esc(r.label)}</b><small title="${esc(r.path)}">${esc(r.path)} · ${r.files < 0 ? 'folder missing' : r.files + ' files'}</small><span><button data-ref-edit="${i}">Change</button><button data-ref-del="${i}">Remove</button></span></div>`).join('') || '<p class="bp-note">No reference folders yet. Point at the NEC, plant specs, equipment cut sheets and anything else that supports the drawings.</p>'}
-        <button class="bp-btn" data-act="ref-add" style="margin-top:6px">+ ADD REFERENCE</button>
-        <h4>PLANT TEMPLATES</h4>
-        ${(p.templates || []).map((r) => `<div class="bp-ref"><b>${esc(r.label)}</b><small title="${esc(r.path)}">${r.path ? esc(r.path) + ' · ' + (r.files < 0 ? 'folder missing' : r.files + ' files') : 'Not set'}</small><span><button data-tpl-set="${esc(r.label)}">${r.path ? 'Change' : 'Set folder'}</button>${r.path ? `<button data-tpl-clear="${esc(r.label)}">Clear</button>` : ''}</span></div>`).join('')}
-        <button class="bp-btn" data-act="tpl-add" style="margin-top:6px">+ ADD TEMPLATE</button>
-        <label class="bp-switch"><input type="checkbox" data-in="library"${m.use_library !== false ? ' checked' : ''}> Use the shared library (ARGUS: NEC, plant specs, vendor data, CAD standards)</label>
         <p class="bp-note" style="margin-top:12px">${esc(p.rel)}</p>
-      </aside></div>`;
+      </aside></div>
+      <div class="bp-sections">
+        <section><h4>REFERENCES</h4>
+          ${(p.references || []).map((r, i) => `<div class="bp-row2"><div><b>${esc(r.label)}</b><small title="${esc(r.path)}">${esc(r.path)} · ${r.files < 0 ? 'missing' : r.files + ' files'}</small></div><span><button data-ref-edit="${i}">Change</button><button data-ref-del="${i}">Remove</button></span></div>`).join('') || '<p class="bp-note">Point at the NEC, plant specs, equipment cut sheets and anything else that supports the drawings.</p>'}
+          <button class="bp-btn" data-act="ref-add">+ ADD REFERENCE</button></section>
+        <section><h4>PLANT TEMPLATES</h4>
+          ${(p.templates || []).map((r) => `<div class="bp-row2"><div><b>${esc(r.label)}</b><small title="${esc(r.path)}">${r.path ? esc(r.path) + ' · ' + (r.files < 0 ? 'missing' : r.files + ' files') : 'Not set'}</small></div><span><button data-tpl-set="${esc(r.label)}">${r.path ? 'Change' : 'Set'}</button>${r.path ? `<button data-tpl-clear="${esc(r.label)}">Clear</button>` : ''}</span></div>`).join('')}
+          <button class="bp-btn" data-act="tpl-add">+ ADD TEMPLATE</button></section>
+        <section><h4>SHARED LIBRARIES</h4>
+          <label class="bp-row2 bp-check"><input type="checkbox" data-in="library"${m.use_library !== false ? ' checked' : ''}><div><b>Use the shared library</b><small>ARGUS searches the checked areas during reviews</small></div></label>
+          ${(p.library_roots || []).map((n) => `<label class="bp-row2 bp-check"><input type="checkbox" data-lib="${esc(n)}"${(p.libraries || []).includes(n) ? ' checked' : ''}${m.use_library === false ? ' disabled' : ''}><div><b>${esc(n)}</b></div></label>`).join('')}
+        </section>
+      </div>`;
   }
   async function update(fields) {
     st.project = await post('/update', { rel: st.project.rel, ...fields });
@@ -430,6 +443,7 @@ export function createProjectReviews(host) {
       }
       if (k === 'mode') await update({ mode: e.target.value });
       if (k === 'library') await update({ use_library: e.target.checked });
+      if (e.target.dataset.lib) await update({ libraries: [...pane.querySelectorAll('[data-lib]')].filter((x) => x.checked).map((x) => x.dataset.lib) });
     } catch (err) { status(err.message, true); }
   });
   pane.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (pane.querySelector('.bp-viewer')) pane.querySelector('.bp-viewer').remove(); else if (pane.querySelector('.bp-modal')) closeModal(); } });
