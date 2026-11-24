@@ -60,6 +60,8 @@ def page_command(command, control=None):
     executor_action (+ detail when that action takes one) or refused (a short reason). Never raises."""
     out = dict(command)
     module, action = str(command.get("module") or ""), str(command.get("action") or "")
+    if module=='reolink' and action=='private_camera':
+        return out
     if action in ("route", "document", "camera"):   # a map route, a library document or an OLYMPUS camera: the page glue does these itself
                                            # with the map module and the document viewer the GUI already has
         return out
@@ -197,7 +199,7 @@ def handle(handler, parsed, method, connect=http.client.HTTPConnection, control=
                 from api.models import get_session
                 session = get_session(session_id)
                 eligible = eligible and session.profile == "biggy" and not getattr(session,"read_only",False)
-            request_data["visual"] = {"eligible": bool(eligible), "account": identity["account"],
+            request_data["visual"] = {"private_camera_protocol":1 if type(visual.get("private_camera_protocol")) is int and visual["private_camera_protocol"]==1 else 0, "eligible": bool(eligible), "account": identity["account"],
                 "session_id": str(session_id or "")[:160], "focused": visual.get("focused") is True,
                 "touched_age_s": visual.get("touched_age_s") if type(visual.get("touched_age_s")) in (int,float) else None}
             body = json.dumps(request_data).encode()

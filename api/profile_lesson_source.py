@@ -28,6 +28,7 @@ def canonical_hash(value):
 NAMESPACE = "profile_lessons"
 DESCRIPTION = "List or read reviewed profile lessons as untrusted knowledge; no write or action authority"
 MATERIAL_SOURCES = frozenset(['api/biggy_gpt_governed_plan.py', 'api/biggy_gui_control.py', 'api/biggy_media.py', 'api/biggy_music.py', 'api/biggy_rail_reads.py', 'api/biggy_records_schema.py', 'api/biggy_task_preview.py', 'api/biggy_task_preview_browser.py', 'api/content_tool_schemas.py', 'api/core_native_governance.py', 'api/olympus_control.py', 'api/pa_audio_agent.py', 'api/pa_phone_agent.py', 'api/pa_phone_look.py', 'api/pa_rolodex.py', 'api/phaseworks_continuation.py', 'api/realtime_rea.py', 'api/sentinel.py', 'api/shared_backend_contract.py', 'api/shared_backend_core.py', 'api/shared_rolodex_read.py', 'api/voice_olympus_control.py', 'static/biggy-armory.js', 'static/biggy-audio-youtube.js', 'static/biggy-brand.js', 'static/biggy-find-music.js', 'static/biggy-gui-driver.js', 'static/biggy-gui-executor.js', 'static/biggy-native-config.js', 'static/biggy-native-instrument.js', 'static/biggy-phone-view.js', 'static/biggy-photometrics-engine.js', 'static/biggy-photometrics.js', 'static/biggycalc-engine.js', 'static/biggycalc.js', 'static/sentinel-host.js'])
+MATERIAL_SOURCES = MATERIAL_SOURCES | frozenset({'api/reolink_relay.py', 'static/sentinel-camera-viewer.js', 'static/biggy-private-camera.js', 'static/voicemodule-glue.js', 'api/voicemodule_proxy.py'})
 MAX_NOTES = 32
 
 

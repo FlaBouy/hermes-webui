@@ -586,6 +586,11 @@
       if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
       return drawRoute(command);
     }
+    if (command.module === 'reolink' && command.action === 'private_camera') {
+      if (!biggy() || document.hidden) return {ok:false,detail:'the Biggy screen is not in front'};
+      const m=await import('/static/biggy-private-camera.js');
+      return m.runPrivateCamera(window,document,command.payload);
+    }
     if (command.action === 'camera') {
       // Rick 2026-11-23: one camera on OLYMPUS by his own words; OLYMPUS opens first when it is closed.
       if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
@@ -665,7 +670,7 @@
 
   let visualTouch = null;
   for (const name of ['pointerdown','keydown','wheel','touchstart']) window.addEventListener(name, e => { if(e.isTrusted)visualTouch=Date.now(); }, {capture:true,passive:true});
-  const getVisualContext = () => ({protocol:window.BiggyPhoneMirrorProtocol===1 && window.BiggyGuiExecutor?.phoneMirrorProtocol===1 ? 1 : 0,profile:profile(),session_id:sid(),focused:document.hasFocus(),
+  const getVisualContext = () => ({private_camera_protocol:1,protocol:window.BiggyPhoneMirrorProtocol===1 && window.BiggyGuiExecutor?.phoneMirrorProtocol===1 ? 1 : 0,profile:profile(),session_id:sid(),focused:document.hasFocus(),
     cockpit:biggy() && document.body.dataset.biggyShellReady==='true' && shown($('biggyCockpitStrip')) && /^\/(?:session\/[A-Za-z0-9-]+)?\/?$/.test(location.pathname),
     preview:navigator.webdriver === true || /(?:preview|worker|exercise|test)=/i.test(location.search),
     touched_age_s:visualTouch === null ? null : (Date.now()-visualTouch)/1000});

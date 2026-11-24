@@ -41,10 +41,11 @@ function savedRoute(win,id){
  }catch{return null;}
 }
 
-export function createCameraPane(win,doc,id,onClosed=()=>{}){
+export function createCameraPane(win,doc,id,onClosed=()=>{},options={}){
  const target=CAMERA_TARGETS[id];if(!target)return null;
+ const paneOwner=Symbol.for('biggy.sentinel.camera-pane');win[paneOwner]?.close();
  const hub=id==='net-reolink-hub',prior=doc.activeElement;
- let route=savedRoute(win,id)||builtinRoute(win,id),media=null,frame=null,timeout=0,closed=false;
+ let route=options.fixed&&id!=='net-reolink-hub'?new URL('/api/reolink/'+(id==='camera-driveway'?'driveway':'backyard')+(options.mode==='still'?'.jpg':'.mp4'),win.location.origin).href:savedRoute(win,id)||builtinRoute(win,id),media=null,frame=null,stillImage=null,timeout=0,closed=false;
  const view=doc.createElement('section');view.id='argusSentinelCameraView';
  view.setAttribute('role','dialog');view.setAttribute('aria-modal','true');view.setAttribute('aria-label',`${target.label} · ${hub?'Sign in':'Camera'}`);
  view.style.cssText='position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;background:#06121d;color:#d8e9f2;font:14px system-ui;box-sizing:border-box;padding:20px;gap:12px';
@@ -56,6 +57,7 @@ export function createCameraPane(win,doc,id,onClosed=()=>{}){
  const state=doc.createElement('p');state.setAttribute('role','status');state.setAttribute('aria-live','polite');
  const body=doc.createElement('div');body.style.cssText='flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:12px';
  function stop(){
+  if(stillImage){stillImage.onload=null;stillImage.onerror=null;stillImage.removeAttribute('src');stillImage.remove();stillImage=null;}
   if(timeout)win.clearTimeout(timeout);timeout=0;
   if(media){media.pause();media.removeAttribute('src');media.load();media.remove();media=null;}
   if(frame){frame.src='about:blank';frame.remove();frame=null;}
@@ -63,6 +65,7 @@ export function createCameraPane(win,doc,id,onClosed=()=>{}){
  function close(){
   if(closed)return;closed=true;stop();observer.disconnect();
   doc.removeEventListener('keydown',key,true);win.removeEventListener('popstate',close);win.removeEventListener('pagehide',close);
+  if(win[paneOwner]?.view===view)delete win[paneOwner];
   view.remove();prior?.focus?.({preventScroll:true});onClosed();
  }
  function setup(){
@@ -98,6 +101,12 @@ export function createCameraPane(win,doc,id,onClosed=()=>{}){
    const external=doc.createElement('a');external.href=route;external.target='_blank';external.rel='noopener noreferrer';external.textContent='Open verified Home Hub sign-in in browser';external.style.color='#83e6cf';
    frame=doc.createElement('iframe');frame.title='Reolink Home Hub sign-in';frame.referrerPolicy='no-referrer';frame.setAttribute('sandbox','allow-scripts allow-forms allow-same-origin');frame.style.cssText='flex:1;width:100%;border:0;background:white';frame.src=route;body.append(external,frame);return;
   }
+  if(options.mode==='still'&&options.fixed){
+   state.textContent='Loading one '+target.label+' still · no scene description.';
+   const image=doc.createElement('img');stillImage=image;image.alt=target.label+' camera still';image.style.cssText='width:100%;height:100%;min-height:0;object-fit:contain;background:black';
+   image.onload=()=>{if(!closed)state.textContent=target.label+' still received · no scene description.';};image.onerror=()=>{if(!closed)state.textContent='Still unavailable · no scene verified.';};
+   image.src=route;body.append(image);return;
+  }
   const video=doc.createElement('video');media=video;video.controls=true;video.autoplay=true;video.playsInline=true;video.preload='none';video.style.cssText='width:100%;height:100%;min-height:0;object-fit:contain;background:black';video.setAttribute('aria-label',`${target.label} camera video`);
   if(/\.m3u8$/i.test(new URL(route).pathname)&&!video.canPlayType('application/vnd.apple.mpegurl')){state.textContent='This browser cannot play native HLS. Configure a browser-decodable MP4/WebM relay.';media=null;return;}
   state.textContent='Connecting to '+target.label+' · waiting for video frames…';
@@ -121,7 +130,7 @@ export function createCameraPane(win,doc,id,onClosed=()=>{}){
  back.onclick=close;configure.onclick=setup;header.append(title,configure,back);view.append(style,header,state,body);doc.body.append(view);
  observer.observe(doc.body,{childList:true,subtree:true});doc.addEventListener('keydown',key,true);win.addEventListener('popstate',close);win.addEventListener('pagehide',close);
  if(route)startView();else setup();back.focus();
- return {close,view};
+ const handle={close,view};win[paneOwner]=handle;return handle;
 }
 
 /** Biggy owns the fullscreen pane; a child supplies only the fixed camera identity. */

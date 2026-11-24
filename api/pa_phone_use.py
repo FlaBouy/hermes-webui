@@ -80,6 +80,10 @@ def run(capability: str, query: str = '', *, visual_managed=False) -> dict:
         if action in pa_phone_look.ACTIONS:
             looked = pa_phone_look.run(action, query)
             say = pa_phone_look.reply(action, query, looked)
+            if action == 'phone_read' and isinstance(looked.get('property_read'), dict):
+                evidence = looked['property_read']
+                return {'ok': bool(evidence.get('ok')), 'capability': capability, 'say': say, 'property_read': evidence,
+                        **({'code': evidence.get('code')} if evidence.get('code') else {})}
         elif action == 'phone_app':
             opened = pa_phone_agent.open_app(query)
             if not opened.get('ok'):

@@ -113,6 +113,26 @@
         "api/shared_backend_contract.py": "23e9031006262ff163d1f2a054b73e1d2be99d3fab81a8432911eb699b142af6",
         "static/biggy-brand.js": "676934cc559357205c9a96f69a11c2012c7f94885641e71b77f640413e4ea9af"
       }
+    },
+    {
+      "lesson_id": "biggy-property-devices",
+      "title": "Private Reolink mapping and installed semantic actions: dated source, software and owner-acceptance boundaries",
+      "status": "accepted",
+      "revision": "d798834acdfbb76db80981beed83f5f535cc06bfa657f17c86f6417d1bde61f4",
+      "provenance_sha256": "c28b10d16ff4edbc684a2f13f04a6d5608e58ee2b571c6533ac207f41f99b0a7",
+      "material_sources": {
+        "api/biggy_gpt_governed_plan.py": "91a809a2f05cc3fb173a8daf89c81ff8e82a642d2ef5bbed3b5ce70a22c8955a",
+        "api/biggy_gui_control.py": "e8cee13e19576fb77649b59115508e2d2edec59e2c10392ab54edb2c170b992e",
+        "api/pa_phone_agent.py": "9a6dfb61eaf037f0902dd0da194ffc0e1b0e0383421730bfb456f85a9d857e09",
+        "api/pa_phone_look.py": "a820ec80ea7958b46b0ee30fed9632a13ccb5240e7cd754400a49c8e415cda8b",
+        "api/reolink_relay.py": "46d96297510e558196e449a4027f676ee0a43d8d53101a0afe7c3a17a844384e",
+        "api/sentinel.py": "fcc079452f17e8da50c696829ef25f26363b873ea2c2906a55e627c70b764288",
+        "api/voicemodule_proxy.py": "173ef34159db41fcce36199809c0cf0922a2ad8d0f01d7e7b6bdbf79092b23d4",
+        "static/biggy-private-camera.js": "854d2bf127d97ab6174bcbbeb051b4ce11ed43582f8950ab91aa9a246d83b2b3",
+        "static/sentinel-camera-viewer.js": "8b14ee0e112f9f6bbfa73537150195705c51cd7eaf2c545b668f7644d3ba403d",
+        "static/sentinel-host.js": "ffb9cd5719534fea22bea7a45a342ff4a38f13b9bafccf587a7726d9b799092f",
+        "static/voicemodule-glue.js": "f9819ab4141e5137e01caf2a8172cb0a0a569ebd528134a201bc2bea91b9eaf6"
+      }
     }
   ]
 }

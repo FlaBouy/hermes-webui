@@ -1,7 +1,7 @@
 /* Staged actual frontend executor. No receiver auto-registration or production activation. */
 (() => {
   'use strict';
-  const ACTIONS = Object.freeze(["synology_find","synology_login","cockpit_home", "olympus_open", "olympus_close", "workspace_open", "resources_open", "object_controls_open", "workspace_comms", "workspace_content", "workspace_workshop", "workspace_library", "workspace_whiteboard", "sentinel_open", "rag_open", "workspace_notes", "galaxy_filter_open", "galaxy_focus_selected_document", "audio_open", "audio_close", "audio_youtube", "audio_podcast", "phone_open", "phone_close", "phone_app", "phone_read", "phone_scroll", "phone_find", "phone_tap", "phaseworks_open", "phaseworks_close", "luminous_open", "luminous_close", "visual_ies_open", "visual_ies_close", "vision_open", "vision_close", "rea_open", "rea_close", "workspace_close", "resources_close", "object_controls_close", "sentinel_close", "rag_close", "galaxy_filter_close", "paperclip_open", "paperclip_close", "phaseworks_read", "phaseworks_set_inputs", "phaseworks_set_settings", "phaseworks_calculate", "uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
+  const ACTIONS = Object.freeze(["reolink_find","reolink_open","reolink_still","synology_find","synology_login","cockpit_home", "olympus_open", "olympus_close", "workspace_open", "resources_open", "object_controls_open", "workspace_comms", "workspace_content", "workspace_workshop", "workspace_library", "workspace_whiteboard", "sentinel_open", "rag_open", "workspace_notes", "galaxy_filter_open", "galaxy_focus_selected_document", "audio_open", "audio_close", "audio_youtube", "audio_podcast", "phone_open", "phone_close", "phone_app", "phone_read", "phone_scroll", "phone_find", "phone_tap", "phaseworks_open", "phaseworks_close", "luminous_open", "luminous_close", "visual_ies_open", "visual_ies_close", "vision_open", "vision_close", "rea_open", "rea_close", "workspace_close", "resources_close", "object_controls_close", "sentinel_close", "rag_close", "galaxy_filter_close", "paperclip_open", "paperclip_close", "phaseworks_read", "phaseworks_set_inputs", "phaseworks_set_settings", "phaseworks_calculate", "uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
   // Audio pane and Visual Phone: the server names what to show in job.detail; nothing central is replaced.
   const SYNOLOGY=/^synology_(?:find|login)$/;
   const OLYMPUS = /^olympus_(?:open|close)$/;
@@ -56,7 +56,7 @@
         && document.getElementById('biggyTravelMapDialog').dataset.galaxyDirectoryState === 'ready';
     };
     async function execute(job) {
-      const screenAction = !!job && typeof job.action === 'string' && (SCREEN.test(job.action)||SYNOLOGY.test(job.action));
+      const screenAction = !!job && typeof job.action === 'string' && (SCREEN.test(job.action)||SYNOLOGY.test(job.action)||/^reolink_(?:find|open|still)$/.test(job.action));
       if (!job || Object.keys(job).sort().join(',') !== (job.action==='galaxy_focus_selected_document'?'action,command_id,expires_at,owner,selection':screenAction?'action,command_id,detail,expires_at,owner':'action,command_id,expires_at,owner')
           || screenAction && (!job.detail || typeof job.detail !== 'object')
           || OPERATIONS.test(job.action) && (!job.detail || Object.keys(job.detail).join(',')!=='operations' || job.detail.operations!==job.action.replace(/_(?:open|close)$/, ''))
@@ -137,6 +137,10 @@
           const view=await window.BiggySynologyAction.run({mode:job.detail.mode,command_id:job.command_id,expires_at:job.expires_at,request_id:job.detail.typed_request_id||job.detail.request_id||job.owner.request_id,client_id:job.owner.client_id||'',session_id:job.owner.session_id,reservation_required:!!job.detail.typed_request_id,admitted:()=>!refusal(job.owner,job.action),onTabCreated:onSynologyTab});
           const accepted=await ack(job.command_id,true,view);
           return {state:accepted?.ok?'committed':'outcome_unknown',action:job.action,command_id:job.command_id,view};
+        } else if (/^reolink_(?:find|open|still)$/.test(job.action)) {
+          const d=job.detail;
+          if(job.action==='reolink_find')ok=!!d&&d.mode==='find'&&Array.isArray(d.inventory)&&d.inventory.length>0;
+          else {const m=await import('/static/biggy-private-camera.js');const r=await m.runPrivateCamera(window,document,d);ok=r.ok&&r.detail==='reolink:'+d.camera_id+':'+d.mode;}
         } else if (job.action === 'cockpit_home') {
           const buttons = [...document.querySelectorAll('button.biggy-fleet-home[data-machine="HOME"]')].filter(visible);
           if (buttons.length !== 1 || buttons[0].disabled) throw Error('home_control_unavailable');

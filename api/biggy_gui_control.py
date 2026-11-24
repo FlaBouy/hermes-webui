@@ -31,9 +31,11 @@ SETTINGS_SECTIONS = ('conversation', 'appearance', 'preferences', 'providers', '
 OPERATIONS_ACTIONS = ('nats_open', 'nats_close', 'temporal_open', 'temporal_close')
 PERSONAL_ACTIONS = ('daily_brief_open', 'daily_brief_close', 'daily_planner_open', 'daily_planner_close', 'planner_reviews_open', 'planner_reviews_close')
 WAVE_A_ACTIONS = ('uglys_open', 'uglys_close', 'settings_open', 'settings_close', 'model_selector_open', 'model_selector_close', 'model_effort_open', 'model_effort_close', 'nats_open', 'nats_close', 'temporal_open', 'temporal_close', 'webui_open', 'webui_close', 'daily_brief_open', 'daily_brief_close', 'daily_planner_open', 'daily_planner_close', 'planner_reviews_open', 'planner_reviews_close', 'email_filters_open', 'email_filters_close', 'subscriptions_open', 'subscriptions_close', 'armory_open', 'armory_close')
-SCREEN_ACTIONS = ('audio_open', 'audio_close', 'audio_youtube', 'audio_podcast', 'phone_open', 'phone_close', 'phone_app') + PHONE_USE_ACTIONS + INSTALLED_MODULE_ACTIONS + PANE_CLOSE_ACTIONS + PAPERCLIP_ACTIONS + PHASEWORKS_ACTIONS + WAVE_A_ACTIONS
+REOLINK_ACTIONS = ('reolink_find','reolink_open','reolink_still')
+SCREEN_ACTIONS = ('audio_open', 'audio_close', 'audio_youtube', 'audio_podcast', 'phone_open', 'phone_close', 'phone_app') + PHONE_USE_ACTIONS + INSTALLED_MODULE_ACTIONS + PANE_CLOSE_ACTIONS + PAPERCLIP_ACTIONS + PHASEWORKS_ACTIONS + WAVE_A_ACTIONS + REOLINK_ACTIONS
 # phone_close with a query closes that app on the phone itself; without one it only puts the phone view away.
-QUERY_ACTIONS = ('audio_open', 'audio_youtube', 'audio_podcast', 'phone_app', 'phone_close', 'vision_open', 'vision_close', 'rea_open', 'rea_close') + PHONE_USE_ACTIONS + ('phaseworks_open', 'settings_open', 'webui_open', 'webui_close')
+QUERY_ACTIONS = REOLINK_ACTIONS + ('audio_open', 'audio_youtube', 'audio_podcast', 'phone_app', 'phone_close', 'vision_open', 'vision_close', 'rea_open', 'rea_close') + PHONE_USE_ACTIONS + ('phaseworks_open', 'settings_open', 'webui_open', 'webui_close')
+_REOLINK_LOOKED = {}  # Bounded one-operation inventory replies; never reused as current status.
 _LOOKED = {}  # operation_id -> what the phone action found, kept only until its reply is built
 AUDIO_VIEWS = {'receiver': 'receiver', 'speakers': 'speakers', 'speaker': 'speakers', 'shields': 'shields', 'shield': 'shields',
                'library': 'library', 'podcasts': 'library', 'podcast': 'library', 'music': 'library', 'youtube': 'youtube'}
@@ -93,6 +95,23 @@ def resolve_module_panel(query, panels, default, family):
 def screen_detail(args):
     """What the page must show for one screen action. Raises ScreenRefused with a reason code."""
     action, query = args['action'], str(args.get('query') or '').strip()
+    if action in REOLINK_ACTIONS:
+        ids=('camera-driveway','camera-back-yard')
+        if query not in ids+(('all',) if action=='reolink_find' else ()):raise ScreenRefused('private_camera_target_required')
+        if action=='reolink_find':
+            from api.reolink_relay import status
+            data=status()
+            rows=data.get('cameras',[])
+            if len(rows)!=2 or {r.get('id') for r in rows}!=set(ids):raise ScreenRefused('private_camera_inventory_changed')
+            expected={'camera-driveway':(1,'Front driveway'),'camera-back-yard':(2,'Backyard pool area')}
+            if data.get('relay') not in ('up','down') or any(type(r.get('channel')) is not int or (r.get('channel'),r.get('coverage'))!=expected[r['id']] for r in rows):raise ScreenRefused('private_camera_inventory_changed')
+            safe=[{'id':r['id'],'label':'Driveway' if r['id']==ids[0] else 'Back Yard','channel':r.get('channel'),'coverage':expected[r['id']][1]}for r in rows if query=='all' or r['id']==query]
+            if any(r['channel'] not in (1,2) for r in safe):raise ScreenRefused('private_camera_inventory_changed')
+            if len(_REOLINK_LOOKED)>=20:raise ScreenRefused('private_camera_reply_queue_full')
+            _REOLINK_LOOKED[str(args['operation_id'])]={'cameras':safe,'relay':data['relay']}
+            return {'camera_id':query,'mode':'find','inventory':safe}
+        return {'schema':'biggy.reolink.request.v1','camera_id':query,'mode':action.split('_')[1]}
+
     if action in OPERATIONS_ACTIONS:
         return {'operations': action.rsplit('_', 1)[0]}
     if action in PERSONAL_ACTIONS:
@@ -220,6 +239,16 @@ def screen_reply(args, outcome, confirmed, reason=None):
 def _screen_reply_plain(args, outcome, confirmed, reason=None):
     """The sentence Biggy says for one screen action. Built from the same lookup the action used."""
     action, query = args.get('action'), str(args.get('query') or '').strip()
+    if action in REOLINK_ACTIONS:
+        looked=_REOLINK_LOOKED.pop(str(args.get('operation_id')),None)
+        label={'camera-driveway':'Driveway','camera-back-yard':'Back Yard'}.get(query,'Private cameras')
+        if outcome!='committed' or not confirmed:return 'The requested private camera action was not confirmed. No scene is verified.'
+        if action=='reolink_find':
+            data=looked
+            if not data:return 'Private camera inventory result unavailable; no view was opened.'
+            return '; '.join(r['label']+' channel '+str(r['channel'])+': '+r['coverage'] for r in data['cameras'])+'. Relay '+str(data['relay'])+'. Inventory is not current scene or camera online proof.'
+        return label+(' fullscreen view is open.' if action=='reolink_open' else ' still is shown.')+' No scene description is verified.'
+
     said = query[:60] or 'that'
     if action == 'cockpit_home':
         return 'The Biggy Home screen is ready.' if outcome == 'committed' and confirmed else 'I could not confirm GUI Home. The handset was not changed.'
@@ -553,6 +582,8 @@ def validate_owner_action(arguments, objective):
     validate_schema(arguments, action_schema())
     if arguments['action'] in PHASEWORKS_ACTIONS:
         return validate_phaseworks(arguments)
+    if arguments['action'] in REOLINK_ACTIONS and arguments.get('query') not in ('camera-driveway','camera-back-yard')+(('all',) if arguments['action']=='reolink_find' else ()):
+        raise ValueError('private_camera_fixed_target_required')
     if 'query' in arguments and arguments['action'] not in QUERY_ACTIONS:
         raise ValueError('gui_query_not_applicable')
     if arguments['action'] == 'phone_app' and not _words(arguments.get('query')):

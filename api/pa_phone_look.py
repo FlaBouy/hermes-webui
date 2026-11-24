@@ -85,6 +85,16 @@ def run(action: str, query: str = '', *, budget: float = 13.0) -> dict:
     agent.note({'phone_read': 'Read the screen', 'phone_scroll': 'Scroll ' + (_direction(query) if action == 'phone_scroll' else ''),
                 'phone_find': 'Find ' + str(query or '')[:60], 'phone_tap': 'Tap ' + str(query or '')[:60]}[action])
     if action == 'phone_read':
+        from api import pa_property_phone_read
+        if pa_property_phone_read.target(query):
+            try:
+                return pa_property_phone_read.read(device, query)
+            except (agent.PhoneStopped, PermissionError):
+                raise
+            except Exception:
+                return {'property_answer': 'The named property dashboard visual read is unavailable. No current reading was verified.',
+                        'labels': [],
+                        'property_read': {'ok': False, 'code': 'visual_read_unavailable'}}
         return {'labels': _labels(device)}
     if action == 'phone_scroll':
         direction = _direction(query)
@@ -182,6 +192,8 @@ def reply(action: str, query: str, looked) -> str:
     said = str(query or '').strip()[:60] or 'that'
     looked = looked if isinstance(looked, dict) else {}
     if action == 'phone_read':
+        if isinstance(looked.get('property_answer'), str):
+            return looked['property_answer']
         return answer(query, looked.get('labels') or [])
     if action == 'phone_scroll':
         return 'Scrolled ' + str(looked.get('direction') or 'down') + '.'
