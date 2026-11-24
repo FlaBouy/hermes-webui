@@ -106,7 +106,7 @@ export function createProjectReviews(host) {
   pane.id = 'biggyProjectsV2'; pane.hidden = true;
   pane.setAttribute('aria-label', 'Project Reviews');
   (host || document.querySelector('.layout') || document.body).append(pane);
-  const st = { list: null, project: null, filter: '', sort: 'recent' };
+  const st = { list: null, project: null, filter: '', sort: 'recent', gen: {} };
 
   function shell(crumb, actions = '') {
     pane.innerHTML = `<div class="bp-head"><div class="bp-crumb">${crumb}</div>${actions}<button class="bp-x" data-act="close" aria-label="Close project reviews">×</button></div><div class="bp-body"></div>`;
@@ -205,6 +205,7 @@ export function createProjectReviews(host) {
         <p class="bp-note" style="margin-top:12px">${esc(p.rel)}</p>
       </aside></div>
       <div class="bp-sections">
+        <section data-sec="gen">${genSection(p)}</section>
         <section><h4>REFERENCES</h4>
           ${(p.references || []).map((r, i) => `<div class="bp-row2"><div><b>${esc(r.label)}</b><small title="${esc(r.path)}">${esc(r.path)} · ${r.files < 0 ? 'missing' : r.files + ' files'}</small></div><span><button data-ref-edit="${i}">Change</button><button data-ref-del="${i}">Remove</button></span></div>`).join('') || '<p class="bp-note">Point at the NEC, plant specs, equipment cut sheets and anything else that supports the drawings.</p>'}
           <button class="bp-btn" data-act="ref-add">+ ADD REFERENCE</button></section>
@@ -217,6 +218,50 @@ export function createProjectReviews(host) {
         </section>
       </div>`;
   }
+  // ---------- drawing generators ----------
+  const genKey = (kind) => `${st.project.rel}|${kind}`;
+  function genText(kind) {
+    const g = st.gen[genKey(kind)];
+    if (!g) return 'Ready';
+    if (g.state === 'running') return `Generating… ${g.elapsed || 0}s`;
+    const r = g.result || {};
+    if (g.state === 'failed') return `Failed: ${r.error || (r.verify ? `${r.verify.found} of ${r.verify.expected} units read back` : 'see report')}`;
+    const nm = (r.dwg || '').split('/').pop();
+    return `Saved ${nm} · ${r.verify.found} of ${r.verify.expected} units read back · ${(r.flags || []).length} items to check · ${r.seconds}s`;
+  }
+  function genRow(g) {
+    const s = st.gen[genKey(g.kind)];
+    const busy = s && s.state === 'running';
+    return `<div class="bp-row2"><div><b>${esc(g.label)}</b><small data-gen-status="${esc(g.kind)}" title="${esc(s?.result?.dwg || '')}">${esc(genText(g.kind))}</small></div>
+      <span><button class="bp-btn${busy ? '' : ' is-primary'}" data-gen="${esc(g.kind)}"${busy ? ' disabled' : ''}>GENERATE ${esc(g.label.toUpperCase())}</button>${s?.result?.report ? `<button class="bp-btn" data-gen-report="${esc(g.kind)}">REPORT</button>` : ''}</span></div>`;
+  }
+  function genSection(p) {
+    return '<h4>DRAWING GENERATORS</h4>' + ((p.generators || []).length
+      ? '<p class="bp-note">Builds the drawing from the Rockwell submittal and the motor list on a copy of the project drawing. Never overwrites: each run saves the next GENERATED drawing and a check report.</p>' + p.generators.map((g) => genRow(g)).join('')
+      : '<p class="bp-note">No generators set up. Add oda-generator.json to the project folder (see /Users/rick/Projects/oda-generator/examples).</p>');
+  }
+  function genRefresh() { const sec = pane.querySelector('[data-sec=gen]'); if (sec && st.project) sec.innerHTML = genSection(st.project); }
+  async function generate(kind) {
+    const key = genKey(kind);
+    const r = await post('/generate', { rel: st.project.rel, kind });
+    st.gen[key] = { job: r.job, state: 'running', elapsed: 0 };
+    genRefresh();
+    const poll = async () => {
+      try {
+        const s = await get('/generate/status?job=' + encodeURIComponent(r.job));
+        st.gen[key] = { job: r.job, state: s.state, elapsed: s.elapsed, result: s.result };
+      } catch (e) { st.gen[key] = { job: r.job, state: 'failed', result: { error: e.message } }; }
+      genRefresh();
+      if (st.gen[key].state === 'running') setTimeout(poll, 3000);
+    };
+    setTimeout(poll, 2000);
+  }
+  async function genReport(kind) {
+    const g = st.gen[genKey(kind)];
+    const r = await get('/generate/report?job=' + encodeURIComponent(g.job));
+    modal(esc(r.name), `<p class="bp-note">${esc(r.path)}</p><pre style="white-space:pre-wrap">${esc(r.text)}</pre>`, null);
+  }
+
   async function update(fields) {
     st.project = await post('/update', { rel: st.project.rel, ...fields });
     renderProject();
@@ -390,9 +435,11 @@ export function createProjectReviews(host) {
 
   // ---------- events ----------
   pane.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-act],[data-chat],[data-out],[data-open],[data-mem],[data-sys],[data-accept],[data-reject],[data-ref-edit],[data-ref-del],[data-tpl-set],[data-tpl-clear]');
+    const t = e.target.closest('[data-act],[data-chat],[data-out],[data-open],[data-mem],[data-sys],[data-accept],[data-reject],[data-ref-edit],[data-ref-del],[data-tpl-set],[data-tpl-clear],[data-gen],[data-gen-report]');
     if (!t) return;
     try {
+      if (t.dataset.gen) return generate(t.dataset.gen);
+      if (t.dataset.genReport) return genReport(t.dataset.genReport);
       if (t.dataset.open) return openFile(t.dataset.open);
       if (t.dataset.out) return openFile(t.dataset.out, true);
       if (t.dataset.mem) return memoryEntry(t.dataset.mem);

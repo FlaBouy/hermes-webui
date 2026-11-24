@@ -21,6 +21,7 @@ HTTP (routes.py hook, prefix /api/biggy/projects):
   POST /memory    {rel, name, text}
   POST /upload    {rel, name, b64} add a file to the project folder (never replaces an existing file)
   POST /system/decide {name, file, accept}
+  POST /generate {rel, kind} · GET /generate/status?job= · GET /generate/report?job=   drawing generators (api/biggy_drawing_generators.py)
 """
 from __future__ import annotations
 
@@ -33,6 +34,11 @@ import re
 import shutil
 from pathlib import Path
 from urllib.parse import parse_qs
+
+try:
+    from api import biggy_drawing_generators as _gen
+except ImportError:  # pragma: no cover - run from api/
+    import biggy_drawing_generators as _gen
 
 ROOT = Path(os.environ.get('BIGGY_PROJECTS_ROOT', '/Users/rick/Mounts/RAG_Pool/Library/Projects'))
 SYSTEM = ROOT / 'Design Review Instructions' / '_Review System'
@@ -287,6 +293,7 @@ def get_project(rel: str) -> dict:
                     for f in sorted((proj / '_Project' / 'Outputs').glob('*')) if f.is_file()]
         if (proj / '_Project' / 'Outputs').is_dir() else [],
         'models': MODELS,
+        'generators': _gen.available(proj),
     }
 
 
@@ -524,6 +531,10 @@ def handle(handler, parsed, method):
                 return _send_file(handler, file_path(q.get('rel'), q.get('name')))
             if path == '/system':
                 return _send(handler, 200, system())
+            if path == '/generate/status':
+                return _send(handler, 200, _gen.status(q.get('job')))
+            if path == '/generate/report':
+                return _send(handler, 200, _gen.report(q.get('job')))
             if path == '/browse':
                 return _send(handler, 200, browse(q.get('path', '')))
             return _send(handler, 404, {'error': 'not found'})
@@ -546,6 +557,8 @@ def handle(handler, parsed, method):
             return _send(handler, 200, save_memory(body.get('rel'), body.get('name'), body.get('text')))
         if path == '/upload':
             return _send(handler, 200, upload(body.get('rel'), body.get('name'), body.get('b64')))
+        if path == '/generate':
+            return _send(handler, 200, _gen.start(_resolve(body.get('rel')), body.get('kind')))
         if path == '/system/decide':
             return _send(handler, 200, system_decide(body.get('file'), bool(body.get('accept'))))
         return _send(handler, 404, {'error': 'not found'})
