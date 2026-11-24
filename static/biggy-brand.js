@@ -4555,7 +4555,7 @@
     projectButton.addEventListener('click', async () => {
       // Project Reviews v2 (Claude-Projects mirror, 2026-11-24); the old intake panel stays as fallback.
       try {
-        const mod = await import('/static/biggy-projects.js?v=20261124.4');
+        const mod = await import('/static/biggy-projects.js?v=20261124.5');
         document.getElementById('biggyProjectsPane')?.setAttribute('hidden', '');
         await mod.openProjectReviews();
         return;

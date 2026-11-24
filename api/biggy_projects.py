@@ -37,6 +37,7 @@ from urllib.parse import parse_qs
 ROOT = Path(os.environ.get('BIGGY_PROJECTS_ROOT', '/Users/rick/Mounts/RAG_Pool/Library/Projects'))
 SYSTEM = ROOT / 'Design Review Instructions' / '_Review System'
 LIBRARY = ROOT.parent          # RAG library root (Projects, Electrical Resources, Vendor Data, CAD Resources, ...)
+TEMPLATE_SLOTS = ['Cable schedule', 'Motor list', 'Drawing register', 'Instrument listing', 'Equipment numbering', 'I/O list', 'Panel schedule', 'Design review comment log']
 REF_LABELS = ['Code books (NEC / NFPA)', 'Plant specifications', 'Equipment / cut sheets', 'Vendor data', 'CAD standards & templates', 'Calculations & spreadsheets', 'Other']
 TEMPLATE = ROOT / 'Design Review Instructions' / '_Project Template' / '_Project'
 YEAR_DIR = re.compile(r'^Projects - (\d{4})$')
@@ -152,6 +153,13 @@ def _references(meta: dict) -> list:
     for r in meta.get('references') or []:
         out.append({'label': r.get('label', ''), 'path': r.get('path', ''), 'files': _ref_count(r.get('path', ''))})
     return out
+
+
+def _templates(meta: dict) -> list:
+    """Plant template slots: every default slot is listed (set or not), plus any custom ones."""
+    have = {t.get('label'): t.get('path', '') for t in meta.get('templates') or []}
+    labels = list(TEMPLATE_SLOTS) + [l for l in have if l not in TEMPLATE_SLOTS]
+    return [{'label': l, 'path': have.get(l, ''), 'files': _ref_count(have[l]) if have.get(l) else 0} for l in labels]
 
 
 def _context_files(proj: Path, meta: dict) -> list:
@@ -270,6 +278,7 @@ def get_project(rel: str) -> dict:
         'context': files, 'context_bytes': sum(f['size'] for f in files),
         'recents': _chats(proj),
         'references': _references(meta), 'reference_labels': REF_LABELS,
+        'templates': _templates(meta), 'template_slots': TEMPLATE_SLOTS,
         'outputs': [{'name': f.name, 'size': f.stat().st_size, 'modified': _iso(f.stat().st_mtime)}
                     for f in sorted((proj / '_Project' / 'Outputs').glob('*')) if f.is_file()]
         if (proj / '_Project' / 'Outputs').is_dir() else [],
@@ -346,6 +355,15 @@ def update_project(body: dict) -> dict:
             _lib(path)                                   # must be a real Library folder
             refs.append({'label': str(r.get('label') or 'Other')[:80], 'path': path})
         meta['references'] = refs
+    if isinstance(body.get('templates'), list):
+        tps = []
+        for r in body['templates'][:40]:
+            if not isinstance(r, dict) or not str(r.get('path') or '').strip():
+                continue
+            path = str(r['path']).strip().strip('/')
+            _lib(path)
+            tps.append({'label': str(r.get('label') or 'Template')[:80], 'path': path})
+        meta['templates'] = tps
     if isinstance(body.get('excluded'), list):
         ctx['excluded'] = [str(x)[:200] for x in body['excluded']][:200]
     _write_meta(proj, meta)

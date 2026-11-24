@@ -197,6 +197,9 @@ export function createProjectReviews(host) {
         <h4>REFERENCES</h4>
         ${(p.references || []).map((r, i) => `<div class="bp-ref"><b>${esc(r.label)}</b><small title="${esc(r.path)}">${esc(r.path)} · ${r.files < 0 ? 'folder missing' : r.files + ' files'}</small><span><button data-ref-edit="${i}">Change</button><button data-ref-del="${i}">Remove</button></span></div>`).join('') || '<p class="bp-note">No reference folders yet. Point at the NEC, plant specs, equipment cut sheets and anything else that supports the drawings.</p>'}
         <button class="bp-btn" data-act="ref-add" style="margin-top:6px">+ ADD REFERENCE</button>
+        <h4>PLANT TEMPLATES</h4>
+        ${(p.templates || []).map((r) => `<div class="bp-ref"><b>${esc(r.label)}</b><small title="${esc(r.path)}">${r.path ? esc(r.path) + ' · ' + (r.files < 0 ? 'folder missing' : r.files + ' files') : 'Not set'}</small><span><button data-tpl-set="${esc(r.label)}">${r.path ? 'Change' : 'Set folder'}</button>${r.path ? `<button data-tpl-clear="${esc(r.label)}">Clear</button>` : ''}</span></div>`).join('')}
+        <button class="bp-btn" data-act="tpl-add" style="margin-top:6px">+ ADD TEMPLATE</button>
         <label class="bp-switch"><input type="checkbox" data-in="library"${m.use_library !== false ? ' checked' : ''}> Use the shared library (ARGUS: NEC, plant specs, vendor data, CAD standards)</label>
         <p class="bp-note" style="margin-top:12px">${esc(p.rel)}</p>
       </aside></div>`;
@@ -280,6 +283,40 @@ export function createProjectReviews(host) {
     d.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) { e.stopPropagation(); go(g.dataset.go); } });
     go(cur.path ? cur.path : '');
   }
+  function folderPicker(title, startPath, labelValue, labels, onPick) {
+    modal(title, `<label>WHAT IT IS</label>
+      <input type="text" data-f="label" list="bpPickLabels" value="${esc(labelValue)}"><datalist id="bpPickLabels">${(labels || []).map((l) => `<option value="${esc(l)}">`).join('')}</datalist>
+      <label>FOLDER IN THE LIBRARY</label><div class="bp-crumbs" data-f="crumbs"></div><div class="bp-browse" data-f="browse"></div>
+      <p class="bp-note">Selected: <b data-f="sel">${esc(startPath || 'none')}</b></p>`,
+      async (m) => {
+        const path = m.querySelector('.bp-dialog').__path || '';
+        if (!path) throw new Error('Pick a folder (open it, then Save)');
+        await onPick(m.querySelector('[data-f=label]').value.trim(), path); closeModal();
+      }, 'Save');
+    const d = pane.querySelector('.bp-dialog');
+    async function go(path) {
+      let r; try { r = await get('/browse?path=' + encodeURIComponent(path)); } catch (e) { d.querySelector('[data-f=browse]').innerHTML = `<div>${esc(e.message)}</div>`; return; }
+      d.__path = r.path;
+      d.querySelector('[data-f=sel]').textContent = r.path || 'Library (pick a folder)';
+      const parts = r.path ? r.path.split('/') : [];
+      d.querySelector('[data-f=crumbs]').innerHTML = '<a data-go="">Library</a>' + parts.map((x, i) => ` / <a data-go="${esc(parts.slice(0, i + 1).join('/'))}">${esc(x)}</a>`).join('');
+      d.querySelector('[data-f=browse]').innerHTML = (r.folders.map((n) => `<div data-go="${esc((r.path ? r.path + '/' : '') + n)}">📁 ${esc(n)}</div>`).join('') || '<div class="bp-note">No subfolders</div>')
+        + `<div class="bp-note">${r.files} files in this folder</div>`;
+    }
+    d.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) { e.stopPropagation(); go(g.dataset.go); } });
+    go(startPath || '');
+  }
+  function tplSet(label) {
+    const cur = (st.project.templates || []).find((x) => x.label === label) || { label: label || '', path: '' };
+    folderPicker(label ? `Template folder · ${label}` : 'Add template', cur.path, cur.label, st.project.template_slots, async (newLabel, path) => {
+      const list = (st.project.meta.templates || []).filter((x) => x.label !== label && x.label !== newLabel);
+      list.push({ label: newLabel || label || 'Template', path });
+      await update({ templates: list });
+    });
+  }
+  async function tplClear(label) {
+    await update({ templates: (st.project.meta.templates || []).filter((x) => x.label !== label) });
+  }
   async function refDelete(index) {
     const refs = (st.project.meta.references || []).filter((_, i) => i !== index);
     await update({ references: refs });
@@ -340,7 +377,7 @@ export function createProjectReviews(host) {
 
   // ---------- events ----------
   pane.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-act],[data-chat],[data-out],[data-open],[data-mem],[data-sys],[data-accept],[data-reject],[data-ref-edit],[data-ref-del]');
+    const t = e.target.closest('[data-act],[data-chat],[data-out],[data-open],[data-mem],[data-sys],[data-accept],[data-reject],[data-ref-edit],[data-ref-del],[data-tpl-set],[data-tpl-clear]');
     if (!t) return;
     try {
       if (t.dataset.open) return openFile(t.dataset.open);
@@ -348,6 +385,8 @@ export function createProjectReviews(host) {
       if (t.dataset.mem) return memoryEntry(t.dataset.mem);
       if (t.dataset.chat) return status('Review sessions open in the next build stage.');
       if (t.dataset.refEdit != null) return refEditor(Number(t.dataset.refEdit));
+      if (t.dataset.tplSet != null) return tplSet(t.dataset.tplSet);
+      if (t.dataset.tplClear != null) return tplClear(t.dataset.tplClear);
       if (t.dataset.refDel != null) return refDelete(Number(t.dataset.refDel));
       if (t.dataset.sys) { const k = pane.__system.knowledge.find((x) => x.name === t.dataset.sys); return modal(`Review System · ${esc(k.name)}`, `<pre style="white-space:pre-wrap">${esc(k.text)}</pre>`, null); }
       if (t.dataset.accept || t.dataset.reject) { await post('/system/decide', { file: t.dataset.accept || t.dataset.reject, accept: !!t.dataset.accept }); return reviewSystem(); }
@@ -366,6 +405,7 @@ export function createProjectReviews(host) {
         case 'attach': return attach();
         case 'addfolder': return addFolder();
         case 'ref-add': return refEditor(null);
+        case 'tpl-add': return tplSet('');
         case 'close-modal': return closeModal();
         case 'close-viewer': return t.closest('.bp-viewer').remove();
         case 'save-modal': {
