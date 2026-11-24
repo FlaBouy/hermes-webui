@@ -4553,6 +4553,13 @@
     projectButton.type = 'button';
     projectButton.innerHTML = '<span class="biggy-fleet-state" aria-hidden="true"></span><span>PROJECT REVIEWS</span>';
     projectButton.addEventListener('click', async () => {
+      // Project Reviews v2 (Claude-Projects mirror, 2026-11-24); the old intake panel stays as fallback.
+      try {
+        const mod = await import('/static/biggy-projects.js?v=20261124.2');
+        document.getElementById('biggyProjectsPane')?.setAttribute('hidden', '');
+        await mod.openProjectReviews();
+        return;
+      } catch (error) { console.warn('[projects] v2 failed, using old panel', error); }
       const pane = ensureBiggyProjectsPane();
       pane.hidden = false;
       await pane.__refresh();

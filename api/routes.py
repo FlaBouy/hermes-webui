@@ -12905,6 +12905,9 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path.startswith('/api/biggy/dialogue/'):
         from api.biggy_dialogue import handle_http
         return handle_http(handler,parsed,'GET',None,get_session=get_session,visible=_session_visible_to_active_profile,respond=j)
+    if parsed.path.startswith('/api/biggy/projects/'):   # Project Reviews store (2026-11-24)
+        from api.biggy_projects import handle as _projects
+        return _projects(handler, parsed, 'GET')
     if parsed.path.startswith('/api/reolink/'):        # Reolink cameras via local go2rtc relay (2026-11-23)
         from api.reolink_relay import handle as _reolink
         return _reolink(handler, parsed, 'GET')
@@ -15563,6 +15566,9 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path == '/api/biggy/typed-knowledge':
         from api.typed_sentinel_learning import handle as typed_knowledge
         return typed_knowledge(handler, parsed, 'POST')
+    if parsed.path.startswith('/api/biggy/projects/'):   # Project Reviews store (2026-11-24)
+        from api.biggy_projects import handle as _projects
+        return _projects(handler, parsed, 'POST')
     if parsed.path.startswith('/api/biggy/dialogue/'):
         from api.biggy_dialogue import handle_http
         return handle_http(handler,parsed,'POST',read_body(handler),get_session=get_session,visible=_session_visible_to_active_profile,respond=j)
