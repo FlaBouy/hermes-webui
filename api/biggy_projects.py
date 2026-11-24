@@ -43,6 +43,7 @@ MEMORY_NAME = re.compile(r'^[A-Za-z0-9 _.()&-]{1,80}$')
 HIDDEN = {'_Project', '.DS_Store', 'Thumbs.db', 'desktop.ini'}
 DEFAULT_EXCLUDED = ['ScreenCaps']
 MAX_UPLOAD = 60 * 1024 * 1024
+LIST_FROM_YEAR = 2026        # Rick 2026-11-24: older folders belong to past Claude reviews; list 2026 onward
 MAX_BODY = 90 * 1024 * 1024
 MODELS = [
     {'provider': 'local', 'name': 'td-27b', 'label': 'Local · Qwen 27B (TD)'},
@@ -182,6 +183,8 @@ def list_projects() -> dict:
                 if not pd.is_dir() or pd.name.startswith('.') or pd.name in HIDDEN:
                     continue
                 setup = (pd / '_Project' / 'project.json').exists()
+                if not setup and int(m.group(1)) < LIST_FROM_YEAR:
+                    continue
                 meta = _meta(pd) if setup else {}
                 try:
                     mtime = _iso(pd.stat().st_mtime)
