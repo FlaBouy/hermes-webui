@@ -61,6 +61,8 @@ const CSS = `
 .bp-side .bp-item span{flex:1}.bp-side .bp-item small{color:#7896a6}
 .bp-side .bp-item button{background:none;border:0;color:#9edcff;font:inherit;cursor:pointer}
 .bp-side .bp-item button:hover{color:#75e5b8}
+.bp-ref{display:grid;gap:2px;padding:8px 2px;border-bottom:1px solid rgba(255,255,255,.07)}.bp-ref b{font-size:11px;color:#e9f7fb}.bp-ref small{color:#7896a6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bp-ref span{display:flex;gap:10px}.bp-ref button{background:none;border:0;color:#9edcff;font:inherit;font-size:10px;cursor:pointer;padding:0}.bp-ref button:hover{color:#75e5b8}
+.bp-browse{border:1px solid rgba(98,219,255,.2);border-radius:4px;max-height:260px;overflow:auto;margin:4px 0 8px}.bp-browse div{padding:6px 8px;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer}.bp-browse div:hover{background:rgba(78,204,163,.12)}.bp-crumbs{margin:4px 0;color:#9edcff}.bp-crumbs a{cursor:pointer;color:#9edcff}.bp-crumbs a:hover{color:#75e5b8}
 .bp-switch{display:flex;align-items:center;gap:8px;margin-top:10px;color:#8eb4c8;font-size:10px}
 .bp-modal{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;border-radius:8px}
 .bp-dialog{width:min(760px,92%);max-height:86%;display:flex;flex-direction:column;background:#0a141c;border:1px solid rgba(78,204,163,.4);border-radius:8px;box-shadow:0 20px 50px rgba(0,0,0,.6)}
@@ -180,7 +182,7 @@ export function createProjectReviews(host) {
       <div class="bp-proj"><div>
         <div class="bp-compose"><textarea data-in="prompt" placeholder="New session in ${esc(m.title)}" disabled></textarea>
           <div class="bp-row"><button class="bp-btn" data-act="attach" title="Add a file to the project folder">+ FILE</button>
-          <button class="bp-btn" data-act="addfolder">ADD FOLDER</button><span style="flex:1"></span>
+          <button class="bp-btn" data-act="ref-add">ADD REFERENCE</button><span style="flex:1"></span>
           <select data-in="model" title="Reviewer model">${modelOpts}</select>
           <select data-in="effort" title="Effort">${['low', 'medium', 'high'].map((e) => `<option${m.model?.effort === e ? ' selected' : ''}>${e}</option>`).join('')}</select>
           <select data-in="mode" title="Mode"><option value="ask"${m.mode !== 'auto' ? ' selected' : ''}>Ask first</option><option value="auto"${m.mode === 'auto' ? ' selected' : ''}>Auto</option></select></div>
@@ -192,6 +194,9 @@ export function createProjectReviews(host) {
         <div class="bp-item"><span>Context <small>${p.context.length} files</small></span><button data-act="context">View</button><button data-act="attach">Add</button></div>
         <div class="bp-item"><span>Memory <small>${p.memory.length} entries</small></span><button data-act="memory">View</button></div>
         <div class="bp-item"><span>Scheduled</span><button data-act="scheduled">Add</button></div>
+        <h4>REFERENCES</h4>
+        ${(p.references || []).map((r, i) => `<div class="bp-ref"><b>${esc(r.label)}</b><small title="${esc(r.path)}">${esc(r.path)} · ${r.files < 0 ? 'folder missing' : r.files + ' files'}</small><span><button data-ref-edit="${i}">Change</button><button data-ref-del="${i}">Remove</button></span></div>`).join('') || '<p class="bp-note">No reference folders yet. Point at the NEC, plant specs, equipment cut sheets and anything else that supports the drawings.</p>'}
+        <button class="bp-btn" data-act="ref-add" style="margin-top:6px">+ ADD REFERENCE</button>
         <label class="bp-switch"><input type="checkbox" data-in="library"${m.use_library !== false ? ' checked' : ''}> Use the shared library (ARGUS: NEC, plant specs, vendor data, CAD standards)</label>
         <p class="bp-note" style="margin-top:12px">${esc(p.rel)}</p>
       </aside></div>`;
@@ -245,6 +250,39 @@ export function createProjectReviews(host) {
     const cur = (st.project.meta.context?.added_folders || []).join('\n');
     modal('Add folder', `<p class="bp-note">Link folders from the Library as extra context for this project, one per line, relative to RAG_Pool (for example <code>Library/Vendor Data/Allen Bradley</code> or <code>Library/Electrical Resources/GP Brewton</code>). Files stay where they are.</p><textarea data-f="folders" style="min-height:140px">${esc(cur)}</textarea>`,
       async (d) => { await update({ added_folders: d.querySelector('[data-f=folders]').value.split('\n').map((s) => s.trim()).filter(Boolean) }); closeModal(); }, 'Save');
+  }
+  async function refEditor(index) {
+    const p = st.project;
+    const refs = (p.meta.references || []).map((r) => ({ ...r }));
+    const cur = index != null ? refs[index] : { label: (p.reference_labels || [])[0] || 'Other', path: '' };
+    const labels = p.reference_labels || [];
+    modal(index != null ? 'Change reference' : 'Add reference', `<label>WHAT IT IS</label>
+      <input type="text" data-f="label" list="bpRefLabels" value="${esc(cur.label)}"><datalist id="bpRefLabels">${labels.map((l) => `<option value="${esc(l)}">`).join('')}</datalist>
+      <label>FOLDER IN THE LIBRARY</label><div class="bp-crumbs" data-f="crumbs"></div><div class="bp-browse" data-f="browse"></div>
+      <p class="bp-note">Selected: <b data-f="sel">${esc(cur.path || 'none')}</b></p>`,
+      async (d) => {
+        const path = d.querySelector('.bp-dialog').__path || '';
+        if (!path) throw new Error('Pick a folder (open it, then Save)');
+        const item = { label: d.querySelector('[data-f=label]').value.trim() || 'Other', path };
+        if (index != null) refs[index] = item; else refs.push(item);
+        await update({ references: refs }); closeModal();
+      }, 'Save');
+    const d = pane.querySelector('.bp-dialog');
+    async function go(path) {
+      let r; try { r = await get('/browse?path=' + encodeURIComponent(path)); } catch (e) { d.querySelector('[data-f=browse]').innerHTML = `<div>${esc(e.message)}</div>`; return; }
+      d.__path = r.path;
+      d.querySelector('[data-f=sel]').textContent = r.path || 'Library (pick a folder)';
+      const parts = r.path ? r.path.split('/') : [];
+      d.querySelector('[data-f=crumbs]').innerHTML = '<a data-go="">Library</a>' + parts.map((x, i) => ` / <a data-go="${esc(parts.slice(0, i + 1).join('/'))}">${esc(x)}</a>`).join('');
+      d.querySelector('[data-f=browse]').innerHTML = (r.folders.map((n) => `<div data-go="${esc((r.path ? r.path + '/' : '') + n)}">📁 ${esc(n)}</div>`).join('') || '<div class="bp-note">No subfolders</div>')
+        + `<div class="bp-note">${r.files} files in this folder</div>`;
+    }
+    d.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) { e.stopPropagation(); go(g.dataset.go); } });
+    go(cur.path ? cur.path : '');
+  }
+  async function refDelete(index) {
+    const refs = (st.project.meta.references || []).filter((_, i) => i !== index);
+    await update({ references: refs });
   }
   function attach() {
     const input = el('input'); input.type = 'file'; input.multiple = true;
@@ -302,13 +340,15 @@ export function createProjectReviews(host) {
 
   // ---------- events ----------
   pane.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-act],[data-chat],[data-out],[data-open],[data-mem],[data-sys],[data-accept],[data-reject]');
+    const t = e.target.closest('[data-act],[data-chat],[data-out],[data-open],[data-mem],[data-sys],[data-accept],[data-reject],[data-ref-edit],[data-ref-del]');
     if (!t) return;
     try {
       if (t.dataset.open) return openFile(t.dataset.open);
       if (t.dataset.out) return openFile(t.dataset.out, true);
       if (t.dataset.mem) return memoryEntry(t.dataset.mem);
       if (t.dataset.chat) return status('Review sessions open in the next build stage.');
+      if (t.dataset.refEdit != null) return refEditor(Number(t.dataset.refEdit));
+      if (t.dataset.refDel != null) return refDelete(Number(t.dataset.refDel));
       if (t.dataset.sys) { const k = pane.__system.knowledge.find((x) => x.name === t.dataset.sys); return modal(`Review System · ${esc(k.name)}`, `<pre style="white-space:pre-wrap">${esc(k.text)}</pre>`, null); }
       if (t.dataset.accept || t.dataset.reject) { await post('/system/decide', { file: t.dataset.accept || t.dataset.reject, accept: !!t.dataset.accept }); return reviewSystem(); }
       switch (t.dataset.act) {
@@ -325,6 +365,7 @@ export function createProjectReviews(host) {
         case 'scheduled': return scheduled();
         case 'attach': return attach();
         case 'addfolder': return addFolder();
+        case 'ref-add': return refEditor(null);
         case 'close-modal': return closeModal();
         case 'close-viewer': return t.closest('.bp-viewer').remove();
         case 'save-modal': {

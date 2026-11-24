@@ -36,6 +36,8 @@ from urllib.parse import parse_qs
 
 ROOT = Path(os.environ.get('BIGGY_PROJECTS_ROOT', '/Users/rick/Mounts/RAG_Pool/Library/Projects'))
 SYSTEM = ROOT / 'Design Review Instructions' / '_Review System'
+LIBRARY = ROOT.parent          # RAG library root (Projects, Electrical Resources, Vendor Data, CAD Resources, ...)
+REF_LABELS = ['Code books (NEC / NFPA)', 'Plant specifications', 'Equipment / cut sheets', 'Vendor data', 'CAD standards & templates', 'Calculations & spreadsheets', 'Other']
 TEMPLATE = ROOT / 'Design Review Instructions' / '_Project Template' / '_Project'
 YEAR_DIR = re.compile(r'^Projects - (\d{4})$')
 SAFE_NAME = re.compile(r'^[^/\\\x00]{1,200}$')
@@ -102,6 +104,54 @@ def _history(f: Path):
         h.mkdir(exist_ok=True)
         stamp = _dt.datetime.now().strftime('%Y%m%d-%H%M%S')
         shutil.copy2(f, h / f'{f.stem}-{stamp}{f.suffix}')
+
+
+def _lib(rel: str) -> Path:
+    rel = str(rel or '').strip().strip('/')
+    if '..' in Path(rel).parts:
+        raise ValueError('bad library path')
+    p = (LIBRARY / rel).resolve() if rel else LIBRARY.resolve()
+    if p != LIBRARY.resolve() and LIBRARY.resolve() not in p.parents:
+        raise ValueError('outside the library')
+    if not p.is_dir():
+        raise FileNotFoundError('no such library folder')
+    return p
+
+
+def browse(rel: str) -> dict:
+    """Folders (and a file count) under a Library folder, for the reference picker."""
+    p = _lib(rel)
+    dirs, nfiles = [], 0
+    for c in sorted(p.iterdir(), key=lambda x: x.name.lower()):
+        if c.name.startswith('.') or c.name in HIDDEN:
+            continue
+        if c.is_dir():
+            dirs.append(c.name)
+        else:
+            nfiles += 1
+    here = '' if p == LIBRARY.resolve() else str(p.relative_to(LIBRARY.resolve()))
+    return {'path': here, 'folders': dirs, 'files': nfiles}
+
+
+def _ref_count(rel: str) -> int:
+    try:
+        p = _lib(rel)
+    except (ValueError, FileNotFoundError):
+        return -1
+    n = 0
+    for _dp, dns, fns in os.walk(p):
+        dns[:] = [d for d in dns if not d.startswith('.')]
+        n += sum(1 for f in fns if not f.startswith('.'))
+        if n > 50000:
+            break
+    return n
+
+
+def _references(meta: dict) -> list:
+    out = []
+    for r in meta.get('references') or []:
+        out.append({'label': r.get('label', ''), 'path': r.get('path', ''), 'files': _ref_count(r.get('path', ''))})
+    return out
 
 
 def _context_files(proj: Path, meta: dict) -> list:
@@ -219,6 +269,7 @@ def get_project(rel: str) -> dict:
         'memory': _memory(proj / '_Project' / 'Memory'),
         'context': files, 'context_bytes': sum(f['size'] for f in files),
         'recents': _chats(proj),
+        'references': _references(meta), 'reference_labels': REF_LABELS,
         'outputs': [{'name': f.name, 'size': f.stat().st_size, 'modified': _iso(f.stat().st_mtime)}
                     for f in sorted((proj / '_Project' / 'Outputs').glob('*')) if f.is_file()]
         if (proj / '_Project' / 'Outputs').is_dir() else [],
@@ -286,6 +337,15 @@ def update_project(body: dict) -> dict:
     ctx = meta.setdefault('context', {})
     if isinstance(body.get('added_folders'), list):
         ctx['added_folders'] = [str(x)[:300] for x in body['added_folders'] if str(x).strip()][:20]
+    if isinstance(body.get('references'), list):
+        refs = []
+        for r in body['references'][:30]:
+            if not isinstance(r, dict):
+                continue
+            path = str(r.get('path') or '').strip().strip('/')
+            _lib(path)                                   # must be a real Library folder
+            refs.append({'label': str(r.get('label') or 'Other')[:80], 'path': path})
+        meta['references'] = refs
     if isinstance(body.get('excluded'), list):
         ctx['excluded'] = [str(x)[:200] for x in body['excluded']][:200]
     _write_meta(proj, meta)
@@ -440,6 +500,8 @@ def handle(handler, parsed, method):
                 return _send_file(handler, file_path(q.get('rel'), q.get('name')))
             if path == '/system':
                 return _send(handler, 200, system())
+            if path == '/browse':
+                return _send(handler, 200, browse(q.get('path', '')))
             return _send(handler, 404, {'error': 'not found'})
         try:
             length = int(handler.headers.get('Content-Length') or 0)
