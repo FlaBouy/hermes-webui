@@ -37,6 +37,7 @@ from urllib.parse import parse_qs
 ROOT = Path(os.environ.get('BIGGY_PROJECTS_ROOT', '/Users/rick/Mounts/RAG_Pool/Library/Projects'))
 SYSTEM = ROOT / 'Design Review Instructions' / '_Review System'
 LIBRARY = ROOT.parent          # RAG library root (Projects, Electrical Resources, Vendor Data, CAD Resources, ...)
+HIDDEN_LIBRARIES = {"AI Workshop", "Coin Database", "Drivers", "Grassy Pond", "Network Mappings", "Personal", "Sentinel", "Software", "Teams Backgrounds"}  # Rick 2026-11-24: not design-review material
 DEFAULT_LIBRARIES = ['Electrical Resources', 'Vendor Data', 'CAD Resources']
 TEMPLATE_SLOTS = ['Cable schedule', 'Motor list', 'Drawing register', 'Instrument listing', 'Equipment numbering', 'I/O list', 'Panel schedule', 'Panel BOM', 'Lighting schedule', 'Design review comment log']
 REF_LABELS = ['Code books (NEC / NFPA)', 'Plant specifications', 'Equipment / cut sheets', 'Vendor data', 'CAD standards & templates', 'Calculations & spreadsheets', 'Other']
@@ -281,7 +282,7 @@ def get_project(rel: str) -> dict:
         'references': _references(meta), 'reference_labels': REF_LABELS,
         'templates': _templates(meta), 'template_slots': TEMPLATE_SLOTS,
         'libraries': meta.get('libraries', DEFAULT_LIBRARIES),
-        'library_roots': sorted(c.name for c in LIBRARY.iterdir() if c.is_dir() and not c.name.startswith('.') and c.name != 'Projects') if LIBRARY.is_dir() else [],
+        'library_roots': sorted(c.name for c in LIBRARY.iterdir() if c.is_dir() and not c.name.startswith('.') and c.name != 'Projects' and c.name not in HIDDEN_LIBRARIES) if LIBRARY.is_dir() else [],
         'outputs': [{'name': f.name, 'size': f.stat().st_size, 'modified': _iso(f.stat().st_mtime)}
                     for f in sorted((proj / '_Project' / 'Outputs').glob('*')) if f.is_file()]
         if (proj / '_Project' / 'Outputs').is_dir() else [],
