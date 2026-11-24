@@ -96,6 +96,18 @@
     wcase.append(wface, wover); const wcap = el('p', '', 'phantom-watch-cap'); wstage.append(wcase, wcap);
     stage.append(area, wstage);
     let selFace = '';
+    // Face builder (Rick 2026-11-24, static/phantom-face-builder.js): takes the Watch view's center and right column while open.
+    let builder = null;
+    async function openBuilder(face) {
+      if (builder || closed || !window.PhantomFaceBuilder) return;
+      try {
+        const b = await window.PhantomFaceBuilder.open({face, el, btn, card, log, signal: abort.signal, battery: watchState?.info?.battery,
+          saved: id => { selFace = id; loadWatch(); },
+          closed: () => { builder = null; wstage.hidden = view_ !== 'watch'; drawWatchStage(); drawRight(); loadWatch(); }});
+        if (closed) { b.destroy(); return; }
+        builder = b; stage.append(b.stage); b.stage.hidden = view_ !== 'watch'; wstage.hidden = true; drawRight();
+      } catch (e) { if (!closed) log('Face builder: ' + e.message); }
+    }
 
     let decoder = null, config = null, codec = '', keyed = false, stamp = 0, live = false, lastFrameAt = 0, streamDevice = '', streamId = '', sourceFrameAt = 0, streamEpoch = 0, streamOpen = false;
     const frameSources = new Map();
@@ -263,7 +275,8 @@
     }
     const setView = v => {
       if (!VIEWS.some(x => x[0] === v)) return; view_ = v;
-      const w = v === 'watch'; area.hidden = w; wstage.hidden = !w;
+      const w = v === 'watch'; area.hidden = w; wstage.hidden = !w || !!builder;
+      if (builder) builder.stage.hidden = !w;
       if (w) { drawWatchStage(); if (!watchState || Date.now() - watchAt > 20000) loadWatch(); }
       else fit();
       drawSide(); drawRight();
@@ -286,6 +299,7 @@
     }
     const watchRpc = async (op, args) => post('/api/biggy/pa/phantom/watch/rpc', {op, args: args || {}});
     function drawWatchStage() {
+      if (builder) return;
       const w = watchState || {}, i = w.info || {};
       const f = (w.faces || []).find(x => x.id === selFace) || (w.faces || [])[0];
       // Live preview: the watch's own battery, today's date and the current time (Rick 2026-11-22 04:55).
@@ -350,9 +364,10 @@
         }, 'phantom-del');
         del.disabled = installing && li.face === f.id;
         const row = el('div', null, 'phantom-face-btns'); row.append(b, del);
+        if (f.editable) row.prepend(btn('Edit', () => openBuilder(f.id)));
         fc.append(row); grid.append(fc);
       }
-      faces.append(grid);
+      faces.append(grid, btn('New face', () => openBuilder(null)));
       if (li.state && li.state !== 'idle') kv(faces, 'Last install', li.face + ': ' + li.state, li.state === 'failed');
       if (li.state === 'failed' && li.detail) faces.append(el('p', li.detail, 'phantom-muted phantom-detail'));
       right.append(faces);
@@ -485,6 +500,7 @@
     // ---- right column
     function drawRight() {
       panel.dataset.phantomView = view_;
+      if (view_ === 'watch' && builder) { if (builder.root.parentNode !== right) right.replaceChildren(builder.root); return; }
       const s = snapshot || {};
       right.replaceChildren(el('p', VIEWS.find(v => v[0] === view_)[1], 'phantom-right-label'));
       if (view_ === 'activity') {
@@ -556,12 +572,13 @@
     const dismiss = () => {
       if (closed) return; closed = true; abort.abort(); resize.disconnect(); clearInterval(placeTimer); clearTimeout(watchPoll); clearTimeout(noteTimer); clearTimeout(layoutTimer);
       try { decoder?.close(); } catch (_) {}
+      builder?.destroy(); builder = null;
       panel.remove();
       if (currentDismiss === dismiss) currentDismiss = null;
       window.removeEventListener('resize', position); document.removeEventListener('keydown', escape);
       window.removeEventListener('pagehide', dismiss);
     };
-    const escape = e => { if (e.key === 'Escape') { e.preventDefault(); window.closePhantomPane(); } };
+    const escape = e => { if (e.key === 'Escape') { e.preventDefault(); if (builder?.dirty) return; window.closePhantomPane(); } };   // unsaved face: use the builder's Close
     currentDismiss = dismiss;
     close.addEventListener('click', window.closePhantomPane);
     panel.addEventListener('phantom-view', e => setView(e.detail));

@@ -1,0 +1,45 @@
+/* Phantom face builder (Rick 2026-11-24): our own Watch Face Studio-style tool inside the Phantom pane's Watch view.
+   Shell, colours (--ph-*) and buttons (.biggy-vision-function) come from biggy-brand.css; only the builder's own
+   canvas, layer list and property fields are styled here. */
+#biggyPhantomDialog .phantom-fb-stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+#biggyPhantomDialog .phantom-fb-stage[hidden]{display:none}
+#biggyPhantomDialog .phantom-fb-case{flex:none}
+#biggyPhantomDialog .phantom-fb-case img{user-select:none;-webkit-user-drag:none;pointer-events:none}
+#biggyPhantomDialog .phantom-fb-over{position:absolute;inset:0;touch-action:none;outline:0;cursor:default}
+#biggyPhantomDialog .phantom-fb-over.is-move{cursor:move}
+#biggyPhantomDialog .phantom-fb-sel{position:absolute;box-sizing:border-box;border:1px dashed var(--ph-accent);box-shadow:0 0 0 1px rgba(0,0,0,.65);pointer-events:none}
+#biggyPhantomDialog .phantom-fb-sel.is-round{border-radius:50%}
+#biggyPhantomDialog .phantom-fb-sel[hidden]{display:none}
+#biggyPhantomDialog .phantom-fb-tools{display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:8px 16px;color:var(--ph-muted);font-size:11px}
+#biggyPhantomDialog .phantom-fb-tools label{display:flex;align-items:center;gap:6px}
+#biggyPhantomDialog .phantom-fb-tools input[type=range]{width:150px;accent-color:var(--ph-accent)}
+#biggyPhantomDialog .phantom-fb-tools b{min-width:58px;color:var(--ph-text);font-weight:600}
+#biggyPhantomDialog .phantom-fb{display:flex;flex-direction:column;gap:10px}
+#biggyPhantomDialog .phantom-fb-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 12px}
+#biggyPhantomDialog .phantom-fb-field{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+#biggyPhantomDialog .phantom-fb-field.is-wide{grid-column:1/-1}
+#biggyPhantomDialog .phantom-fb-field > span{flex:none;color:var(--ph-muted);white-space:nowrap}
+#biggyPhantomDialog .phantom-fb input:not([type=checkbox]):not([type=color]):not([type=range]),
+#biggyPhantomDialog .phantom-fb select{box-sizing:border-box;height:24px;min-width:0;padding:2px 6px;border:1px solid rgba(148,163,184,.25);border-radius:5px;background:rgba(4,10,14,.85);color:var(--ph-text);font:inherit}
+#biggyPhantomDialog .phantom-fb input[type=number]{width:64px;text-align:right}
+#biggyPhantomDialog .phantom-fb input[type=text]{flex:1;width:0}
+#biggyPhantomDialog .phantom-fb select{flex:0 1 auto;max-width:170px}
+#biggyPhantomDialog .phantom-fb input[type=color]{width:34px;height:24px;padding:0;border:1px solid rgba(148,163,184,.25);border-radius:5px;background:none;cursor:pointer}
+#biggyPhantomDialog .phantom-fb input[type=checkbox]{accent-color:var(--ph-accent);cursor:pointer}
+#biggyPhantomDialog .phantom-fb input:focus-visible,#biggyPhantomDialog .phantom-fb select:focus-visible{outline:1px solid var(--ph-accent);outline-offset:1px}
+#biggyPhantomDialog .phantom-fb-layers{display:flex;flex-direction:column;max-height:216px;overflow:auto;margin-bottom:8px}
+#biggyPhantomDialog .phantom-fb-layer{display:flex;align-items:center;gap:4px;padding:2px 0;border-top:1px solid rgba(148,163,184,.08)}
+#biggyPhantomDialog .phantom-fb-layer:first-child{border-top:0}
+#biggyPhantomDialog .phantom-fb-layer-name{flex:1;min-width:0;padding:4px 6px;border:0;border-radius:5px;background:none;color:var(--ph-text);font:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#biggyPhantomDialog .phantom-fb-layer-name:hover{background:rgba(148,163,184,.1)}
+#biggyPhantomDialog .phantom-fb-layer.is-selected .phantom-fb-layer-name{background:rgba(8,45,35,.92);color:var(--ph-accent);box-shadow:inset 2px 0 0 var(--ph-accent)}
+#biggyPhantomDialog .phantom-fb-layer.is-hidden .phantom-fb-layer-name{opacity:.5}
+#biggyPhantomDialog .phantom-fb .phantom-fb-mini{flex:none;min-height:22px;min-width:26px;padding:2px 6px}
+#biggyPhantomDialog .phantom-fb-actions{display:flex;align-items:center;gap:8px}
+#biggyPhantomDialog .phantom-fb-status{color:var(--ph-muted);font-size:11px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#biggyPhantomDialog .phantom-fb-status.is-warn{color:#ffb4b4}
+/* Faces card: a builder-made face carries three buttons (Edit, Install, Delete); keep them on one row. */
+#biggyPhantomDialog .phantom-faces{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+#biggyPhantomDialog .phantom-face{padding:8px 4px}
+#biggyPhantomDialog .phantom-face-btns{flex-wrap:nowrap;justify-content:center;gap:3px}
+#biggyPhantomDialog .phantom-face-btns .biggy-vision-function{min-height:24px;padding:3px 5px;letter-spacing:.04em}
