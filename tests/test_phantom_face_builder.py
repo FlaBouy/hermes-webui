@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(not (builder.FACES / 'face_design.py').exists(),
 def library(tmp_path, monkeypatch):
     """A throwaway face library that still uses the real generator and renderer."""
     real = builder.FACES
-    for name in ('face_design.py', 'face_helpers.py', 'render_preview.py', 'face_import.py'):
+    for name in ('face_design.py', 'face_helpers.py', 'render_preview.py', 'face_import.py', 'wff_expr.py'):
         (tmp_path / name).write_bytes((real / name).read_bytes())
     (tmp_path / 'faces').mkdir()
     monkeypatch.setattr(builder, 'FACES', tmp_path)
@@ -51,7 +51,7 @@ def test_clean_keeps_only_known_fields_in_range():
     assert len(design['name']) == 30 and fd.ID.match(design['id']) and design['background'] == '#000000'
     text, button = design['layers']
     assert text['x'] == 450 and text['y'] == 225 and text['size'] == 8 and text['color'] == '#ffffff'
-    assert '\x00' not in text['text'] and len(text['text']) == 60 and 'evil' not in text
+    assert '\x00' not in text['text'] and len(text['text']) == 120 and 'evil' not in text
     assert button['target'] == 'talk'            # a button can only open the targets the builder knows
 
 
@@ -200,6 +200,81 @@ def test_import_reads_only_face_format_parts(library):
         z.writestr('readme.txt', 'x')
     with pytest.raises(fi.ImportRefused, match='No watch face'):
         fi.read_archive(empty.getvalue())
+
+
+def test_formulas_are_checked_against_the_watch_vocabulary(library):
+    we = builder._mod('wff_expr')
+    assert we.check('[SECOND]*6') == '([SECOND] * 6)'
+    assert we.check('[BATTERY_PERCENT] < 20 ? 100 : 0') == '(([BATTERY_PERCENT] < 20) ? 100 : 0)'
+    assert we.check('icuText("EEE, MMM d")') == 'icuText("EEE, MMM d")' and we.is_text('icuText("EEE")') and not we.is_text('[DAY] + 1')
+    for bad in ('[NOPE] * 2', 'system("rm")', '1 +', '[SECOND] ** 2', '"<script>"', '__import__("os")', 'clamp(1)', '(' * 60 + '1' + ')' * 60, 'x' * 500):
+        with pytest.raises(ValueError):
+            we.check(bad)
+    assert we.evaluate('clamp([STEP_PERCENT], 0, 100) / 100', {'STEP_PERCENT': 64}) == 0.64
+    assert we.evaluate('[A] > 5 && ![B] ? "yes" : "no"', {'A': 9, 'B': 0}) == 'yes'
+    assert we.evaluate('1 / 0', {}) == 0.0 and we.evaluate('garbage ((', {}) == 0.0          # the preview never raises
+    assert builder.expr_check('[HEART_RATE] > 50') == {'ok': True, 'text': '([HEART_RATE] > 50)'}
+    assert builder.expr_check('[NOPE]')['ok'] is False and builder.expr_check('') == {'ok': True, 'text': ''}
+
+
+def test_transform_motion_tilt_tap_and_dim_wrap_the_part_in_a_group(library):
+    fd = _fd()
+    design = fd.clean({'name': 'M', 'layers': [
+        {'type': 'ring', 'x': 100, 'y': 120, 'r': 30, 'angle': 20, 'alpha': 50, 'scale': 150, 'tap': 'CALENDAR', 'aod': 'dim', 'tilt': 12,
+         'fx_angle': '[SECOND] * 6', 'fx_alpha': '[SECOND] % 2 * 100', 'fx_x': '5', 'fx_y': 'os.system(1)'},
+        {'type': 'ring', 'tap': 'com.evil/.Main', 'fx_angle': '[NOPE]'}, {'type': 'hands', 'angle': 45, 'fx_angle': '[SECOND]'}]})
+    first, second, hands = design['layers']
+    assert first['fx_y'] == '' and first['fx_angle'] == '([SECOND] * 6)'            # an unreadable formula is dropped
+    assert second['tap'] == 'none' and second['fx_angle'] == '' and 'angle' not in hands
+    fd.generate(design, library / 'faces' / 'm', preview=False)
+    xml = (library / 'faces' / 'm' / 'res/raw/watchface.xml').read_text()
+    root = ET.fromstring(xml)
+    group = root.find('Scene/Group')
+    assert group.attrib == {'name': 'part_0', 'x': '70', 'y': '90', 'width': '60', 'height': '60', 'pivotX': '0.5', 'pivotY': '0.5',
+                            'angle': '20', 'alpha': '127', 'scaleX': '1.50', 'scaleY': '1.50'}
+    assert {t.get('target'): t.get('value') for t in group.findall('Transform')} == {
+        'angle': '20 + (([SECOND] * 6))', 'alpha': 'clamp(((([SECOND] % 2) * 100)) * 2.55, 0, 255)', 'x': '70 + (5)'}
+    assert group.find('Variant').get('value') == '90' and group.find('Launch').get('target') == 'CALENDAR'
+    assert group.find('Gyro').get('x') == '12 * [ACCELEROMETER_ANGLE_X] / 90'
+    assert group.find('PartDraw').get('x') == '0'                          # the part sits at the group's own corner
+    assert len(root.findall('Scene/PartDraw')) == 1                           # the plain ring is not wrapped
+    assert builder.preview(design, at=[10, 0, 10]) != builder.preview(design, at=[10, 0, 11])
+    assert builder.preview(design, data={'tiltx': 0}) != builder.preview(design, data={'tiltx': 80})
+
+
+def test_shapes_progress_bars_text_extras_and_complication_kinds(library):
+    fd = _fd()
+    font = builder.font(Path('/System/Library/Fonts/Supplemental/Courier New Bold.ttf').read_bytes()) \
+        if Path('/System/Library/Fonts/Supplemental/Courier New Bold.ttf').exists() else {'ok': False}
+    assert builder.font(b'not a font')['ok'] is False and builder.font(b'\x00\x01\x00\x00junk')['ok'] is False
+    design = fd.clean({'name': 'X', 'layers': [
+        {'type': 'shape', 'kind': 'round', 'w': 100, 'h': 40, 'radius': 99, 'fill_mode': 'linear', 'thickness': 2, 'dash': 6},
+        {'type': 'shape', 'kind': 'arc', 'w': 200, 'h': 200, 'start': 10, 'sweep': 90}, {'type': 'shape', 'kind': 'hexagon'},
+        {'type': 'gauge', 'style': 'bar', 'w': 180, 'thickness': 10, 'source': 'STEPS'},
+        {'type': 'gauge', 'source': 'FORMULA', 'expr': '[MINUTE] / 60', 'ccw': True},
+        {'type': 'text', 'text': '{STEP_GOAL} {=icuText("EEE")} {=[NOPE]}', 'font': font.get('id', ''), 'italic': True, 'upper': True, 'effect': 'outline',
+         'underline': True},
+        {'type': 'text', 'text': 'round', 'curve': 'bottom', 'curve_r': 150, 'curve_span': 100},
+        {'type': 'complication', 'kind': 'RANGED_VALUE', 'source': 'battery'}, {'type': 'complication', 'kind': 'LONG_TEXT', 'source': 'event'},
+        {'type': 'complication', 'kind': 'ICON', 'source': 'app'}]})
+    assert design['layers'][2]['kind'] == 'round'
+    made, _pkg = fd.generate(design, library / 'faces' / 'x', images=library / 'images', fonts=library / 'fonts')
+    xml = (library / 'faces' / 'x' / 'res/raw/watchface.xml').read_text()
+    root = ET.fromstring(xml)
+    assert 'cornerRadiusX="20"' in xml and '<LinearGradient ' in xml and 'dashIntervals="6 6"' in xml
+    assert '<Arc centerX="103.0" centerY="103.0" width="200" height="200" startAngle="10" endAngle="100"' in xml
+    assert '<Transform target="width" value="10 + 170 * (clamp([STEP_PERCENT], 0, 100) / 100)" />' in xml
+    assert 'direction="COUNTER_CLOCKWISE"><Transform target="endAngle" value="0 - 360 * clamp(([MINUTE] / 60), 0, 1)" />' in xml
+    assert '%d %s {=[NOPE]}' in xml and '<Upper>' in xml and '<Outline ' in xml and '<Underline>' in xml and 'slant="ITALIC"' in xml
+    assert 'startAngle="230" endAngle="130"' in xml and 'direction="COUNTER_CLOCKWISE"' in xml
+    kinds = [[c.get('type') for c in s.findall('Complication')] for s in root.iter('ComplicationSlot')]
+    assert kinds == [['RANGED_VALUE', 'EMPTY'], ['LONG_TEXT', 'EMPTY'], ['SMALL_IMAGE', 'MONOCHROMATIC_IMAGE', 'EMPTY']]
+    assert root.find('.//BoundingRoundBox') is not None and '[COMPLICATION.RANGED_VALUE_MAX]' in xml
+    if font.get('ok'):
+        assert made['layers'][5]['font'] == font['id'] and 'family="font_%s"' % font['id'] in xml
+        assert (library / 'faces' / 'x' / 'res/font' / ('font_%s.ttf' % font['id'])).exists()
+        assert [font['id'], font['name']] in fd.catalog(library / 'fonts')['fonts']
+    assert (library / 'faces' / 'x' / 'res/drawable-nodpi/preview.png').read_bytes()[:4] == b'\x89PNG'
 
 
 def test_rpc_uploads_reject_bad_base64(library):

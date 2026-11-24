@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 FACES = Path('/Users/rick/Projects/phantom/watchfaces')
-OPS = {'design_preview', 'design_save', 'design_image', 'face_import'}
+OPS = {'design_preview', 'design_save', 'design_image', 'design_font', 'design_build', 'expr_check', 'face_import'}
 MAX_FACES = 60
 _ID = re.compile(r'^[a-z][a-z0-9-]{0,40}$')
 _lock = threading.Lock()          # the generator and the preview renderer are not written for two callers at once
@@ -34,6 +34,8 @@ _mods = {}
 
 def _mod(name):
     """face_design / render_preview from the Phantom project, reloaded when the file changes."""
+    if name != 'wff_expr':
+        _mod('wff_expr')              # both import the formula engine by name; keep it current first
     path = FACES / (name + '.py')
     stamp = path.stat().st_mtime
     hit = _mods.get(name)
@@ -68,12 +70,19 @@ def get(face=None, preset=None) -> dict:
             return {'ok': False, 'error': 'That face was not made in the builder.'}
         design = fd.clean(raw)
         design['id'] = face
-        return {'ok': True, 'design': design, 'new': False, 'catalog': fd.catalog()}
+        return {'ok': True, 'design': design, 'new': False, 'catalog': fd.catalog(FACES / 'fonts')}
     design = fd.preset(preset if preset in ('analog', 'digital', 'blank') else 'analog')
-    return {'ok': True, 'design': design, 'new': True, 'catalog': fd.catalog()}
+    return {'ok': True, 'design': design, 'new': True, 'catalog': fd.catalog(FACES / 'fonts')}
 
 
-def preview(design, at=None, battery=None, ambient=False, style=None) -> bytes:
+# The builder's test data (its Run panel): name the page sends -> the watch data it stands for, with its range.
+TEST_DATA = {'steps': ('STEP_COUNT', 0, 100000), 'heart': ('HEART_RATE', 0, 250), 'unread': ('UNREAD_NOTIFICATION_COUNT', 0, 99),
+             'temp': ('WEATHER.TEMPERATURE', -60, 140), 'rain': ('WEATHER.CHANCE_OF_PRECIPITATION', 0, 100),
+             'day': ('WEATHER.IS_DAY', 0, 1), 'charging': ('BATTERY_CHARGING_STATUS', 0, 1),
+             'tiltx': ('ACCELEROMETER_ANGLE_X', -90, 90), 'tilty': ('ACCELEROMETER_ANGLE_Y', -90, 90)}
+
+
+def preview(design, at=None, battery=None, ambient=False, style=None, data=None) -> bytes:
     """PNG of the design exactly as the generator would build it, with today's date and the given time/battery."""
     fd, rp = _mod('face_design'), _mod('render_preview')
     now = time.localtime()
@@ -82,13 +91,20 @@ def preview(design, at=None, battery=None, ambient=False, style=None) -> bytes:
             'YEAR': now.tm_year, 'WEEK_IN_YEAR': int(time.strftime('%V', now))}
     if isinstance(battery, int) and not isinstance(battery, bool) and 0 <= battery <= 100:
         over['BATTERY_PERCENT'] = battery
+        over['BATTERY_IS_LOW'] = 1 if battery <= 15 else 0
+    for key, (source, lo, hi) in TEST_DATA.items():
+        v = (data or {}).get(key) if isinstance(data, dict) else None
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
+            over[source] = v
+    if 'STEP_COUNT' in over:
+        over['STEP_PERCENT'] = min(100, round(over['STEP_COUNT'] / 100))          # against the sample goal of 10,000
     if not (isinstance(at, list) and len(at) == 3 and all(isinstance(v, int) and not isinstance(v, bool) for v in at)
             and 0 <= at[0] < 24 and 0 <= at[1] < 60 and 0 <= at[2] < 60):
         at = [now.tm_hour, now.tm_min, now.tm_sec]
     tmp = Path(tempfile.mkdtemp(prefix='phantom-face-'))
     try:
         with _lock:
-            fd.generate(design, tmp, preview=False, images=FACES / 'images')
+            fd.generate(design, tmp, preview=False, images=FACES / 'images', fonts=FACES / 'fonts')
             out = rp.render(tmp, overrides=over, target=tmp / 'p.png', at=tuple(at), ambient=ambient is True,
                             style=style if isinstance(style, int) and not isinstance(style, bool) else None)
         return Path(out).read_bytes()
@@ -121,7 +137,7 @@ def save(design, new=False) -> dict:
     with _lock:
         shutil.rmtree(staging, ignore_errors=True)
         try:
-            design, _package = fd.generate(design, staging, images=FACES / 'images')
+            design, _package = fd.generate(design, staging, images=FACES / 'images', fonts=FACES / 'fonts')
             target = root / fid
             if target.exists():
                 shutil.rmtree(target)             # builder-made folder only (checked above); the design is in staging
@@ -147,6 +163,51 @@ def image(data) -> dict:
             return dict(fd.store_image(data, FACES / 'images'), ok=True)
     except ValueError as exc:
         return {'ok': False, 'error': str(exc)}
+
+
+def font(data) -> dict:
+    """A TrueType / OpenType font for text parts, kept in the font store."""
+    fd = _mod('face_design')
+    try:
+        with _lock:
+            return dict(fd.store_font(data, FACES / 'fonts'), ok=True, fonts=fd.font_names(FACES / 'fonts'))
+    except ValueError as exc:
+        return {'ok': False, 'error': str(exc)}
+
+
+def expr_check(text) -> dict:
+    """Is this a formula the watch understands? Used by the builder's formula boxes as they are filled in."""
+    we = _mod('wff_expr')
+    if not isinstance(text, str) or not text.strip():
+        return {'ok': True, 'text': ''}
+    try:
+        return {'ok': True, 'text': we.check(text)}
+    except ValueError as exc:
+        return {'ok': False, 'error': 'Formula: ' + str(exc)}
+
+
+def build(design) -> dict:
+    """The builder's Check: build, sign and validate the design in a scratch folder (nothing is added to the library)."""
+    fd = _mod('face_design')
+    tmp = Path(tempfile.mkdtemp(prefix='phantom-check-'))
+    try:
+        with _lock:
+            design, _package = fd.generate(design, tmp / 'faces' / 'check', images=FACES / 'images', fonts=FACES / 'fonts')
+            spec = importlib.util.spec_from_file_location('phantom_build_face', FACES / 'build_face.py')
+            bf = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(bf)
+            try:
+                _p, signed, report = bf.build(str(tmp / 'faces' / 'check'))
+                bf.token_of(report)
+            except SystemExit as exc:
+                return {'ok': False, 'error': 'This face does not pass the watch face check.', 'detail': ' '.join(str(exc).split())[-500:]}
+            return {'ok': True, 'bytes': signed.stat().st_size, 'layers': len(design['layers'])}
+    except ValueError:
+        return {'ok': False, 'error': 'That is not a face design.'}
+    except Exception as exc:
+        return {'ok': False, 'error': 'The check could not run (%s).' % type(exc).__name__}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def import_face(name, data) -> dict:
@@ -220,4 +281,10 @@ def rpc(body) -> dict:
         return image(_upload(body))
     if op == 'face_import':
         return import_face(body.get('name'), _upload(body))
+    if op == 'design_font':
+        return font(_upload(body))
+    if op == 'expr_check':
+        return expr_check(body.get('text'))
+    if op == 'design_build':
+        return build(body.get('design'))
     return save(body.get('design'), new=body.get('new') is True)

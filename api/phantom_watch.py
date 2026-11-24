@@ -232,13 +232,13 @@ def handle(handler, parsed, post=False):
             return j(handler, result, status=200 if result.get('ok') else 404, extra_headers={'Cache-Control': 'no-store'})
         return j(handler, status(), extra_headers={'Cache-Control': 'no-store'})
     body = _body(handler, 34 * 1024 * 1024 if parsed.path.endswith('/rpc') else 4096)     # room for an imported face file
-    if parsed.path.endswith('/rpc') and body.get('op') in ('design_preview', 'design_save', 'design_image', 'face_import'):
-        from api import phantom_face_builder as builder
+    from api import phantom_face_builder as builder
+    if parsed.path.endswith('/rpc') and body.get('op') in builder.OPS:
         if body['op'] != 'design_preview':
             result = builder.rpc(body)
             return j(handler, result, status=200 if result.get('ok') else 409)
         try:
-            data = builder.preview(body.get('design'), body.get('at'), body.get('battery'), body.get('ambient'), body.get('style'))
+            data = builder.preview(body.get('design'), body.get('at'), body.get('battery'), body.get('ambient'), body.get('style'), body.get('data'))
         except Exception:
             return j(handler, {'error': 'no preview'}, status=422)
         handler.send_response(200)
