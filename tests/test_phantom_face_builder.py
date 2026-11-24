@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(not (builder.FACES / 'face_design.py').exists(),
 def library(tmp_path, monkeypatch):
     """A throwaway face library that still uses the real generator and renderer."""
     real = builder.FACES
-    for name in ('face_design.py', 'face_helpers.py', 'render_preview.py', 'face_import.py', 'wff_expr.py'):
+    for name in ('face_design.py', 'face_helpers.py', 'render_preview.py', 'face_import.py', 'wff_expr.py', 'face_data.py'):
         (tmp_path / name).write_bytes((real / name).read_bytes())
     (tmp_path / 'faces').mkdir()
     monkeypatch.setattr(builder, 'FACES', tmp_path)
@@ -389,3 +389,22 @@ def test_picture_fonts_group_settings_and_languages(library):
     assert builder.preview(d, at=[10, 9, 0]) != builder.preview(plain, at=[10, 9, 0])              # the picture font is drawn
     again = builder.save(plain, new=False)
     assert again["ok"] and not list((face / "res").glob("values-*")) and not list((face / "res/drawable-nodpi").glob("bf_*.png"))
+
+
+def test_biggy_data_items_are_offered_and_point_at_the_watch_app(library):
+    fd = _fd()
+    import face_data
+    channels = [i[0] for i in face_data.ITEMS]
+    assert len(set(channels)) == len(channels) and max(channels) <= face_data.CHANNELS         # one channel per item, never shared
+    sources = dict(next(f for f in next(t for t in fd.catalog()["types"] if t["type"] == "complication")["fields"] if f["key"] == "source")["options"])
+    assert sources["biggy_fleet"] == "Biggy: Fleet machines online" and sources["steps"] == "Steps"
+    design = fd.clean({"name": "B", "layers": [{"type": "complication", "source": "biggy_fleet", "kind": "RANGED_VALUE"},
+                                                {"type": "complication", "source": "biggy_heart", "kind": "ICON"},
+                                                {"type": "complication", "source": "biggy_nope"}]})
+    assert design["layers"][2]["source"] == "weather"                                           # an unknown item falls back
+    fd.generate(design, library / "faces" / "b", preview=False)
+    policies = [p.attrib for p in ET.fromstring((library / "faces" / "b" / "res/raw/watchface.xml").read_text()).iter("DefaultProviderPolicy")]
+    assert policies[0]["primaryProvider"] == "local.biggy.phantom/local.biggy.phantom.Biggy10" and policies[0]["primaryProviderType"] == "RANGED_VALUE"
+    assert policies[1]["primaryProvider"].endswith("Biggy01") and policies[1]["primaryProviderType"] == "SHORT_TEXT"
+    values = face_data.collect(webui="/nonexistent") if False else {str(i[0]): face_data._missing(i[1]) for i in face_data.ITEMS}
+    assert all(len(v["t"]) <= 7 and v["l"] for v in values.values())

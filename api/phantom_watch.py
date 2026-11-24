@@ -62,6 +62,17 @@ def rpc(op, args=None, timeout_ms=12000):
         return {'ok': False, 'error': str(e)}
 
 
+def data_set(items, timeout_ms=15000):
+    """Biggy data for watch faces (Rick 2026-11-24): hand the changed values to the Phantom watch app. Called by the feed
+    (/Users/rick/Projects/phantom/watchfaces/face_data_feed.py), not by the pane, so it is not one of the pane's OPS."""
+    if not isinstance(items, dict) or not items:
+        return {'ok': False, 'error': 'nothing to send'}
+    try:
+        return _link('POST', '/watch', {'op': 'data_set', 'args': {'items': items}, 'timeout_ms': timeout_ms}, timeout=timeout_ms / 1000 + 10)
+    except LinkError as e:
+        return {'ok': False, 'error': str(e)}
+
+
 def _faces():
     out = []
     for d in sorted((FACES / 'faces').iterdir()):
