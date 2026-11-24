@@ -96,6 +96,10 @@ const CSS = `
 .bp-pane select{width:auto;max-width:260px;display:inline-block;margin:0}.bp-pane .bp-tools input{width:auto;margin:0}.bp-pane label.bp-switch{display:flex}
 .bp-status{min-height:14px;color:#75e5b8;font-size:10px}.bp-status.is-error{color:#ff9b93}
 .bp-prop{border:1px solid rgba(255,207,107,.35);border-radius:6px;padding:8px;margin:6px 0;background:rgba(40,30,8,.25)}
+.bp-sections section>.bp-genbar,.bp-sections section>.bp-genresults{grid-column:1/-1}
+.bp-genbar{display:flex;flex-wrap:wrap;gap:6px}.bp-sections .bp-genbar .bp-btn{margin-top:0}
+.bp-genresults{display:grid;gap:2px;margin-top:6px}.bp-genres{color:#7896a6;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bp-genres.is-error{color:#ff9b93}
+.bp-genres button{background:none;border:0;color:#9edcff;font:inherit;cursor:pointer;padding:0}.bp-genres button:hover{color:#75e5b8}
 `;
 
 function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
@@ -220,24 +224,27 @@ export function createProjectReviews(host) {
   }
   // ---------- drawing generators ----------
   const genKey = (kind) => `${st.project.rel}|${kind}`;
-  function genText(kind) {
-    const g = st.gen[genKey(kind)];
-    if (!g) return (st.project.generators || []).find((x) => x.kind === kind)?.configured ? 'Ready' : 'Not set up yet · GENERATE asks for the files first';
-    if (g.state === 'running') return `Generating… ${g.elapsed || 0}s`;
-    const r = g.result || {};
-    if (g.state === 'failed') return `Failed: ${r.error || (r.verify ? `${r.verify.found} of ${r.verify.expected} units read back` : 'see report')}`;
-    const nm = (r.dwg || '').split('/').pop();
-    return `Saved ${nm} · ${r.verify.found} of ${r.verify.expected} units read back · ${(r.flags || []).length} items to check · ${r.seconds}s`;
+  function genResult(g) {             // one short line, only after a run
+    const s = st.gen[genKey(g.kind)];
+    if (!s || s.state === 'running') return '';
+    const r = s.result || {};
+    const text = s.state === 'failed' ? `${g.label}: failed — ${r.error || 'see report'}`
+      : `${g.label}: ${(r.dwg || '').split('/').pop()} · ${r.verify.found}/${r.verify.expected} read back · ${(r.flags || []).length} to check`;
+    return `<span class="bp-genres${s.state === 'failed' ? ' is-error' : ''}" title="${esc(r.dwg || r.error || '')}">${esc(text)}${r.report ? ` <button data-gen-report="${esc(g.kind)}">report</button>` : ''}</span>`;
   }
-  function genRow(g) {
+  function genButton(g) {
     const s = st.gen[genKey(g.kind)];
     const busy = s && s.state === 'running';
-    return `<div class="bp-row2"><div><b>${esc(g.label)}</b><small data-gen-status="${esc(g.kind)}" title="${esc(s?.result?.dwg || '')}">${esc(genText(g.kind))}</small></div>
-      <span><button class="bp-btn${busy ? '' : ' is-primary'}" data-gen="${esc(g.kind)}"${busy ? ' disabled' : ''}>GENERATE ${esc(g.label.toUpperCase())}</button><button class="bp-btn" data-gen-setup="${esc(g.kind)}">SETUP</button>${s?.result?.report ? `<button class="bp-btn" data-gen-report="${esc(g.kind)}">REPORT</button>` : ''}</span></div>`;
+    return `<button class="bp-btn" data-gen="${esc(g.kind)}"${busy ? ' disabled' : ''} title="${g.configured ? 'Generate the ' + esc(g.label.toLowerCase()) + ' (never overwrites; saves the next GENERATED drawing)' : 'Not set up for this project yet — asks for the files first'}">${esc(g.label.toUpperCase())}${busy ? ` · ${s.elapsed || 0}S` : ''}</button>`;
   }
   function genSection(p) {
-    return '<h4>DRAWING GENERATORS</h4><p class="bp-note">Builds the drawing from the Rockwell submittal and the motor list on a copy of the project drawing. Never overwrites: each run saves the next GENERATED drawing and a check report.</p>'
-      + (p.generators || []).map((g) => genRow(g)).join('');
+    const gens = p.generators || [];
+    const results = gens.map(genResult).filter(Boolean).join('');
+    return `<h4>DRAWING GENERATORS</h4><div class="bp-genbar">${gens.map(genButton).join('')}<button class="bp-btn" data-act="gen-setup" title="Files and settings for the generators">SETUP</button></div>${results ? `<div class="bp-genresults">${results}</div>` : ''}`;
+  }
+  function genSetupPick() {
+    const gens = st.project.generators || [];
+    modal('Generator setup', `<div class="bp-genbar">${gens.map((g) => `<button class="bp-btn" data-gen-setup="${esc(g.kind)}">${esc(g.label.toUpperCase())}</button>`).join('')}</div>`, null);
   }
   function genRefresh() { const sec = pane.querySelector('[data-sec=gen]'); if (sec && st.project) sec.innerHTML = genSection(st.project); }
   async function genSetup(kind, runAfter) {
@@ -462,7 +469,7 @@ export function createProjectReviews(host) {
     try {
       if (t.dataset.gen) return generate(t.dataset.gen);
       if (t.dataset.genReport) return genReport(t.dataset.genReport);
-      if (t.dataset.genSetup) return genSetup(t.dataset.genSetup, false);
+      if (t.dataset.genSetup) { closeModal(); return genSetup(t.dataset.genSetup, false); }
       if (t.dataset.open) return openFile(t.dataset.open);
       if (t.dataset.out) return openFile(t.dataset.out, true);
       if (t.dataset.mem) return memoryEntry(t.dataset.mem);
@@ -489,6 +496,7 @@ export function createProjectReviews(host) {
         case 'addfolder': return addFolder();
         case 'ref-add': return refEditor(null);
         case 'tpl-add': return tplSet('');
+        case 'gen-setup': return genSetupPick();
         case 'close-modal': return closeModal();
         case 'close-viewer': return t.closest('.bp-viewer').remove();
         case 'save-modal': {
