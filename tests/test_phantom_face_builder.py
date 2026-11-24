@@ -237,7 +237,7 @@ def test_transform_motion_tilt_tap_and_dim_wrap_the_part_in_a_group(library):
     assert group.find('Variant').get('value') == '90' and group.find('Launch').get('target') == 'CALENDAR'
     assert group.find('Gyro').get('x') == '12 * [ACCELEROMETER_ANGLE_X] / 90'
     assert group.find('PartDraw').get('x') == '0'                          # the part sits at the group's own corner
-    assert len(root.findall('Scene/PartDraw')) == 1                           # the plain ring is not wrapped
+    assert len(root.findall('Scene/PartDraw')) == 2                           # the plain ring is not wrapped (plus the hands' centre cap)
     assert builder.preview(design, at=[10, 0, 10]) != builder.preview(design, at=[10, 0, 11])
     assert builder.preview(design, data={'tiltx': 0}) != builder.preview(design, data={'tiltx': 80})
 
