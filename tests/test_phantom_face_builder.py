@@ -349,3 +349,43 @@ def test_a_single_look_or_group_of_one_changes_nothing(library):
     fd.generate(design, library / "faces" / "s", preview=False)
     xml = (library / "faces" / "s" / "res/raw/watchface.xml").read_text()
     assert "ListConfiguration" not in xml and "UserConfigurations" not in xml
+
+
+def test_picture_fonts_group_settings_and_languages(library):
+    files = [("%s.png" % c, _frame((255, 190, 60, 255), (30, 50))) for c in "0123456789"] + [("colon.png", _frame((255, 190, 60, 255), (12, 50)))]
+    assert builder.bitmap_font([("0.png", b"nope")])["ok"] is False and builder.bitmap_font(files[:1])["ok"] is False
+    made_font = builder.rpc({"op": "design_bitmap_font", "name": "Boxed", "files": [
+        {"name": n, "data_b64": base64.b64encode(d).decode()} for n, d in files + [("../../etc/x.png", files[0][1]), ("long name.png", files[0][1])]]})
+    assert made_font["ok"] and made_font["characters"] == 12 and [made_font["id"], "Boxed (12)"] in made_font["fonts"]      # "x" counts, "long name" does not
+    assert sorted(p.name for p in library.glob("**/x.png")) == []                                                           # stored by character code only
+    design = {"name": "Five", "styles": [{"name": "Mint"}, {"name": "Amber"}],
+              "languages": [{"code": "es", "name": "Cinco", "styles": ["Menta", ""]}, {"code": "xx", "name": "no"}, {"code": "es", "name": "twice"}],
+              "groups": [{"name": "Badge!", "angle": 20, "alpha": 80, "scale": 120, "fx_angle": "[SECOND] * 6", "fx_alpha": "os.x"},
+                         {"name": "ghost", "angle": 5}, {"name": "plain"}],
+              "layers": [{"type": "ring", "themed": True},
+                         {"type": "time", "font": made_font["id"], "x": 225, "y": 150, "width": 300, "size": 60},
+                         {"type": "text", "text": "12:30", "font": made_font["id"], "effect": "glow", "y": 240},
+                         {"type": "text", "text": "X", "font": "0123456789abcdef"},
+                         {"type": "shape", "x": 225, "y": 340, "w": 150, "h": 60, "group": "badge"}, {"type": "text", "text": "B", "x": 225, "y": 340, "group": "badge"},
+                         {"type": "ring", "group": "plain"}]}
+    made = builder.save(design, new=True)
+    assert made["ok"], made
+    d = made["design"]
+    assert [g["name"] for g in d["groups"]] == ["badge"] and d["groups"][0]["fx_alpha"] == ""      # unused and unchanged groups are dropped
+    assert [x["code"] for x in d["languages"]] == ["es"] and d["layers"][3]["font"] == ""          # a font not in the store is dropped
+    face = library / "faces" / made["face"]
+    xml = (face / "res/raw/watchface.xml").read_text()
+    root = ET.fromstring(xml)
+    assert len(root.findall("BitmapFonts/BitmapFont/Character")) == 12 and len(list((face / "res/drawable-nodpi").glob("bf_*.png"))) == 12
+    assert root.find(".//TimeText/BitmapFont").get("family") == "bf_" + made_font["id"]
+    assert root.find(".//Text/BitmapFont") is not None and "OutGlow" not in xml                    # picture fonts take no decorations
+    group = next(g for g in root.iter("Group") if g.get("angle") == "20")
+    assert group.get("alpha") == "204" and group.get("scaleX") == "1.20" and group.get("pivotY") == "0.756"
+    assert group.find("Transform").get("value") == "20 + (([SECOND] * 6))"
+    es = (face / "res/values-es/strings.xml").read_text()
+    assert ">Cinco<" in es and ">Menta<" in es and ">Amber<" in es
+    assert builder.preview(d, at=[10, 9, 0]) != builder.preview(d, at=[10, 9, 10])                  # the group turns with the seconds
+    plain = dict(d, languages=[], layers=[dict(l, font="") if "font" in l else l for l in d["layers"]])
+    assert builder.preview(d, at=[10, 9, 0]) != builder.preview(plain, at=[10, 9, 0])              # the picture font is drawn
+    again = builder.save(plain, new=False)
+    assert again["ok"] and not list((face / "res").glob("values-*")) and not list((face / "res/drawable-nodpi").glob("bf_*.png"))

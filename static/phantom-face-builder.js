@@ -14,7 +14,7 @@
   const styles = () => {
     if (document.getElementById('phantomFaceBuilderCss')) return;
     const link = document.createElement('link');
-    link.id = 'phantomFaceBuilderCss'; link.rel = 'stylesheet'; link.href = '/static/phantom-face-builder.css?v=20261124.6';
+    link.id = 'phantomFaceBuilderCss'; link.rel = 'stylesheet'; link.href = '/static/phantom-face-builder.css?v=20261124.7';
     document.head.append(link);
   };
   const rpc = (body, signal) => fetch(API + '/rpc', {method: 'POST', cache: 'no-store', signal,
@@ -327,13 +327,37 @@
         });
         del.classList.add('phantom-del');
         const box_ = control({key: 'name', kind: 'str', max: 16}, holder);
-        box_.addEventListener('input', () => { design.looks[i] = holder.name; });
+        box_.addEventListener('input', () => { design.looks[i] = box_.value; }, true);
         box_.addEventListener('change', drawLookTool);
         row.append(el('span', 'Look ' + (i + 1)), box_, del); grid.append(row);
       });
       const addLook = btn('Add look', () => { design.looks.push(['Classic', 'Sport', 'Night', 'Travel', 'Work', 'Plain'][design.looks.length] || 'Look'); drawPanels(); changed(); }, 'phantom-fb-mini');
       addLook.disabled = design.looks.length >= (cat.max_looks || 6);
       const lookRow = el('div', null, 'phantom-fb-field'); lookRow.append(addLook); grid.append(lookRow);
+      // Languages: the names the watch shows (face, styles, looks) in another language. An empty box keeps ours.
+      design.languages = design.languages || [];
+      const langs = cat.languages || [];
+      design.languages.forEach((lang, i) => {
+        const row = el('div', null, 'phantom-fb-field is-wide');
+        const title = (langs.find(x => x[0] === lang.code) || [0, lang.code])[1];
+        const del = mini('×', 'Remove ' + title, () => { design.languages.splice(i, 1); drawPanels(); changed(); });
+        del.classList.add('phantom-del');
+        const box_ = control({key: 'name', kind: 'str', max: 30}, lang); box_.placeholder = 'Face name';
+        row.append(el('span', title), box_, del); grid.append(row);
+        const names = (label, key, n) => {
+          if (n < 2) return;
+          const holder = {v: (lang[key] || []).join(', ')}, inp = control({key: 'v', kind: 'str', max: 120}, holder);
+          inp.placeholder = 'in order, commas between';
+          inp.addEventListener('input', () => { lang[key] = inp.value.split(',').map(s => s.trim().slice(0, 16)).slice(0, n); }, true);
+          grid.append(field(label, inp, true));
+        };
+        names(title + ' styles', 'styles', design.styles.length); names(title + ' looks', 'looks', design.looks.length);
+      });
+      const addLang = el('select'); const none = el('option', 'Add language…'); none.value = ''; addLang.append(none);
+      for (const [code, title] of langs) if (!design.languages.some(x => x.code === code)) { const o = el('option', title); o.value = code; addLang.append(o); }
+      addLang.setAttribute('aria-label', 'Add language');
+      addLang.onchange = () => { if (!addLang.value) return; design.languages.push({code: addLang.value, name: '', styles: [], looks: []}); drawPanels(); changed(); };
+      if (langs.length) grid.append(field('Languages', addLang, true));
       if (isNew) {
         const start = el('select'); const blank = el('option', 'Start from…'); blank.value = ''; start.append(blank);
         for (const [value, text] of cat.presets) { const o = el('option', text); o.value = value; start.append(o); }
@@ -426,11 +450,29 @@
         const pick = el('select'); const dev = el('option', 'Watch font'); dev.value = ''; pick.append(dev);
         for (const [id, name] of cat.fonts) { const o = el('option', name); o.value = id; pick.append(o); }
         const add = el('option', 'Add a font…'); add.value = '+'; pick.append(add);
+        const addPics = el('option', 'Add a picture font…'); addPics.value = '++'; pick.append(addPics);
         pick.value = l[f.key] || '';
+        // A picture font: one picture per character, each file named for its character (0.png, 1.png, colon.png).
+        const pics = el('input'); pics.type = 'file'; pics.accept = 'image/png,image/webp,image/jpeg'; pics.multiple = true; pics.hidden = true;
+        pics.onchange = async () => {
+          const chosen = [...(pics.files || [])];
+          if (!chosen.length) return;
+          setStatus('Loading…');
+          try {
+            if (chosen.reduce((n, c) => n + c.size, 0) > 12 * 1024 * 1024) throw Error('Those pictures are too large (12 MB at most).');
+            const files = await Promise.all(chosen.map(async c => ({name: c.name, data_b64: await b64(c)})));
+            const d = await call({op: 'design_bitmap_font', files});
+            cat.fonts = d.fonts; l[f.key] = d.id; drawPanels(); changed(); setStatus(d.characters + ' characters');
+          } catch (e) { setStatus(e.message, true); }
+          pics.value = '';
+        };
         const file = upload('.ttf,.otf', 6, 'design_font', d => { cat.fonts = d.fonts; l[f.key] = d.id; drawPanels(); changed(); });
-        pick.onchange = () => { if (pick.value === '+') { pick.value = l[f.key] || ''; file.click(); return; } l[f.key] = pick.value; changed(); };
+        pick.onchange = () => {
+          if (pick.value === '+' || pick.value === '++') { const which = pick.value === '+' ? file : pics; pick.value = l[f.key] || ''; which.click(); return; }
+          l[f.key] = pick.value; changed();
+        };
         pick.dataset.key = f.key;
-        const row = field(f.label, pick, true); row.append(file); grid.append(row); return;
+        const row = field(f.label, pick, true); row.append(file, pics); grid.append(row); return;
       }
       const input = control({...f, redraw: f.kind === 'opt' || f.kind === 'bool'}, l);
       grid.append(field(f.label, input, f.kind === 'str' || f.kind === 'expr'));
@@ -489,6 +531,16 @@
         const listEl = el('datalist'); listEl.id = 'phantomFbGroups'; for (const n of names) { const o = el('option'); o.value = n; listEl.append(o); }
         const grow = field('Group', grp); grow.append(listEl); grid.append(grow);
         if (l.group) grid.append(field('Is the mask', control({key: 'mask', kind: 'bool'}, l)));
+        if (l.group) {                             // the whole group turned, faded or sized as one, about its own middle
+          design.groups = design.groups || [];
+          let g = design.groups.find(x => x.name === l.group);
+          if (!g) { g = {name: l.group, angle: 0, alpha: 100, scale: 100, fx_angle: '', fx_alpha: ''}; design.groups.push(g); }
+          grid.append(field('Group turn', control({key: 'angle', kind: 'num', min: -360, max: 360}, g)),
+            field('Group opacity %', control({key: 'alpha', kind: 'num', min: 0, max: 100}, g)),
+            field('Group scale %', control({key: 'scale', kind: 'num', min: 10, max: 400}, g)),
+            field('Group turn by', control({key: 'fx_angle', kind: 'expr', max: 200}, g), true),
+            field('Group opacity by', control({key: 'fx_alpha', kind: 'expr', max: 200}, g), true));
+        }
         if ((design.looks || []).length >= 2) {
           const look = el('select'); const all = el('option', 'Every look'); all.value = -1; look.append(all);
           design.looks.forEach((n, i) => { const o = el('option', n); o.value = i; look.append(o); });

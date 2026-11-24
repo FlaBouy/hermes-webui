@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 FACES = Path('/Users/rick/Projects/phantom/watchfaces')
-OPS = {'design_preview', 'design_save', 'design_image', 'design_font', 'design_anim', 'design_build', 'expr_check', 'face_import'}
+OPS = {'design_preview', 'design_save', 'design_image', 'design_font', 'design_bitmap_font', 'design_anim', 'design_build', 'expr_check', 'face_import'}
 MAX_FACES = 60
 _ID = re.compile(r'^[a-z][a-z0-9-]{0,40}$')
 _lock = threading.Lock()          # the generator and the preview renderer are not written for two callers at once
@@ -176,6 +176,16 @@ def font(data) -> dict:
         return {'ok': False, 'error': str(exc)}
 
 
+def bitmap_font(files, name='') -> dict:
+    """A picture font: one picture per character, each file named for its character. Listed with the ordinary fonts."""
+    fd = _mod('face_design')
+    try:
+        with _lock:
+            return dict(fd.store_bitmap_font(files, name, FACES / 'fonts'), ok=True, fonts=fd.font_names(FACES / 'fonts'))
+    except ValueError as exc:
+        return {'ok': False, 'error': str(exc)}
+
+
 def anim(files, fps=12) -> dict:
     """An animation for an Animation part: one animated GIF / WebP, or several stills in order."""
     fd = _mod('face_design')
@@ -310,6 +320,14 @@ def rpc(body) -> dict:
         return import_face(body.get('name'), _upload(body))
     if op == 'design_font':
         return font(_upload(body))
+    if op == 'design_bitmap_font':
+        files = []
+        for item in (body.get('files') or [])[:200] if isinstance(body.get('files'), list) else []:
+            if isinstance(item, dict) and isinstance(item.get('name'), str):
+                data = _upload(item)
+                if data:
+                    files.append((item['name'][:80], data))
+        return bitmap_font(files, body.get('name'))
     if op == 'design_anim':
         files = []
         for item in (body.get('files') or [])[:120] if isinstance(body.get('files'), list) else []:
