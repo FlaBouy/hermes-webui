@@ -105,6 +105,12 @@ def _retry_format_supported(path,source_hash):
     return False
 
 def served_acceptance_snapshot():
+    """Memoized (api/rag_snapshot_cache.py): reused until the receipts, generations db or reader change."""
+    from api.rag_snapshot_cache import memo
+    paths=[STATE/'served-retrieval-acceptance.json',STATE/'generations.sqlite3',STATE/'generations.sqlite3-wal',ROOT/'api/smedley_rag_retrieval.py']
+    return memo('served_acceptance_snapshot',str(STATE),paths,_served_acceptance_snapshot_uncached)
+
+def _served_acceptance_snapshot_uncached():
     """Qualify explicit served-query receipts against exact current generations.
 
     A READY ingestion canary remains a separate fact. This file is written by

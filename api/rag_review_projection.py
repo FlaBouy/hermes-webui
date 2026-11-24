@@ -4,6 +4,15 @@ import collections,json,os,sqlite3
 from pathlib import Path
 
 def review_snapshot(registry=None,cohort=None):
+    """Memoized (api/rag_snapshot_cache.py): reused until the registry, cohort or attention files change."""
+    from api.rag_snapshot_cache import memo
+    root=Path(registry or os.environ.get('ARGUS_REVIEW_STATE_DIR') or Path.home()/'.jarvis_rag_status/project-review/registry')
+    policy=Path(cohort or root/'backlog-cohort.json')
+    paths=[root/'generations.sqlite3',root/'generations.sqlite3-wal',policy,root/'review-attention.json']
+    return memo('review_snapshot',(str(root),str(policy)),paths,lambda:_review_snapshot_uncached(registry,cohort),
+                keep=lambda v:bool(v.get('available')))
+
+def _review_snapshot_uncached(registry=None,cohort=None):
     root=Path(registry or os.environ.get('ARGUS_REVIEW_STATE_DIR') or Path.home()/'.jarvis_rag_status/project-review/registry')
     policy=Path(cohort or root/'backlog-cohort.json')
     try:
