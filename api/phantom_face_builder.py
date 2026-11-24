@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 FACES = Path('/Users/rick/Projects/phantom/watchfaces')
-OPS = {'design_preview', 'design_save', 'design_image', 'design_font', 'design_build', 'expr_check', 'face_import'}
+OPS = {'design_preview', 'design_save', 'design_image', 'design_font', 'design_anim', 'design_build', 'expr_check', 'face_import'}
 MAX_FACES = 60
 _ID = re.compile(r'^[a-z][a-z0-9-]{0,40}$')
 _lock = threading.Lock()          # the generator and the preview renderer are not written for two callers at once
@@ -82,7 +82,7 @@ TEST_DATA = {'steps': ('STEP_COUNT', 0, 100000), 'heart': ('HEART_RATE', 0, 250)
              'tiltx': ('ACCELEROMETER_ANGLE_X', -90, 90), 'tilty': ('ACCELEROMETER_ANGLE_Y', -90, 90)}
 
 
-def preview(design, at=None, battery=None, ambient=False, style=None, data=None) -> bytes:
+def preview(design, at=None, battery=None, ambient=False, style=None, data=None, look=None) -> bytes:
     """PNG of the design exactly as the generator would build it, with today's date and the given time/battery."""
     fd, rp = _mod('face_design'), _mod('render_preview')
     now = time.localtime()
@@ -104,9 +104,10 @@ def preview(design, at=None, battery=None, ambient=False, style=None, data=None)
     tmp = Path(tempfile.mkdtemp(prefix='phantom-face-'))
     try:
         with _lock:
-            fd.generate(design, tmp, preview=False, images=FACES / 'images', fonts=FACES / 'fonts')
+            fd.generate(design, tmp, preview=False, images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims')
+            whole = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else None
             out = rp.render(tmp, overrides=over, target=tmp / 'p.png', at=tuple(at), ambient=ambient is True,
-                            style=style if isinstance(style, int) and not isinstance(style, bool) else None)
+                            style=whole(style), look=whole(look))
         return Path(out).read_bytes()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -137,7 +138,7 @@ def save(design, new=False) -> dict:
     with _lock:
         shutil.rmtree(staging, ignore_errors=True)
         try:
-            design, _package = fd.generate(design, staging, images=FACES / 'images', fonts=FACES / 'fonts')
+            design, _package = fd.generate(design, staging, images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims')
             target = root / fid
             if target.exists():
                 shutil.rmtree(target)             # builder-made folder only (checked above); the design is in staging
@@ -175,6 +176,32 @@ def font(data) -> dict:
         return {'ok': False, 'error': str(exc)}
 
 
+def anim(files, fps=12) -> dict:
+    """An animation for an Animation part: one animated GIF / WebP, or several stills in order."""
+    fd = _mod('face_design')
+    try:
+        with _lock:
+            return dict(fd.store_anim(files, fps if isinstance(fps, int) and not isinstance(fps, bool) else 12,
+                                      FACES / 'anims', FACES / 'images'), ok=True)
+    except ValueError as exc:
+        return {'ok': False, 'error': str(exc)}
+
+
+def export(face):
+    """The built, signed face file for a face in the library: (file name, bytes), or None. Built fresh so it matches the design."""
+    if not isinstance(face, str) or not _ID.match(face) or not (FACES / 'faces' / face / 'AndroidManifest.xml').exists():
+        return None
+    spec = importlib.util.spec_from_file_location('phantom_build_face', FACES / 'build_face.py')
+    bf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bf)
+    try:
+        with _lock:
+            _package, signed, _report = bf.build(str(FACES / 'faces' / face))
+        return face + '.apk', Path(signed).read_bytes()
+    except (SystemExit, OSError):
+        return None
+
+
 def expr_check(text) -> dict:
     """Is this a formula the watch understands? Used by the builder's formula boxes as they are filled in."""
     we = _mod('wff_expr')
@@ -192,7 +219,7 @@ def build(design) -> dict:
     tmp = Path(tempfile.mkdtemp(prefix='phantom-check-'))
     try:
         with _lock:
-            design, _package = fd.generate(design, tmp / 'faces' / 'check', images=FACES / 'images', fonts=FACES / 'fonts')
+            design, _package = fd.generate(design, tmp / 'faces' / 'check', images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims')
             spec = importlib.util.spec_from_file_location('phantom_build_face', FACES / 'build_face.py')
             bf = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(bf)
@@ -283,6 +310,13 @@ def rpc(body) -> dict:
         return import_face(body.get('name'), _upload(body))
     if op == 'design_font':
         return font(_upload(body))
+    if op == 'design_anim':
+        files = []
+        for item in (body.get('files') or [])[:120] if isinstance(body.get('files'), list) else []:
+            data = _upload({'data_b64': item})
+            if data:
+                files.append(data)
+        return anim(files, body.get('fps'))
     if op == 'expr_check':
         return expr_check(body.get('text'))
     if op == 'design_build':

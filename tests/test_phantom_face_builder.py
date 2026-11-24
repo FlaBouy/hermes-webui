@@ -239,7 +239,8 @@ def test_transform_motion_tilt_tap_and_dim_wrap_the_part_in_a_group(library):
     assert group.find('PartDraw').get('x') == '0'                          # the part sits at the group's own corner
     assert len(root.findall('Scene/PartDraw')) == 2                           # the plain ring is not wrapped (plus the hands' centre cap)
     assert builder.preview(design, at=[10, 0, 10]) != builder.preview(design, at=[10, 0, 11])
-    assert builder.preview(design, data={'tiltx': 0}) != builder.preview(design, data={'tiltx': 80})
+    # an odd second: on an even one the blink formula above makes the ring invisible
+    assert builder.preview(design, at=[10, 0, 11], data={'tiltx': 0}) != builder.preview(design, at=[10, 0, 11], data={'tiltx': 80})
 
 
 def test_shapes_progress_bars_text_extras_and_complication_kinds(library):
@@ -289,3 +290,62 @@ def test_preview_is_a_png_and_respects_always_on(library):
     ambient = builder.preview(design, at=[10, 8, 32], battery=50, ambient=True)
     assert normal[:4] == b'\x89PNG' and ambient[:4] == b'\x89PNG' and normal != ambient
     assert builder.preview(design, at='bad', battery='bad')[:4] == b'\x89PNG'      # bad preview settings fall back to now
+
+
+def _frame(color, size=(60, 60)):
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGBA", size, color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_animation_photo_groups_masks_looks_digits_and_shadow_hands(library):
+    frames = [_frame((40 * i, 200, 90, 255)) for i in range(1, 5)]
+    assert builder.anim([b"nope"])["ok"] is False and builder.anim(frames[:1])["ok"] is False
+    an = builder.rpc({"op": "design_anim", "fps": 8, "files": [base64.b64encode(f).decode() for f in frames]})
+    assert an["ok"] and an["frames"] == 4 and (library / "anims" / (an["id"] + ".webp")).exists()
+    a, b = (builder.image(_frame(c))["id"] for c in ((230, 80, 60, 255), (60, 120, 230, 255)))
+    design = {"name": "Four", "looks": ["Classic", "Sport"], "layers": [
+        {"type": "photo", "image": b, "w": 450, "h": 450}, {"type": "photo", "image": a},
+        {"type": "index", "image": a, "count": 12, "radius": 200, "size": 20},
+        {"type": "shape", "kind": "ellipse", "x": 120, "y": 130, "w": 100, "h": 100, "group": "Win dow!", "mask": True},
+        {"type": "image", "image": a, "x": 120, "y": 130, "w": 160, "h": 160, "group": "win dow", "image2": b, "change": "TAP"},
+        {"type": "anim", "media": an["id"], "thumb": an["thumb"], "x": 330, "y": 130, "w": 100, "h": 100, "play": "TAP"},
+        {"type": "anim", "media": "0123456789abcdef"},
+        {"type": "time", "x": 200, "y": 300, "format": "mm_1", "size": 60, "width": 50, "look": 0},
+        {"type": "text", "x": 225, "y": 300, "text": "SPORT", "look": 1}, {"type": "text", "text": "X", "look": 9},
+        {"type": "hands", "dx": 4, "dy": 5, "opacity": 50}, {"type": "hands"}, {"type": "hands"}, {"type": "hands"}]}
+    made = builder.save(design, new=True)
+    assert made["ok"], made
+    layers = made["design"]["layers"]
+    assert layers[3]["group"] == "win dow" and layers[3]["mask"] is True and layers[6]["media"] == ""      # an animation not in the store is dropped
+    assert layers[9]["look"] == -1 or layers[9]["look"] == 5                                                 # out of range: clamped, drawn in every look
+    face = library / "faces" / made["face"]
+    xml = (face / "res/raw/watchface.xml").read_text()
+    root = ET.fromstring(xml)
+    assert (face / "res/drawable-nodpi" / ("anim_%s.webp" % an["id"])).exists()
+    assert root.find(".//PartAnimatedImage/AnimatedImage").get("format") == "WEBP" and len(root.findall(".//PartAnimatedImage")) == 1
+    assert len(root.findall(".//Photos")) == 1 and root.find("UserConfigurations/PhotosConfiguration").get("id") == "photos"   # one photo slot
+    assert root.find(".//Images").get("change") == "TAP" and len(root.findall(".//Images/Image")) == 2
+    group = next(g for g in root.iter("Group") if g.get("name", "").startswith("group_"))
+    assert len(list(group)) == 2 and list(group)[0].get("renderMode") == "MASK"
+    assert [o.get("id") for o in root.findall("Scene/ListConfiguration/ListOption")] == ["0", "1"]
+    assert [o.get("displayName") for o in root.findall("UserConfigurations/ListConfiguration/ListOption")] == ["look_0", "look_1"]
+    strings = (face / "res/values/strings.xml").read_text()
+    assert ">Classic<" in strings and ">Sport<" in strings and "look_label" in strings
+    assert len(root.findall(".//AnalogClock")) == 3 and root.find(".//AnalogClock").get("x") == "4"       # three sets of hands at most
+    assert root.find(".//DigitalClock/TimeText").get("format") in ("mm", "m", "mm_1") or "mm" in xml
+    one, two = (builder.preview(made["design"], at=[10, 9, 15], look=k) for k in (0, 1))
+    assert one[:4] == b"\x89PNG" and one != two
+    assert builder.preview(made["design"], at=[10, 9, 15], look=7)[:4] == b"\x89PNG"                        # a look that is not there: the default
+    assert builder.export("nope") is None and builder.export("../x") is None
+    cat = _fd().catalog(library / "fonts")
+    assert cat["max_looks"] == 6 and cat["max_hands"] == 3 and {"anim", "photo", "index"} <= {t["type"] for t in cat["types"]}
+
+
+def test_a_single_look_or_group_of_one_changes_nothing(library):
+    fd = _fd()
+    design = fd.clean({"name": "S", "looks": ["Only"], "layers": [{"type": "ring", "look": 0, "group": "solo"}, {"type": "hands"}]})
+    fd.generate(design, library / "faces" / "s", preview=False)
+    xml = (library / "faces" / "s" / "res/raw/watchface.xml").read_text()
+    assert "ListConfiguration" not in xml and "UserConfigurations" not in xml

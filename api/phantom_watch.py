@@ -226,6 +226,19 @@ def handle(handler, parsed, post=False):
     if not post:
         from urllib.parse import parse_qs
         q = parse_qs(parsed.query)
+        if 'export' in q:                      # the built, signed face file, as a download
+            from api import phantom_face_builder as builder
+            made = builder.export((q.get('export') or [''])[0])
+            if made is None:
+                return j(handler, {'error': 'That face could not be built for export.'}, status=404)
+            handler.send_response(200)
+            handler.send_header('Content-Type', 'application/vnd.android.package-archive')
+            handler.send_header('Content-Disposition', 'attachment; filename="%s"' % made[0])
+            handler.send_header('Content-Length', str(len(made[1])))
+            handler.send_header('Cache-Control', 'no-store')
+            handler.end_headers()
+            handler.wfile.write(made[1])
+            return None
         if 'design' in q or 'preset' in q:
             from api import phantom_face_builder as builder
             result = builder.get((q.get('design') or [''])[0], (q.get('preset') or [''])[0])
@@ -238,7 +251,7 @@ def handle(handler, parsed, post=False):
             result = builder.rpc(body)
             return j(handler, result, status=200 if result.get('ok') else 409)
         try:
-            data = builder.preview(body.get('design'), body.get('at'), body.get('battery'), body.get('ambient'), body.get('style'), body.get('data'))
+            data = builder.preview(body.get('design'), body.get('at'), body.get('battery'), body.get('ambient'), body.get('style'), body.get('data'), body.get('look'))
         except Exception:
             return j(handler, {'error': 'no preview'}, status=422)
         handler.send_response(200)

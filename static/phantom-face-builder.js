@@ -14,7 +14,7 @@
   const styles = () => {
     if (document.getElementById('phantomFaceBuilderCss')) return;
     const link = document.createElement('link');
-    link.id = 'phantomFaceBuilderCss'; link.rel = 'stylesheet'; link.href = '/static/phantom-face-builder.css?v=20261124.5';
+    link.id = 'phantomFaceBuilderCss'; link.rel = 'stylesheet'; link.href = '/static/phantom-face-builder.css?v=20261124.6';
     document.head.append(link);
   };
   const rpc = (body, signal) => fetch(API + '/rpc', {method: 'POST', cache: 'no-store', signal,
@@ -33,7 +33,8 @@
       start: l => l.kind === 'arc', sweep: l => l.kind === 'arc'},
     gauge: {r: l => l.style === 'arc', start: l => l.style === 'arc', sweep: l => l.style === 'arc', ccw: l => l.style === 'arc', w: l => l.style === 'bar', expr: l => l.source === 'FORMULA'},
     text: {curve_r: l => l.curve !== 'none', curve_span: l => l.curve !== 'none', width: l => l.curve === 'none', align: l => l.curve === 'none', effect_color: l => l.effect !== 'none'},
-    image: {tint: l => l.tinted},
+    image: {tint: l => l.tinted, image2: l => !!l.image, image3: l => !!l.image2, change: l => !!l.image2},
+    anim: {thumb: () => false, loops: l => !l.repeat},
     complication: {w: l => l.kind === 'LONG_TEXT', label: l => ['SHORT_TEXT', 'RANGED_VALUE'].includes(l.kind), size: l => l.kind !== 'ICON', color: l => l.kind !== 'ICON'},
     hands: Object.fromEntries(['hour', 'minute', 'second'].flatMap(h => [[h + '_img', l => l[h]], [h + '_len', l => l[h]],
       [h + '_w', l => l[h] && !l[h + '_img']], [h + '_color', l => l[h] && !l[h + '_img']]]).concat([['sweep', l => l.second], ['cap', l => l.cap_show]]))
@@ -55,7 +56,8 @@
     let sel = design.layers.length ? design.layers[design.layers.length - 1].id : '';
     const now = new Date();
     const prev = {min: now.getHours() * 60 + now.getMinutes(), battery: Number.isInteger(host.battery) && host.battery >= 0 ? host.battery : 84,
-      ambient: false, style: 0, data: {steps: 6420, heart: 64, unread: 0, temp: 72, tiltx: 0, tilty: 0, charging: 0, day: 1}};
+      ambient: false, style: 0, look: 0, data: {steps: 6420, heart: 64, unread: 0, temp: 72, tiltx: 0, tilty: 0, charging: 0, day: 1}};
+    let exprTarget = 'fx_angle';                        // the formula box a ready-made formula goes into: the last one clicked
     const layer = () => design.layers.find(l => l.id === sel) || null;
     const call = async body => {                       // an rpc that answers with JSON; throws the server's own words on refusal
       const r = await rpc(body, host.signal);
@@ -102,8 +104,9 @@
     const toggle = (label, get, set) => { const b = btn(label, () => { set(!get()); b.setAttribute('aria-pressed', String(!!get())); refresh(); }); b.setAttribute('aria-pressed', String(!!get())); return b; };
     const clock = m => new Date(2026, 0, 1, Math.floor(m / 60), m % 60).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
     const styleTool = el('label'); styleTool.hidden = true;        // which wearer style the preview shows
+    const lookTool = el('label'); lookTool.hidden = true;          // which wearer-switched look the preview shows
     tools.append(slider('Time', 0, 1439, prev.min, clock, v => { prev.min = v; }),
-      slider('Battery', 0, 100, prev.battery, v => v + '%', v => { prev.battery = v; }), styleTool,
+      slider('Battery', 0, 100, prev.battery, v => v + '%', v => { prev.battery = v; }), styleTool, lookTool,
       toggle('Always-on', () => prev.ambient, v => { prev.ambient = v; }));
     // The rest of the test data: closed until asked for.
     const more = el('details', null, 'phantom-fb-more'); more.append(el('summary', 'Test data'));
@@ -125,12 +128,22 @@
       pick.value = prev.style; pick.onchange = () => { prev.style = Number(pick.value); refresh(); };
       styleTool.append(el('span', 'Style'), pick);
     };
+    const drawLookTool = () => {
+      const list = design.looks || [];
+      lookTool.hidden = list.length < 2; lookTool.replaceChildren();
+      if (list.length < 2) { prev.look = 0; return; }
+      prev.look = Math.min(prev.look, list.length - 1);
+      const pick = el('select'); pick.setAttribute('aria-label', 'Look');
+      list.forEach((s, i) => { const o = el('option', s); o.value = i; pick.append(o); });
+      pick.value = prev.look; pick.onchange = () => { prev.look = Number(pick.value); refresh(); };
+      lookTool.append(el('span', 'Look'), pick);
+    };
 
     let seq = 0, timer = 0, url = '';
     const render = async () => {
       const mine = ++seq;
       try {
-        const r = await rpc({op: 'design_preview', design, at: [Math.floor(prev.min / 60), prev.min % 60, 32], battery: prev.battery, ambient: prev.ambient, style: prev.style, data: prev.data}, host.signal);
+        const r = await rpc({op: 'design_preview', design, at: [Math.floor(prev.min / 60), prev.min % 60, 32], battery: prev.battery, ambient: prev.ambient, style: prev.style, look: prev.look, data: prev.data}, host.signal);
         if (!r.ok) throw Error('preview');
         const blob = await r.blob();
         if (mine !== seq || closed) return;
@@ -149,7 +162,7 @@
       if (l.type === 'ring' || l.type === 'complication' || l.type === 'button') return [l.x - l.r, l.y - l.r, 2 * l.r, 2 * l.r, true];
       if (l.type === 'gauge' && l.style === 'bar') return [l.x - l.w / 2, l.y - l.thickness / 2, l.w, l.thickness, false];
       if (l.type === 'gauge') { const R = l.r + l.thickness / 2; return [l.x - R, l.y - R, 2 * R, 2 * R, true]; }
-      if (l.type === 'image' || l.type === 'shape') return [l.x - l.w / 2, l.y - l.h / 2, l.w, l.h, l.type === 'shape' && (l.kind === 'ellipse' || l.kind === 'arc')];
+      if (['image', 'shape', 'anim', 'photo'].includes(l.type)) return [l.x - l.w / 2, l.y - l.h / 2, l.w, l.h, l.type === 'shape' && (l.kind === 'ellipse' || l.kind === 'arc')];
       return null;
     };
     const hit = (x, y) => {
@@ -179,14 +192,17 @@
       let nx = clamp(Math.round(x), 0, FACE), ny = clamp(Math.round(y), 0, FACE);
       if (snap) { if (Math.abs(nx - FACE / 2) <= 3) nx = FACE / 2; if (Math.abs(ny - FACE / 2) <= 3) ny = FACE / 2; }
       if (nx === l.x && ny === l.y) return;
+      if (l.group) for (const m of design.layers) if (m !== l && m.group === l.group && 'x' in m && !m.locked) {      // a group moves as one
+        m.x = clamp(m.x + nx - l.x, 0, FACE); m.y = clamp(m.y + ny - l.y, 0, FACE);
+      }
       l.x = nx; l.y = ny; setInput('x', nx); setInput('y', ny); changed();
     };
     // Sizing by the corner grip: what "bigger" means depends on the part.
     const sizeTo = (l, x, y, keep) => {
       const dx = Math.abs(x - l.x), dy = Math.abs(y - l.y), set = (k, v, lo, hi) => { l[k] = clamp(Math.round(v), lo, hi); setInput(k, l[k]); };
-      if (l.type === 'image' || l.type === 'shape') {
+      if (['image', 'shape', 'anim', 'photo'].includes(l.type)) {
         const ratio = l.w / Math.max(1, l.h);
-        if (keep || l.type === 'image' && !drag.free) { const w = Math.max(2 * dx, 2 * dy * ratio); set('w', w, 8, 900); set('h', w / ratio, 8, 900); }
+        if (keep || l.type !== 'shape' && !drag.free) { const w = Math.max(2 * dx, 2 * dy * ratio); set('w', w, 8, 900); set('h', w / ratio, 8, 900); }
         else { set('w', 2 * dx, 2, 900); set('h', 2 * dy, 2, 900); }
       } else if (l.type === 'text' && l.curve !== 'none') set('curve_r', Math.hypot(dx, dy) / Math.SQRT2 - l.size, 20, 225);
       else if (l.type === 'text' || l.type === 'time') { set('width', 2 * dx, 20, FACE); set('size', 2 * dy / 1.3, 8, 180); }
@@ -260,6 +276,7 @@
         i.onchange = () => { i.value = obj[f.key]; };
       } else if (f.kind === 'expr') {              // a formula: checked by the server when the box is left
         i = el('input'); i.type = 'text'; i.maxLength = f.max || 200; i.value = obj[f.key] || ''; i.spellcheck = false; i.classList.add('phantom-fb-expr');
+        i.onfocus = () => { exprTarget = f.key; };
         i.onchange = async () => {
           try { const d = await call({op: 'expr_check', text: i.value}); obj[f.key] = d.text; i.value = d.text; i.classList.remove('is-bad'); changed(); }
           catch (e) { i.classList.add('is-bad'); setStatus(e.message, true); }
@@ -299,6 +316,24 @@
       }, 'phantom-fb-mini');
       addStyle.disabled = design.styles.length >= (cat.max_styles || 8);
       const addRow = el('div', null, 'phantom-fb-field'); addRow.append(addStyle); grid.append(addRow);
+      // Looks: whole alternative sets of parts the wearer switches on the watch; each part can belong to one look.
+      design.looks = design.looks || [];
+      design.looks.forEach((name_, i) => {
+        const row = el('div', null, 'phantom-fb-field is-wide'), holder = {name: name_};
+        const del = mini('×', 'Remove look ' + name_, () => {
+          design.looks.splice(i, 1);
+          for (const m of design.layers) if ('look' in m) m.look = m.look === i ? -1 : m.look > i ? m.look - 1 : m.look;
+          drawPanels(); changed();
+        });
+        del.classList.add('phantom-del');
+        const box_ = control({key: 'name', kind: 'str', max: 16}, holder);
+        box_.addEventListener('input', () => { design.looks[i] = holder.name; });
+        box_.addEventListener('change', drawLookTool);
+        row.append(el('span', 'Look ' + (i + 1)), box_, del); grid.append(row);
+      });
+      const addLook = btn('Add look', () => { design.looks.push(['Classic', 'Sport', 'Night', 'Travel', 'Work', 'Plain'][design.looks.length] || 'Look'); drawPanels(); changed(); }, 'phantom-fb-mini');
+      addLook.disabled = design.looks.length >= (cat.max_looks || 6);
+      const lookRow = el('div', null, 'phantom-fb-field'); lookRow.append(addLook); grid.append(lookRow);
       if (isNew) {
         const start = el('select'); const blank = el('option', 'Start from…'); blank.value = ''; start.append(blank);
         for (const [value, text] of cat.presets) { const o = el('option', text); o.value = value; start.append(o); }
@@ -320,7 +355,8 @@
     function addLayer(type) {
       const t = types.get(type);
       if (!t || design.layers.length >= MAX_LAYERS) return;
-      const l = {id: freshId(type), type, name: t.name, hidden: false, locked: false, aod: 'show', themed: false, rule: 'always', rule_n: 20, rule_from: 7, rule_to: 19, rule_expr: ''};
+      const l = {id: freshId(type), type, name: t.name, hidden: false, locked: false, aod: 'show', themed: false, rule: 'always', rule_n: 20, rule_from: 7, rule_to: 19, rule_expr: '',
+        group: '', mask: false, look: -1};
       for (const f of t.fields.concat(t.common ? cat.common : [])) l[f.key] = f.default;
       design.layers.push(l); sel = l.id; drawPanels(); changed();
     }
@@ -345,7 +381,8 @@
       const add = el('select'); const blank = el('option', 'Add part…'); blank.value = ''; add.append(blank);
       for (const t of cat.types) {
         const o = el('option', t.name); o.value = t.type;
-        o.disabled = t.type === 'hands' && design.layers.some(l => l.type === 'hands');   // one set of hands per face
+        o.disabled = (t.type === 'hands' && design.layers.filter(l => l.type === 'hands').length >= (cat.max_hands || 3))   // extra sets make shadows
+          || (t.type === 'photo' && design.layers.some(l => l.type === 'photo'));                                         // one photo slot per face
         add.append(o);
       }
       add.disabled = design.layers.length >= MAX_LAYERS;
@@ -357,15 +394,33 @@
     function fieldFor(l, f, grid) {
       if (f.kind === 'img') {                    // a picture: choose a file, it is stored and sized to the face
         const file = upload('image/png,image/jpeg,image/webp', 8, 'design_image', d => {
-          l[f.key] = d.id; if (l.type === 'image') { l.w = d.w; l.h = d.h; } drawPanels(); changed();
+          l[f.key] = d.id; if (f.key === 'image' && ['image', 'photo'].includes(l.type)) { l.w = d.w; l.h = d.h; } drawPanels(); changed();
         });
         const row = el('div', null, 'phantom-fb-field is-wide');
         row.append(el('span', f.label), mini(l[f.key] ? 'Change' : 'Choose', f.label, () => file.click()));
-        if (l.type === 'image') {
+        if (f.key === 'image' && ['image', 'photo'].includes(l.type)) {
           const fill = mini('Fill face', 'Size the picture to cover the face', () => { const k = FACE / Math.min(l.w, l.h); l.w = Math.round(l.w * k); l.h = Math.round(l.h * k); l.x = l.y = FACE / 2; drawPanels(); changed(); });
           fill.disabled = !l.image; row.append(fill);
-        } else if (l[f.key]) row.append(mini('Clear', 'Go back to a drawn hand', () => { l[f.key] = ''; drawPanels(); changed(); }));
+        } else if (l[f.key]) row.append(mini('Clear', 'Remove this picture', () => { l[f.key] = ''; drawPanels(); changed(); }));
+        if (l.type === 'image' && f.key !== 'image' && l[f.key]) row.append(mini('Clear', 'Remove this picture', () => { l[f.key] = ''; if (f.key === 'image2') { l.image2 = l.image3; l.image3 = ''; } drawPanels(); changed(); }));
         row.append(file); grid.append(row); return;
+      }
+      if (f.kind === 'anim') {                   // an animation: one animated GIF / WebP, or several stills picked together (played in name order)
+        const file = el('input'); file.type = 'file'; file.accept = 'image/gif,image/webp,image/png,image/jpeg'; file.multiple = true; file.hidden = true;
+        file.onchange = async () => {
+          const chosen = [...(file.files || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+          if (!chosen.length) return;
+          setStatus('Loading…');
+          try {
+            if (chosen.reduce((n, c) => n + c.size, 0) > 12 * 1024 * 1024) throw Error('That animation is too large (12 MB at most).');
+            const d = await call({op: 'design_anim', fps: 12, files: await Promise.all(chosen.map(b64))});
+            l.media = d.id; l.thumb = d.thumb; l.w = d.w; l.h = d.h; drawPanels(); changed(); setStatus(d.frames + ' frames');
+          } catch (e) { setStatus(e.message, true); }
+          file.value = '';
+        };
+        const row = el('div', null, 'phantom-fb-field is-wide');
+        row.append(el('span', f.label), mini(l.media ? 'Change' : 'Choose', 'Choose an animated GIF / WebP, or several pictures', () => file.click()), file);
+        grid.append(row); return;
       }
       if (f.kind === 'font') {                   // the device font, or one of our own (added once, kept for every face)
         const pick = el('select'); const dev = el('option', 'Watch font'); dev.value = ''; pick.append(dev);
@@ -421,11 +476,25 @@
           if (f.key === 'fx_angle') {            // ready-made formulas, dropped into the Turn by box
             const pick = el('select'); const blank = el('option', 'Ready-made…'); blank.value = ''; pick.append(blank);
             for (const [value, text] of cat.motions) { const o = el('option', text); o.value = value; pick.append(o); }
-            pick.onchange = () => { if (!pick.value) return; const box_ = grid.querySelector('[data-key="fx_angle"]'); box_.value = pick.value; pick.value = ''; box_.dispatchEvent(new Event('change')); };
+            pick.onchange = () => { if (!pick.value) return; const box_ = grid.querySelector('[data-key="' + exprTarget + '"]') || grid.querySelector('[data-key="fx_angle"]'); box_.value = pick.value; pick.value = ''; box_.dispatchEvent(new Event('change')); };
             grid.append(field('Formulas', pick, true));
           }
         }
         fieldFor(l, cat.common.find(f => f.key === 'tilt'), grid);
+        section(grid, 'Group');                    // parts sharing a group name move and are drawn as one
+        const names = [...new Set(design.layers.map(m => m.group).filter(Boolean))];
+        const grp = control({key: 'group', kind: 'str', max: 12}, l);
+        grp.setAttribute('list', 'phantomFbGroups'); grp.placeholder = 'none';
+        grp.addEventListener('change', () => { l.group = l.group.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim(); drawPanels(); });
+        const listEl = el('datalist'); listEl.id = 'phantomFbGroups'; for (const n of names) { const o = el('option'); o.value = n; listEl.append(o); }
+        const grow = field('Group', grp); grow.append(listEl); grid.append(grow);
+        if (l.group) grid.append(field('Is the mask', control({key: 'mask', kind: 'bool'}, l)));
+        if ((design.looks || []).length >= 2) {
+          const look = el('select'); const all = el('option', 'Every look'); all.value = -1; look.append(all);
+          design.looks.forEach((n, i) => { const o = el('option', n); o.value = i; look.append(o); });
+          look.value = l.look; look.onchange = () => { l.look = Number(look.value); changed(); };
+          grid.append(field('Look', look, true));
+        }
       }
       if (t.rules) {                               // show/hide rule: when this part is on the face
         section(grid, 'Show');
@@ -465,13 +534,19 @@
         destroy(); host.closed?.();
       });
       const s = el('span', status, 'phantom-fb-status' + (statusWarn ? ' is-warn' : '')); s.setAttribute('role', 'status'); s.title = status;
-      row.append(save, check, undo, redo, close);
+      // Export: the built, signed face file of the saved face, as a download.
+      const exportBtn = mini('Export', 'Download the built face file (save first)', () => {
+        const a = el('a'); a.href = API + '?export=' + encodeURIComponent(design.id); a.download = design.id + '.apk'; a.hidden = true;
+        root.append(a); a.click(); a.remove(); setStatus('Building the face file…'); setTimeout(() => setStatus(''), 6000);
+      });
+      exportBtn.disabled = isNew || dirty;
+      row.append(save, check, undo, redo, exportBtn, close);
       const wrap = el('div', null, 'phantom-fb-foot'); wrap.append(row, s); return wrap;
     }
     function drawPanels() {
       const top = root.parentNode ? root.parentNode.scrollTop : 0;
       root.replaceChildren(el('p', 'Face builder', 'phantom-right-label'), drawFace(), drawLayers(), drawProps(), drawActions());
-      placeSel(); drawStyleTool(); syncHistory();
+      placeSel(); drawStyleTool(); drawLookTool(); syncHistory();
       if (root.parentNode) root.parentNode.scrollTop = top;
     }
 
