@@ -141,7 +141,8 @@ def _run(face):
     try:
         signed, token = _build(face)
         # A dozing watch takes ~30 s to install (measured 2026-11-22); the phone waits up to 90 s.
-        r = _link('POST', '/face', {'apk_b64': base64.b64encode(signed.read_bytes()).decode(), 'token': token, 'activate': True}, timeout=120)
+        r = _link('POST', '/face', {'apk_b64': base64.b64encode(signed.read_bytes()).decode(), 'token': token, 'activate': True},
+                  timeout=120 if signed.stat().st_size <= 90 * 1024 else 300)      # a face over 90 KB goes to the watch as a stream
         rep = r.get('report') or {}
         if r.get('pending'):
             _last = {'state': 'sent', 'face': face, 'finished': int(time.time()), 'detail': 'Sent; the watch has not reported yet.'}
