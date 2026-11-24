@@ -13,11 +13,18 @@
   const styles = () => {
     if (document.getElementById('phantomFaceBuilderCss')) return;
     const link = document.createElement('link');
-    link.id = 'phantomFaceBuilderCss'; link.rel = 'stylesheet'; link.href = '/static/phantom-face-builder.css?v=20261124.3';
+    link.id = 'phantomFaceBuilderCss'; link.rel = 'stylesheet'; link.href = '/static/phantom-face-builder.css?v=20261124.4';
     document.head.append(link);
   };
   const rpc = (body, signal) => fetch(API + '/rpc', {method: 'POST', cache: 'no-store', signal,
     headers: {'Content-Type': 'application/json', 'X-Hermes-CSRF-Token': csrf()}, body: JSON.stringify(body)});
+  // A chosen file as base64, for the picture and import uploads.
+  const b64 = async file => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(text);
+  };
 
   // host: {face, el, btn, card, log, signal, battery, saved(id), closed()} from the Phantom pane.
   async function open(host) {
@@ -34,7 +41,7 @@
     const cat = first.catalog, types = new Map(cat.types.map(t => [t.type, t]));
     let sel = design.layers.length ? design.layers[design.layers.length - 1].id : '';
     const now = new Date();
-    const prev = {min: now.getHours() * 60 + now.getMinutes(), battery: Number.isInteger(host.battery) && host.battery >= 0 ? host.battery : 84, ambient: false};
+    const prev = {min: now.getHours() * 60 + now.getMinutes(), battery: Number.isInteger(host.battery) && host.battery >= 0 ? host.battery : 84, ambient: false, style: 0};
     const layer = () => design.layers.find(l => l.id === sel) || null;
 
     // ---- center: the face on the watch, with the preview controls under it
@@ -54,15 +61,26 @@
     const clock = m => new Date(2026, 0, 1, Math.floor(m / 60), m % 60).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
     const aod = btn('Always-on', () => { prev.ambient = !prev.ambient; aod.setAttribute('aria-pressed', String(prev.ambient)); refresh(); });
     aod.setAttribute('aria-pressed', 'false');
+    const styleTool = el('label'); styleTool.hidden = true;        // which wearer style the preview shows
     tools.append(slider('Time', 0, 1439, prev.min, clock, v => { prev.min = v; }),
-      slider('Battery', 0, 100, prev.battery, v => v + '%', v => { prev.battery = v; }), aod);
+      slider('Battery', 0, 100, prev.battery, v => v + '%', v => { prev.battery = v; }), styleTool, aod);
     stage.append(wcase, tools);
+    const drawStyleTool = () => {
+      const list = design.styles || [];
+      styleTool.hidden = list.length < 2; styleTool.replaceChildren();
+      if (list.length < 2) { prev.style = 0; return; }
+      prev.style = Math.min(prev.style, list.length - 1);
+      const pick = el('select'); pick.setAttribute('aria-label', 'Style');
+      list.forEach((s, i) => { const o = el('option', s.name); o.value = i; pick.append(o); });
+      pick.value = prev.style; pick.onchange = () => { prev.style = Number(pick.value); refresh(); };
+      styleTool.append(el('span', 'Style'), pick);
+    };
 
     let seq = 0, timer = 0, url = '';
     const render = async () => {
       const mine = ++seq;
       try {
-        const r = await rpc({op: 'design_preview', design, at: [Math.floor(prev.min / 60), prev.min % 60, 32], battery: prev.battery, ambient: prev.ambient}, host.signal);
+        const r = await rpc({op: 'design_preview', design, at: [Math.floor(prev.min / 60), prev.min % 60, 32], battery: prev.battery, ambient: prev.ambient, style: prev.style}, host.signal);
         if (!r.ok) throw Error('preview');
         const blob = await r.blob();
         if (mine !== seq || closed) return;
@@ -77,12 +95,14 @@
       if (l.type === 'text' || l.type === 'time') { const h = l.size * 1.3; return [l.x - l.width / 2, l.y - h / 2, l.width, h, false]; }
       if (l.type === 'ring' || l.type === 'complication' || l.type === 'button') return [l.x - l.r, l.y - l.r, 2 * l.r, 2 * l.r, true];
       if (l.type === 'gauge') { const R = l.r + l.thickness / 2; return [l.x - R, l.y - R, 2 * R, 2 * R, true]; }
+      if (l.type === 'image') return [l.x - l.w / 2, l.y - l.h / 2, l.w, l.h, false];
       return null;                                   // marks, numbers and hands cover the whole face: pick them in Layers
     };
     const hit = (x, y) => {
       for (let i = design.layers.length - 1; i >= 0; i--) {
         const l = design.layers[i], b = l.hidden ? null : box(l);
         if (!b) continue;
+        if (l.type === 'image' && l.w * l.h > 150000 && l.id !== sel) continue;   // a background is picked in Layers, not by a stray click
         const d = Math.hypot(x - l.x, y - l.y);
         if (l.type === 'gauge' ? Math.abs(d - l.r) <= l.thickness / 2 + 8 : b[4] ? d <= l.r : (x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3])) return l;
       }
@@ -163,6 +183,25 @@
       const c = card('Face', isNew ? 'new' : 'saved'), grid = el('div', null, 'phantom-fb-grid');
       grid.append(field('Name', control({key: 'name', kind: 'str', max: 30}, design), true),
         field('Background', control({key: 'background', kind: 'col'}, design)));
+      // Styles: accent colours the wearer switches on the watch; parts set to follow the style take them.
+      design.styles = design.styles || [];
+      design.styles.forEach((s, i) => {
+        const row = el('div', null, 'phantom-fb-field is-wide');
+        const del = mini('×', 'Remove style ' + s.name, () => { design.styles.splice(i, 1); drawPanels(); changed(); });
+        del.classList.add('phantom-del');
+        const name = control({key: 'name', kind: 'str', max: 16}, s);
+        name.addEventListener('change', drawStyleTool);
+        row.append(el('span', 'Style ' + (i + 1)), name, control({key: 'color', kind: 'col'}, s), del);
+        grid.append(row);
+      });
+      const addStyle = btn('Add style', () => {
+        const n = design.styles.length;
+        design.styles.push({name: ['Green', 'Amber', 'Blue', 'Red', 'White', 'Violet', 'Teal', 'Rose'][n] || 'Style ' + (n + 1),
+          color: ['#4ecca3', '#ffb347', '#62dbff', '#ff6b6b', '#ffffff', '#b48cff', '#3fd0c9', '#ff8fb1'][n] || '#4ecca3'});
+        drawPanels(); changed();
+      }, 'phantom-fb-mini');
+      addStyle.disabled = design.styles.length >= (cat.max_styles || 8);
+      const addRow = el('div', null, 'phantom-fb-field'); addRow.append(addStyle); grid.append(addRow);
       if (isNew) {
         const start = el('select'); const blank = el('option', 'Start from…'); blank.value = ''; start.append(blank);
         for (const [value, text] of cat.presets) { const o = el('option', text); o.value = value; start.append(o); }
@@ -184,7 +223,7 @@
       const t = types.get(type);
       if (!t || design.layers.length >= MAX_LAYERS) return;
       let n = 1; while (design.layers.some(l => l.id === type[0] + n)) n++;
-      const l = {id: type[0] + n, type, name: t.name, hidden: false, aod: true};
+      const l = {id: type[0] + n, type, name: t.name, hidden: false, aod: true, themed: false, rule: 'always', rule_n: 20, rule_from: 7, rule_to: 19};
       for (const f of t.fields) l[f.key] = f.default;
       design.layers.push(l); sel = l.id; drawPanels(); changed();
     }
@@ -226,6 +265,26 @@
       name.addEventListener('input', () => { const n = root.querySelector('.phantom-fb-layer[data-id="' + l.id + '"] .phantom-fb-layer-name'); if (n) n.textContent = l.name; });
       grid.append(field('Name', name, true));
       for (const f of t.fields) {
+        if (f.kind === 'img') {                    // a picture: choose a file, it is stored and sized to the face
+          const file = el('input'); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp'; file.hidden = true;
+          const pick = btn(l.image ? 'Change' : 'Choose', () => file.click(), 'phantom-fb-mini');
+          file.onchange = async () => {
+            const chosen = file.files && file.files[0]; if (!chosen) return;
+            pick.disabled = true; setStatus('Loading picture…');
+            try {
+              if (chosen.size > 8 * 1024 * 1024) throw Error('That picture is too large (8 MB at most).');
+              const r = await rpc({op: 'design_image', data_b64: await b64(chosen)}, host.signal);
+              const d = await r.json().catch(() => ({}));
+              if (!r.ok || !d.ok) throw Error(d.error || 'The picture could not be loaded.');
+              l.image = d.id; l.w = d.w; l.h = d.h; setStatus(''); drawPanels(); changed();
+            } catch (e) { pick.disabled = false; setStatus(e.message, true); }
+          };
+          const fill = btn('Fill face', () => { const k = FACE / Math.min(l.w, l.h); l.w = Math.round(l.w * k); l.h = Math.round(l.h * k); l.x = l.y = FACE / 2; drawPanels(); changed(); }, 'phantom-fb-mini');
+          fill.disabled = !l.image;
+          const row = el('div', null, 'phantom-fb-field is-wide'); row.append(el('span', f.label), pick, fill, file);
+          grid.append(row);
+          continue;
+        }
         const input = control(f, l);
         grid.append(field(f.label, input, f.kind === 'str'));
         if (l.type === 'text' && f.key === 'text') {
@@ -240,6 +299,15 @@
         }
       }
       if (t.aod_switch) grid.append(field('Always-on', control({key: 'aod', kind: 'bool'}, l)));
+      if (t.accent) grid.append(field('Follow style', control({key: 'themed', kind: 'bool'}, l)));
+      if (t.rules) {                               // show/hide rule: when this part is on the face
+        const rule = cat.rules.find(r => r[0] === l.rule) || cat.rules[0];
+        const show = control({key: 'rule', kind: 'opt', options: cat.rules.map(r => [r[0], r[1]])}, l);
+        show.addEventListener('change', () => { const r = cat.rules.find(x => x[0] === l.rule); if (r && r[2] === 'n') l.rule_n = l.rule === 'steps_above' ? (l.rule_n <= 100 ? 5000 : l.rule_n) : (l.rule_n > 100 ? 20 : l.rule_n); drawPanels(); });
+        grid.append(field('Show', show, true));
+        if (rule[2] === 'n') grid.append(field(l.rule === 'steps_above' ? 'Steps' : 'Percent', control({key: 'rule_n', kind: 'num', min: 0, max: rule[3]}, l)));
+        if (rule[2] === 'hours') grid.append(field('From hour', control({key: 'rule_from', kind: 'num', min: 0, max: 23}, l)), field('To hour', control({key: 'rule_to', kind: 'num', min: 0, max: 23}, l)));
+      }
       c.append(grid); return c;
     }
     function drawActions() {
@@ -265,7 +333,7 @@
     }
     function drawPanels() {
       root.replaceChildren(el('p', 'Face builder', 'phantom-right-label'), drawFace(), drawLayers(), drawProps(), drawActions());
-      placeSel();
+      placeSel(); drawStyleTool();
     }
 
     const fit = () => {
@@ -283,5 +351,5 @@
   }
 
   styles();          // the Faces card's Edit button row is styled here too, so load with the page
-  window.PhantomFaceBuilder = {open};
+  window.PhantomFaceBuilder = {open, b64};
 })();

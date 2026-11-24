@@ -8,7 +8,7 @@ GET  /api/biggy/pa/phantom/watch/preview?face=ID  -> the face's preview picture 
 POST /api/biggy/pa/phantom/watch/install {"face"} -> builds/validates the face here, hands it to the watch through the phone
 POST /api/biggy/pa/phantom/watch/rpc {"op","args"} -> watch utility: info | apps | faces | launch {"package"}
 Face builder (Rick 2026-11-24, api/phantom_face_builder.py): GET ...?design=ID or ?preset=NAME, and rpc ops
-design_preview / design_save.
+design_preview / design_save / design_image / face_import.
 """
 import base64
 import importlib.util
@@ -73,7 +73,10 @@ def _faces():
             design = json.loads((d / 'design.json').read_text())
             name, editable = str(design.get('name') or name)[:30], True
         except (OSError, ValueError, AttributeError):
-            pass
+            try:                               # a face imported from another tool carries the name it was given
+                name = str(json.loads((d / 'imported.json').read_text()).get('name') or name)[:30]
+            except (OSError, ValueError, AttributeError):
+                pass
         out.append({'id': d.name, 'name': name, 'editable': editable,
                     'preview': (d / 'res' / 'drawable-nodpi' / 'preview.png').exists(),
                     'built': apk.exists(), 'built_at': int(apk.stat().st_mtime) if apk.exists() else None})
@@ -228,14 +231,14 @@ def handle(handler, parsed, post=False):
             result = builder.get((q.get('design') or [''])[0], (q.get('preset') or [''])[0])
             return j(handler, result, status=200 if result.get('ok') else 404, extra_headers={'Cache-Control': 'no-store'})
         return j(handler, status(), extra_headers={'Cache-Control': 'no-store'})
-    body = _body(handler, 262144 if parsed.path.endswith('/rpc') else 4096)
-    if parsed.path.endswith('/rpc') and body.get('op') in ('design_preview', 'design_save'):
+    body = _body(handler, 34 * 1024 * 1024 if parsed.path.endswith('/rpc') else 4096)     # room for an imported face file
+    if parsed.path.endswith('/rpc') and body.get('op') in ('design_preview', 'design_save', 'design_image', 'face_import'):
         from api import phantom_face_builder as builder
-        if body['op'] == 'design_save':
+        if body['op'] != 'design_preview':
             result = builder.rpc(body)
             return j(handler, result, status=200 if result.get('ok') else 409)
         try:
-            data = builder.preview(body.get('design'), body.get('at'), body.get('battery'), body.get('ambient'))
+            data = builder.preview(body.get('design'), body.get('at'), body.get('battery'), body.get('ambient'), body.get('style'))
         except Exception:
             return j(handler, {'error': 'no preview'}, status=422)
         handler.send_response(200)

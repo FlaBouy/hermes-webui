@@ -95,7 +95,7 @@
     const wover = el('div', null, 'phantom-watch-over');
     wcase.append(wface, wover); const wcap = el('p', '', 'phantom-watch-cap'); wstage.append(wcase, wcap);
     stage.append(area, wstage);
-    let selFace = '';
+    let selFace = '', importNote = '', importing = false;
     // Face builder (Rick 2026-11-24, static/phantom-face-builder.js): takes the Watch view's center and right column while open.
     let builder = null;
     async function openBuilder(face) {
@@ -367,7 +367,22 @@
         if (f.editable) row.prepend(btn('Edit', () => openBuilder(f.id)));
         fc.append(row); grid.append(fc);
       }
-      faces.append(grid, btn('New face', () => openBuilder(null)));
+      // Import (Rick 2026-11-21: faces from outside tools too): an .apk, .aab or source .zip from Watch Face Studio and the like.
+      const pick = el('input'); pick.type = 'file'; pick.accept = '.apk,.aab,.zip'; pick.hidden = true;
+      const imp = btn(importing ? 'Importing…' : 'Import', () => pick.click()); imp.disabled = importing;
+      pick.onchange = async () => {
+        const file = pick.files && pick.files[0]; if (!file || importing) return;
+        importing = true; importNote = ''; drawRight(); log('Watch: importing ' + file.name);
+        try {
+          if (file.size > 24 * 1024 * 1024) throw Error('That file is too large to import (24 MB at most).');
+          const d = await post('/api/biggy/pa/phantom/watch/rpc', {op: 'face_import', name: file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '), data_b64: await window.PhantomFaceBuilder.b64(file)});
+          selFace = d.face; log('Watch: imported ' + d.name);
+        } catch (e) { importNote = e.message; log('Watch: import failed: ' + e.message); }
+        importing = false; if (!closed) loadWatch();
+      };
+      const tools = el('div', null, 'phantom-fb-actions'); tools.append(btn('New face', () => openBuilder(null)), imp, pick);
+      faces.append(grid, tools);
+      if (importNote) faces.append(el('p', importNote, 'phantom-muted phantom-detail'));
       if (li.state && li.state !== 'idle') kv(faces, 'Last install', li.face + ': ' + li.state, li.state === 'failed');
       if (li.state === 'failed' && li.detail) faces.append(el('p', li.detail, 'phantom-muted phantom-detail'));
       right.append(faces);

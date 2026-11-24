@@ -9,7 +9,11 @@ GET  /api/biggy/pa/phantom/watch?design=ID      -> that face's design + the buil
 GET  /api/biggy/pa/phantom/watch?preset=analog  -> a starting design (analog | digital | blank) + the catalog
 POST /api/biggy/pa/phantom/watch/rpc {"op":"design_preview","design",...} -> PNG of the design as it would be built
 POST /api/biggy/pa/phantom/watch/rpc {"op":"design_save","design","new"}  -> writes the face folder
+POST /api/biggy/pa/phantom/watch/rpc {"op":"design_image","data_b64"}     -> stores a picture for a Picture part
+POST /api/biggy/pa/phantom/watch/rpc {"op":"face_import","name","data_b64"} -> adds a face made in another tool
 """
+import base64
+import binascii
 import importlib.util
 import json
 import re
@@ -21,7 +25,7 @@ import time
 from pathlib import Path
 
 FACES = Path('/Users/rick/Projects/phantom/watchfaces')
-OPS = {'design_preview', 'design_save'}
+OPS = {'design_preview', 'design_save', 'design_image', 'face_import'}
 MAX_FACES = 60
 _ID = re.compile(r'^[a-z][a-z0-9-]{0,40}$')
 _lock = threading.Lock()          # the generator and the preview renderer are not written for two callers at once
@@ -69,7 +73,7 @@ def get(face=None, preset=None) -> dict:
     return {'ok': True, 'design': design, 'new': True, 'catalog': fd.catalog()}
 
 
-def preview(design, at=None, battery=None, ambient=False) -> bytes:
+def preview(design, at=None, battery=None, ambient=False, style=None) -> bytes:
     """PNG of the design exactly as the generator would build it, with today's date and the given time/battery."""
     fd, rp = _mod('face_design'), _mod('render_preview')
     now = time.localtime()
@@ -84,8 +88,9 @@ def preview(design, at=None, battery=None, ambient=False) -> bytes:
     tmp = Path(tempfile.mkdtemp(prefix='phantom-face-'))
     try:
         with _lock:
-            fd.generate(design, tmp, preview=False)
-            out = rp.render(tmp, overrides=over, target=tmp / 'p.png', at=tuple(at), ambient=ambient is True)
+            fd.generate(design, tmp, preview=False, images=FACES / 'images')
+            out = rp.render(tmp, overrides=over, target=tmp / 'p.png', at=tuple(at), ambient=ambient is True,
+                            style=style if isinstance(style, int) and not isinstance(style, bool) else None)
         return Path(out).read_bytes()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -116,7 +121,7 @@ def save(design, new=False) -> dict:
     with _lock:
         shutil.rmtree(staging, ignore_errors=True)
         try:
-            design, _package = fd.generate(design, staging)
+            design, _package = fd.generate(design, staging, images=FACES / 'images')
             target = root / fid
             if target.exists():
                 shutil.rmtree(target)             # builder-made folder only (checked above); the design is in staging
@@ -127,6 +132,92 @@ def save(design, new=False) -> dict:
     return {'ok': True, 'face': fid, 'design': design}
 
 
+def _upload(body):
+    try:
+        return base64.b64decode(body.get('data_b64') or '', validate=True)
+    except (binascii.Error, ValueError, TypeError):
+        return b''
+
+
+def image(data) -> dict:
+    """A picture for a Picture part: re-encoded as a clean PNG no larger than the face, kept in the picture store."""
+    fd = _mod('face_design')
+    try:
+        with _lock:
+            return dict(fd.store_image(data, FACES / 'images'), ok=True)
+    except ValueError as exc:
+        return {'ok': False, 'error': str(exc)}
+
+
+def import_face(name, data) -> dict:
+    """A face made in another tool (.apk, .aab or source .zip): repackaged under the Phantom name, signed with the faces
+    key and validated. It joins the library only if the validator passes it."""
+    fd, fi = _mod('face_design'), _mod('face_import')
+    root = FACES / 'faces'
+    if sum(1 for d in root.iterdir() if d.is_dir() and not d.name.startswith('_')) >= MAX_FACES:
+        return {'ok': False, 'error': 'The face library is full; delete a face first.'}
+    label = fd._str(name, '', 30).strip() or 'Imported Face'
+    base = fd.slug(label)
+    fid, n = base, 2
+    while (root / fid).exists():
+        fid, n = '%s-%d' % (base[:36], n), n + 1
+    staging = root / ('_new-' + fid)
+    spec = importlib.util.spec_from_file_location('phantom_build_face', FACES / 'build_face.py')
+    bf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bf)
+    with _lock:
+        shutil.rmtree(staging, ignore_errors=True)
+        try:
+            staging.mkdir(parents=True)
+            xml, resources, strings = fi.read_archive(data, aapt2=bf.BT / 'aapt2', scratch=staging)
+            fi.write_face(staging, label, fd.PACKAGE + fid.replace('-', '_'), xml, resources, strings)
+            _import_preview(staging)
+            target = root / fid
+            staging.rename(target)
+            try:
+                _package, _signed, report = bf.build(str(target))
+                bf.token_of(report)
+            except SystemExit as exc:                      # did not build or did not pass the validator: not added
+                shutil.rmtree(target, ignore_errors=True)
+                return {'ok': False, 'error': 'That face did not pass the watch face check, so it was not added.',
+                        'detail': ' '.join(str(exc).split())[-600:]}
+        except fi.ImportRefused as exc:
+            shutil.rmtree(staging, ignore_errors=True)
+            return {'ok': False, 'error': str(exc)}
+        except Exception as exc:
+            shutil.rmtree(staging, ignore_errors=True)
+            return {'ok': False, 'error': 'That file could not be imported (%s).' % type(exc).__name__}
+    return {'ok': True, 'face': fid, 'name': label, 'pictures': sum(1 for k in resources if k[0] == 'drawable'),
+            'fonts': sum(1 for k in resources if k[0] == 'font')}
+
+
+def _import_preview(face):
+    """The Faces card shows res/drawable-nodpi/preview.png: use the file's own preview, else draw one, else leave it
+    to build_face's plain placeholder."""
+    drawable = face / 'res/drawable-nodpi'
+    drawable.mkdir(parents=True, exist_ok=True)
+    png = drawable / 'preview.png'
+    others = [p for p in drawable.glob('preview.*') if p != png]
+    if others:
+        try:
+            from PIL import Image
+            if not png.exists():
+                Image.open(others[0]).convert('RGBA').save(png, 'PNG')
+        finally:
+            for p in others:
+                p.unlink(missing_ok=True)
+    if not png.exists():
+        try:
+            _mod('render_preview').render(face)
+        except Exception:
+            png.unlink(missing_ok=True)
+
+
 def rpc(body) -> dict:
-    """design_save only; design_preview answers with a picture and is served by phantom_watch.handle."""
+    """Everything but design_preview, which answers with a picture and is served by phantom_watch.handle."""
+    op = body.get('op')
+    if op == 'design_image':
+        return image(_upload(body))
+    if op == 'face_import':
+        return import_face(body.get('name'), _upload(body))
     return save(body.get('design'), new=body.get('new') is True)
