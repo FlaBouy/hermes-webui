@@ -37,7 +37,7 @@ from urllib.parse import parse_qs
 ROOT = Path(os.environ.get('BIGGY_PROJECTS_ROOT', '/Users/rick/Mounts/RAG_Pool/Library/Projects'))
 SYSTEM = ROOT / 'Design Review Instructions' / '_Review System'
 LIBRARY = ROOT.parent          # RAG library root (Projects, Electrical Resources, Vendor Data, CAD Resources, ...)
-TEMPLATE_SLOTS = ['Cable schedule', 'Motor list', 'Drawing register', 'Instrument listing', 'Equipment numbering', 'I/O list', 'Panel schedule', 'Design review comment log']
+TEMPLATE_SLOTS = ['Cable schedule', 'Motor list', 'Drawing register', 'Instrument listing', 'Equipment numbering', 'I/O list', 'Panel schedule', 'Panel BOM', 'Lighting schedule', 'Design review comment log']
 REF_LABELS = ['Code books (NEC / NFPA)', 'Plant specifications', 'Equipment / cut sheets', 'Vendor data', 'CAD standards & templates', 'Calculations & spreadsheets', 'Other']
 TEMPLATE = ROOT / 'Design Review Instructions' / '_Project Template' / '_Project'
 YEAR_DIR = re.compile(r'^Projects - (\d{4})$')
