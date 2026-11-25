@@ -422,3 +422,109 @@ def test_preview_draws_each_biggy_slot_with_its_own_value(library):
     assert shot(biggy={"10": {"t": "1/5", "v": "bad", "lo": None}})[:4] == b"\x89PNG"    # a bad value does not break the preview
     assert rp.biggy_samples()["10"]["t"] == "5/5"
     assert builder._biggy_live(design) is None                             # a scratch library has no live data behind it
+
+
+# ---- imported faces open in the builder (Rick 2026-11-25) --------------------------------------------------------------
+OTHER_TOOL_XML = (
+    '<WatchFace width="480" height="480" clipShape="NONE"><UserConfigurations>'
+    '<ColorConfiguration id="abc9" displayName="color_label" defaultValue="1">'
+    '<ColorOption id="0" displayName="c_zero" colors="#FF9E23"/><ColorOption id="1" displayName="c_one" colors="#00BFF0"/>'
+    '</ColorConfiguration></UserConfigurations><Scene backgroundColor="#FF101010">'
+    '<Group name="active0" x="0" y="0" width="480" height="480" angle="0.0" alpha="255"><Variant mode="AMBIENT" target="alpha" value="0"/>'
+    '<PartImage x="0" y="0" width="480" height="480" tintColor="[CONFIGURATION.abc9]"><Image resource="bg"/></PartImage>'
+    '<PartText x="100" y="200" width="200" height="40"><Transform target="alpha" value="([HEART_RATE]!=false?[HEART_RATE]:0)*2" mode="TO"/>'
+    '<Text align="CENTER"><Font family="SYNC_TO_DEVICE" size="30" color="#FFFFFFFF"><Template>%s<Parameter expression="[DAY_OF_WEEK_S]"/></Template></Font></Text></PartText>'
+    '</Group>'
+    '<Group name="ambient0" x="0" y="0" width="480" height="480" angle="0.0" alpha="0"><Variant mode="AMBIENT" target="alpha" value="255"/>'
+    '<PartDraw x="240" y="240" width="1" height="1"><Ellipse x="-50" y="-50" width="100" height="100"><Fill color="#FFFF0000"/></Ellipse></PartDraw>'
+    '</Group></Scene></WatchFace>')
+
+
+def test_imported_face_becomes_a_design_of_its_own_parts(library):
+    fi, fd = builder._mod('face_import'), _fd()
+    design, store, notes = fi.to_design(OTHER_TOOL_XML, {'c_one': 'Blue', 'c_zero': 'c_zero'}, 'Other Tool')
+    assert notes == [] and [l['type'] for l in design['layers']] == ['wff'] * 3
+    assert [l['aod'] for l in design['layers']] == ['hide', 'hide', 'only']                # the normal half, then the always-on half
+    assert design['background'] == '#101010' and design['imported'] == store['id']
+    assert design['styles'] == [{'name': 'Blue', 'color': '#00bff0'}, {'name': '#FF9E23', 'color': '#ff9e23'}]      # the face's default leads
+    assert fi.STYLE_REF in store['parts']['p1'] and 'abc9' not in json.dumps(store['parts'])
+    assert (design['layers'][2]['x'], design['layers'][2]['w']) == (225, 94)                # the red disc, at our 450 size
+    fi.write_store(store, {('drawable', 'bg', 'png'): _png(size=(40, 40)), ('drawable', 'preview', 'png'): _png(size=(8, 8))}, library / 'imports')
+    design['id'] = 'other'
+    made, _package = fd.generate(design, library / 'faces' / 'other', imports=library / 'imports')
+    face = library / 'faces' / 'other'
+    xml = (face / 'res/raw/watchface.xml').read_text()
+    root = ET.fromstring(xml)
+    assert root.get('width') == '450' and xml.count('scaleX="0.93750"') == 3 and xml.count('<PartImage') == 1
+    assert '<ColorConfiguration id="accent"' in xml and 'tintColor="[CONFIGURATION.accent.0]"' in xml
+    assert '([HEART_RATE]!=false?[HEART_RATE]:0)*2' in xml                                   # the part's own formula, untouched
+    assert (face / 'res/drawable-nodpi/bg.png').exists() and (face / 'res/drawable-nodpi/preview.png').exists()
+    assert made['imported'] == store['id'] and fd.clean(json.loads(json.dumps(made))) == made      # survives the trip to the page and back
+    # Edited in the builder: one part moved and turned, one hidden, our own part added on top.
+    made['layers'][1].update(x=made['layers'][1]['x'] + 30, angle=20)
+    made['layers'][2]['hidden'] = True
+    made['layers'].append({'type': 'text', 'text': 'MINE', 'y': 300})
+    again, _package = fd.generate(made, face, imports=library / 'imports')
+    xml = (face / 'res/raw/watchface.xml').read_text()
+    assert ET.fromstring(xml) is not None and '<Ellipse' not in xml and 'MINE' in xml and 'angle="20"' in xml and len(again['layers']) == 4
+    png = builder.preview(again, at=[10, 8, 32])
+    assert png[:8] == b'\x89PNG\r\n\x1a\n'
+    # No colour styles left: the parts that followed them still build.
+    plain, _package = fd.generate(dict(again, styles=[]), library / 'faces' / 'plain', preview=False, imports=library / 'imports')
+    xml = (library / 'faces' / 'plain/res/raw/watchface.xml').read_text()
+    assert 'CONFIGURATION' not in xml and 'tintColor="#ffffffff"' in xml
+
+
+def test_imported_parts_cannot_be_forged_from_the_page(library):
+    fi, fd = builder._mod('face_import'), _fd()
+    design, store, _notes = fi.to_design(OTHER_TOOL_XML, {}, 'Other Tool')
+    fi.write_store(store, {}, library / 'imports')
+    # The page only names parts; it cannot carry markup, reach outside the store or invent a store.
+    forged = dict(design, id='forged', layers=[dict(design['layers'][0], part='../../x'), dict(design['layers'][0], part='<Launch target="x"/>'),
+                                                 dict(design['layers'][0], part='p999')])
+    fd.generate(forged, library / 'faces' / 'forged', preview=False, imports=library / 'imports')
+    assert '<Group name="imp_' not in (library / 'faces' / 'forged/res/raw/watchface.xml').read_text()
+    assert 'imported' not in fd.clean(dict(design, imported='../../../etc'))
+    assert 'imported' not in fd.clean({'name': 'x', 'imported': store['id'], 'layers': [{'type': 'text'}]})
+    assert fi.read_store('../../etc', library / 'imports') is None and fi.read_store('0' * 16, library / 'imports') is None
+    # A store file that has been tampered with gives up only its sound parts.
+    path = library / 'imports' / store['id'] / 'parts.json'
+    data = json.loads(path.read_text())
+    data['parts'].update({'p2': '<!DOCTYPE x [<!ENTITY a "b">]><PartText/>', 'p3': '<script>alert(1)</script>', 'bad key': data['parts']['p1']})
+    data['header'] = '<Scene/>'
+    path.write_text(json.dumps(data))
+    assert sorted(fi.read_store(store['id'], library / 'imports')['parts']) == ['p1'] and fi.read_store(store['id'], library / 'imports')['header'] == ''
+    for bad in ('<WatchFace width="480" height="480"/>', '<WatchFace width="480" height="480"><Scene/></WatchFace>',
+                '<WatchFace width="9" height="9"><Scene><PartText/></Scene></WatchFace>'):
+        with pytest.raises(fi.ImportRefused):
+            fi.to_design(bad)
+
+
+def test_a_face_imported_as_it_came_is_adopted_on_edit(library):
+    fi = builder._mod('face_import')
+    xml, resources, strings = fi.read_archive(_source_zip(OTHER_TOOL_XML))
+    fi.write_face(library / 'faces' / 'old', 'Old Import', 'local.biggy.phantom.watchfacepush.old', xml, resources, strings)
+    assert builder.design_of('old') is None
+    got = builder.get('old')
+    assert got['ok'] and got['design']['id'] == 'old' and got['design']['name'] == 'Old Import' and len(got['design']['layers']) == 3
+    assert any(t['type'] == 'wff' and t['addable'] is False for t in got['catalog']['types']) and got['catalog']['max_layers'] >= 150
+    assert ['only', 'Always-on only'] in got['catalog']['aod']
+    saved = builder.save(got['design'])
+    assert saved['ok'] and '<Group name="imp_i1"' in (library / 'faces' / 'old/res/raw/watchface.xml').read_text()
+    assert (library / 'faces' / 'old/res/drawable-nodpi/bg.png').exists()
+    # A hand-written face (no imported.json) is still never opened.
+    hand = library / 'faces' / 'hand'
+    (hand / 'res/raw').mkdir(parents=True)
+    (hand / 'res/raw/watchface.xml').write_text(OTHER_TOOL_XML)
+    assert builder.adopt('hand') is None and not builder.get('hand')['ok'] and not (hand / 'design.json').exists()
+
+
+def test_long_formulas_from_other_tools_are_read_for_the_preview_only(library):
+    we = builder._mod('wff_expr')
+    long = '+'.join(['(clamp(([BATTERY_PERCENT]-0.0)/(100.0-0.0),(0.0),(1.0)))'] * 40)
+    assert len(long) > 2000 and abs(we.evaluate(long, {'BATTERY_PERCENT': 50}) - 20.0) < 1e-9
+    assert we.evaluate('([HEART_RATE]!=false?[HEART_RATE]:0)', {'HEART_RATE': 64}) == 64
+    assert we.evaluate('[WEATHER.TEMPERATURE_UNIT]==1?C:F', {'WEATHER.TEMPERATURE_UNIT': 1}) == 'C'
+    for typed in (long, '[HEART_RATE]!=false', 'C'):                  # none of that is accepted in the builder's own formula boxes
+        with pytest.raises(ValueError):
+            we.check(typed)

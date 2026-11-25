@@ -84,8 +84,9 @@ def _faces():
             design = json.loads((d / 'design.json').read_text())
             name, editable = str(design.get('name') or name)[:30], True
         except (OSError, ValueError, AttributeError):
-            try:                               # a face imported from another tool carries the name it was given
+            try:                               # a face imported from another tool carries the name it was given;
                 name = str(json.loads((d / 'imported.json').read_text()).get('name') or name)[:30]
+                editable = True                # the builder cuts it into its parts when it is first opened
             except (OSError, ValueError, AttributeError):
                 pass
         out.append({'id': d.name, 'name': name, 'editable': editable,

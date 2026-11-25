@@ -8,7 +8,7 @@
   'use strict';
   if (window.PhantomFaceBuilder) return;
   const API = '/api/biggy/pa/phantom/watch';
-  const FACE = 450, MAX_LAYERS = 40;
+  const FACE = 450;
   const csrf = () => { try { return window.__HERMES_CONFIG__?.csrfToken || ''; } catch (_) { return ''; } };
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const styles = () => {
@@ -162,13 +162,14 @@
       if (l.type === 'ring' || l.type === 'complication' || l.type === 'button') return [l.x - l.r, l.y - l.r, 2 * l.r, 2 * l.r, true];
       if (l.type === 'gauge' && l.style === 'bar') return [l.x - l.w / 2, l.y - l.thickness / 2, l.w, l.thickness, false];
       if (l.type === 'gauge') { const R = l.r + l.thickness / 2; return [l.x - R, l.y - R, 2 * R, 2 * R, true]; }
-      if (['image', 'shape', 'anim', 'photo'].includes(l.type)) return [l.x - l.w / 2, l.y - l.h / 2, l.w, l.h, l.type === 'shape' && (l.kind === 'ellipse' || l.kind === 'arc')];
+      if (['image', 'shape', 'anim', 'photo', 'wff'].includes(l.type)) return [l.x - l.w / 2, l.y - l.h / 2, l.w, l.h, l.type === 'shape' && (l.kind === 'ellipse' || l.kind === 'arc')];
       return null;
     };
     const hit = (x, y) => {
       for (let i = design.layers.length - 1; i >= 0; i--) {
         const l = design.layers[i], b = l.hidden || l.locked ? null : box(l);
         if (!b) continue;
+        if (l.id !== sel && (prev.ambient ? l.aod === 'hide' : l.aod === 'only')) continue;   // not drawn in this view: picked in Layers
         if (b[2] * b[3] > 150000 && l.id !== sel) continue;   // a background is picked in Layers, not by a stray click
         const d = Math.hypot(x - l.x, y - l.y), ring = (l.type === 'gauge' && l.style === 'arc') ? l.r : (l.type === 'text' && l.curve !== 'none') ? l.curve_r : 0;
         const band = l.type === 'gauge' ? l.thickness / 2 + 8 : l.size;
@@ -181,7 +182,7 @@
       selBox.hidden = !b; if (!b) return;
       Object.assign(selBox.style, {left: b[0] / FACE * 100 + '%', top: b[1] / FACE * 100 + '%', width: b[2] / FACE * 100 + '%', height: b[3] / FACE * 100 + '%',
         transform: l.angle ? 'rotate(' + l.angle + 'deg)' : ''});
-      selBox.classList.toggle('is-round', !!b[4]); grip.hidden = !!l.locked;
+      selBox.classList.toggle('is-round', !!b[4]); grip.hidden = !!l.locked || l.type === 'wff';
     };
     const changed = () => { dirty = true; setStatus(''); placeSel(); refresh(); remember(); };
     const setInput = (key, value) => { const i = root.querySelector('.phantom-fb-props [data-key="' + key + '"]'); if (i) i.value = value; };
@@ -199,6 +200,7 @@
     };
     // Sizing by the corner grip: what "bigger" means depends on the part.
     const sizeTo = (l, x, y, keep) => {
+      if (l.type === 'wff') return;                                      // an imported part is sized with Scale, not by its box
       const dx = Math.abs(x - l.x), dy = Math.abs(y - l.y), set = (k, v, lo, hi) => { l[k] = clamp(Math.round(v), lo, hi); setInput(k, l[k]); };
       if (['image', 'shape', 'anim', 'photo'].includes(l.type)) {
         const ratio = l.w / Math.max(1, l.h);
@@ -378,7 +380,7 @@
     const freshId = type => { let n = 1; while (design.layers.some(l => l.id === type[0] + n)) n++; return type[0] + n; };
     function addLayer(type) {
       const t = types.get(type);
-      if (!t || design.layers.length >= MAX_LAYERS) return;
+      if (!t || t.addable === false || design.layers.length >= (cat.max_layers || 40)) return;
       const l = {id: freshId(type), type, name: t.name, hidden: false, locked: false, aod: 'show', themed: false, rule: 'always', rule_n: 20, rule_from: 7, rule_to: 19, rule_expr: '',
         group: '', mask: false, look: -1};
       for (const f of t.fields.concat(t.common ? cat.common : [])) l[f.key] = f.default;
@@ -404,12 +406,13 @@
       }
       const add = el('select'); const blank = el('option', 'Add part…'); blank.value = ''; add.append(blank);
       for (const t of cat.types) {
+        if (t.addable === false) continue;                               // imported parts arrive with Import, never from this list
         const o = el('option', t.name); o.value = t.type;
         o.disabled = (t.type === 'hands' && design.layers.filter(l => l.type === 'hands').length >= (cat.max_hands || 3))   // extra sets make shadows
           || (t.type === 'photo' && design.layers.some(l => l.type === 'photo'));                                         // one photo slot per face
         add.append(o);
       }
-      add.disabled = design.layers.length >= MAX_LAYERS;
+      add.disabled = design.layers.length >= (cat.max_layers || 40);
       add.setAttribute('aria-label', 'Add part');
       add.onchange = () => { if (add.value) addLayer(add.value); };
       c.append(list, add); return c;
@@ -495,7 +498,7 @@
       // quick tools for the selected part
       const quick = el('div', null, 'phantom-fb-actions');
       quick.append(mini('Copy', 'Duplicate this part', () => {
-        if (design.layers.length >= MAX_LAYERS || (l.type === 'hands')) return;
+        if (design.layers.length >= (cat.max_layers || 40) || (l.type === 'hands')) return;
         const copy = JSON.parse(JSON.stringify(l)); copy.id = freshId(l.type); copy.name = (l.name + ' copy').slice(0, 30);
         if ('x' in copy) { copy.x = clamp(copy.x + 12, 0, FACE); copy.y = clamp(copy.y + 12, 0, FACE); }
         design.layers.splice(design.layers.indexOf(l) + 1, 0, copy); sel = copy.id; drawPanels(); changed();

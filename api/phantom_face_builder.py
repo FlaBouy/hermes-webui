@@ -2,7 +2,8 @@
 
 A face made here is a design (layers of parts) kept as faces/<id>/design.json beside the generated face folder, so the
 existing Install / Delete buttons and the build-sign-validate pipeline treat it like any other face. Hand-written
-faces (no design.json) are never opened or overwritten by the builder.
+faces (no design.json) are never opened or overwritten by the builder. A face imported from another tool is cut into
+its parts (face_import.to_design) and carries a design like any other, so it opens here too.
 
 Reached through the Watch view's existing routes (api/phantom_watch.py):
 GET  /api/biggy/pa/phantom/watch?design=ID      -> that face's design + the builder catalog
@@ -67,6 +68,8 @@ def get(face=None, preset=None) -> dict:
     if face:
         raw = design_of(face)
         if raw is None:
+            raw = adopt(face)                  # a face imported before imports opened in the builder
+        if raw is None:
             return {'ok': False, 'error': 'That face was not made in the builder.'}
         design = fd.clean(raw)
         design['id'] = face
@@ -129,7 +132,7 @@ def preview(design, at=None, battery=None, ambient=False, style=None, data=None,
     tmp = Path(tempfile.mkdtemp(prefix='phantom-face-'))
     try:
         with _lock:
-            fd.generate(design, tmp, preview=False, images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims')
+            fd.generate(design, tmp, preview=False, images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims', imports=FACES / 'imports')
             whole = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else None
             out = rp.render(tmp, overrides=over, target=tmp / 'p.png', at=tuple(at), ambient=ambient is True,
                             style=whole(style), look=whole(look), biggy=_biggy_live(design))
@@ -163,7 +166,7 @@ def save(design, new=False) -> dict:
     with _lock:
         shutil.rmtree(staging, ignore_errors=True)
         try:
-            design, _package = fd.generate(design, staging, images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims')
+            design, _package = fd.generate(design, staging, images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims', imports=FACES / 'imports')
             target = root / fid
             if target.exists():
                 shutil.rmtree(target)             # builder-made folder only (checked above); the design is in staging
@@ -254,7 +257,7 @@ def build(design) -> dict:
     tmp = Path(tempfile.mkdtemp(prefix='phantom-check-'))
     try:
         with _lock:
-            design, _package = fd.generate(design, tmp / 'faces' / 'check', images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims')
+            design, _package = fd.generate(design, tmp / 'faces' / 'check', images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims', imports=FACES / 'imports')
             spec = importlib.util.spec_from_file_location('phantom_build_face', FACES / 'build_face.py')
             bf = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(bf)
@@ -272,9 +275,22 @@ def build(design) -> dict:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _as_design(fd, fi, staging, fid, label, xml, resources, strings):
+    """Write an imported face as a design made of its own parts, so the builder opens it. -> (parts, notes)"""
+    design, store, notes = fi.to_design(xml, strings, label)
+    fi.write_store(store, resources, FACES / 'imports')
+    design['id'] = fid
+    design, _package = fd.generate(design, staging, images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims', imports=FACES / 'imports')
+    (staging / 'imported.json').write_text(json.dumps({
+        'name': label, 'imported_at': int(time.time()), 'store': store['id'], 'parts': len(design['layers']), 'notes': notes,
+        'pictures': sum(1 for k in resources if k[0] == 'drawable'), 'fonts': sum(1 for k in resources if k[0] == 'font')}, indent=1) + '\n')
+    return len(design['layers']), notes
+
+
 def import_face(name, data) -> dict:
     """A face made in another tool (.apk, .aab or source .zip): repackaged under the Phantom name, signed with the faces
-    key and validated. It joins the library only if the validator passes it."""
+    key and validated. It joins the library only if the validator passes it. Its parts become a design (Rick 2026-11-25),
+    so the builder opens it; a face whose design cannot be made or does not pass is added as it came, not editable."""
     fd, fi = _mod('face_design'), _mod('face_import')
     root = FACES / 'faces'
     if sum(1 for d in root.iterdir() if d.is_dir() and not d.name.startswith('_')) >= MAX_FACES:
@@ -284,26 +300,39 @@ def import_face(name, data) -> dict:
     fid, n = base, 2
     while (root / fid).exists():
         fid, n = '%s-%d' % (base[:36], n), n + 1
-    staging = root / ('_new-' + fid)
+    staging, target = root / ('_new-' + fid), root / fid
     spec = importlib.util.spec_from_file_location('phantom_build_face', FACES / 'build_face.py')
     bf = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bf)
+    editable, parts, notes, detail = False, 0, [], ''
     with _lock:
         shutil.rmtree(staging, ignore_errors=True)
         try:
             staging.mkdir(parents=True)
             xml, resources, strings = fi.read_archive(data, aapt2=bf.BT / 'aapt2', scratch=staging)
-            fi.write_face(staging, label, fd.PACKAGE + fid.replace('-', '_'), xml, resources, strings)
-            _import_preview(staging)
-            target = root / fid
-            staging.rename(target)
-            try:
-                _package, _signed, report = bf.build(str(target))
-                bf.token_of(report)
-            except SystemExit as exc:                      # did not build or did not pass the validator: not added
-                shutil.rmtree(target, ignore_errors=True)
-                return {'ok': False, 'error': 'That face did not pass the watch face check, so it was not added.',
-                        'detail': ' '.join(str(exc).split())[-600:]}
+            for as_design in (True, False):          # first as a design the builder opens; failing that, as it came
+                shutil.rmtree(staging, ignore_errors=True)
+                staging.mkdir(parents=True)
+                if as_design:
+                    try:
+                        parts, notes = _as_design(fd, fi, staging, fid, label, xml, resources, strings)
+                    except Exception:
+                        continue
+                else:
+                    parts, notes = 0, []
+                    fi.write_face(staging, label, fd.PACKAGE + fid.replace('-', '_'), xml, resources, strings)
+                    _import_preview(staging)
+                staging.rename(target)
+                try:
+                    _package, _signed, report = bf.build(str(target))
+                    bf.token_of(report)
+                    editable = as_design
+                    break
+                except SystemExit as exc:                  # did not build or did not pass the validator
+                    shutil.rmtree(target, ignore_errors=True)
+                    detail = ' '.join(str(exc).split())[-600:]
+            else:
+                return {'ok': False, 'error': 'That face did not pass the watch face check, so it was not added.', 'detail': detail}
         except fi.ImportRefused as exc:
             shutil.rmtree(staging, ignore_errors=True)
             return {'ok': False, 'error': str(exc)}
@@ -311,7 +340,43 @@ def import_face(name, data) -> dict:
             shutil.rmtree(staging, ignore_errors=True)
             return {'ok': False, 'error': 'That file could not be imported (%s).' % type(exc).__name__}
     return {'ok': True, 'face': fid, 'name': label, 'pictures': sum(1 for k in resources if k[0] == 'drawable'),
-            'fonts': sum(1 for k in resources if k[0] == 'font')}
+            'fonts': sum(1 for k in resources if k[0] == 'font'), 'editable': editable, 'parts': parts, 'notes': notes[:12]}
+
+
+def adopt(face):
+    """A face imported as it came (no design): cut it into parts now so the builder opens it. Only its design.json is
+    written; the face folder is rebuilt from the design when the builder saves. -> the design, or None."""
+    if not isinstance(face, str) or not _ID.match(face):
+        return None
+    home = FACES / 'faces' / face
+    try:
+        label = str(json.loads((home / 'imported.json').read_text()).get('name') or face)[:30]
+        xml = (home / 'res/raw/watchface.xml').read_text(encoding='utf-8')
+    except (OSError, ValueError):
+        return None                                # hand-written faces carry no imported.json and are never touched
+    if '<!DOCTYPE' in xml or '<!ENTITY' in xml:
+        return None
+    fd, fi = _mod('face_design'), _mod('face_import')
+    resources, strings = {}, {}
+    for kind, folder in (('drawable', home / 'res/drawable-nodpi'), ('font', home / 'res/font')):
+        for p in sorted(folder.glob('*.*')) if folder.is_dir() else []:
+            ext = p.suffix[1:].lower()
+            if ext in fi.KEEP[kind] and fi.RES_NAME.match(p.stem) and p.stat().st_size <= fi.MAX_ONE:
+                resources[(kind, p.stem, ext)] = p.read_bytes()
+    try:
+        fi._strings_xml((home / 'res/values/strings.xml').read_bytes(), strings)
+    except Exception:
+        strings = {}
+    try:
+        with _lock:
+            design, store, _notes = fi.to_design(xml, strings, label)
+            fi.write_store(store, resources, FACES / 'imports')
+            design['id'] = face
+            design = fd.clean(design)
+            (home / 'design.json').write_text(json.dumps(design, indent=1) + '\n', encoding='utf-8')
+        return design
+    except Exception:
+        return None
 
 
 def _import_preview(face):
