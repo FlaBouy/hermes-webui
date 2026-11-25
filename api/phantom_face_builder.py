@@ -82,6 +82,31 @@ TEST_DATA = {'steps': ('STEP_COUNT', 0, 100000), 'heart': ('HEART_RATE', 0, 250)
              'tiltx': ('ACCELEROMETER_ANGLE_X', -90, 90), 'tilty': ('ACCELEROMETER_ANGLE_Y', -90, 90)}
 
 
+_biggy = {'values': None, 'at': 0.0, 'busy': False}
+
+
+def _biggy_live(design):
+    """Live Biggy values for the preview's Biggy data slots, by channel (None = draw the samples). Read in the background and
+    kept for a minute, so a preview never waits on it; the first preview after a quiet spell shows samples, the next is live."""
+    try:
+        used = any(str(l.get('source', '')).startswith('biggy_') for l in design.get('layers', []) if isinstance(l, dict))
+    except AttributeError:
+        return None
+    if not used or not (FACES / 'face_data_feed.py').exists():        # only the real library has live data behind it
+        return None
+    if time.time() - _biggy['at'] > 60 and not _biggy['busy']:
+        _biggy['busy'] = True
+
+        def read():
+            try:
+                _biggy['values'] = _mod('face_data').collect()
+            except Exception:
+                _biggy['values'] = None
+            _biggy['at'], _biggy['busy'] = time.time(), False
+        threading.Thread(target=read, daemon=True, name='phantom-face-biggy-values').start()
+    return _biggy['values']
+
+
 def preview(design, at=None, battery=None, ambient=False, style=None, data=None, look=None) -> bytes:
     """PNG of the design exactly as the generator would build it, with today's date and the given time/battery."""
     fd, rp = _mod('face_design'), _mod('render_preview')
@@ -107,7 +132,7 @@ def preview(design, at=None, battery=None, ambient=False, style=None, data=None,
             fd.generate(design, tmp, preview=False, images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims')
             whole = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else None
             out = rp.render(tmp, overrides=over, target=tmp / 'p.png', at=tuple(at), ambient=ambient is True,
-                            style=whole(style), look=whole(look))
+                            style=whole(style), look=whole(look), biggy=_biggy_live(design))
         return Path(out).read_bytes()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

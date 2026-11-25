@@ -408,3 +408,17 @@ def test_biggy_data_items_are_offered_and_point_at_the_watch_app(library):
     assert policies[1]["primaryProvider"].endswith("Biggy01") and policies[1]["primaryProviderType"] == "SHORT_TEXT"
     values = face_data.collect(webui="/nonexistent") if False else {str(i[0]): face_data._missing(i[1]) for i in face_data.ITEMS}
     assert all(len(v["t"]) <= 7 and v["l"] for v in values.values())
+
+
+def test_preview_draws_each_biggy_slot_with_its_own_value(library):
+    fd, rp = _fd(), builder._mod("render_preview")
+    design = fd.clean({"name": "V", "layers": [{"type": "complication", "source": "biggy_fleet", "kind": "RANGED_VALUE", "x": 150},
+                                                {"type": "complication", "source": "steps", "kind": "SHORT_TEXT", "x": 300}]})
+    face = library / "faces" / "v"
+    fd.generate(design, face, preview=False)
+    shot = lambda **kw: Path(rp.render(face, target=library / "v.png", at=(10, 9, 0), **kw)).read_bytes()
+    sample, low, high = shot(), shot(biggy={"10": {"t": "1/5", "l": "FLEET", "v": 1, "lo": 0, "hi": 5}}), shot(biggy={"10": {"t": "5/5", "v": 5, "lo": 0, "hi": 5}})
+    assert len({sample, low, high}) == 3                                  # the Biggy slot follows the value it is given
+    assert shot(biggy={"10": {"t": "1/5", "v": "bad", "lo": None}})[:4] == b"\x89PNG"    # a bad value does not break the preview
+    assert rp.biggy_samples()["10"]["t"] == "5/5"
+    assert builder._biggy_live(design) is None                             # a scratch library has no live data behind it
