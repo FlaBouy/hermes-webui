@@ -238,6 +238,7 @@
       nameEl.textContent = s.device_name || 'Phone';
       const parts = ['Android']; const link = linkOf(s); if (link) parts.push(link);
       parts.push(live ? 'live' : snapshot && !s.connected ? 'not connected' : 'connecting');
+      if (control.stream?.screen === 'locked') parts.push('locked');
       subEl.textContent = parts.join(' · ');
       const b = s.battery || {};
       battEl.textContent = b.level != null ? b.level + '%' + (b.plugged?.length ? ' ⚡' : '') : '';
@@ -621,6 +622,7 @@
       if (!r.ok) return;
       const next = await r.json();
       const changedStop = next.stopped !== control.stopped;
+      const changedScreen = (next.stream?.screen || '') !== (control.stream?.screen || '');
       control = next;
       const pane = () => document.getElementById(ID);
       if (seenAct === null) { seenAct = next.act; return; }          // never replay an old action on page load
@@ -633,7 +635,7 @@
           for (const s of steps) { if (s.text !== prev) pane()?.dispatchEvent(new CustomEvent('phantom-biggy', {detail: s.text})); prev = s.text; }
         }
       }
-      if (changedStop) pane()?.dispatchEvent(new Event('phantom-control'));
+      if (changedStop || changedScreen) pane()?.dispatchEvent(new Event('phantom-control'));
     } catch (_) { /* quiet: next tick tries again */ }
     finally { polling = false; }
   }

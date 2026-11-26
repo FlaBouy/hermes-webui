@@ -27,6 +27,7 @@ SERVER_VERSION = '5.0.1'                # must match the jar exactly (the server
 REMOTE_JAR = '/data/local/tmp/biggy-phantom-stream.jar'
 MAX_SIZE, MAX_FPS, BIT_RATE = 1280, 60, 6_000_000
 IDLE_STOP_S = 15.0
+LOCK_WATCH_S = 600.0                    # how long an open pane keeps checking whether the lock screen cleared
 CODEC_H264 = 0x68323634
 
 SESSION, CONFIG, KEY, DELTA = 1, 2, 3, 4
@@ -85,6 +86,8 @@ class Relay:
         self._gop = []               # key frame and the deltas after it
         self.started_at = 0.0
         self.error = ''
+        self.screen = ''             # 'locked' while the phone sits at its lock screen, else ''
+        self._waking = False
 
     # ---- viewers
     def attach(self, device):
@@ -133,7 +136,34 @@ class Relay:
     def status(self):
         with self._lock:
             return {'running': bool(self._thread and self._thread.is_alive()), 'viewers': len(self._viewers),
-                    'device': self._device, 'error': self.error}
+                    'device': self._device, 'error': self.error, 'screen': self.screen}
+
+    # ---- sleeping phone (Rick 2026-11-26: untethered, the pane sat on its loading screen until he woke the phone)
+    def wake(self, device):
+        """A sleeping screen sends no video. Wake it when a viewer arrives, then report the lock screen until it clears.
+
+        Wakes only: never unlocks. Off USB the phone's stay-awake setting does not apply, so this is the normal case."""
+        with self._lock:
+            if self._waking:
+                return
+            self._waking = True
+        try:
+            from api import pa_phone_screen
+            pa_phone_screen.wake(device)
+            deadline = time.monotonic() + LOCK_WATCH_S
+            while True:
+                self.screen = 'locked' if pa_phone_screen.locked(device) else ''
+                with self._lock:
+                    watching = bool(self._viewers) and self._device == device
+                if not self.screen or not watching or time.monotonic() > deadline:
+                    break
+                time.sleep(3.0)
+        except Exception:                       # noqa: BLE001 - best effort; the stream itself reports a lost phone
+            pass
+        finally:
+            self.screen = '' if not self._viewers else self.screen
+            with self._lock:
+                self._waking = False
 
     # ---- the stream
     def _start_server(self):
@@ -244,6 +274,7 @@ def stream(handler):
         handler.send_header('Content-Length', '0')
         handler.end_headers()
         return
+    threading.Thread(target=RELAY.wake, args=(device,), name='phantom-wake', daemon=True).start()
     handler.close_connection = True
     handler.send_response(200)
     handler.send_header('Content-Type', 'application/octet-stream')
