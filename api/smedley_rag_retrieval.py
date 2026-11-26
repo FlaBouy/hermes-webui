@@ -1178,4 +1178,79 @@ def build_retrieve_response(
     }
     if tdc_matches:
         out["retrieval"] = "tdc3000_custom_index"
+    # ARGUS RAG 2 (2026-11-26): Library files the old ingest could not read (drawing sets, big scans) are read
+    # by RAG 2. When one of them covers the question, add up to two of its passages after the normal matches.
+    # Any fault, or ~/.argus_rag2/bridge.off, leaves the answer exactly as it was.
+    try:
+        import sys
+        if "/Users/rick/Projects/argus-rag2" not in sys.path:
+            sys.path.insert(0, "/Users/rick/Projects/argus-rag2")
+        from argus_rag2.bridge import library_supplement as _rag2_library, library_lead as _rag2_lead
+        # Once the whole Library is in RAG 2 (~/.argus_rag2/library.lead exists), general Library questions are
+        # answered from RAG 2 first; the old store's matches follow for anything RAG 2 did not return.
+        # The Honeywell/TDC3000 and exact-publication look-ups above are not affected.
+        # (original: .deployment-backups/rag2-20261126/smedley_rag_retrieval.py.before-rag2-lead)
+        lead = [] if tdc_matches else _rag2_lead(query, limit=topk)
+        old_matches = out["matches"]
+        if lead:
+            out["matches"] = []
+            out["retrieval"] = "argus_rag2_library"
+            out["engine"] = "argus_rag2"
+        have = {m.get("source") for m in out["matches"]}
+        added = 0
+        for extra in (lead or _rag2_library(query, limit=2)):
+            source = _normalize_source_path(extra["source"]) or extra["source"]
+            if source in have and not lead:
+                continue
+            text = re.sub(r"\s+", " ", extra["text"]).strip()
+            out["matches"].append({
+                "source": source,
+                "snippet": ("[%s | %s] " % (extra["locator"], extra["grade"]) + text)[:max(snippet_chars, 400)],
+                "url": corpus_webui_path(source),
+                "markdown": markdown_link_for_source(source),
+                "plato_unc": plato_unc_for_source(source),
+                "lan_url": f"{CORPUS_BASE_URL}/{urllib.parse.quote(source.lstrip('/'), safe='/')}",
+                "score": 0.0, "source_hash": extra["source_hash"], "pdf_page": extra["pdf_page"], "chunk_id": extra["chunk_id"],
+                "quality_state": extra["grade"], "extraction_method": "argus_rag2", "source_locator": extra["locator"],
+                "support_text": extra["text"], "match_kind": "rag2_library_recovery"})
+            added += 1
+        if lead:
+            # alternate the two stores, RAG 2 first, so a short answer list still carries the best of each
+            new_matches, merged, seen_keys = out["matches"], [], set()
+            for i in range(max(len(new_matches), len(old_matches))):
+                for m in (new_matches[i:i + 1] + old_matches[i:i + 1]):
+                    key = (m.get("source"), m.get("pdf_page"))
+                    if key not in seen_keys:
+                        seen_keys.add(key)
+                        merged.append(m)
+            out["matches"] = merged[:topk]
+        if added:
+            out["rag2_added"] = added
+        # ARGUS in chat and voice searches here with no project picked. When a project file RAG 2 holds clearly
+        # covers the question (every identifier asked for is in it), put it first so ARGUS can answer from it.
+        if not tdc_matches:
+            from argus_rag2.bridge import argus_project_matches as _rag2_projects
+            first, later = [], []
+            for extra in _rag2_projects(query, limit=4):
+                source = extra["source"]
+                # named by drawing, tag, file or part number: first. Plain words only: after the Library's best three.
+                (first if extra.get("strong") else later).append({
+                    "source": source,
+                    "snippet": re.sub(r"\s+", " ", extra["text"]).strip()[:max(snippet_chars, 700)],
+                    "url": corpus_webui_path(source),
+                    "markdown": markdown_link_for_source(source),
+                    "plato_unc": plato_unc_for_source(source),
+                    "lan_url": f"{CORPUS_BASE_URL}/{urllib.parse.quote(source.lstrip('/'), safe='/')}",
+                    "score": 1.0, "source_hash": extra["source_hash"], "pdf_page": extra["pdf_page"], "chunk_id": extra["chunk_id"],
+                    "quality_state": extra["grade"], "extraction_method": "argus_rag2", "source_locator": extra["locator"],
+                    "support_text": extra["text"], "match_kind": "rag2_project"})
+            if first or later:
+                out["matches"] = first + out["matches"][:3] + later[:2] + out["matches"][3:]
+                out["rag2_projects"] = len(first) + len(later[:2])
+    except Exception:
+        # never lose the old store's answer to a fault here
+        if "old_matches" in locals() and len(out.get("matches") or []) < len(old_matches):
+            out["matches"] = old_matches
+            out["retrieval"] = "library_semantic"
+            out.pop("engine", None)
     return out

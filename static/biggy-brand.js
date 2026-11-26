@@ -9041,8 +9041,12 @@
 
     panel.__renderStatus = (health, status) => {
       const count = health && (health.vector_count ?? health.vectors ?? health.qdrant_vectors);
-      panel.querySelector('#biggyArgusCorpusVectors').textContent = `${count ?? '—'} VECTORS`;
-      panel.querySelector('#biggyArgusCorpusCollection').textContent = String(health && (health.collection || health.qdrant_collection) || 'argus_kb');
+      // 2026-11-26 ARGUS RAG 2: the corpus is the old store plus the new one; show the total and name both.
+      const rag2Count = health && Number.isFinite(Number(health.rag2_vector_count)) ? Number(health.rag2_vector_count) : null;
+      const total = rag2Count !== null && Number.isFinite(Number(count)) ? Number(count) + rag2Count : count;
+      panel.querySelector('#biggyArgusCorpusVectors').textContent = `${total ?? '—'} VECTORS`;
+      panel.querySelector('#biggyArgusCorpusCollection').textContent = String(health && (health.collection || health.qdrant_collection) || 'argus_kb')
+        + (rag2Count !== null ? ` + ${String(health.rag2_collection || 'argus_rag2')}` : '');
       const stale = !status || heartbeatAgeSeconds(status.heartbeat) > 90;
       if (argusPaneProjection && argusPaneProjection.watcherKey !== argusPaneWatcherKey(status)) {
         argusPaneProjection = null;

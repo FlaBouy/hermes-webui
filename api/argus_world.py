@@ -1191,6 +1191,16 @@ def _build_rag_pool_graph(ledger_path: Path) -> dict[str, Any]:
     # never displaced by cold corpus leaves.
     candidates.sort(key=lambda item: str(item[1].get("updated_at") or item[1].get("indexed_at") or ""), reverse=True)
     candidates = candidates[:MAX_WORLD_DOCUMENTS]
+    # 2026-11-26 ARGUS RAG 2: documents the new RAG holds that the old ledger never listed (e.g. all of 26BR-095)
+    # (original: .deployment-backups/rag2-20261126/argus_world.py.before-rag2-filter)
+    try:
+        from api.rag2_overlay import graph_documents
+        have = {rel for rel, _ in candidates}
+        # only alongside the real ledger, never a substitute one (tests, fixtures)
+        if Path(ledger_path).resolve() == Path(DEFAULT_RAG_INGEST_LEDGER).resolve():
+            candidates.extend((rel, row) for rel, row in graph_documents() if rel not in have)
+    except Exception:
+        pass
     for rel, _row in sorted(candidates, key=lambda item: item[0]):
         parts = rel.split("/")
         cursor = ""

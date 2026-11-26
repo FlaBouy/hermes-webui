@@ -18,6 +18,18 @@ def project_matches(query, folder, *, embed_fn, qd_fn, collection, active=None):
     if not isinstance(folder, str) or not folder.startswith('Projects/') or '..' in PurePosixPath(folder).parts or '\\' in folder:
         raise ValueError('A scoped Projects folder is required')
     folder = folder.rstrip('/') + '/'
+    # ARGUS RAG 2 (2026-11-26): a project it has taken in is answered from it. Any other project, or any
+    # fault, falls through to the original path below. Off switch: touch ~/.argus_rag2/bridge.off
+    try:
+        import sys
+        if '/Users/rick/Projects/argus-rag2' not in sys.path:
+            sys.path.insert(0, '/Users/rick/Projects/argus-rag2')
+        from argus_rag2.bridge import project_matches as _rag2_matches
+        _rag2 = _rag2_matches(query, folder)
+        if _rag2 is not None:
+            return _rag2
+    except Exception:
+        pass
     active = active_sources(collection) if active is None else active
     scoped = {source: generation for source, generation in active.items() if source.startswith(folder)}
     if not scoped:

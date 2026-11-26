@@ -31,7 +31,12 @@ def _folder_snapshot() -> dict:
         return {"available": False, "reason": "ingestion ledger unavailable"}
     try:
         stat = ledger.stat()
-        key = (str(ledger), stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        # 2026-11-26 ARGUS RAG 2: folders of documents the new RAG holds are part of the picture too
+        try:
+            _rag2_mtime = os.stat(os.path.expanduser("~/.argus_rag2/catalog.sqlite3")).st_mtime_ns // 60_000_000_000
+        except OSError:
+            _rag2_mtime = 0
+        key = (str(ledger), stat.st_ino, stat.st_mtime_ns, stat.st_size, _rag2_mtime)
         with _LOCK:
             if _CACHE and _CACHE[0] == key:
                 return _CACHE[1]
@@ -54,6 +59,16 @@ def _folder_snapshot() -> dict:
                     continue
                 for depth in range(1, len(parts)):
                     folders.add("/".join(parts[:depth]))
+            try:
+                from api.rag2_overlay import graph_documents
+                # only alongside the real ledger, never a substitute one (tests, fixtures)
+                _real = os.path.realpath(os.path.expanduser("~/.jarvis_rag_status/ingest_ledger.json"))
+                for _source, _row in (graph_documents() if os.path.realpath(str(ledger)) == _real else ()):
+                    _parts = _source.strip("/").split("/")
+                    for depth in range(1, len(_parts)):
+                        folders.add("/".join(_parts[:depth]))
+            except Exception:
+                pass
             snapshot = {
                 "available": True,
                 "folders": tuple(sorted(folders, key=str.casefold)),

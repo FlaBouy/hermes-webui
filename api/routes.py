@@ -6441,6 +6441,12 @@ def _handle_biggy_rag_sidecar_proxy(
                             body = (json.dumps(retained, ensure_ascii=False) + "\n").encode("utf-8")
                     except (ValueError, TypeError, UnicodeError):
                         pass
+                # 2026-11-26 ARGUS RAG 2: drop parked/failed rows RAG 2 has read (original: .deployment-backups/rag2-20261126/routes.py.before-rag2-watcher)
+                try:
+                    from api.rag2_overlay import apply_watcher
+                    body = apply_watcher(body)
+                except Exception:
+                    pass
             return _send_extension_sidecar_proxy_response(
                 handler,
                 getattr(response, "status", 200),
