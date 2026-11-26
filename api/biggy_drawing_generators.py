@@ -11,6 +11,7 @@ HTTP (through api/biggy_projects.py, prefix /api/biggy/projects):
   POST /generate        {rel, kind}   start a run, returns {job}
   GET  /generate/status?job=          {state: running|done|failed, result}
   GET  /generate/report?job=          the run's check report text
+  GET  /generate/last?rel=&kind=      the newest check report on disk for that generator
 """
 from __future__ import annotations
 
@@ -115,7 +116,7 @@ def save_config(proj: Path, new: dict) -> dict:
     return {'ok': True, 'generators': available(proj)}
 
 
-def start(proj: Path, kind: str) -> dict:
+def start(proj: Path, kind: str, work: bool = False) -> dict:
     if kind not in {g['kind'] for g in CATALOG}:
         raise ValueError(f'unknown generator: {kind}')
     if not _ready(_load(proj), kind):
@@ -127,7 +128,8 @@ def start(proj: Path, kind: str) -> dict:
             if j['state'] == 'running' and j['project'] == str(proj):
                 return {'job': j['id'], 'state': 'running', 'kind': j['kind'], 'already_running': True}
         jid = uuid.uuid4().hex[:12]
-        job = {'id': jid, 'project': str(proj), 'kind': kind, 'state': 'running', 'started': time.time(), 'result': None}
+        job = {'id': jid, 'project': str(proj), 'kind': kind, 'state': 'running', 'started': time.time(), 'result': None,
+               'cwd': str(_work_home() if work else GEN_HOME), 'work': bool(work)}
         _jobs[jid] = job
     threading.Thread(target=_run, args=(job,), daemon=True, name=f'oda-gen-{jid}').start()
     return {'job': jid, 'state': 'running', 'kind': kind}
@@ -136,7 +138,7 @@ def start(proj: Path, kind: str) -> dict:
 def _run(job):
     try:
         r = subprocess.run([str(GEN_PY), '-m', 'oda_generator', job['kind'], '--project', job['project']],
-                           cwd=str(GEN_HOME), capture_output=True, text=True, timeout=TIMEOUT)
+                           cwd=job.get('cwd') or str(GEN_HOME), capture_output=True, text=True, timeout=TIMEOUT)
         last = (r.stdout.strip().splitlines() or ['{}'])[-1]
         try:
             res = json.loads(last)
@@ -147,8 +149,36 @@ def _run(job):
     except OSError as e:
         res = {'ok': False, 'error': str(e)}
     res['seconds'] = round(time.time() - job['started'])
+    if job.get('work'):
+        res['routine'] = 'work copy'      # run from the routine copy the dialog may change, not the generator itself
     job['result'] = res
     job['state'] = 'done' if res.get('ok') else 'failed'
+
+
+def _work_home() -> Path:
+    try:
+        from api import biggy_create3d as _c3d
+    except ImportError:  # pragma: no cover - run from api/
+        import biggy_create3d as _c3d
+    return _c3d.WORK_HOME
+
+
+def last(proj: Path, kind: str) -> dict:
+    """The newest check report this generator has left for the project, or {}."""
+    if kind not in {g['kind'] for g in CATALOG}:
+        raise ValueError(f'unknown generator: {kind}')
+    cfg = _load(proj); base = (cfg.get(kind) or {}).get('base_name') if isinstance(cfg.get(kind), dict) else ''
+    if not base or not cfg.get('output_dir'):
+        return {}
+    d = proj / cfg['output_dir'] / (cfg.get('report_dir') or 'Generator Reports')
+    found = sorted((p for p in d.glob('*GENERATED* - check report.md') if p.name.startswith(base + ' GENERATED')), key=lambda p: p.stat().st_mtime) if d.is_dir() else []
+    if not found:                      # drawings made before reports were kept: name the newest drawing, with no report text
+        out = proj / cfg['output_dir']
+        dwgs = sorted((p for p in out.glob(base + ' GENERATED*.dwg') if re.fullmatch(r' GENERATED(-\d+)?\.dwg', p.name[len(base):])), key=lambda p: p.stat().st_mtime) if out.is_dir() else []
+        return {'dwg': dwgs[-1].name, 'text': '', 'at': time.strftime('%Y-%m-%d %H:%M', time.localtime(dwgs[-1].stat().st_mtime))} if dwgs else {}
+    p = found[-1]
+    return {'name': p.name, 'path': str(p), 'text': p.read_text(errors='replace'), 'dwg': p.name.replace(' - check report.md', '.dwg'),
+            'at': time.strftime('%Y-%m-%d %H:%M', time.localtime(p.stat().st_mtime))}
 
 
 def status(jid: str) -> dict:

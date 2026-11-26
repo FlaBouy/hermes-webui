@@ -420,6 +420,8 @@
         && native.frame?.isConnected && panel.contains(native.frame) && rendered(native.frame)) out.add('olympus');
     } catch (_) {}
     if (shown($('biggySettingsSessionControls'))) out.add('settings');
+    // Create 3D dialog with its VOICE button lit (Rick 2026-11-25): pedal, PTT and Biggy Voice go to that dialog.
+    try { if (window.__biggyCreate3d?.armed() === true) out.add('create3d_dialog'); } catch (_) {}
     return [...out];
   }
 
@@ -597,6 +599,12 @@
       const run = window.__biggyOlympusCamera;
       if (typeof run !== 'function') return {ok: false, detail: 'OLYMPUS is not available on this screen'};
       return run(String(command.query || ''), 45000);
+    }
+    if (command.module === 'create3d' && command.action === 'document') {
+      // What Rick said, for the Create 3D dialog. Travels as 'document' for the same reason as 'speak' below.
+      const dialog = window.__biggyCreate3d;
+      if (document.hidden || !dialog || dialog.armed() !== true || typeof command.payload?.say !== 'string') return {ok: false, detail: 'the 3D dialog is not taking voice on this screen'};
+      return dialog.say(command.payload.say);
     }
     if (command.action === 'document' && command.payload && command.payload.speak) {
       // A watch reply to be spoken HERE, not on the phone (the Watch chip is set to this screen). It travels as a

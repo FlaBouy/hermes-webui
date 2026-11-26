@@ -235,12 +235,12 @@ export function createProjectReviews(host) {
   function genButton(g) {
     const s = st.gen[genKey(g.kind)];
     const busy = s && s.state === 'running';
-    return `<button class="bp-btn" data-gen="${esc(g.kind)}"${busy ? ' disabled' : ''} title="${g.configured ? 'Generate the ' + esc(g.label.toLowerCase()) + ' (never overwrites; saves the next GENERATED drawing)' : 'Not set up for this project yet — asks for the files first'}">${esc(g.label.toUpperCase())}${busy ? ` · ${s.elapsed || 0}S` : ''}</button>`;
+    return `<button class="bp-btn" data-gen="${esc(g.kind)}" title="${'Open the ' + esc(g.label.toLowerCase()) + ' review pane'}">${esc(g.label.toUpperCase())}${busy ? ` · ${s.elapsed || 0}S` : ''}</button>`;
   }
   function genSection(p) {
     const gens = p.generators || [];
     const results = gens.map(genResult).filter(Boolean).join('');
-    return `<h4>DRAWING GENERATORS</h4><div class="bp-genbar">${gens.map(genButton).join('')}<button class="bp-btn" data-act="gen-setup" title="Files and settings for the generators">SETUP</button></div>${results ? `<div class="bp-genresults">${results}</div>` : ''}`;
+    return `<h4>DRAWING GENERATORS</h4><div class="bp-genbar">${gens.map(genButton).join('')}<button class="bp-btn" data-act="create-3d" title="Build and review a 3D model from the steel sheet drawing">CREATE 3D</button><button class="bp-btn" data-act="gen-setup" title="Files and settings for the generators">SETUP</button></div>${results ? `<div class="bp-genresults">${results}</div>` : ''}`;
   }
   function genSetupPick() {
     const gens = st.project.generators || [];
@@ -467,7 +467,11 @@ export function createProjectReviews(host) {
     const t = e.target.closest('[data-act],[data-chat],[data-out],[data-open],[data-mem],[data-sys],[data-accept],[data-reject],[data-ref-edit],[data-ref-del],[data-tpl-set],[data-tpl-clear],[data-gen],[data-gen-report],[data-gen-setup]');
     if (!t) return;
     try {
-      if (t.dataset.gen) return generate(t.dataset.gen);
+      if (t.dataset.gen) {             // Rick 2026-11-25: each generator opens its own pane (report, GENERATE, dialog with LOCAL / CLAUDE)
+        const kind = t.dataset.gen; const g = (st.project.generators || []).find((x) => x.kind === kind);
+        const m = await import('/static/biggy-genpane.js?v=20261126.2');
+        return m.openGenPane({ pane, rel: st.project.rel, kind, label: g?.label || kind, get, post, esc, setup: () => genSetup(kind, false) });
+      }
       if (t.dataset.genReport) return genReport(t.dataset.genReport);
       if (t.dataset.genSetup) { closeModal(); return genSetup(t.dataset.genSetup, false); }
       if (t.dataset.open) return openFile(t.dataset.open);
@@ -497,6 +501,7 @@ export function createProjectReviews(host) {
         case 'ref-add': return refEditor(null);
         case 'tpl-add': return tplSet('');
         case 'gen-setup': return genSetupPick();
+        case 'create-3d': { const m = await import('/static/biggy-create3d.js?v=20261125.6'); return m.openCreate3D({ pane, rel: st.project.rel, get, post, esc }); }
         case 'close-modal': return closeModal();
         case 'close-viewer': return t.closest('.bp-viewer').remove();
         case 'save-modal': {
@@ -524,7 +529,7 @@ export function createProjectReviews(host) {
       if (e.target.dataset.lib) await update({ libraries: [...pane.querySelectorAll('[data-lib]')].filter((x) => x.checked).map((x) => x.dataset.lib) });
     } catch (err) { status(err.message, true); }
   });
-  pane.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (pane.querySelector('.bp-viewer')) pane.querySelector('.bp-viewer').remove(); else if (pane.querySelector('.bp-modal')) closeModal(); } });
+  pane.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (pane.querySelector('.c3d') && !pane.querySelector('.bp-modal')) return; if (pane.querySelector('.bp-viewer')) pane.querySelector('.bp-viewer').remove(); else if (pane.querySelector('.bp-modal')) closeModal(); } });
 
   function open(rel) { pane.hidden = false; return rel ? openProject(rel) : (st.project ? openProject(st.project.rel) : showList()); }
   function close() { pane.hidden = true; closeModal(); }
