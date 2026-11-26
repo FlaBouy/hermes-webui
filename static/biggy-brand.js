@@ -13819,16 +13819,21 @@ document.addEventListener('click',event=>{
   if (document.getElementById('biggyLiveDialogLoader')) return;
   const script = document.createElement('script');
   script.id = 'biggyLiveDialogLoader';
-  script.src = '/static/biggy-live-dialog.js?v=d222df74298a70f5';
+  script.src = '/static/biggy-live-dialog.js?v=514133eab89ea165';
   script.addEventListener('load', () => {
     const adapter = document.createElement('script');
     adapter.id = 'chiefLiveDialogAdapter';
-    adapter.src = '/static/chief-live-dialog-adapter.js?v=f5f9b453b48a2d3e';
+    adapter.src = '/static/chief-live-dialog-adapter.js?v=562656033e099feb';
     const provider = document.createElement('script');
     provider.id = 'chiefGuiPageProvider';
     provider.src = '/static/chief-gui-page-provider.js?v=80543933a32e8343';
+    const duet = document.createElement('script');
+    duet.id = 'chiefDuetAdapter';
+    duet.src = '/static/chief-duet-adapter.js?v=349c3e4449589557';
+    // Duet first: once it is in, the GPT Dot adapter stands down (no Dot connection attempts). If it fails to load, the Dot path is the fallback.
     provider.addEventListener('load', () => document.head.appendChild(adapter), {once:true});
-    document.head.appendChild(provider);
+    for (const name of ['load', 'error']) duet.addEventListener(name, () => { if (!provider.isConnected) document.head.appendChild(provider); }, {once:true});
+    document.head.appendChild(duet);
   }, {once:true});
   document.head.appendChild(script);
 })();

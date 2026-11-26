@@ -37,7 +37,7 @@
   if (typeof document === 'undefined' || window.__biggyLiveDialog) return;
   window.__biggyLiveDialog = true;
   const DIALOGUE_KEY = 'biggy:live-dialogue:v1';
-  const version = '9bbde01f1c8a9712-vm5';
+  const version = '822e3133a92bdb47';
   const css = document.createElement('link');
   css.rel = 'stylesheet'; css.href = `/static/biggy-live-dialog.css?v=${version}`;
   document.head.append(css);
@@ -393,15 +393,23 @@
       });
       input.append(composer,send);
       if(view.provider==='chief'){
+        if(window.__biggyChiefDuet){   // Chief is Duet: the pane connects itself, so the row is Send and PTT only (Rick 2026-11-26)
+        // While lit, pedal, PTT and Biggy Voice go to Chief and Chief answers by voice and in this pane.
+        const ptt=button('PTT',()=>{const on=window.__biggyChiefVoice?.toggle?.()===true;ptt.classList.toggle('is-on',on);ptt.setAttribute('aria-pressed',String(on));ptt.blur();});ptt.id='chief-live-dialog-ptt';
+        // The space bar is his talk key: it must never land on this button and switch it back off.
+        for(const name of ['keydown','keyup'])ptt.addEventListener(name,event=>{if(event.key===' '||event.key==='Enter')event.preventDefault();});ptt.setAttribute('aria-pressed','false');ptt.title='While lit, pedal, PTT and Biggy Voice go to Chief';input.append(ptt);
+        }else{   // GPT Dot controls, only when the Duet adapter did not load
         const call=button('Call Chief',()=>chiefView?.canEndCall?chiefActions?.endCall?.():chiefActions?.call?.());call.id='chief-live-dialog-call';input.append(call);
         const reset=button('Reset audio',()=>chiefActions?.resetAudio?.());reset.id='chief-live-dialog-reset-audio';input.append(reset);
         const giveBack=button('Chief call has ended — restore Biggy audio',()=>chiefActions?.returnAudio?.());giveBack.id='chief-live-dialog-return-audio';input.append(giveBack);
         const reconnect=button('Reconnect Chief',()=>chiefActions?.reconnect?.());reconnect.id='chief-live-dialog-reconnect';input.append(reconnect);
         const reload=button('Reload Chief extension',()=>chiefActions?.reloadExtension?.());reload.id='chief-live-dialog-reload-extension';input.append(reload);
+        }
       }
       panel.append(input);
     }
     if(actions.reveal){panel.classList.remove('is-collapsed');const toggle=panel.querySelector('.live-dialog-heading button');toggle.textContent='Hide';toggle.setAttribute('aria-expanded','true');}
+    {const toggle=panel.querySelector('.live-dialog-heading button');if(toggle&&window.__biggyChiefDuet&&view.provider==='chief')toggle.textContent='Close';}   // in this view it closes the pane and switches PTT off
     const callButton=panel.querySelector('#chief-live-dialog-call'),returnButton=panel.querySelector('#chief-live-dialog-return-audio');
     if(callButton){callButton.textContent=view.canEndCall?'Hang up Chief':'Call Chief';callButton.disabled=view.canCall!==true&&view.canEndCall!==true;}
     const resetButton=panel.querySelector('#chief-live-dialog-reset-audio');

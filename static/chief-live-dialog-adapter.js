@@ -257,6 +257,8 @@
   if (typeof document==='undefined') return;
   let controller,connectionTimer,lastConnection=connectionStatus(null),latestReadiness=null,indicatorReceipt=null;
   function applyConnectionIndicator(button=document.getElementById('biggyFleetChief')) {
+    const duet=window.biggyChiefDuetState?.();
+    if(duet){if(button){const label=duet.connected?'Chief connected':'Chief';button.classList.toggle('is-online',duet.connected);button.dataset.chiefConnection=duet.connected?'verified':'unverified';button.title=label;button.setAttribute('aria-label',label);}return;}
     const state=connectionStatus(indicatorReceipt);
     if(button){button.classList.toggle('is-online',state.observerAttached);button.dataset.chiefConnection=state.observerAttached?'verified':'unverified';button.dataset.chiefCallReady=String(state.connected);button.dataset.chiefSendReady=String(state.sendReady);button.dataset.chiefDelivery=state.delivery;button.dataset.chiefCallPhase=state.phase;button.title=state.label;button.setAttribute('aria-label',state.label);}
   }
@@ -275,7 +277,9 @@
   document.addEventListener('click',event=>{
     const trigger=event.target.closest?.('#biggyFleetChief[data-fleet-chief-static="true"]');
     if (!trigger || !window.__biggyLiveDialogue?.showChiefConversation) return;
-    event.preventDefault();get().open();
+    event.preventDefault();
+    // Rick 2026-11-26: Chief is Claude Duet (static/chief-duet-adapter.js). The GPT Dot path stays as the fallback.
+    if(typeof window.biggyChiefDuetOpen==='function')window.biggyChiefDuetOpen();else get().open();
   });
   // Provider owns platform launch/duplicate suppression; no navigation or credentials here.
   // Renew from the qualified receipt's remaining lease, not a fixed cadence.
@@ -289,6 +293,7 @@
     pollTimer=setTimeout(()=>active(),delay);
   }
   function active(resume=false){
+    if(window.__biggyChiefDuet){applyConnectionIndicator();return;}   // Chief is Duet: the Dot connection is not polled
     if(resume)resumePending=true;
     if(polling)return polling;
     if(!running||document.hidden)return;

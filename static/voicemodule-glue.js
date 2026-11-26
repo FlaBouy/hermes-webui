@@ -422,6 +422,8 @@
     if (shown($('biggySettingsSessionControls'))) out.add('settings');
     // Create 3D dialog with its VOICE button lit (Rick 2026-11-25): pedal, PTT and Biggy Voice go to that dialog.
     try { if (window.__biggyCreate3d?.armed() === true) out.add('create3d_dialog'); } catch (_) {}
+    // Chief dialog pane with its PTT button lit (Rick 2026-11-26): pedal, PTT and Biggy Voice go to Chief (Duet).
+    try { if (window.__biggyChiefVoice?.armed() === true) out.add('chief_dialog'); } catch (_) {}
     return [...out];
   }
 
@@ -599,6 +601,16 @@
       const run = window.__biggyOlympusCamera;
       if (typeof run !== 'function') return {ok: false, detail: 'OLYMPUS is not available on this screen'};
       return run(String(command.query || ''), 45000);
+    }
+    if (command.module === 'chief' && command.action === 'document') {
+      // What Rick said, for Chief. The answer comes back as the detail and the voice service speaks it as Chief.
+      const chief = window.__biggyChiefVoice;
+      const ask = command.payload || {};
+      if (document.hidden || !chief || chief.armed() !== true) return {ok: false, detail: 'the Chief pane is not taking voice on this screen'};
+      if (typeof ask.say === 'string') return chief.say(ask.say);
+      // The rest of an answer already under way: a clip to play here and/or the next finished sentences.
+      if (typeof ask.token === 'string' && typeof chief.more === 'function') return chief.more(ask);
+      return {ok: false, detail: 'the Chief pane was not told what to do'};
     }
     if (command.module === 'create3d' && command.action === 'document') {
       // What Rick said, for the Create 3D dialog. Travels as 'document' for the same reason as 'speak' below.

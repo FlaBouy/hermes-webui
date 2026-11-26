@@ -51,3 +51,4 @@
 
 /* VoiceModule voice conversation: left column, starting under the top rail */
 #biggyLiveDialog.is-workspace-discussion{top:var(--biggy-voice-pane-top,69px);bottom:var(--biggy-voice-pane-bottom,86px);width:min(var(--biggy-voice-pane-width,560px),30%);min-width:280px}
+#biggyLiveDialog #chief-live-dialog-ptt.is-on{background:#1d5a45;border-color:#7feacb;color:#eafff7}
