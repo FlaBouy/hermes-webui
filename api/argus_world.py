@@ -1437,6 +1437,25 @@ def retry_ingest_source(value: object) -> dict[str, str | bool]:
     }
 
 
+def inspect_many_ingest_sources(sources: object) -> dict[str, Any]:
+    """Read-only: the same inspection as the single "problem-inspect", for a list of sources in one request.
+
+    2026-11-26: the RAG status pane asked for these one request per file, every 20 seconds, on every open GUI page;
+    with about 130 flagged files that was 500 to 2,600 requests a minute and made the whole GUI lag and flicker."""
+    if not isinstance(sources, list) or len(sources) > 1024:
+        raise ValueError("a list of up to 1024 sources is required")
+    from api.rag_problem_actions import current
+    items: dict[str, Any] = {}
+    for source in sources:
+        if not isinstance(source, str) or not source or source in items:
+            continue
+        try:
+            items[source] = current(source)
+        except Exception:      # one unreadable source must not hide the rest; the page treats None as not inspected
+            items[source] = None
+    return {"ok": True, "items": items}
+
+
 def disposition_ingest_source(value: object, action: object, *, source_hash=None, expected_revision=None, operation_id=None, note="") -> dict[str, Any]:
     """Apply one non-destructive operator disposition to an ingest row."""
     decision = str(action or "").strip().lower()
@@ -1709,6 +1728,12 @@ def ingest_status() -> dict[str, Any]:
     except Exception:
         assignment = {"state": "unavailable", "qualified": False}
     overview = {**overview, "repair_assignment": assignment}
+    # ARGUS RAG 2 (2026-11-26): project files it has accounted for are no longer problem rows here.
+    try:
+        from api.rag2_overlay import apply as _rag2_overlay
+        overview = _rag2_overlay(overview)
+    except Exception:
+        pass
     try:
         with urlopen(DEFAULT_RAG_STATUS_URL, timeout=2.5) as response:
             raw = response.read(64 * 1024)

@@ -9244,7 +9244,8 @@
           throw new Error('Source identity unavailable');
         }
         const saved = {current, inspectedAt};
-        if (argusPaneInspectionCache.size >= 128) argusPaneInspectionCache.clear();
+        // Was: empty the whole cache at 128, which forced every source to be inspected again. Drop the oldest instead.
+        while (argusPaneInspectionCache.size >= 2048) argusPaneInspectionCache.delete(argusPaneInspectionCache.keys().next().value);
         argusPaneInspectionCache.set(source, saved);
         resolve(saved);
       } catch (error) { reject(error); }
@@ -9257,6 +9258,53 @@
     pump();
     return pending;
   }
+  let argusPanePrimePending = null;
+  const argusPaneInspectionFailed = new Map();   // source -> when the batch last could not inspect it
+  function primeArgusPaneInspections(sources) {
+    // Fresh for 60 s (unchanged hard expiry); renewed in one request once an entry is 40 s old.
+    const stale = sources.filter(source => { const saved = argusPaneInspectionCache.get(source), failed = argusPaneInspectionFailed.get(source);
+      return failed ? Date.now() - failed >= 40000 : (!saved || Date.now() - saved.inspectedAt >= 40000); });
+    if (!stale.length) return Promise.resolve();
+    if (argusPanePrimePending) return argusPanePrimePending;
+    const epoch = argusPaneEpoch;
+    argusPanePrimePending = (async () => {
+      try {
+        // The server takes request bodies up to 4096 bytes, so the list goes in a few parts (about 25 files each).
+        const parts = [[]]; let bytes = 0;
+        for (const source of stale) {
+          const size = new TextEncoder().encode(JSON.stringify(source)).length + 1;
+          if (bytes + size > 3400 && parts[parts.length - 1].length) { parts.push([]); bytes = 0; }
+          parts[parts.length - 1].push(source); bytes += size;
+        }
+        let nextPart = 0;
+        const runParts = async () => {
+          while (nextPart < parts.length) {
+            const part = parts[nextPart++];
+            const one = new AbortController(), partTimer = setTimeout(() => one.abort(), 30000);
+            try {
+              const response = await fetch(V6_WORLD_DISPOSITION_PATH, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: one.signal,
+                body: JSON.stringify({action: 'problem-inspect-many', sources: part})});
+              const value = await response.json();
+              if (!response.ok || value.ok !== true || !value.items || epoch !== argusPaneEpoch) continue;
+              const inspectedAt = Date.now();
+              for (const source of part) {
+                const current = value.items[source];
+                if (!current || current.source !== source || !/^[a-f0-9]{64}$/.test(current.source_hash || '')
+                    || typeof current.problem !== 'boolean' || typeof current.held !== 'boolean') { argusPaneInspectionCache.delete(source); argusPaneInspectionFailed.set(source, inspectedAt); continue; }
+                argusPaneInspectionFailed.delete(source);
+                while (argusPaneInspectionCache.size >= 2048) argusPaneInspectionCache.delete(argusPaneInspectionCache.keys().next().value);
+                argusPaneInspectionCache.delete(source); argusPaneInspectionCache.set(source, {current, inspectedAt});
+              }
+            } catch (_) { /* this part is renewed by the next batch */ }
+            finally { clearTimeout(partTimer); }
+          }
+        };
+        await Promise.all([runParts(), runParts()]);
+      } finally { argusPanePrimePending = null; }
+    })();
+    return argusPanePrimePending;
+  }
   async function cachedArgusPaneInspection(source, expectedHash, expected = {}) {
     const saved = argusPaneInspectionCache.get(source);
     const valid = saved && Date.now() >= saved.inspectedAt && Date.now() - saved.inspectedAt < 60000
@@ -9266,11 +9314,12 @@
     if (valid) {
       // Renew ahead of the unchanged hard60s evidence expiry. Foreground uses
       // still-valid evidence; the shared queue caps foreground/background at2.
-      if (Date.now() - saved.inspectedAt >= 20000) void refreshCachedArgusPaneInspection(source).catch(() => {});
       return {...saved.current, __paneInspectedAt: saved.inspectedAt};
     }
-    const fresh = await refreshCachedArgusPaneInspection(source);
-    return {...fresh.current, __paneInspectedAt: fresh.inspectedAt};
+    // No valid evidence from the batch: report that (the pane shows "incomplete") and let the next batch renew it.
+    // This path used to ask the server for the one file. When the server was slow, batch results aged out before
+    // they were used and every file was asked for singly again: 840 requests a minute (seen 2026-11-26 06:11).
+    throw new Error('Source inspection unavailable');
   }
   function argusPaneCanonicalAside(row, expectedHash) {
     const source = argusPaneSource(row?.source), hash = row?.problem_action_source_hash;
@@ -9327,6 +9376,10 @@
       .map(row => argusPaneSource(row.source)));
     watchRows.filter(row => ['failed','quarantined','needs_review'].includes(String(row?.phase || '').toLowerCase())
       && row.acceptance_bound !== true).forEach(row => requested.add(argusPaneSource(row.source || row.path)));
+    // 2026-11-26 (Rick's go 05:12): with more sources than the pane's own bound of 128 the result below is already
+    // "incomplete", so inspecting them changes nothing. Doing it anyway made every open page call the server about
+    // 30 times a second without end (163 sources: 136 issue, 27 deferred). Over the bound, inspect none.
+    const overBound = requested.size > 1024;
     const qualified = new Map();
     const factsBySource = new Map(rows.map(row => [argusPaneSource(row.source), {
       revision: Number.isSafeInteger(row.radar_disposition_revision) ? row.radar_disposition_revision : undefined,
@@ -9335,7 +9388,7 @@
       && Number.isSafeInteger(data.attention_count) && data.attention_count >= 0
       && issueKeys.size === issues.length && !issueKeys.has('') && issueKeys.size === data.attention_count
       && Number.isFinite(snapshot) && now >= snapshot && now - snapshot <= 30000
-      && Array.isArray(watcher?.queue) && requested.size <= 128 && !requested.has('');
+      && Array.isArray(watcher?.queue) && requested.size <= 1024 && !requested.has('');
     for (const row of rows) {
       const source = argusPaneSource(row.source), trusted = argusPaneCanonicalAside(row, hashBySource.get(source));
       if (trusted) {
@@ -9343,7 +9396,13 @@
         requested.delete(source);
       }
     }
-    const sources = [...requested].filter(Boolean), deadline = now + 45000;
+    // 2026-11-26 permanent fix (Rick 05:27): the files are inspected in ONE request, and only while the RAG pane is on
+    // screen. Before, each file was its own request, renewed every 20 s, on every open GUI page.
+    const hudNode = typeof document !== 'undefined' && document.getElementById('biggyArgusRagOverview');
+    const paneShown = inspect !== cachedArgusPaneInspection || !!(hudNode && !hudNode.hidden && !document.hidden);
+    if (!paneShown) complete = false;
+    const sources = overBound || !paneShown ? [] : [...requested].filter(Boolean), deadline = now + 45000;
+    if (sources.length && inspect === cachedArgusPaneInspection) await primeArgusPaneInspections(sources).catch(() => {});
     let next = 0;
     async function worker() {
       while (next < sources.length) {

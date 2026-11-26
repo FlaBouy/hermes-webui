@@ -68,6 +68,10 @@ from api.shares import create_or_refresh_share, load_share, revoke_share
 logger = logging.getLogger(__name__)
 
 
+import collections as _collections
+_INSPECT_GUARD = _collections.deque()   # times of recent single-file RAG inspections (see the world/disposition route)
+
+
 def _publish_session_list_changed(
     reason: str,
     *,
@@ -16239,6 +16243,20 @@ def handle_post(handler, parsed) -> bool:
             body = _read_json_request_body(handler)
             from api.argus_world import disposition_ingest_source
 
+            if str(body.get("action") or "").strip().lower() == "problem-inspect":
+                # Guard, 2026-11-26: a GUI page (or a stale tab still running older page code) asked for flagged files
+                # one request each, 840 to 2,600 a minute, and that load made the whole GUI lag and flicker. The
+                # owner's own use is a few of these per click; anything beyond 40 in 10 s is turned away at once.
+                import time as _t
+                _now = _t.monotonic(); _win = _INSPECT_GUARD
+                while _win and _now - _win[0] > 10.0:
+                    _win.popleft()
+                if len(_win) >= 40:
+                    return bad(handler, "too many single-file inspections; the status pane must use the batched request", 429)
+                _win.append(_now)
+            if str(body.get("action") or "").strip().lower() == "problem-inspect-many":   # read-only, one request for the whole list
+                from api.argus_world import inspect_many_ingest_sources
+                return j(handler, inspect_many_ingest_sources(body.get("sources")), status=200)
             if str(body.get("action") or "").strip().lower() in {"defer", "restore"} or str(body.get("action") or "").startswith("problem-"):
                 result = disposition_ingest_source(body.get("source"), body.get("action"),
                     source_hash=body.get("source_hash"), expected_revision=body.get("expected_revision"),
