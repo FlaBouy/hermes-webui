@@ -62,3 +62,12 @@
 #biggyPhantomDialog .phantom-face{padding:8px 4px}
 #biggyPhantomDialog .phantom-face-btns{flex-wrap:nowrap;justify-content:center;gap:3px}
 #biggyPhantomDialog .phantom-face-btns .biggy-vision-function{min-height:24px;padding:3px 5px;letter-spacing:.04em}
+#biggyPhantomDialog .phantom-fb-layer.is-off .phantom-fb-layer-name{opacity:.45}
+#biggyPhantomDialog .phantom-fb-layer[hidden]{display:none}
+#biggyPhantomDialog .phantom-fb-layer-now{flex:none;max-width:76px;padding:0 4px;color:var(--ph-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#biggyPhantomDialog .phantom-fb-swatches{flex-wrap:wrap;gap:4px}
+#biggyPhantomDialog .phantom-fb-swatch{flex:none;width:16px;height:16px;min-height:0;padding:0;border:1px solid rgba(148,163,184,.35);border-radius:4px;cursor:pointer}
+#biggyPhantomDialog .phantom-fb-swatch.is-on{outline:2px solid var(--ph-accent);outline-offset:1px}
+#biggyPhantomDialog .phantom-fb-dot{flex:none;width:8px;height:8px;border-radius:50%;margin-left:4px}
+#biggyPhantomDialog .phantom-fb-grid > .phantom-fb-fold{grid-column:1/-1;max-width:none;text-align:left;font-size:inherit;color:inherit}
+#biggyPhantomDialog .phantom-fb-fold > .phantom-fb-field{margin-bottom:6px}

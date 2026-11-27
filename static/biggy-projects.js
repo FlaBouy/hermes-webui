@@ -110,7 +110,11 @@ export function createProjectReviews(host) {
   pane.id = 'biggyProjectsV2'; pane.hidden = true;
   pane.setAttribute('aria-label', 'Project Reviews');
   (host || document.querySelector('.layout') || document.body).append(pane);
-  const st = { list: null, project: null, filter: '', sort: 'recent', gen: {} };
+  let navigationSerial=0;
+  pane.addEventListener('click',()=>{navigationSerial++;},true);
+  pane.addEventListener('input',()=>{navigationSerial++;},true);
+  pane.addEventListener('change',()=>{navigationSerial++;},true);
+  const st = { list: null, project: null, filter: '', sort: 'recent', gen: {}, view: '' };
 
   function shell(crumb, actions = '') {
     pane.innerHTML = `<div class="bp-head"><div class="bp-crumb">${crumb}</div>${actions}<button class="bp-x" data-act="close" aria-label="Close project reviews">×</button></div><div class="bp-body"></div>`;
@@ -123,14 +127,19 @@ export function createProjectReviews(host) {
   }
 
   // ---------- Projects page ----------
-  async function showList() {
+  async function showList(admitted = () => true) {
+    const serial=++navigationSerial;
+    st.view = 'loading';
     st.project = null;
     const body = shell('SMEDLEY // PROJECTS', '<button class="bp-btn" data-act="system">REVIEW SYSTEM</button><button class="bp-btn is-primary" data-act="new">NEW PROJECT</button>');
     body.innerHTML = '<p class="bp-note">Loading projects…</p>';
-    try { st.list = await get('/list'); } catch (e) { body.innerHTML = `<p class="bp-status is-error">Projects unavailable: ${esc(e.message)}</p>`; return; }
+    let next; try { next = await get('/list'); } catch (e) { body.innerHTML = `<p class="bp-status is-error">Projects unavailable: ${esc(e.message)}</p>`; return; }
+    if(!admitted()||serial!==navigationSerial)throw Error('project_reviews_scope_changed');
+    st.list=next;
     renderList();
   }
   function renderList() {
+    st.view='list';
     const body = pane.querySelector('.bp-body');
     const q = st.filter.toLowerCase();
     let items = st.list.projects.filter((p) => !q || (p.title + ' ' + p.folder + ' ' + p.description).toLowerCase().includes(q));
@@ -178,12 +187,18 @@ export function createProjectReviews(host) {
   }
 
   // ---------- Project page ----------
-  async function openProject(rel) {
+  async function openProject(rel, admitted = () => true) {
+    const serial=++navigationSerial;
+    st.view='loading';
     shell(`<a data-act="list">PROJECTS</a> / …`);
-    try { st.project = await get('/project?rel=' + encodeURIComponent(rel)); } catch (e) { status('Could not open project: ' + e.message, true); return; }
+    let next; try { next = await get('/project?rel=' + encodeURIComponent(rel)); } catch (e) { status('Could not open project: ' + e.message, true); return; }
+    if(!admitted()||serial!==navigationSerial)throw Error('project_reviews_scope_changed');
+    st.project=next;
+    if(next.setup!==true)throw Error('project_reviews_project_not_configured');
     renderProject();
   }
   function renderProject() {
+    st.view='project';
     const p = st.project, m = p.meta;
     const body = shell(`<a data-act="list">PROJECTS</a> / ${esc(m.title)}`, `<button class="bp-btn" data-act="pin">${m.pinned ? 'UNPIN' : 'PIN'}</button>`);
     const modelOpts = (p.models || []).map((o) => `<option value="${o.provider}|${o.name}"${m.model?.provider === o.provider && m.model?.name === o.name ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
@@ -438,10 +453,14 @@ export function createProjectReviews(host) {
   }
 
   // ---------- Review System ----------
-  async function reviewSystem() {
+  async function reviewSystem(admitted = () => true) {
+    const serial=++navigationSerial;
+    st.view='loading';
     const body = shell('<a data-act="list">PROJECTS</a> / REVIEW SYSTEM');
     body.innerHTML = '<p class="bp-note">Loading…</p>';
     let s; try { s = await get('/system'); } catch (e) { body.innerHTML = `<p class="bp-status is-error">${esc(e.message)}</p>`; return; }
+    if(!admitted()||serial!==navigationSerial)throw Error('project_reviews_scope_changed');
+    st.view='system';
     const props = s.proposed.length ? s.proposed.map((p) => `<div class="bp-prop"><b>${esc(p.kind || 'Decisions')}</b> · <small class="bp-note">${esc(p.project || '')} ${esc(p.session || '')}</small><p>${esc(p.text || '')}</p>
       <button class="bp-btn is-primary" data-accept="${esc(p.file)}">ACCEPT</button> <button class="bp-btn" data-reject="${esc(p.file)}">REJECT</button></div>`).join('') : '<p class="bp-note">Nothing waiting.</p>';
     body.innerHTML = `<h2 class="bp-title">Review System</h2><p class="bp-desc">Knowledge learned across all project reviews — every session reads it. Rule and process changes wait here for your OK.</p>
@@ -452,6 +471,7 @@ export function createProjectReviews(host) {
 
   // ---------- modal helper ----------
   function modal(title, html, onSave, saveLabel, footNote = '', extraButtons = '') {
+    navigationSerial++;
     closeModal();
     const m = el('div', 'bp-modal');
     m.innerHTML = `<div class="bp-dialog" role="dialog" aria-label="${esc(title)}"><header><b>${title}</b>${extraButtons}<button class="bp-x" data-act="close-modal" aria-label="Close">×</button></header>
@@ -531,9 +551,44 @@ export function createProjectReviews(host) {
   });
   pane.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (pane.querySelector('.c3d') && !pane.querySelector('.bp-modal')) return; if (pane.querySelector('.bp-viewer')) pane.querySelector('.bp-viewer').remove(); else if (pane.querySelector('.bp-modal')) closeModal(); } });
 
+  function inspectNavigation() {
+    const visible=!pane.hidden && pane.isConnected && pane.offsetWidth>0;
+    const dialog=pane.querySelector('.bp-modal .bp-dialog');
+    const label=dialog?.getAttribute('aria-label');
+    const modal=pane.querySelector('.bp-modal');
+    const view=dialog ? (!modal.__save && ['Context','Memory'].includes(label) ? label.toLowerCase() : 'editor') : st.view;
+    const ready=visible && !pane.querySelector('.bp-status.is-error') &&
+      (view==='list' ? !!pane.querySelector('.bp-grid') : view==='system' ? pane.querySelector('.bp-title')?.textContent==='Review System'
+        : ['project','context','memory'].includes(view) && !!pane.querySelector('.bp-proj') && st.project?.setup===true);
+    const pane_ready=visible && !pane.querySelector('.bp-body > .bp-status.is-error') &&
+      (st.view==='list' ? !!pane.querySelector('.bp-grid') : st.view==='system' ? pane.querySelector('.bp-title')?.textContent==='Review System'
+        : st.view==='project' && !!pane.querySelector('.bp-proj') && st.project?.setup===true);
+    return {view,project_rel:['project','context','memory'].includes(view)?st.project?.rel||'':'',ready,pane_ready};
+  }
+  async function navigate(request, admitted) {
+    const current=inspectNavigation();
+    if(!admitted() || pane.hidden || !pane.isConnected)throw Error('project_reviews_not_open');
+    if(!['list','system','project','context','memory'].includes(request.view))throw Error('project_reviews_view_invalid');
+    if(current.ready && current.view===request.view && current.project_rel===request.project_rel)return current;
+    if(pane.querySelector('.bp-modal,.bp-viewer,.c3d,[aria-busy="true"],button:disabled')
+       || [...pane.querySelectorAll('textarea')].some(n=>n.value.trim()))throw Error('project_reviews_editor_preserved');
+    if(request.view==='list')await showList(admitted);
+    else if(request.view==='system')await reviewSystem(admitted);
+    else {
+      if(st.project?.rel!==request.project_rel || st.view!=='project' || !current.ready)await openProject(request.project_rel,admitted);
+      if(!admitted())throw Error('project_reviews_scope_changed');
+      if(!inspectNavigation().ready)throw Error('project_reviews_not_ready');
+      if(request.view==='context')context();
+      if(request.view==='memory')await memory();
+    }
+    if(!admitted())throw Error('project_reviews_scope_changed');
+    const observed=inspectNavigation();
+    if(!observed.ready||observed.view!==request.view||observed.project_rel!==request.project_rel)throw Error('project_reviews_not_ready');
+    return observed;
+  }
   function open(rel) { pane.hidden = false; return rel ? openProject(rel) : (st.project ? openProject(st.project.rel) : showList()); }
-  function close() { pane.hidden = true; closeModal(); }
-  return { open, close, pane, openProject };
+  function close() { navigationSerial++; pane.hidden = true; closeModal(); }
+  return { open, close, pane, openProject, navigate, inspectNavigation };
 }
 
 let instance = null;
@@ -543,3 +598,9 @@ export function openProjectReviews(rel) {
   return instance.open(rel);
 }
 window.addEventListener('biggy:projects-open', (e) => openProjectReviews(e?.detail?.rel));
+
+// Finite read-only navigation; intentionally does not expose update/approval handlers.
+export async function navigateProjectReviews(request, admitted) {
+  if(!instance)throw Error('project_reviews_not_open');
+  return instance.navigate(request,admitted);
+}

@@ -264,11 +264,13 @@ def handle(handler, parsed, post=False):
             result = builder.rpc(body)
             return j(handler, result, status=200 if result.get('ok') else 409)
         try:
-            data = builder.preview(body.get('design'), body.get('at'), body.get('battery'), body.get('ambient'), body.get('style'), body.get('data'), body.get('look'))
+            data, parts = builder.preview_parts(body.get('design'), body.get('at'), body.get('battery'), body.get('ambient'), body.get('style'),
+                                                body.get('data'), body.get('look'), body.get('solo'))
         except Exception:
             return j(handler, {'error': 'no preview'}, status=422)
         handler.send_response(200)
         handler.send_header('Content-Type', 'image/png')
+        handler.send_header('X-Phantom-Parts', json.dumps(parts)[:60000])      # which imported parts are drawn in this picture
         handler.send_header('Content-Length', str(len(data)))
         handler.send_header('Cache-Control', 'no-store')
         handler.end_headers()

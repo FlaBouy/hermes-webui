@@ -1,0 +1,78 @@
+/* Phantom face editor, the full screen (static/phantom-face-studio.js). Panels reuse the builder's field styles
+   (phantom-face-builder.css); this file is the screen: toolbar, layers tree, canvas, run bar. */
+@import url('/static/phantom-face-builder.css?v=20261125.2');
+#biggyPhantomDialog .phantom-fs{flex:1;align-self:stretch;width:100%;min-width:0;min-height:0;display:flex;flex-direction:column}
+#biggyPhantomDialog .phantom-fs[hidden]{display:none}
+#biggyPhantomDialog .phantom-fs-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px 10px;border-bottom:1px solid var(--ph-line)}
+#biggyPhantomDialog .phantom-fs-bar select{flex:none;width:92px;box-sizing:border-box;height:24px;padding:2px 6px;border:1px solid rgba(148,163,184,.25);border-radius:5px;background:rgba(4,10,14,.85);color:var(--ph-text);font:inherit}
+#biggyPhantomDialog .phantom-fs-bar .phantom-fb-mini{flex:none;min-height:22px;min-width:26px;padding:2px 6px}
+#biggyPhantomDialog .phantom-fs-sep{flex:none;width:1px;height:16px;margin:0 4px;background:rgba(148,163,184,.22)}
+#biggyPhantomDialog .phantom-fs-grow{flex:1}
+#biggyPhantomDialog .phantom-fs-zoom{min-width:38px;text-align:center;color:var(--ph-muted);font-size:11px}
+#biggyPhantomDialog .phantom-fs-bar .phantom-fb-status{max-width:260px;margin-right:6px}
+#biggyPhantomDialog .phantom-fs-body{flex:1;min-height:0;display:flex}
+#biggyPhantomDialog .phantom-fs-tree{min-height:0;display:flex;flex-direction:column}
+#biggyPhantomDialog .phantom-fs-tree-head{flex:none;display:flex;align-items:center;gap:6px;padding:0 0 6px;border-bottom:1px solid rgba(148,163,184,.08)}
+#biggyPhantomDialog .phantom-fs-tree-head input{flex:1;min-width:0;box-sizing:border-box;height:24px;padding:2px 6px;border:1px solid rgba(148,163,184,.25);border-radius:5px;background:rgba(4,10,14,.85);color:var(--ph-text);font:inherit}
+#biggyPhantomDialog .phantom-fs-tree-head .phantom-fb-mini{flex:none;min-height:22px;padding:2px 6px}
+#biggyPhantomDialog .phantom-fs-count{flex:none;color:var(--ph-muted);font-size:11px}
+#biggyPhantomDialog .phantom-fs-rows{max-height:262px;overflow:auto;padding:2px 0}
+#biggyPhantomDialog .phantom-fs-row{display:flex;align-items:center;gap:6px;height:30px;padding:0 6px 0 8px;border-top:2px solid transparent;border-bottom:2px solid transparent;cursor:default;user-select:none}
+#biggyPhantomDialog .phantom-fs-row.is-in{padding-left:22px}
+#biggyPhantomDialog .phantom-fs-row.is-group{height:24px;color:var(--ph-muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+#biggyPhantomDialog .phantom-fs-row:hover,#biggyPhantomDialog .phantom-fs-row.is-hot{background:rgba(148,163,184,.1)}
+#biggyPhantomDialog .phantom-fs-row.is-on{background:rgba(8,45,35,.92)}
+#biggyPhantomDialog .phantom-fs-row.is-main{box-shadow:inset 2px 0 0 var(--ph-accent)}
+#biggyPhantomDialog .phantom-fs-row.is-main .phantom-fs-name{color:var(--ph-accent)}
+#biggyPhantomDialog .phantom-fs-row.is-off .phantom-fs-name,#biggyPhantomDialog .phantom-fs-row.is-off .phantom-fs-thumb{opacity:.4}
+#biggyPhantomDialog .phantom-fs-row.is-above{border-top-color:var(--ph-accent)}
+#biggyPhantomDialog .phantom-fs-row.is-below{border-bottom-color:var(--ph-accent)}
+#biggyPhantomDialog .phantom-fs-thumb{flex:none;width:26px;height:26px;border-radius:4px;background:rgba(148,163,184,.08)}
+#biggyPhantomDialog .phantom-fs-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ph-text)}
+#biggyPhantomDialog .phantom-fs-words{flex:none;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ph-muted);font-size:11px}
+#biggyPhantomDialog .phantom-fs-eye,#biggyPhantomDialog .phantom-fs-fold{flex:none;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:none;color:var(--ph-muted);font-size:10px;line-height:20px;cursor:pointer}
+#biggyPhantomDialog .phantom-fs-eye:hover,#biggyPhantomDialog .phantom-fs-fold:hover{background:rgba(148,163,184,.16);color:var(--ph-text)}
+#biggyPhantomDialog .phantom-fs-rename{flex:1;min-width:0;height:22px;padding:1px 4px;border:1px solid var(--ph-accent);border-radius:4px;background:rgba(4,10,14,.95);color:var(--ph-text);font:inherit}
+#biggyPhantomDialog .phantom-fs-view{flex:1;min-width:0;min-height:0;position:relative;display:flex;overflow:auto;outline:0;background:radial-gradient(circle at 50% 45%,rgba(20,34,44,.55),rgba(4,8,12,0) 70%)}
+#biggyPhantomDialog .phantom-fs-case{flex:none;position:relative;margin:auto;border-radius:50%;box-shadow:0 0 0 6px #10171d,0 0 0 8px rgba(148,163,184,.18),0 18px 50px rgba(0,0,0,.6)}
+#biggyPhantomDialog .phantom-fs-case img,#biggyPhantomDialog .phantom-fs-tint{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;user-select:none;-webkit-user-drag:none;pointer-events:none}
+#biggyPhantomDialog .phantom-fs-over{position:absolute;inset:0;touch-action:none;cursor:default}
+#biggyPhantomDialog .phantom-fs-over.is-move{cursor:move}
+#biggyPhantomDialog .phantom-fs-sel{position:absolute;box-sizing:border-box;border:1px solid rgba(117,240,181,.75);box-shadow:0 0 0 1px rgba(0,0,0,.6);pointer-events:none}
+#biggyPhantomDialog .phantom-fs-sel.is-main{border-color:var(--ph-accent)}
+#biggyPhantomDialog .phantom-fs-sel.is-round{border-radius:50%}
+#biggyPhantomDialog .phantom-fs-handle{position:absolute;width:9px;height:9px;margin:-5px 0 0 -5px;box-sizing:border-box;border:1px solid #06120d;border-radius:2px;background:var(--ph-accent);pointer-events:auto}
+#biggyPhantomDialog .phantom-fs-handle.is-nw,#biggyPhantomDialog .phantom-fs-handle.is-se{cursor:nwse-resize}
+#biggyPhantomDialog .phantom-fs-handle.is-ne,#biggyPhantomDialog .phantom-fs-handle.is-sw{cursor:nesw-resize}
+#biggyPhantomDialog .phantom-fs-handle.is-n,#biggyPhantomDialog .phantom-fs-handle.is-s{cursor:ns-resize}
+#biggyPhantomDialog .phantom-fs-handle.is-e,#biggyPhantomDialog .phantom-fs-handle.is-w{cursor:ew-resize}
+#biggyPhantomDialog .phantom-fs-handle.is-turn{left:50%;top:-22px;border-radius:50%;cursor:grab}
+#biggyPhantomDialog .phantom-fs-handle.is-turn::after{content:'';position:absolute;left:3px;top:8px;width:1px;height:13px;background:var(--ph-accent)}
+#biggyPhantomDialog .phantom-fs-guide{position:absolute;background:#ff4fd8;pointer-events:none}
+#biggyPhantomDialog .phantom-fs-guide.is-x{top:-4%;bottom:-4%;width:1px}
+#biggyPhantomDialog .phantom-fs-guide.is-y{left:-4%;right:-4%;height:1px}
+#biggyPhantomDialog .phantom-fs-band{position:absolute;box-sizing:border-box;border:1px dashed var(--ph-accent);background:rgba(117,240,181,.08);pointer-events:none}
+#biggyPhantomDialog .phantom-fs-chip{position:absolute;z-index:3;max-width:260px;padding:2px 7px;border:1px solid rgba(148,163,184,.3);border-radius:5px;background:rgba(4,10,14,.94);color:var(--ph-text);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#biggyPhantomDialog .phantom-fs-chip[hidden]{display:none}
+#biggyPhantomDialog .phantom-fs-menu{position:absolute;z-index:5;min-width:150px;padding:4px;border:1px solid rgba(148,163,184,.3);border-radius:7px;background:rgba(6,14,19,.98);box-shadow:0 10px 30px rgba(0,0,0,.6);display:flex;flex-direction:column}
+#biggyPhantomDialog .phantom-fs-menu button{padding:4px 10px;border:0;border-radius:4px;background:none;color:var(--ph-text);font:inherit;text-align:left;cursor:pointer}
+#biggyPhantomDialog .phantom-fs-menu button:hover:not(:disabled){background:rgba(8,45,35,.92);color:var(--ph-accent)}
+#biggyPhantomDialog .phantom-fs-menu button:disabled{opacity:.35;cursor:default}
+#biggyPhantomDialog .phantom-fs-menu hr{width:100%;margin:3px 0;border:0;border-top:1px solid rgba(148,163,184,.14)}
+#biggyPhantomDialog .phantom-fs-inline{position:absolute;z-index:4;box-sizing:border-box;height:26px;padding:2px 6px;border:1px solid var(--ph-accent);border-radius:4px;background:rgba(4,10,14,.96);color:var(--ph-text);font:inherit;text-align:center}
+#biggyPhantomDialog .phantom-fs-run{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 16px;padding:8px 10px;border-top:1px solid var(--ph-line)}
+#biggyPhantomDialog .phantom-fs-tabs{display:flex;gap:4px}
+#biggyPhantomDialog .phantom-fs-tabs .phantom-fb-mini{flex:none;min-height:22px;padding:2px 8px}
+#biggyPhantomDialog .phantom-fs-run .phantom-fb-more{width:auto}
+#biggyPhantomDialog .phantom-fs-many{display:flex;flex-direction:column;gap:2px;max-height:180px;overflow:auto;margin-bottom:8px;color:var(--ph-muted)}
+#biggyPhantomDialog .phantom-fs-pane{display:flex;flex-direction:column;gap:10px}
+#biggyPhantomDialog .phantom-fs-pane:empty{display:none}
+#biggyPhantomDialog .phantom-fs-head{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid rgba(117,240,181,.35);border-radius:8px;background:rgba(8,45,35,.55)}
+#biggyPhantomDialog .phantom-fs-thumb.is-big{width:44px;height:44px;background:rgba(0,0,0,.45)}
+#biggyPhantomDialog .phantom-fs-head-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+#biggyPhantomDialog .phantom-fs-head-text strong{color:var(--ph-accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#biggyPhantomDialog .phantom-fs-head-text span{color:var(--ph-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#biggyPhantomDialog .phantom-fb.phantom-fs-side{height:100%;min-height:0;overflow:hidden}
+#biggyPhantomDialog .phantom-fs-side > .phantom-fs-pane{flex:1 1 0;min-height:0;overflow:auto;padding-right:2px}
+#biggyPhantomDialog .phantom-fs-side > .phantom-fs-parts{flex:none}
+#biggyPhantomDialog .phantom-fs-side .phantom-fs-rows{height:232px;max-height:232px}

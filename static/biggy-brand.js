@@ -1648,7 +1648,70 @@
     }, true);
   }
 
+  // SOL06: read actual embedded owners; a mounted clean Workspace is not an unsaved editor.
+  let personalWorkspaceLease = null,workspaceOpeningLease=null;
+  const workspaceReasonText = Object.freeze({
+    workspace_state_unavailable:'Workspace has not finished opening or its safety state is unavailable',
+    workspace_unsaved_goal:'the unsaved Daily goal needs preserving',
+    workspace_unsaved_notes:'the unsaved Notes draft needs preserving',
+    workspace_unsaved_draft:'the unsaved Workspace draft needs preserving',
+    workspace_upload_pending:'the selected or pending Workspace upload needs preserving',
+    workspace_operation_pending:'the ongoing Workspace operation needs preserving',
+    workspace_editor_open:'the open Workspace editor needs preserving',
+    workspace_dialog_open:'the open Workspace dialog needs preserving',
+    workspace_scope_changed:'the Workspace instance or conversation changed',
+  });
+  function inspectBiggyWorkspace(frame=biggyPlannerWorkspaceFrame, {allowDaily=true}={}) {
+    const waiting=()=>workspaceOpeningLease?.panel===biggyPlannerWorkspacePanel&&workspaceOpeningLease.frame===frame&&workspaceOpeningLease.sid===currentOriginalToolsSessionId()&&workspaceOpeningLease.until>Date.now();
+    const stop=reason=>({waiting:waiting(),waitingAction:waiting()?workspaceOpeningLease.action:'',known:reason!=='workspace_state_unavailable',dirty:!['workspace_operation_pending','workspace_upload_pending'].includes(reason),pending:['workspace_operation_pending','workspace_upload_pending'].includes(reason),reason});
+    if(!biggyPlannerWorkspacePanel||biggyPlannerWorkspaceKind!=='workspace')return {known:true,dirty:false,pending:false,reason:''};
+    let doc;
+    try {
+      if(frame!==biggyPlannerWorkspaceFrame||frame?.ownerDocument!==document||!frame.isConnected||frame.contentWindow.location.origin!==location.origin||frame.contentWindow.location.pathname!==BIGGY_WORKSPACE_URL)return stop('workspace_state_unavailable');
+      doc=frame.contentDocument;const app=doc?.getElementById('app');if(!app||app.hidden)return stop('workspace_state_unavailable');
+    }catch(_){return stop('workspace_state_unavailable');}
+    const briefing=doc.getElementById('app').__biggyWorkspaceBriefingSafety?.();
+    if(briefing?.busy||briefing?.pending||doc.querySelector('[aria-busy="true"],[data-operation-pending="true"]'))return stop('workspace_operation_pending');
+    // The installed SharedTaskClient retains exact scoped mutation envelopes before submission.
+    try{const storage=frame.contentWindow.sessionStorage,prefix='biggy-workspace-pending:'+location.origin+':'+BIGGY_WORKSPACE_URL+':workspace:';
+      for(let i=0;i<storage.length;i++){const key=storage.key(i);if(key?.startsWith(prefix)&&/^[a-f0-9]{32}$/.test(key.slice(prefix.length))&&storage.getItem(key))return stop('workspace_operation_pending');}
+    }catch(_){return stop('workspace_state_unavailable');}
+    if([...doc.querySelectorAll('input[type="file"]')].some(n=>n.files?.length))return stop('workspace_upload_pending');
+    const goal=doc.querySelector('.daily-paper-goal');
+    if(goal){if(typeof goal.__dailyGoalHasUnsaved!=='function')return stop('workspace_state_unavailable');if(goal.__dailyGoalHasUnsaved())return stop('workspace_unsaved_goal');}
+    for(const root of doc.querySelectorAll('.notes-workspace')){
+      if(typeof root.__biggyNotesSafety==='function'){
+        const state=root.__biggyNotesSafety();if(state.pending||state.busy)return stop('workspace_operation_pending');if(state.dirty)return stop('workspace_unsaved_notes');
+      }else if(root.querySelector('form:not([hidden])'))return stop('workspace_editor_open');
+    }
+    if(doc.querySelector('[data-dirty="true"]'))return stop('workspace_unsaved_draft');
+    if([...doc.querySelectorAll('.daily-paper-notes-box')].some(n=>String(n.value||'').trim()))return stop('workspace_unsaved_notes');
+    for(const entry of doc.querySelectorAll('.daily-appointment-entry')){const state=entry.__biggyWorkspaceEntrySafety?.();if(state?.pending)return stop('workspace_operation_pending');if(state?.dirty)return stop('workspace_unsaved_draft');}
+    if([...doc.querySelectorAll('#capture-title,#capture-notes,#task-title,#project-name')].some(n=>String(n.value||'').trim()))return stop('workspace_unsaved_draft');
+    const open=[...doc.querySelectorAll('dialog[open],[aria-modal="true"]')].filter(n=>!!(n.offsetWidth||n.offsetHeight||n.getClientRects().length));
+    // 2026-11-27 (Rick): a clean Notes, Content or Library dialog is not unsaved work. Their unsaved and busy states
+    // are checked above; only other dialogs block here. Left in, this refused the Notes open's own readiness check
+    // and every request after a Notes dialog was up.
+    const tabDialogs=['biggy-workspace-notes-dialog','biggy-workspace-content-dialog','library-search-dialog'];
+    if(open.some(n=>!(allowDaily&&n.id==='workspace-daily-dialog')&&!tabDialogs.includes(n.id)))return stop('workspace_dialog_open');
+    if(doc.querySelector('.daily-paper-goal details[open],.daily-office-entry:not([hidden]),.daily-appointment-entry:not([hidden])'))return stop('workspace_editor_open');
+    return {known:true,dirty:false,pending:false,reason:''};
+  }
+  function preserveBiggyWorkspace() {
+    const state=inspectBiggyWorkspace();if(!state.known||state.dirty||state.pending){
+      throw Error(state.reason||'workspace_state_unavailable');
+    }
+  }
+  window.BiggyWorkspaceSafety=Object.freeze({
+    inspect:inspectBiggyWorkspace,
+    beginOpen:action=>{workspaceOpeningLease={panel:biggyPlannerWorkspacePanel,frame:biggyPlannerWorkspaceFrame,sid:currentOriginalToolsSessionId(),action,until:Date.now()+12000};},
+    finishOpen:()=>{workspaceOpeningLease=null;},
+    claimOwner:()=>{personalWorkspaceLease=null;},
+    describe:reason=>workspaceReasonText[reason]||'',
+  });
+
   function closeBiggyPlannerWorkspace({ restorePlanner = true, restoreFocus = true } = {}) {
+    if(biggyPlannerWorkspaceKind==='workspace')preserveBiggyWorkspace();
       documentPresentationSurfaceSerial++;
     if (biggyPlannerHealth?.isOpen && restorePlanner && restoreFocus) {
       biggyPlannerHealth.close();
@@ -1662,6 +1725,7 @@
     biggyPlannerHealth = null;
     closeBiggyPlannerWhiteboard({restoreFocus: false});
     if (biggyWorkshopDock) { closeBiggyWorkshop(restoreFocus); if (restorePlanner && restoreFocus) return; }
+    personalWorkspaceLease=null;workspaceOpeningLease=null;
     const panel = biggyPlannerWorkspacePanel;
     const restore = biggyPlannerWorkspaceRestore;
     const closingKind = biggyPlannerWorkspaceKind;
@@ -2047,7 +2111,11 @@
       : 'biggy-planner-workspace-frame');
     // Workspace: same-origin authenticated proxy. Whiteboard: private-board link launcher.
     // Never put credentials or tokens in the URL.
-    frame.addEventListener('load', () => { if (mode === 'workspace') { bindBiggyParentWhiteboard(frame); bindBiggyParentBrief(frame); bindBiggyParentHealth(frame); window.biggyWorkspaceBindRecovery?.(frame); window.biggyWorkspaceReconcileOnOpen?.(); } });
+    frame.addEventListener('load', () => { if (mode === 'workspace') {
+      if(personalWorkspaceLease?.frame===frame&&!personalWorkspaceLease.doc&&workspaceOpeningLease?.frame===frame&&workspaceOpeningLease.until>Date.now()&&personalWorkspaceLease.sid===currentOriginalToolsSessionId()){
+        try{if(frame.contentWindow.location.origin===location.origin&&frame.contentWindow.location.pathname===BIGGY_WORKSPACE_URL)personalWorkspaceLease.doc=frame.contentDocument;}catch(_){}
+      }
+      bindBiggyParentWhiteboard(frame); bindBiggyParentBrief(frame); bindBiggyParentHealth(frame); window.biggyWorkspaceBindRecovery?.(frame); window.biggyWorkspaceReconcileOnOpen?.(); } });
     frame.src = mode === 'whiteboard' ? BIGGY_VISUAL_WHITEBOARD_URL : BIGGY_WORKSPACE_URL;
     panel.append(bar, frame);
     if (mode === 'whiteboard') {
@@ -2079,7 +2147,8 @@
     } catch (_err) { session.exit.focus(); }
   }
 
-  function openBiggyPlannerWorkspace() {
+  function openBiggyPlannerWorkspace({origin='owner'}={}) {
+    if(origin==='owner')personalWorkspaceLease=null;
     openBiggyCentralSurface('workspace');
   }
 
@@ -4545,6 +4614,78 @@
     return pane;
   }
 
+  // Navigation only. Project data, review execution and owner decisions remain native.
+  const projectReviewsShown = () => {
+    const pane=document.getElementById('biggyProjectsV2');
+    return !!pane && !pane.hidden && pane.offsetWidth>0;
+  };
+  const projectReviewsClean = admitted => {
+    if(!admitted())throw Error('project_reviews_scope_changed');
+    const pane=document.getElementById('biggyProjectsV2');
+    if(pane && !pane.hidden && (pane.querySelector('.bp-modal,.bp-viewer,.c3d,[aria-busy="true"],button:disabled')
+       || [...pane.querySelectorAll('textarea')].some(n=>n.value.trim())))throw Error('project_reviews_editor_preserved');
+    const legacy=document.getElementById('biggyProjectsPane');
+    if(legacy&&!legacy.hidden)throw Error('legacy_project_reviews_preserved');
+  };
+  window.BiggyProjectReviewViews=Object.freeze({
+    project_reviews_navigate: async (detail,admitted) => {
+      if(!admitted()||!projectReviewsShown())throw Error('project_reviews_not_open');
+      const mod=await import('/static/biggy-projects.js?v=902eb09c000c984d');
+      if(!admitted())throw Error('project_reviews_scope_changed');
+      return mod.navigateProjectReviews(detail,admitted);
+    },
+    project_reviews_open: async admitted => {
+      if(!admitted())throw Error('project_reviews_scope_changed');
+      if(projectReviewsShown())return;
+      projectReviewsClean(admitted);
+      const mod=await import('/static/biggy-projects.js?v=902eb09c000c984d');
+      projectReviewsClean(admitted);
+      await mod.openProjectReviews();
+      if(!admitted())throw Error('project_reviews_scope_changed');
+    },
+    project_reviews_close: admitted => {
+      projectReviewsClean(admitted);
+      if(projectReviewsShown()){
+        const pane=document.getElementById('biggyProjectsV2');
+        const close=pane.querySelector('.bp-head [data-act="close"]');
+        if(!close||close.disabled)throw Error('project_reviews_close_unavailable');
+        close.click();
+      }
+    },
+    shown:projectReviewsShown,
+    ready:()=>projectReviewsShown() && window.BiggyProjects?.inspectNavigation?.().pane_ready===true,
+  });
+
+  // Existing PA category navigation, with no location input or task/data writes.
+  const categoryShown = panel => {
+    const dock=document.getElementById('biggyTravelMapDialog');
+    panel=String(panel||'').replace(/^pa_/,'');
+    return !!dock&&!dock.hidden&&!dock.classList.contains('is-collapsed')&&dock.dataset.activeCategory===panel;
+  };
+  window.BiggyCategoryViews=Object.freeze({
+    shown:categoryShown,
+    navigate: async (panel,closing,admitted) => {
+      // 2026-11-27: every right-rail category (PA and travel), not only Weather and Travel.
+      const RAIL=['weather','travel','phone','planner','calendar','mail','tasks','notes','alerts','lodging','meals','entertainment','fuel'];
+      panel=String(panel||'').replace(/^pa_/,'');
+      if(!RAIL.includes(panel)||!admitted())throw Error('category_scope_changed');
+      if(closing&&!categoryShown(panel)||!closing&&categoryShown(panel))return;
+      const dock=document.getElementById('biggyTravelMapDialog');
+      if(typeof _settingsDirty!=='boolean'||_settingsDirty||biggyPlannerHealth?.isOpen||biggyPlannerWhiteboardDock
+         || document.querySelector('main.main')?.dataset.biggyHermesPanel || projectReviewsShown()
+         || [...document.querySelectorAll('dialog[open],[data-dirty="true"],[aria-modal="true"]')].some(n=>n.offsetWidth)
+         || dock&&!dock.classList.contains('is-collapsed')&&!RAIL.includes(dock.dataset.activeCategory))throw Error('category_editor_preserved');
+      if(closing){dock.querySelector('#biggyTravelMapClose')?.click();return;}
+      const target=ensureTravelMapDialog();
+      if(typeof target?.__biggySetActiveCategory!=='function')throw Error('category_owner_unavailable');
+      target.__biggySetActiveCategory(panel,{open:true});
+      if(panel==='weather')await refreshWeatherPanel(target,savedWeatherZip(),{persist:false});
+      // 2026-11-27: load the card's data the way the rail click does; opened by voice, Mail came up empty.
+      if(['phone','planner','calendar','mail','tasks','notes','alerts'].includes(panel)&&typeof refreshOperatorPanel==='function')
+        refreshOperatorPanel(target,panel);
+    },
+  });
+
   function appendBiggyProjectsLauncher(body) {
     if (!body || body.querySelector('.biggy-projects-launcher')) return;
     const projects = el('section', 'biggy-tools-group biggy-projects-launcher');
@@ -4555,7 +4696,7 @@
     projectButton.addEventListener('click', async () => {
       // Project Reviews v2 (Claude-Projects mirror, 2026-11-24); the old intake panel stays as fallback.
       try {
-        const mod = await import('/static/biggy-projects.js?v=20261126.2');
+        const mod = await import('/static/biggy-projects.js?v=902eb09c000c984d');
         document.getElementById('biggyProjectsPane')?.setAttribute('hidden', '');
         await mod.openProjectReviews();
         return;
@@ -4719,16 +4860,17 @@
     });
   }
   async function navigateBiggyWebui(panel, closing, admitted = () => true) {
-    if (!['profiles','tasks','skills','memory'].includes(panel)) throw Error('webui_panel_invalid');
+    // 2026-11-27: every orb button (the Hermes rail) by voice: chat, kanban, spaces, todos, insights and logs too.
+    if (!['profiles','tasks','skills','memory','chat','kanban','workspaces','todos','insights','logs'].includes(panel)) throw Error('webui_panel_invalid');
     if (typeof _currentPanel !== 'string' || typeof switchPanel !== 'function'
         || typeof _isDesktopWidth !== 'function' || typeof expandSidebar !== 'function'
         || typeof closeMobileSidebar !== 'function') throw Error('webui_owner_unavailable');
-    if (!admitted() || closing && _currentPanel !== panel) return;
+    if (!admitted() || closing && (panel === 'chat' || _currentPanel !== panel)) return;
     const target = closing ? 'chat' : panel;
     const changed = await switchPanel(target, {fromRailClick: !_isDesktopWidth()});
     if (changed === false || !admitted()) return;
     markBiggyHermesPanel(target);
-    if (closing) closeMobileSidebar();
+    if (closing || target === 'chat') closeMobileSidebar();
     else if (_isDesktopWidth()) expandSidebar();
   }
   // Governed commands share these exact owner functions; no second pane implementation.
@@ -4780,9 +4922,17 @@
     // Hidden effort means this model/provider has no available reasoning control.
     if (!source || source.hidden || source.style.display === 'none' || source.disabled || !proxy || proxy.disabled || !menu)
       throw Error('settings_menu_unavailable');
-    if (!settingsShown()) await openSettingsSection('conversation', admitted);
+    // 2026-11-27: Settings opened only to reach this menu is closed again with it (it was left behind).
+    if (!settingsShown()) { await openSettingsSection('conversation', admitted); settingsOpenedForMenu = true; }
     settingsClean(admitted);
     if (!menu.classList.contains('open')) proxy.click();
+  };
+  let settingsOpenedForMenu = false;
+  const closeSettingsMenu = (close, admitted) => {
+    settingsClean(admitted); close();
+    if (settingsOpenedForMenu && settingsShown() && !settingsMenu('model')?.classList.contains('open')
+        && !settingsMenu('effort')?.classList.contains('open')) { _closeSettingsPanel(); if (!settingsShown()) markSettingsPanel(false); }
+    settingsOpenedForMenu = false;
   };
   window.BiggySettingsViews = Object.freeze({
     settings_open: openSettingsSection,
@@ -4792,9 +4942,9 @@
       if (!settingsShown()) markSettingsPanel(false);
     } },
     model_selector_open: (_panel, admitted) => openSettingsMenu('model', admitted),
-    model_selector_close: (_panel, admitted) => { settingsClean(admitted); closeModelDropdown(); },
+    model_selector_close: (_panel, admitted) => closeSettingsMenu(closeModelDropdown, admitted),
     model_effort_open: (_panel, admitted) => openSettingsMenu('effort', admitted),
-    model_effort_close: (_panel, admitted) => { settingsClean(admitted); closeReasoningDropdown(); },
+    model_effort_close: (_panel, admitted) => closeSettingsMenu(closeReasoningDropdown, admitted),
     shown: (action, panel) => action.startsWith('settings_') ? settingsShown()
       && (action === 'settings_close' || document.getElementById('settingsPane' + panel[0].toUpperCase() + panel.slice(1))?.classList.contains('active'))
       : !!settingsMenu(panel)?.classList.contains('open'),
@@ -4817,27 +4967,46 @@
        || String(dialog.querySelector('.daily-paper-notes-box')?.value||'').trim()
        || dialog.querySelector('dialog[open],[data-dirty="true"],[aria-busy="true"]')) throw Error('daily_editor_preserved');
   };
+  const personalLeaseMatches = frame => !!personalWorkspaceLease && personalWorkspaceLease.panel===biggyPlannerWorkspacePanel
+    && personalWorkspaceLease.frame===frame && personalWorkspaceLease.sid===currentOriginalToolsSessionId()
+    && personalWorkspaceLease.doc===frame?.contentDocument;
   const personalSafe = (admitted, doc) => {
     if(!admitted() || biggyPlannerHealth?.isOpen || biggyPlannerWhiteboardDock
        || [...document.querySelectorAll('dialog[open]')].some(n=>n.offsetWidth)) throw Error('personal_scope_or_editor_preserved');
     if(doc && personalWorkspace()?.contentDocument!==doc)throw Error('workspace_changed');
     if(doc && [...doc.querySelectorAll('dialog[open]')].some(n=>n.id!=='workspace-daily-dialog'))throw Error('workspace_dialog_preserved');
+    if(doc){const state=inspectBiggyWorkspace();if(!state.known||state.dirty||state.pending)throw Error(state.reason||'workspace_state_unavailable');}
     if(doc?.getElementById('workspace-daily-dialog'))personalDailyClean(doc);
   };
-  const personalReady = async admitted => {
+  const personalReady = async (admitted,panel) => {
     personalSafe(admitted);
     if(biggyPlannerWorkspacePanel && biggyPlannerWorkspaceKind!=='workspace')throw Error('existing_central_editor_preserved');
-    if(!biggyPlannerWorkspacePanel)openBiggyPlannerWorkspace();
-    const until=Date.now()+6000;
-    while(Date.now()<until){personalSafe(admitted);const frame=personalWorkspace();if(frame){personalSafe(admitted,frame.contentDocument);return frame;}await new Promise(r=>setTimeout(r,40));}
+    if(!biggyPlannerWorkspacePanel){
+      openBiggyPlannerWorkspace({origin:'personal'});
+      personalWorkspaceLease={panel:biggyPlannerWorkspacePanel,frame:biggyPlannerWorkspaceFrame,doc:null,sid:currentOriginalToolsSessionId(),consumers:new Set()};
+      window.BiggyWorkspaceSafety.beginOpen(panel==='brief'?'daily_brief_open':panel==='reviews'?'planner_reviews_open':'daily_planner_open');
+    }
+    const until=Date.now()+8500;
+    while(Date.now()<until){personalSafe(admitted);const frame=personalWorkspace();if(frame&&inspectBiggyWorkspace(frame).known){personalSafe(admitted,frame.contentDocument);if(personalWorkspaceLease?.frame===frame&&!personalWorkspaceLease.doc&&workspaceOpeningLease?.frame===frame&&workspaceOpeningLease.until>Date.now()&&personalWorkspaceLease.sid===currentOriginalToolsSessionId())personalWorkspaceLease.doc=frame.contentDocument;window.BiggyWorkspaceSafety.finishOpen();return frame;}await new Promise(r=>setTimeout(r,40));}
     throw Error('workspace_unavailable');
   };
   const personalOpen = async (panel,admitted) => {
-    const frame=await personalReady(admitted),doc=frame.contentDocument;
+    const frame=await personalReady(admitted,panel),doc=frame.contentDocument;
+    const acquired=()=>{
+      if(!personalLeaseMatches(frame))return;personalWorkspaceLease.consumers.add(panel);
+      const dialog=doc.getElementById('workspace-daily-dialog');
+      if(panel!=='brief'&&dialog&&!dialog.__biggyOwnedWorkspaceClose){
+        dialog.__biggyOwnedWorkspaceClose=true;dialog.addEventListener('close',()=>{
+          if(!personalLeaseMatches(frame)||frame.contentDocument!==doc)return;
+          try{personalClose('daily',()=>personalLeaseMatches(frame));}
+          catch(_){/* Native close preserves its exact Workspace when an editor or operation remains. */}
+        });
+      }
+    };
     if(panel==='brief'){
       if(doc.getElementById('workspace-daily-dialog')?.open)throw Error('daily_dialog_preserved');
       if(!biggyPlannerBriefFrame){const button=doc.getElementById('open-daily-brief');if(!button||button.disabled)throw Error('brief_unavailable');openBiggyPlannerBrief(frame,button);}
-      return;
+      acquired();return;
     }
     if(biggyPlannerBriefFrame)throw Error('brief_preserved');
     const dialog=doc.getElementById('workspace-daily-dialog'),button=doc.getElementById('workspace-daily-open');
@@ -4849,11 +5018,12 @@
       while(Date.now()<until){
         personalSafe(admitted,doc);
         const jump=dialog.querySelector('button[aria-controls="daily-ongoing-work"]');
-        if(jump&&!jump.disabled){jump.click();return;}
+        if(jump&&!jump.disabled){jump.click();acquired();return;}
         await new Promise(r=>setTimeout(r,40));
       }
       throw Error('planner_reviews_unavailable');
     }
+    acquired();
   };
   const personalClose = (panel,admitted) => {
     const frame=personalWorkspace();personalSafe(admitted,frame?.contentDocument);
@@ -4866,6 +5036,11 @@
         closeBiggyPlannerBrief({restoreFocus:false});
       }
     }else if(frame){const dialog=frame.contentDocument.getElementById('workspace-daily-dialog');if(dialog?.open)dialog.close();}
+    if(frame&&personalLeaseMatches(frame)){
+      if(panel==='brief')personalWorkspaceLease.consumers.delete('brief');
+      else {personalWorkspaceLease.consumers.delete('daily');personalWorkspaceLease.consumers.delete('reviews');}
+      if(!personalWorkspaceLease.consumers.size){personalSafe(admitted,frame.contentDocument);closeBiggyPlannerWorkspace({restorePlanner:false,restoreFocus:false});}
+    }
   };
   window.BiggyPersonalViews=Object.freeze({
     daily_brief_open: admitted=>personalOpen('brief',admitted),daily_brief_close: admitted=>personalClose('brief',admitted),
@@ -5188,6 +5363,26 @@
       const controls = el('div', 'biggy-settings-session-control-row');
       panel.appendChild(controls);
       settings.insertBefore(panel, settings.firstChild);
+    }
+    if (!panel.querySelector('#biggySettingsClose')) {
+      const header = el('div', 'biggy-settings-session-header');
+      const heading = panel.querySelector('h3');
+      panel.insertBefore(header, panel.firstChild);
+      if (heading) header.appendChild(heading);
+      const close = el('button', 'biggy-settings-session-control');
+      close.id = 'biggySettingsClose';
+      close.type = 'button';
+      close.textContent = 'Close';
+      close.setAttribute('aria-label', 'Close Settings');
+      close.addEventListener('click', () => {
+        // Native dismissal retains the unsaved-changes guard and destination.
+        _closeSettingsPanel();
+        if (!settingsShown()) {
+          markSettingsPanel(false);
+          document.getElementById('msg')?.focus({preventScroll: true});
+        }
+      });
+      header.appendChild(close);
     }
     updateModelEvidenceNote();
     const controls = panel.querySelector('.biggy-settings-session-control-row');
@@ -7425,7 +7620,7 @@
   reflexScript.src = '/static/core-reflex.js?v=18040382fa375a24';
   document.head.appendChild(reflexScript);
   const monitorScript = document.createElement('script');
-  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-monitor-geometry-b6fb7a6b91da`;
+  monitorScript.src = `/static/core-monitor.js?v=${encodeURIComponent(BUILD_ID)}-monitor-voice-sol08-922c29f6223eea2b`;
   document.head.appendChild(monitorScript);
 
   function ensureArgusConversationLane(mainChat) {
@@ -11273,35 +11468,70 @@
     return `/api/biggy/pa/calendar?${query.toString()}`;
   }
 
-  function calendarPayload(form) {
+  function calendarPayload(form, original, context, allDay, editing) {
     const data = new FormData(form);
-    const start = new Date(String(data.get('start') || ''));
-    const end = new Date(String(data.get('end') || ''));
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw new Error('Start and end times are required.');
-    if (end <= start) throw new Error('End must be after start.');
-    return {
-      summary: String(data.get('summary') || '').trim(),
-      start: start.toISOString(),
-      end: end.toISOString(),
-      location: String(data.get('location') || '').trim(),
-      description: String(data.get('description') || '').trim(),
+    const raw = (name) => String(data.get(name) || '');
+    const changed = (name) => !editing || raw(name) !== original[name];
+    const fields = {};
+    for (const name of ['summary', 'location', 'description']) if (changed(name)) fields[name] = raw(name).trim();
+    if (!changed('start') && !changed('end')) return fields;
+    if (allDay) {
+      fields.start = raw('start'); fields.end = raw('end'); fields.all_day = true;
+      return fields;
+    }
+    const zone = editing ? (context.event?.start?.timeZone || context.calendar?.timezone) : Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!zone) throw new Error('Event timezone unavailable. Reopen the current event.');
+    const zoned = (value) => {
+      const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'}).formatToParts(value).filter(p => p.type !== 'literal').map(p => [p.type, p.value]));
+      const ms = value.getMilliseconds();
+      const offset = Math.round((Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second, ms) - value.getTime()) / 60000);
+      const suffix = (offset < 0 ? '-' : '+') + String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0') + ':' + String(Math.abs(offset) % 60).padStart(2, '0');
+      return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}${ms ? '.' + String(ms).padStart(3, '0') : ''}${suffix}`;
     };
+    const timed = (name) => {
+      if (editing && !changed(name)) return zoned(new Date(context.event[name].dateTime));
+      const value = new Date(raw(name));
+      if (Number.isNaN(value.getTime()) || localDateTimeValue(value.toISOString()) !== raw(name)) throw new Error('Choose an existing local date and time.');
+      return zoned(value);
+    };
+    fields.start = timed('start'); fields.end = timed('end'); fields.timezone = zone;
+    if (new Date(fields.end) <= new Date(fields.start)) throw new Error('End must be after start.');
+    return fields;
   }
 
   function appendCalendarForm(panel, dlg, event = null, defaults = null) {
     const editing = !!(event && event.id);
     const seed = event || defaults || {};
+    const allDay = editing && /^\d{4}-\d{2}-\d{2}$/.test(String(event.start || '')) && /^\d{4}-\d{2}-\d{2}$/.test(String(event.end || ''));
+    const target = editing ? String(event.calendar_id || '') : 'primary';
+    const query = new URLSearchParams({calendar_id: target});
+    if (editing) query.set('event_id', String(event.id));
+    // Capture the version when the form opens, never refresh its etag at Save.
+    const openedContext = operatorFetch('/api/biggy/pa/calendar-context?' + query).then((context) => {
+      if (!context.ok || !context.expected) throw new Error('Current calendar context unavailable.');
+      if (editing) {
+        const current = context.event;
+        for (const key of ['summary', 'location', 'description']) if (String(current?.[key] || '') !== String(event[key] || '')) throw new Error('Event changed before editing. Reopen the current event.');
+        for (const key of ['start', 'end']) {
+          const actual = current?.[key]?.dateTime || current?.[key]?.date;
+          if (!actual || (actual !== event[key] && new Date(actual).getTime() !== new Date(event[key]).getTime())) throw new Error('Event time changed before editing. Reopen the current event.');
+        }
+      }
+      return context;
+    }).catch((error) => ({error}));
+    let operation = null;
     const form = document.createElement('form');
     form.className = 'biggy-operator-form biggy-calendar-form';
     form.appendChild(operatorHeading(editing ? 'Edit event' : 'Add event'));
     form.appendChild(operatorField('Title', 'summary', 'text', seed.summary));
     const times = document.createElement('div');
     times.className = 'biggy-operator-form-grid';
-    times.appendChild(operatorField('Start', 'start', 'datetime-local', localDateTimeValue(seed.start)));
-    times.appendChild(operatorField('End', 'end', 'datetime-local', localDateTimeValue(seed.end)));
+    times.appendChild(operatorField('Start', 'start', allDay ? 'date' : 'datetime-local', allDay ? seed.start : localDateTimeValue(seed.start)));
+    times.appendChild(operatorField(allDay ? 'End (exclusive)' : 'End', 'end', allDay ? 'date' : 'datetime-local', allDay ? seed.end : localDateTimeValue(seed.end)));
     form.appendChild(times);
     form.appendChild(operatorField('Location', 'location', 'text', seed.location));
     form.appendChild(operatorField('Notes', 'description', 'textarea', seed.description));
+    const original = Object.fromEntries(new FormData(form));
     const actions = document.createElement('div');
     actions.className = 'biggy-operator-actions';
     const save = operatorButton(editing ? 'Save changes' : 'Add to calendar', 'primary');
@@ -11316,9 +11546,15 @@
       save.disabled = true;
       operatorFormStatus(form, editing ? 'Saving event…' : 'Creating event…', 'loading');
       try {
-        const body = calendarPayload(form);
-        if (editing) body.event_id = String(event.id);
-        await operatorFetch(editing ? '/api/biggy/pa/calendar/update' : '/api/biggy/pa/calendar/create', { method: 'POST', body });
+        const context = await openedContext;
+        if (context.error) throw context.error;
+        const fields = calendarPayload(form, original, context, allDay, editing);
+        if (!Object.keys(fields).length) { operatorFormStatus(form, 'No changes to save.', 'ready'); save.disabled = false; return; }
+        if (operation && JSON.stringify(operation.fields) !== JSON.stringify(fields)) throw new Error('An earlier save may exist. Reopen the calendar and check it before a different edit.');
+        const checking = !!operation;
+        if (!operation) operation = {schema: 'biggy-calendar-write-v1', operation_id: crypto.randomUUID(), expected: context.expected, fields, mode: 'save'};
+        const result = await operatorFetch(editing ? '/api/biggy/pa/calendar/update' : '/api/biggy/pa/calendar/create', { method: 'POST', body: {...operation, mode: checking ? 'check' : 'save'} });
+        if (!result.ok) throw new Error(result.error || 'Save not verified. Check the same operation; nothing will be resent.');
         await refreshOperatorPanel(dlg, 'calendar');
       } catch (error) {
         operatorFormStatus(form, String(error && error.message || 'Calendar action failed.'), 'warning');
@@ -13746,7 +13982,7 @@
       document.head.appendChild(css);
       const script = document.createElement('script');
       script.id = 'biggyPetsRuntime';
-      script.src = `/static/biggy-pets.js?v=${BUILD_ID}-brain-source-e42ebb897536e4d8-phantom1`;
+      script.src = `/static/biggy-pets.js?v=${BUILD_ID}-brain-source-e42ebb897536e4d8-phantom1-ani13b73b8e`;
       script.onload = () => window.BiggyPets?.mount(document.getElementById('biggyPromptDeck'));
       script.onerror = () => script.remove();
       document.head.appendChild(script);
@@ -13845,4 +14081,4 @@ document.addEventListener('click',event=>{
 /* Owner-authorized Settings worker/project monitor, 2026-10-29. */
 import("/static/paperclip-monitor/live-monitor.js?v=20261113-pc-home-15").catch(error=>console.warn("Workers monitor unavailable",error));
 
-;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=35ab3cc5792d84b3';document.head.append(script);})();
+;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=76e92037c9d1a31b';document.head.append(script);})();

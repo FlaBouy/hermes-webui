@@ -14,7 +14,7 @@
   const styles = () => {
     if (document.getElementById('phantomFaceBuilderCss')) return;
     const link = document.createElement('link');
-    link.id = 'phantomFaceBuilderCss'; link.rel = 'stylesheet'; link.href = '/static/phantom-face-builder.css?v=20261124.7';
+    link.id = 'phantomFaceBuilderCss'; link.rel = 'stylesheet'; link.href = '/static/phantom-face-builder.css?v=20261125.2';
     document.head.append(link);
   };
   const rpc = (body, signal) => fetch(API + '/rpc', {method: 'POST', cache: 'no-store', signal,
@@ -26,6 +26,8 @@
     for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(text);
   };
+  // Parts that came with an imported face: their box is fixed (sized with Scale) and the preview says which are drawn now.
+  const IMPORTED = ['wff', 'wtext', 'wpic', 'wshape'];
   // Which fields show for a part as it is set now (the rest would only be clutter).
   const SHOW = {
     shape: {radius: l => l.kind === 'round', fill_mode: l => !['line', 'arc'].includes(l.kind), fill: l => !['line', 'arc'].includes(l.kind) && l.fill_mode !== 'none',
@@ -34,6 +36,8 @@
     gauge: {r: l => l.style === 'arc', start: l => l.style === 'arc', sweep: l => l.style === 'arc', ccw: l => l.style === 'arc', w: l => l.style === 'bar', expr: l => l.source === 'FORMULA'},
     text: {curve_r: l => l.curve !== 'none', curve_span: l => l.curve !== 'none', width: l => l.curve === 'none', align: l => l.curve === 'none', effect_color: l => l.effect !== 'none'},
     image: {tint: l => l.tinted, image2: l => !!l.image, image3: l => !!l.image2, change: l => !!l.image2},
+    wtext: {color: l => !l.themed}, wpic: {tint: l => l.tinted && !l.themed},
+    wshape: {fill: l => l.has_fill, stroke: l => l.has_stroke && !l.themed, thickness: l => l.has_stroke},
     anim: {thumb: () => false, loops: l => !l.repeat},
     complication: {w: l => l.kind === 'LONG_TEXT', label: l => ['SHORT_TEXT', 'RANGED_VALUE'].includes(l.kind), size: l => l.kind !== 'ICON', color: l => l.kind !== 'ICON'},
     hands: Object.fromEntries(['hour', 'minute', 'second'].flatMap(h => [[h + '_img', l => l[h]], [h + '_len', l => l[h]],
@@ -56,7 +60,10 @@
     let sel = design.layers.length ? design.layers[design.layers.length - 1].id : '';
     const now = new Date();
     const prev = {min: now.getHours() * 60 + now.getMinutes(), battery: Number.isInteger(host.battery) && host.battery >= 0 ? host.battery : 84,
-      ambient: false, style: 0, look: 0, data: {steps: 6420, heart: 64, unread: 0, temp: 72, tiltx: 0, tilty: 0, charging: 0, day: 1}};
+      ambient: false, solo: false, takers: false, style: 0, look: 0, data: {steps: 6420, heart: 64, unread: 0, temp: 72, tiltx: 0, tilty: 0, charging: 0, day: 1}};
+    // What the last preview drew of an imported face (layer id -> the words it shows), and whether Layers lists only that.
+    let drawn = null, drawnKey = '', onlyShown = !!design.imported, stylesOpen = false;
+    const isShown = l => !l.hidden && (IMPORTED.includes(l.type) ? !drawn || l.id in drawn : prev.ambient ? l.aod !== 'hide' : l.aod !== 'only');
     let exprTarget = 'fx_angle';                        // the formula box a ready-made formula goes into: the last one clicked
     const layer = () => design.layers.find(l => l.id === sel) || null;
     const call = async body => {                       // an rpc that answers with JSON; throws the server's own words on refusal
@@ -107,7 +114,7 @@
     const lookTool = el('label'); lookTool.hidden = true;          // which wearer-switched look the preview shows
     tools.append(slider('Time', 0, 1439, prev.min, clock, v => { prev.min = v; }),
       slider('Battery', 0, 100, prev.battery, v => v + '%', v => { prev.battery = v; }), styleTool, lookTool,
-      toggle('Always-on', () => prev.ambient, v => { prev.ambient = v; }));
+      toggle('Always-on', () => prev.ambient, v => { prev.ambient = v; }), toggle('Solo', () => prev.solo, v => { prev.solo = v; }));
     // The rest of the test data: closed until asked for.
     const more = el('details', null, 'phantom-fb-more'); more.append(el('summary', 'Test data'));
     const grid2 = el('div', null, 'phantom-fb-tools');
@@ -143,10 +150,23 @@
     const render = async () => {
       const mine = ++seq;
       try {
-        const r = await rpc({op: 'design_preview', design, at: [Math.floor(prev.min / 60), prev.min % 60, 32], battery: prev.battery, ambient: prev.ambient, style: prev.style, look: prev.look, data: prev.data}, host.signal);
+        const r = await rpc({op: 'design_preview', design, at: [Math.floor(prev.min / 60), prev.min % 60, 32], battery: prev.battery, ambient: prev.ambient, style: prev.style, look: prev.look, data: prev.data,
+          solo: prev.solo ? sel : prev.takers ? design.layers.filter(l => l.themed && !l.hidden).map(l => l.id) : null}, host.signal);
         if (!r.ok) throw Error('preview');
+        const solo = prev.solo || prev.takers, told = r.headers.get('X-Phantom-Parts');
         const blob = await r.blob();
         if (mine !== seq || closed) return;
+        if (told && !solo && told !== drawnKey) {
+          try {
+            const first = !drawn; drawn = JSON.parse(told); drawnKey = told;
+            const cur = layer();
+            if (first && design.imported && cur && !isShown(cur)) {        // open on a part that is on the face, not a hidden one
+              const top = [...design.layers].reverse().find(isShown);
+              if (top) { sel = top.id; drawPanels(); }
+            }
+            markLayers();
+          } catch (_) { /* keep the last */ }
+        }
         const next = URL.createObjectURL(blob);
         img.src = next; if (url) URL.revokeObjectURL(url); url = next;
       } catch (_) { /* the next change draws again */ }
@@ -162,14 +182,14 @@
       if (l.type === 'ring' || l.type === 'complication' || l.type === 'button') return [l.x - l.r, l.y - l.r, 2 * l.r, 2 * l.r, true];
       if (l.type === 'gauge' && l.style === 'bar') return [l.x - l.w / 2, l.y - l.thickness / 2, l.w, l.thickness, false];
       if (l.type === 'gauge') { const R = l.r + l.thickness / 2; return [l.x - R, l.y - R, 2 * R, 2 * R, true]; }
-      if (['image', 'shape', 'anim', 'photo', 'wff'].includes(l.type)) return [l.x - l.w / 2, l.y - l.h / 2, l.w, l.h, l.type === 'shape' && (l.kind === 'ellipse' || l.kind === 'arc')];
+      if (['image', 'shape', 'anim', 'photo'].concat(IMPORTED).includes(l.type)) return [l.x - l.w / 2, l.y - l.h / 2, l.w, l.h, l.type === 'shape' && (l.kind === 'ellipse' || l.kind === 'arc')];
       return null;
     };
     const hit = (x, y) => {
       for (let i = design.layers.length - 1; i >= 0; i--) {
         const l = design.layers[i], b = l.hidden || l.locked ? null : box(l);
         if (!b) continue;
-        if (l.id !== sel && (prev.ambient ? l.aod === 'hide' : l.aod === 'only')) continue;   // not drawn in this view: picked in Layers
+        if (l.id !== sel && !isShown(l)) continue;                                          // not drawn in this view: picked in Layers
         if (b[2] * b[3] > 150000 && l.id !== sel) continue;   // a background is picked in Layers, not by a stray click
         const d = Math.hypot(x - l.x, y - l.y), ring = (l.type === 'gauge' && l.style === 'arc') ? l.r : (l.type === 'text' && l.curve !== 'none') ? l.curve_r : 0;
         const band = l.type === 'gauge' ? l.thickness / 2 + 8 : l.size;
@@ -182,7 +202,7 @@
       selBox.hidden = !b; if (!b) return;
       Object.assign(selBox.style, {left: b[0] / FACE * 100 + '%', top: b[1] / FACE * 100 + '%', width: b[2] / FACE * 100 + '%', height: b[3] / FACE * 100 + '%',
         transform: l.angle ? 'rotate(' + l.angle + 'deg)' : ''});
-      selBox.classList.toggle('is-round', !!b[4]); grip.hidden = !!l.locked || l.type === 'wff';
+      selBox.classList.toggle('is-round', !!b[4]); grip.hidden = !!l.locked || IMPORTED.includes(l.type);
     };
     const changed = () => { dirty = true; setStatus(''); placeSel(); refresh(); remember(); };
     const setInput = (key, value) => { const i = root.querySelector('.phantom-fb-props [data-key="' + key + '"]'); if (i) i.value = value; };
@@ -200,7 +220,7 @@
     };
     // Sizing by the corner grip: what "bigger" means depends on the part.
     const sizeTo = (l, x, y, keep) => {
-      if (l.type === 'wff') return;                                      // an imported part is sized with Scale, not by its box
+      if (IMPORTED.includes(l.type)) return;                              // an imported part is sized with Scale, not by its box
       const dx = Math.abs(x - l.x), dy = Math.abs(y - l.y), set = (k, v, lo, hi) => { l[k] = clamp(Math.round(v), lo, hi); setInput(k, l[k]); };
       if (['image', 'shape', 'anim', 'photo'].includes(l.type)) {
         const ratio = l.w / Math.max(1, l.h);
@@ -301,14 +321,36 @@
         field('Background', control({key: 'background', kind: 'col'}, design)));
       // Styles: accent colours the wearer switches on the watch; parts set to follow the style take them.
       design.styles = design.styles || [];
+      // Shown by doing, not by a list: each swatch draws the face in that colour, and "Parts" draws only the parts that
+      // take it. The names, colours and removal sit folded away under "Edit colours".
+      const takers = design.layers.filter(l => l.themed && !l.hidden);
+      if (design.styles.length) {
+        prev.style = Math.min(prev.style, design.styles.length - 1);
+        const strip = el('div', null, 'phantom-fb-field is-wide phantom-fb-swatches');
+        strip.append(el('span', 'Colours'));
+        design.styles.forEach((s, i) => {
+          const sw = el('button', '', 'phantom-fb-swatch' + (i === prev.style ? ' is-on' : '')); sw.type = 'button'; sw.style.background = s.color;
+          sw.title = s.name + ': show the face in this colour'; sw.setAttribute('aria-label', 'Show the face in ' + s.name);
+          sw.onclick = () => { prev.style = i; drawPanels(); refresh(); };
+          strip.append(sw);
+        });
+        const only = mini('Parts ' + takers.length, 'Show only the parts that take this colour', () => { prev.takers = !prev.takers; drawPanels(); refresh(); });
+        only.setAttribute('aria-pressed', String(!!prev.takers)); only.disabled = !takers.length;
+        strip.append(only);
+        grid.append(strip);
+      }
+      const edit = el('details', null, 'phantom-fb-more phantom-fb-fold'); edit.open = stylesOpen;
+      edit.ontoggle = () => { stylesOpen = edit.open; };
+      edit.append(el('summary', design.styles.length ? 'Edit ' + design.styles.length + ' colours' : 'Colours'));
       design.styles.forEach((s, i) => {
         const row = el('div', null, 'phantom-fb-field is-wide');
         const del = mini('×', 'Remove style ' + s.name, () => { design.styles.splice(i, 1); drawPanels(); changed(); });
         del.classList.add('phantom-del');
         const name = control({key: 'name', kind: 'str', max: 16}, s);
         name.addEventListener('change', drawStyleTool);
+        name.addEventListener('focus', () => { if (prev.style !== i) { prev.style = i; drawStyleTool(); refresh(); } });      // the face shows the colour being edited
         row.append(el('span', 'Style ' + (i + 1)), name, control({key: 'color', kind: 'col'}, s), del);
-        grid.append(row);
+        edit.append(row);
       });
       const addStyle = btn('Add style', () => {
         const n = design.styles.length;
@@ -317,7 +359,8 @@
         drawPanels(); changed();
       }, 'phantom-fb-mini');
       addStyle.disabled = design.styles.length >= (cat.max_styles || 8);
-      const addRow = el('div', null, 'phantom-fb-field'); addRow.append(addStyle); grid.append(addRow);
+      const addRow = el('div', null, 'phantom-fb-field'); addRow.append(addStyle); edit.append(addRow);
+      grid.append(edit);
       // Looks: whole alternative sets of parts the wearer switches on the watch; each part can belong to one look.
       design.looks = design.looks || [];
       design.looks.forEach((name_, i) => {
@@ -386,6 +429,18 @@
       for (const f of t.fields.concat(t.common ? cat.common : [])) l[f.key] = f.default;
       design.layers.push(l); sel = l.id; drawPanels(); changed();
     }
+    // Layers rows as the last preview drew the face: parts not drawn now are dimmed (and left out of the short list), and
+    // an imported text part shows the words it has at this moment. Rows are updated in place so typing is never interrupted.
+    function markLayers() {
+      for (const row of root.querySelectorAll('.phantom-fb-layer')) {
+        const l = design.layers.find(m => m.id === row.dataset.id);
+        if (!l) continue;
+        const on = isShown(l), now = row.querySelector('.phantom-fb-layer-now');
+        row.classList.toggle('is-off', !on);
+        row.hidden = !!design.imported && onlyShown && !on && l.id !== sel;
+        if (now) now.textContent = on && drawn && drawn[l.id] ? drawn[l.id] : '';
+      }
+    }
     function drawLayers() {
       const c = card('Layers', String(design.layers.length)), list = el('div', null, 'phantom-fb-layers');
       for (const l of [...design.layers].reverse()) {                  // top of the list = drawn on top
@@ -400,9 +455,20 @@
           drawPanels(); changed();
         });
         del.classList.add('phantom-del');
-        row.append(name, mini('↑', 'Bring ' + l.name + ' forward', () => move(l, 1)), mini('↓', 'Send ' + l.name + ' back', () => move(l, -1)),
+        if (l.themed && design.styles.length) {                           // takes the wearer's colour: the dot is that colour
+          const dot = el('span', '', 'phantom-fb-dot'); dot.title = 'Takes the face colour';
+          dot.style.background = (design.styles[Math.min(prev.style, design.styles.length - 1)] || {}).color || '';
+          row.append(dot);
+        }
+        row.append(name, el('span', '', 'phantom-fb-layer-now'), mini('↑', 'Bring ' + l.name + ' forward', () => move(l, 1)), mini('↓', 'Send ' + l.name + ' back', () => move(l, -1)),
           mini(l.hidden ? 'Show' : 'Hide', (l.hidden ? 'Show ' : 'Hide ') + l.name, () => { l.hidden = !l.hidden; drawPanels(); changed(); }), del);
         list.append(row);
+      }
+      if (design.imported) {                                               // a long imported face: list what is drawn now, or everything
+        const pick = el('div', null, 'phantom-fb-actions');
+        pick.append(mini(onlyShown ? 'Shown now' : 'All parts', onlyShown ? 'Listing the parts drawn right now. Press for all parts.' : 'Listing every part. Press for only those drawn right now.',
+          () => { onlyShown = !onlyShown; drawPanels(); }));
+        c.append(pick);
       }
       const add = el('select'); const blank = el('option', 'Add part…'); blank.value = ''; add.append(blank);
       for (const t of cat.types) {
@@ -600,9 +666,20 @@
     }
     function drawPanels() {
       const top = root.parentNode ? root.parentNode.scrollTop : 0;
+      const was = root.querySelector('.phantom-fb-layers'), listTop = was ? was.scrollTop : 0;
       root.replaceChildren(el('p', 'Face builder', 'phantom-right-label'), drawFace(), drawLayers(), drawProps(), drawActions());
-      placeSel(); drawStyleTool(); drawLookTool(); syncHistory();
+      placeSel(); drawStyleTool(); drawLookTool(); syncHistory(); markLayers();
+      if (prev.solo) refresh();                                              // Solo follows the selection
       if (root.parentNode) root.parentNode.scrollTop = top;
+      // The Layers list stays where it was scrolled; a part picked on the face is brought into view if it is out of sight.
+      const list = root.querySelector('.phantom-fb-layers'), row = list && list.querySelector('.is-selected');
+      if (list) {
+        list.scrollTop = listTop;
+        if (row) {
+          const at = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+          if (at < list.scrollTop || at + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = Math.max(0, at - (list.clientHeight - row.offsetHeight) / 2);
+        }
+      }
     }
 
     const fit = () => {

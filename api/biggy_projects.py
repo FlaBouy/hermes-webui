@@ -459,7 +459,7 @@ def file_path(rel, name) -> Path:
 
 
 def system() -> dict:
-    SYSTEM.mkdir(parents=True, exist_ok=True)
+    # A read must not initialize or change the owner's Review System.
     knowledge = _memory(SYSTEM / 'Knowledge')
     for k in knowledge:
         k['text'] = (SYSTEM / 'Knowledge' / f"{k['name']}.md").read_text(errors='replace')

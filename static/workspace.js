@@ -1559,7 +1559,7 @@ if (typeof document !== 'undefined') {
 window.__biggyGuiDriverReady=(async()=>{
   for(const file of ['biggy-synology-action.js','biggy-gui-executor.js','biggy-gui-driver.js']){
     await new Promise((resolve,reject)=>{const script=document.createElement('script');
-      script.src=new URL('static/'+file+'?v='+({'biggy-synology-action.js': 'e184cb00b65d08cb', 'biggy-gui-executor.js': 'e15272e41c8d0ac5', 'biggy-gui-driver.js': '5fb46dbb0bc3baa9'}[file]),document.baseURI);script.onload=resolve;script.onerror=reject;document.head.append(script);});
+      script.src=new URL('static/'+file+'?v='+({'biggy-synology-action.js': 'e184cb00b65d08cb', 'biggy-gui-executor.js': '456aa75b4603bd79', 'biggy-gui-driver.js': '24717fa8a56a2ffe'}[file]),document.baseURI);script.onload=resolve;script.onerror=reject;document.head.append(script);});
   }
 })().catch(()=>{});
 

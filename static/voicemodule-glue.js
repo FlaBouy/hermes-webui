@@ -45,7 +45,7 @@
   const VOICE = '#btnGptVoice, #biggyPromptVoiceProxy';
   const STOP = '#btnGptVoiceStop';
   // The executor's own rule for which actions carry a "detail" (copied from static/biggy-gui-executor.js, SCREEN).
-  const SCREEN = /^(?:audio|phone|phaseworks|luminous|visual_ies|vision|rea|uglys|settings|model_selector|model_effort|nats|temporal|webui|daily_brief|daily_planner|planner_reviews|email_filters|subscriptions|armory)_/;
+  const SCREEN = /^(?:(?:audio|phone|phaseworks|luminous|visual_ies|vision|rea|uglys|settings|model_selector|model_effort|nats|temporal|webui|daily_brief|daily_planner|planner_reviews|project_reviews|weather|travel|pa_phone|pa_planner|pa_calendar|pa_mail|pa_tasks|pa_notes|pa_alerts|pa_lodging|pa_meals|pa_entertainment|pa_fuel|ani|email_filters|subscriptions|armory)_|sentinel_view$)/;
   const SURFACES = {workspace: 'workspace', biggycalc: 'phaseworks', 'photometrics-quick': 'luminous',
     'photometrics-studio': 'visual_ies', 'uglys-reference': 'uglys', rea: 'rea', 'rea-software': 'rea',
     'rea-workspace': 'rea', armory: 'armory'};
@@ -346,6 +346,7 @@
   // ---- conversation: the GUI's existing Live Dialogue box -----------------------------------------------------
   // Display only: voice turns are not part of the chat session's saved history and the chat agent does not see them.
   const turns = [], seenTurns = new Set();
+  let meterTurn = null;
   let dialogueKey = '';                 // the newest turn Rick has not dismissed; '' = nothing new to show
   const statusText = () => !reachable ? 'The voice service is not reachable.'
     : (workMode ? 'Work mode · ' : '') + ({idle: 'Ready', listening: 'Listening', hearing: 'Hearing you',
@@ -357,10 +358,15 @@
     try {
       const up = box.showVoiceConversation({key: dialogueKey, status: statusText().slice(0, 240), turns: turns.slice(-12)},
         {ownerOpened: ownerOpened === true});
+      if (up && meterTurn && biggy() && typeof window.__biggyRoundTrip?.voiceTurn === 'function') {
+        window.__biggyRoundTrip?.voiceTurn?.(meterTurn, {owner: owner(), session_id: sid(), profile: profile()});
+        meterTurn = null;
+      }
       if (up) setTimeout(clearDocuments, 0);      // a document the voice module opened must not sit on this box
       return up;
     } catch (_) { return false; }
   }
+  window.addEventListener('biggy:round-trip-ready', () => { if (meterTurn) showDialogue(false); });
   function addTurn(turn, old) {
     const key = String(turn.turn_id || '');
     if (key && seenTurns.has(key)) return false;
@@ -374,7 +380,10 @@
     lastNote = [t.total_s != null ? t.total_s + ' s' : '', turn.tool ? 'tool ' + turn.tool : '',
       turn.failed_link ? 'broken link: ' + turn.failed_link : '', turn.refused ? 'refused: ' + turn.refused : '',
       turn.speech && turn.speech.note || ''].filter(Boolean).join(', ');
-    if (!old) dialogueKey = (key || String(Date.now())).slice(0, 64);
+    if (!old) {
+      dialogueKey = (key || String(Date.now())).slice(0, 64);
+      meterTurn = turn;
+    }
     return true;
   }
   function onTurn(turn) { if (addTurn(turn, false)) { paintHead(); showDialogue(false); } }
@@ -419,6 +428,7 @@
       if (biggy() && native?.ready === true && native.panel === panel && panel?.isConnected && rendered(panel)
         && native.frame?.isConnected && panel.contains(native.frame) && rendered(native.frame)) out.add('olympus');
     } catch (_) {}
+    if (shown($('biggyPhantomDialog')) || shown($('argus-phone-screen'))) out.add('phone');
     if (shown($('biggySettingsSessionControls'))) out.add('settings');
     // Create 3D dialog with its VOICE button lit (Rick 2026-11-25): pedal, PTT and Biggy Voice go to that dialog.
     try { if (window.__biggyCreate3d?.armed() === true) out.add('create3d_dialog'); } catch (_) {}
@@ -579,21 +589,150 @@
   // Rick 2026-11-19 08:43: "when he closes the Brief, he leaves the Workspace open". The Daily Brief, the Daily
   // Planner and the Planner reviews live inside the Workspace. When Biggy's own open brought the Workspace up for
   // one of them, closing that view takes the Workspace down too. A Workspace Rick already had open is left alone.
-  const INSIDE_WORKSPACE = /^(daily_brief|daily_planner|planner_reviews)_(open|close)$/;
-  const broughtWorkspaceUp = new Set();
-  const workspaceUp = () => { const p = $('biggyPlannerWorkspace'); return !!p && shown(p); };
-  setInterval(() => { if (broughtWorkspaceUp.size && !workspaceUp()) broughtWorkspaceUp.clear(); }, 1500);   // Rick closed it himself
+  // Workspace lifetime is owned by the personal-view adapter's exact panel/frame/document lease.
+
+  // One finite Calendar request through the signed-in page's existing auth and CSRF boundary.
+  const calendarCommands = new Set();
+  let calendarBusy = false;
+  async function runCalendar(command) {
+    const p = command.payload || {}, owned = owner();
+    const fail = message => ({ok: false, detail: message});
+    if (calendarBusy || !biggy() || document.hidden || !sid() || p.owner?.session_id !== sid())
+      return fail('The originating signed-in Biggy session is unavailable.');
+    if (p.schema !== 'biggy.calendar.gui-request.v1' || !/^[a-f0-9]{32}$/.test(p.request_id || '') ||
+        !/^[a-f0-9]{12}$/.test(p.turn_id || '') || !/^[a-f0-9]{32}$/.test(command.id || '') ||
+        !p.owner?.account || !['context', 'list', 'action'].includes(p.phase) ||
+        !p.request || typeof p.request !== 'object' || Array.isArray(p.request) || calendarCommands.has(command.id))
+      return fail('Unbound or repeated Calendar command.');
+    let url, method = 'GET', body;
+    const keys = Object.keys(p.request);
+    if (p.phase === 'context' && keys.every(k => ['calendar_id', 'event_id'].includes(k))) {
+      url = '/api/biggy/pa/calendar-context?' + new URLSearchParams(p.request);
+    } else if (p.phase === 'list' && keys.length === 3 && keys.every(k => ['calendar_id', 'start', 'end'].includes(k))) {
+      url = '/api/biggy/pa/calendar-list?' + new URLSearchParams(p.request);
+    } else if (p.phase === 'action' && keys.length === 6 &&
+               keys.every(k => ['action', 'schema', 'operation_id', 'expected', 'fields', 'mode'].includes(k)) &&
+               ['create', 'update'].includes(p.request.action) && p.request.schema === 'biggy-calendar-write-v1' &&
+               ['save', 'check'].includes(p.request.mode)) {
+      url = '/api/biggy/pa/calendar-action'; method = 'POST'; body = JSON.stringify(p.request);
+    } else return fail('Unsupported Calendar phase.');
+    if (body && body.length > 32768) return fail('Calendar request is too large.');
+    calendarCommands.add(command.id);
+    while (calendarCommands.size > 256) calendarCommands.delete(calendarCommands.values().next().value);
+    calendarBusy = true;
+    const controller = new AbortController();
+    const headers = {'Content-Type': 'application/json', 'X-Hermes-CSRF-Token': window.__HERMES_CONFIG__?.csrfToken || '',
+      'X-Biggy-Calendar-Owner': p.owner.account, 'X-Biggy-Calendar-Session': p.owner.session_id,
+      'X-Biggy-Calendar-Turn': p.turn_id, 'X-Biggy-Calendar-Client': vm.clientId,
+      'X-Biggy-Calendar-Command': command.id, 'X-Biggy-Calendar-Request': p.request_id};
+    const expires = Date.now() + 12000;
+    const valid = () => biggy() && !document.hidden && owner() === owned && sid() === p.owner.session_id && Date.now() < expires;
+    const timer = setInterval(() => {if (!valid()) controller.abort();}, 100);
+    try {
+      // Existing ACK endpoint only validates a still-current, uncancelled exact command here.
+      // This preflight grants no calendar permission; the actual request independently requires owner auth/CSRF.
+      const preflight = await fetch('/api/voicemodule/v1/gui/ack', {method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers, signal: controller.signal, body: JSON.stringify({client_id: vm.clientId, command_id: command.id, calendar_validate: p.request_id})});
+      if (!preflight.ok || (await preflight.json()).ok !== true || !valid()) return fail('Calendar command expired or was stopped before dispatch.');
+      const response = await fetch(url, {method, body, headers, credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
+      let result;
+      if (response.status === 401 || response.status === 403) result = {ok: false, status: 'not_submitted', error: 'Sign in normally to Biggy before Calendar writes.'};
+      else {
+        const raw = await response.text();
+        if (raw.length > 60000) return fail('Calendar response exceeded its bound; no retry.');
+        result = JSON.parse(raw);
+      }
+      if (!valid() || !result || typeof result !== 'object' || Array.isArray(result)) return fail('Calendar outcome is unconfirmed; no retry.');
+      return {ok: true, detail: JSON.stringify({schema: 'biggy.calendar.gui-receipt.v1', command_id: command.id,
+        request_id: p.request_id, turn_id: p.turn_id, phase: p.phase, result})};
+    } catch (_) {
+      return fail('Calendar outcome is unconfirmed; no retry.');
+    } finally {
+      clearInterval(timer); calendarBusy = false;
+    }
+  }
+
+  // One finite Planner request through the signed-in page's existing auth and CSRF boundary.
+  const plannerCommands = new Set();
+  let plannerBusy = false;
+  async function runPlanner(command) {
+    const p = command.payload || {}, owned = owner();
+    const fail = message => ({ok: false, detail: message});
+    if (plannerBusy || !biggy() || document.hidden || !sid() || p.owner?.session_id !== sid())
+      return fail('The originating signed-in Biggy session is unavailable.');
+    if (p.schema !== 'biggy.planner.gui-request.v1' || !/^[a-f0-9]{32}$/.test(p.request_id || '') ||
+        !/^[a-f0-9]{12}$/.test(p.turn_id || '') || !/^[a-f0-9]{32}$/.test(command.id || '') ||
+        !p.owner?.account || !['context', 'list', 'action'].includes(p.phase) ||
+        !p.request || typeof p.request !== 'object' || Array.isArray(p.request) || plannerCommands.has(command.id))
+      return fail('Unbound or repeated Planner command.');
+    let url, method = 'GET', body;
+    const keys = Object.keys(p.request);
+    if (p.phase === 'context' && keys.length <= 1 && keys.every(k => ['task_id'].includes(k))) {
+      url = '/api/biggy/pa/planner-context?' + new URLSearchParams(p.request);
+    } else if (p.phase === 'list' && keys.length <= 1 && keys.every(k => ['query'].includes(k))) {
+      url = '/api/biggy/pa/planner-list?' + new URLSearchParams(p.request);
+    } else if (p.phase === 'action' && keys.length === 6 &&
+               keys.every(k => ['action', 'schema', 'operation_id', 'expected', 'fields', 'mode'].includes(k)) &&
+               ['create', 'update', 'complete', 'reopen'].includes(p.request.action) && p.request.schema === 'biggy-planner-write-v1' &&
+               ['save', 'check'].includes(p.request.mode)) {
+      url = '/api/biggy/pa/planner-action'; method = 'POST'; body = JSON.stringify(p.request);
+    } else return fail('Unsupported Planner phase.');
+    if (body && body.length > 32768) return fail('Planner request is too large.');
+    plannerCommands.add(command.id);
+    while (plannerCommands.size > 256) plannerCommands.delete(plannerCommands.values().next().value);
+    plannerBusy = true;
+    const controller = new AbortController();
+    const headers = {'Content-Type': 'application/json', 'X-Hermes-CSRF-Token': window.__HERMES_CONFIG__?.csrfToken || '',
+      'X-Biggy-Planner-Owner': p.owner.account, 'X-Biggy-Planner-Session': p.owner.session_id,
+      'X-Biggy-Planner-Turn': p.turn_id, 'X-Biggy-Planner-Client': vm.clientId,
+      'X-Biggy-Planner-Command': command.id, 'X-Biggy-Planner-Request': p.request_id};
+    const expires = Date.now() + 12000;
+    const valid = () => biggy() && !document.hidden && owner() === owned && sid() === p.owner.session_id && Date.now() < expires;
+    const timer = setInterval(() => {if (!valid()) controller.abort();}, 100);
+    try {
+      // Existing ACK endpoint only validates a still-current, uncancelled exact command here.
+      // This preflight grants no planner permission; the actual request independently requires owner auth/CSRF.
+      const preflight = await fetch('/api/voicemodule/v1/gui/ack', {method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers, signal: controller.signal, body: JSON.stringify({client_id: vm.clientId, command_id: command.id, planner_validate: p.request_id})});
+      if (!preflight.ok || (await preflight.json()).ok !== true || !valid()) return fail('Planner command expired or was stopped before dispatch.');
+      const response = await fetch(url, {method, body, headers, credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
+      let result;
+      if (response.status === 401 || response.status === 403) result = {ok: false, status: 'not_submitted', error: 'Sign in normally to Biggy before Planner writes.'};
+      else {
+        const raw = await response.text();
+        if (raw.length > 60000) return fail('Planner response exceeded its bound; no retry.');
+        result = JSON.parse(raw);
+      }
+      if (!valid() || !result || typeof result !== 'object' || Array.isArray(result)) return fail('Planner outcome is unconfirmed; no retry.');
+      return {ok: true, detail: JSON.stringify({schema: 'biggy.planner.gui-receipt.v1', command_id: command.id,
+        request_id: p.request_id, turn_id: p.turn_id, phase: p.phase, result})};
+    } catch (_) {
+      return fail('Planner outcome is unconfirmed; no retry.');
+    } finally {
+      clearInterval(timer); plannerBusy = false;
+    }
+  }
 
   async function runPane(command) {
     if (command.refused) return {ok: false, detail: command.refused};
+    if (command.module === 'calendar' && command.action === 'calendar') return runCalendar(command);
+    if (command.module === 'planner' && command.action === 'planner') return runPlanner(command);
     if (command.action === 'route') {
       if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
       return drawRoute(command);
     }
     if (command.module === 'reolink' && command.action === 'private_camera') {
       if (!biggy() || document.hidden) return {ok:false,detail:'the Biggy screen is not in front'};
-      const m=await import('/static/biggy-private-camera.js');
+      const m=await import('/static/biggy-private-camera.js?v=7262a5951744f0f6');
       return m.runPrivateCamera(window,document,command.payload);
+    }
+    if (command.module === 'olympus' && command.action === 'control') {
+      // Rick 2026-11-27: OLYMPUS's own controls by voice; OLYMPUS opens first when it is closed.
+      if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
+      const run = window.__biggyOlympusControl;
+      if (typeof run !== 'function') return {ok: false, detail: 'OLYMPUS is not available on this screen'};
+      let spec; try { spec = JSON.parse(String(command.query || '')); } catch (_) { return {ok: false, detail: 'the OLYMPUS control was not readable'}; }
+      return run(spec, 45000);
     }
     if (command.action === 'camera') {
       // Rick 2026-11-23: one camera on OLYMPUS by his own words; OLYMPUS opens first when it is closed.
@@ -601,6 +740,46 @@
       const run = window.__biggyOlympusCamera;
       if (typeof run !== 'function') return {ok: false, detail: 'OLYMPUS is not available on this screen'};
       return run(String(command.query || ''), 45000);
+    }
+    if (command.module === 'travel' && command.action === 'document') {
+      // Rick 2026-11-27: PA Core's trip/briefing result from a voice turn goes to the GUI's own travel display, the
+      // same renderer his routine used (route, lodging, meals, entertainment, fuel cards, calendar evidence).
+      const show = window.__biggyHandoffTravelVisualsFromMessages, m = command.payload || {};
+      if (document.hidden || typeof show !== 'function') return {ok: false, detail: 'the travel display is not on this screen'};
+      const corr = String(m.correlation_id || '');
+      const message = {role: 'assistant', _correlation_id: corr, core_result_receipt: m.receipt || true,
+        map_view_model: m.map_view_model, trip_plan_view_model: m.trip_plan_view_model,
+        recommendation_view_model: m.recommendation_view_model, lodging_view_model: m.lodging_view_model,
+        calendar_evidence: m.calendar_evidence, weather_briefing: m.weather_briefing, radar_view_model: m.radar_view_model};
+      try { const shown = await show([message], corr, {liveCompletion: true}); return {ok: shown !== false, detail: shown === false ? 'not shown' : 'shown'}; }
+      catch (error) { return {ok: false, detail: String(error?.message || error).slice(0, 160)}; }
+    }
+    if (command.module === 'ani' && command.action === 'control') {
+      // Rick 2026-11-27: ANI (the Animator) by voice: ANI's own controls, answered from what ANI then shows.
+      let spec; try { spec = JSON.parse(String(command.query || '{}')); } catch (_) { return {ok: false, detail: 'the ANI request was not readable'}; }
+      const pets = window.BiggyPets;
+      if (document.hidden || typeof pets?.control !== 'function') return {ok: false, detail: 'ANI is not on this screen'};
+      const result = await pets.control(String(spec.name || ''), spec.args || {});
+      return {ok: result?.ok === true, detail: JSON.stringify(result || {})};
+    }
+    if (command.module === 'chief' && (command.action === 'open' || command.action === 'close')) {
+      // Rick 2026-11-27: Biggy opens Chief (the YOU/CHIEF pane, with its PTT lit so Rick talks straight to Chief) or
+      // closes it, with the pane's own controls. Answered only from what the pane then shows.
+      const voice = window.__biggyChiefVoice, state = () => window.biggyChiefDuetState?.() || {};
+      const ptt = () => document.getElementById('chief-live-dialog-ptt');
+      const wait = async (test, ms) => { const until = Date.now() + ms; while (Date.now() < until && !test()) await new Promise(r => setTimeout(r, 100)); return test(); };
+      if (document.hidden || typeof window.biggyChiefDuetOpen !== 'function' || !voice) return {ok: false, detail: 'the Chief pane is not on this screen'};
+      if (command.action === 'open') {
+        window.biggyChiefDuetOpen();
+        if (!await wait(() => state().connected === true && !!ptt(), 20000)) return {ok: false, detail: 'Chief did not connect'};
+        if (voice.armed() !== true) ptt().click();
+        return await wait(() => voice.armed() === true, 3000) ? {ok: true, detail: 'Chief open, PTT lit'} : {ok: false, detail: 'Chief is open but his PTT did not light'};
+      }
+      if (!ptt()) return {ok: true, detail: 'Chief was not open'};
+      const close = ptt().closest('#biggyLiveDialog')?.querySelector('.live-dialog-heading button');
+      if (!close) return {ok: false, detail: 'the Chief pane has no Close button showing'};
+      close.click();
+      return await wait(() => !ptt() && voice.armed() !== true, 4000) ? {ok: true, detail: 'Chief closed'} : {ok: false, detail: 'the Chief pane did not close'};
     }
     if (command.module === 'chief' && command.action === 'document') {
       // What Rick said, for Chief. The answer comes back as the detail and the voice service speaks it as Chief.
@@ -644,11 +823,12 @@
       await Promise.race([window.__biggyGuiDriverReady || Promise.resolve(), after(2000, null)]);
     const external = window.__biggyGuiSafetyExternal;
     if (!window.BiggyGuiExecutor || typeof external !== 'function') return {ok: false, detail: 'the GUI executor is not loaded'};
-    const me = {rid: 'voicemodule:' + command.id, sid: owned, expiresAt};
+    const me = {rid: 'voicemodule:' + command.id, sid: owned, expiresAt, directOlympus: command.module==='olympus'&&command.action==='open'&&command.payload?.schema==='biggy.voice.olympus-open.v1'&&Object.keys(command.payload).length===1};
     active = me;
     try {
       if (!executor) executor = window.BiggyGuiExecutor.create({
         scope: () => ({session_id: owner(), generation: GEN, request_id: active?.rid || '', profile: profile()}),
+        olympusVoiceOpening: () => active?.directOlympus === true,
         state: a => external(a),          // external context: unsaved or in-flight work always blocks
         confirm: async () => ({ok: !!active && Date.now() < active.expiresAt && owner() === active.sid}),
         ack: async () => ({ok: true}),    // local only; the harness gets its own acknowledgement below
@@ -656,15 +836,13 @@
       const job = {action, command_id: command.id, expires_at: expiresAt,
         owner: {session_id: owned, generation: GEN, request_id: me.rid, client_id:vm.clientId, profile: 'biggy'}};
       if (SCREEN.test(action)||/^synology_(?:find|login)$/.test(action)) job.detail = command.detail || {};
-      const inside = INSIDE_WORKSPACE.exec(action), hadWorkspace = workspaceUp();
       const result = await Promise.race([executor.execute(job), after(expiresAt - Date.now() + 500, {state: 'outcome_unknown', reason: 'timed out on the page'})]);
+      if (action==='olympus_open'&&me.directOlympus&&result?.state==='opening'&&result.olympus_phase==='opening')
+        return {ok:true,detail:'olympus:opening'};
       if (result && result.state === 'committed') {
-        if (inside && inside[2] === 'open' && !hadWorkspace) broughtWorkspaceUp.add(inside[1]);
-        if (inside && inside[2] === 'close' && broughtWorkspaceUp.delete(inside[1]) && !broughtWorkspaceUp.size && workspaceUp()) {
-          try {       // the view is already closed: a Workspace that will not close is not a failure of what Rick asked
-            await Promise.race([executor.execute({action: 'workspace_close', command_id: command.id + ':workspace', expires_at: expiresAt,
-              owner: {session_id: owned, generation: GEN, request_id: me.rid, profile: 'biggy'}}), after(Math.max(500, expiresAt - Date.now()), null)]);
-          } catch (_) { /* left open */ }
+        if(action==='project_reviews_navigate'){
+          if(!result.view || result.view.operation_id!==command.detail?.operation_id)return {ok:false,detail:'missing Project Reviews navigation receipt'};
+          return {ok:true,detail:JSON.stringify({...result.view,command_id:command.id})};
         }
         if(/^synology_(?:find|login)$/.test(action)){
           if(!result.view||result.view.command_id!==command.id)return {ok:false,detail:'missing fixed Synology browser receipt'};
@@ -682,7 +860,7 @@
         another_editor_surface_open: 'another editor is open in the middle of the screen',
         stale_scope: 'the Biggy screen changed while I was doing it',
         safety_state_unavailable: 'the screen could not tell me whether it was safe'}[result && result.reason];
-      return {ok: false, detail: why || ('the GUI answered ' + (result && (result.reason || result.state) || 'nothing'))};
+      return {ok: false, detail: why || window.BiggyWorkspaceSafety?.describe(result?.reason) || ('the GUI answered ' + (result && (result.reason || result.state) || 'nothing'))};
     } catch (error) {
       return {ok: false, detail: String(error && error.message || error).slice(0, 160)};
     } finally { if (active === me) active = null; }
@@ -690,7 +868,7 @@
 
   let visualTouch = null;
   for (const name of ['pointerdown','keydown','wheel','touchstart']) window.addEventListener(name, e => { if(e.isTrusted)visualTouch=Date.now(); }, {capture:true,passive:true});
-  const getVisualContext = () => ({private_camera_protocol:1,protocol:window.BiggyPhoneMirrorProtocol===1 && window.BiggyGuiExecutor?.phoneMirrorProtocol===1 ? 1 : 0,profile:profile(),session_id:sid(),focused:document.hasFocus(),
+  const getVisualContext = () => ({planner_protocol:1,calendar_protocol:1,private_camera_protocol:1,protocol:window.BiggyPhoneMirrorProtocol===1 && window.BiggyGuiExecutor?.phoneMirrorProtocol===1 ? 1 : 0,profile:profile(),session_id:sid(),focused:document.hasFocus(),
     cockpit:biggy() && document.body.dataset.biggyShellReady==='true' && shown($('biggyCockpitStrip')) && /^\/(?:session\/[A-Za-z0-9-]+)?\/?$/.test(location.pathname),
     preview:navigator.webdriver === true || /(?:preview|worker|exercise|test)=/i.test(location.search),
     touched_age_s:visualTouch === null ? null : (Date.now()-visualTouch)/1000});

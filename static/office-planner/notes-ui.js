@@ -2,6 +2,7 @@
 export function mountNotes(root,{getTasks=()=>[],getProjects=null,taskKind='task',projectKind='project',bindingId=null,profileName=null,isCurrent=()=>true,getContext=()=>null}={}){
  const el=(tag,text)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;return x;};
  let data={notes:[],folders:[]},editing=null,dirty=false,busy=false,trash=false,pending=null,initialError='';
+ root.__biggyNotesSafety=()=>({dirty,busy,pending:!!pending});
  const guarded=bindingId!==null,pendingKey='biggy.notes.pending.v1:'+bindingId;
  const recovery=document.createElement('div');recovery.hidden=true;
  function lock(){form.inert=controls.inert=list.inert=busy||!!pending;recovery.hidden=!pending;}

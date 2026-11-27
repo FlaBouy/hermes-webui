@@ -1019,7 +1019,7 @@ def _calendar_sources(*, _briefing_namespace: str = "", _force_refresh: bool = F
                 primary = bool(item.get("primary"))
                 ident = "primary" if primary else _calendar_id(item.get("id"))
                 found.append({"id": ident, "summary": str(item.get("summaryOverride") or item.get("summary") or ident),
-                              "primary": primary, "selected": bool(item.get("selected", True)),
+                              "primary": primary, "selected": item.get("selected") is True,
                               "access_role": str(item.get("accessRole") or "reader"),
                               "background_color": str(item.get("backgroundColor") or "#334155"),
                               "foreground_color": str(item.get("foregroundColor") or "#f8fafc")})
@@ -1105,7 +1105,7 @@ def calendar_snapshot(start_value: str = "", end_value: str = "", calendar_ids: 
             sources, overlay_error = _calendar_sources(_briefing_namespace=_briefing_namespace) if _briefing_namespace else _calendar_sources()
             if selected_only:
                 selected = list(dict.fromkeys(["primary"] + [str(source["id"]) for source in sources
-                    if source.get("selected", True) and source.get("id")]))
+                    if source.get("selected") is True and source.get("id")]))
             omitted = selected[12:]
             selected = selected[:12]
             by_id = {source["id"]: source for source in sources}
@@ -1188,36 +1188,14 @@ def create_mail_draft(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def send_mail_draft(payload: dict[str, Any]) -> dict[str, Any]:
-    if _mail_panel_requested(payload):return _mail_panel_action(payload,"send")
-    _require_scope(GMAIL_COMPOSE_SCOPE)
-    draft_id = _safe_id(payload.get("draft_id"), "draft_id")
-    if payload.get("confirmed") is not True:
-        raise ValueError("explicit send confirmation is required")
-    result = _google_service("gmail", "v1").users().drafts().send(
-        userId="me", body={"id": draft_id}
-    ).execute()
-    _invalidate("mail")
-    return {
-        "schema": "biggy.pa.mail_send.v1",
-        "ok": True,
-        "status": "sent",
-        "message_id": str(result.get("id") or ""),
-        "thread_id": str(result.get("threadId") or ""),
-    }
+def send_mail_draft(payload: dict[str, Any], *, _owner_review=None) -> dict[str, Any]:
+    if _mail_panel_requested(payload):return _mail_panel_action(payload,"send",_owner_review=_owner_review)
+    raise PermissionError("Send requires the exact signed-in owner Mail review")
 
 
-def discard_mail_draft(payload: dict[str, Any]) -> dict[str, Any]:
-    if _mail_panel_requested(payload):return _mail_panel_action(payload,"discard")
-    _require_scope(GMAIL_COMPOSE_SCOPE)
-    draft_id = _safe_id(payload.get("draft_id"), "draft_id")
-    if payload.get("confirmed") is not True:
-        raise ValueError("explicit discard confirmation is required")
-    _google_service("gmail", "v1").users().drafts().delete(
-        userId="me", id=draft_id
-    ).execute()
-    _invalidate("mail")
-    return {"schema": "biggy.pa.mail_draft.v1", "ok": True, "status": "discarded", "draft_id": draft_id}
+def discard_mail_draft(payload: dict[str, Any], *, _owner_review=None) -> dict[str, Any]:
+    if _mail_panel_requested(payload):return _mail_panel_action(payload,"discard",_owner_review=_owner_review)
+    raise PermissionError("Discard requires the exact signed-in owner Mail review")
 
 
 def _calendar_event_body(payload: dict[str, Any], *, partial: bool = False) -> dict[str, Any]:
@@ -1243,64 +1221,40 @@ def _calendar_event_body(payload: dict[str, Any], *, partial: bool = False) -> d
     return body
 
 
-def create_calendar_event(payload: dict[str, Any]) -> dict[str, Any]:
+def create_calendar_event(payload: dict[str, Any], *, _authority_check=None) -> dict[str, Any]:
     if payload.get("schema") == "daily-appointment-create-v1":
         try:return _create_daily_appointment(payload)
         except (ValueError,PermissionError) as exc:
             return {"schema":"biggy.daily.appointment-receipt.v1","status":"not_submitted","effect_started":False,"operation_id":payload.get("operation_id"),"error":str(exc)}
-    _require_scope(CALENDAR_EVENTS_SCOPE)
-    event = _calendar_event_body(payload)
-    result = _google_service("calendar", "v3").events().insert(
-        calendarId="primary", body=event, sendUpdates="none"
-    ).execute()
-    _invalidate_prefix("calendar:")
-    return {
-        "schema": "biggy.pa.calendar_event.v1",
-        "ok": True,
-        "status": "created",
-        "event": {
-            "id": str(result.get("id") or ""),
-            "summary": str(result.get("summary") or event["summary"]),
-            "url": str(result.get("htmlLink") or ""),
-        },
-    }
+    from api.pa_calendar_writes import action
+    import sys
+    return action(sys.modules[__name__], payload, 'create', _authority_check)
 
 
-def update_calendar_event(payload: dict[str, Any]) -> dict[str, Any]:
-    _require_scope(CALENDAR_EVENTS_SCOPE)
-    event_id = _safe_id(payload.get("event_id"), "event_id")
-    event = _calendar_event_body(payload, partial=True)
-    result = _google_service("calendar", "v3").events().patch(
-        calendarId="primary", eventId=event_id, body=event, sendUpdates="none"
-    ).execute()
-    _invalidate_prefix("calendar:")
-    return {
-        "schema": "biggy.pa.calendar_event.v1",
-        "ok": True,
-        "status": "updated",
-        "event": {
-            "id": str(result.get("id") or event_id),
-            "summary": str(result.get("summary") or event.get("summary") or ""),
-            "url": str(result.get("htmlLink") or ""),
-        },
-    }
+def update_calendar_event(payload: dict[str, Any], *, _authority_check=None) -> dict[str, Any]:
+    from api.pa_calendar_writes import action
+    import sys
+    return action(sys.modules[__name__], payload, 'update', _authority_check)
 
 
-def delete_calendar_event(payload: dict[str, Any]) -> dict[str, Any]:
+def delete_calendar_event(payload: dict[str, Any], *, _owner_check=None) -> dict[str, Any]:
+    if not callable(_owner_check):
+        raise PermissionError("Calendar deletion is unavailable to workers; no event was deleted")
+    _owner_check()
     _require_scope(CALENDAR_EVENTS_SCOPE)
     event_id = _safe_id(payload.get("event_id"), "event_id")
     if payload.get("confirmed") is not True:
-        raise ValueError("explicit delete confirmation is required")
-    _google_service("calendar", "v3").events().delete(
-        calendarId="primary", eventId=event_id, sendUpdates="none"
-    ).execute()
-    _invalidate_prefix("calendar:")
-    return {
-        "schema": "biggy.pa.calendar_event.v1",
-        "ok": True,
-        "status": "deleted",
-        "event_id": event_id,
-    }
+        raise ValueError("Explicit owner delete confirmation required")
+    _owner_check()
+    _google_service("calendar", "v3").events().delete(calendarId="primary", eventId=event_id, sendUpdates="none").execute(num_retries=0)
+    _daily_invalidate_calendar_cache()
+    return {"schema":"biggy.pa.calendar_event.v1", "ok":True, "status":"deleted", "event_id":event_id}
+
+
+def calendar_write_context(calendar_id='primary', event_id=None):
+    from api.pa_calendar_writes import context
+    import sys
+    return context(sys.modules[__name__], calendar_id, event_id)
 
 
 def briefing_snapshot(kind: str, profile_home: Path, start: str = "", end: str = "", *, calendar_id: str | None = None, event_id: str | None = None, calendar_ids: list[str] | None = None) -> dict[str, Any]:
@@ -1600,10 +1554,11 @@ def _mail_panel_review(resource,draft_id):
     try:content=base64.b64decode(raw.replace('-','+').replace('_','/')+'='*(-len(raw)%4),validate=True)
     except Exception:raise ValueError('Draft content could not be verified') from None
     if not content or len(content)>256000:raise ValueError('Draft content is too large to review')
-    fingerprint=hashlib.sha256(content).hexdigest();message_id=_safe_id(result['message'].get('id'),'message id');message=BytesParser(policy=policy.default).parsebytes(content)
+    message_id=_safe_id(result['message'].get('id'),'message id');thread_id=_safe_id(result['message'].get('threadId'),'thread id')
+    fingerprint=hashlib.sha256(json.dumps({'raw_sha256':hashlib.sha256(content).hexdigest(),'message_id':message_id,'thread_id':thread_id},sort_keys=True,separators=(',',':')).encode()).hexdigest();message=BytesParser(policy=policy.default).parsebytes(content)
     supported=not message.defects and not message.is_multipart() and message.get_content_type()=='text/plain' and not message.get_filename() and message.get_content_disposition() not in ('attachment',)
     # No hidden recipients or ambiguous duplicate headers can pass this review.
-    for name in ('To','Cc','Bcc','Subject','Content-Type','Content-Transfer-Encoding','From'):
+    for name in ('To','Cc','Bcc','Subject','Content-Type','Content-Transfer-Encoding','From','In-Reply-To','References'):
         values=message.get_all(name,[])
         if len(values)>1 or name=='Bcc' and values:supported=False
     encoding=str(message.get('Content-Transfer-Encoding')or'7bit').lower()
@@ -1624,16 +1579,20 @@ def _mail_panel_review(resource,draft_id):
     if message.defects:supported=False
     for name in ('To','Cc','Subject','From'):
         if any(getattr(header,'defects',()) for header in message.get_all(name,[])):supported=False
-    return {'id':draft_id,'message_id':message_id,'review_hash':fingerprint,'supported':bool(supported),
+    return {'id':draft_id,'message_id':message_id,'thread_id':thread_id,'in_reply_to':str(message.get('In-Reply-To')or'').strip(),'references':' '.join(str(message.get('References')or'').split()),'review_hash':fingerprint,'supported':bool(supported),
             'from':str(message.get('From')or''),'to':str(message.get('To')or''),'cc':str(message.get('Cc')or''),'subject':str(message.get('Subject')or''),'body':body if supported else '',
             'reason':'' if supported else 'This draft has content or headers this screen cannot safely review. Keep it and review it in Gmail.'}
 
 
-def _mail_panel_action(payload,action):
+def _mail_panel_action(payload,action,*,_owner_review=None):
     started=False;operation=payload.get('operation_id');expected=payload.get('expected');digest=None
     try:
         if not isinstance(operation,str) or str(uuid.UUID(operation))!=operation:raise ValueError('Invalid mail operation identity')
-        allowed={'schema','operation_id','expected','action','message'} if action=='draft' else {'schema','operation_id','expected','action','draft_id','review_hash','confirmed'}
+        if action not in ('draft','reply','send','discard'):raise ValueError('Unsupported mail action')
+        if action in ('send','discard'):
+            from api.pa_mail_owner import check
+            check(_owner_review,action,payload)
+        allowed=({'schema','operation_id','expected','action','message'} if action=='draft' else {'schema','operation_id','expected','action','reply_context','body'} if action=='reply' else {'schema','operation_id','expected','action','draft_id','review_hash','confirmed'})
         if payload.get('schema')!='workspace-mail-action-v1' or set(payload)!=allowed or payload.get('action')!=action or not isinstance(expected,dict) or set(expected)!={'binding_id','account_id','generation'} or any(not isinstance(value,str) or not 0<len(value)<=256 for value in expected.values()):raise ValueError('Invalid bound mail request')
         digest=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
         if action=='draft':
@@ -1643,27 +1602,48 @@ def _mail_panel_action(payload,action):
             message=MIMEText(body_text,'plain','utf-8');message['To']=', '.join(recipients);message['Subject']=subject
             if cc:message['Cc']=', '.join(cc)
             raw=base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
+        elif action=='reply':
+            if not isinstance(payload['body'],str):raise ValueError('Plain-text reply body required')
+            body_text=_clean_text(payload['body'],'body',maximum=50000,required=True)
         else:
             draft_id=_safe_id(payload['draft_id'],'draft_id')
             if payload.get('confirmed') is not True:raise ValueError('Explicit confirmation is required')
             if not isinstance(payload['review_hash'],str) or not re.fullmatch(r'[0-9a-f]{64}',payload['review_hash']):raise ValueError('Qualified draft review is required')
         from api.profiles import get_active_hermes_home
-        home=Path(get_active_hermes_home()).resolve();binding=_daily_profile(home);before=_daily_fence();account=_daily_account()
+        home=Path(get_active_hermes_home()).resolve()
+        from api.pa_mail_operations import existing
+        if existing(home,operation):raise BlockingIOError('Original operation retained; outcome may exist, never resend')
+        binding=_daily_profile(home);before=_daily_fence();account=_daily_account()
         if expected!={'binding_id':binding,'account_id':account,'generation':_daily_generation(home,account,before)}:raise PermissionError('Mail account or authorization changed; refresh and review before continuing')
         _require_scope(GMAIL_COMPOSE_SCOPE)
         resource=_google_service('gmail','v1').users().drafts()
         _mail_panel_bound(home,binding,account,before)
-        if action!='draft':
+        reply_meta=None
+        if action=='reply':
+            from api.pa_mail_reply import build
+            import sys
+            reply_message,reply_meta=build(sys.modules[__name__],payload['reply_context'],body_text,expected)
+            _mail_panel_bound(home,binding,account,before)
+        if action in ('send','discard'):
             review=_mail_panel_review(resource,draft_id)
             _mail_panel_bound(home,binding,account,before)
             if not review['supported'] or review['review_hash']!=payload['review_hash']:
                 return {'schema':'biggy.mail.action.v1','state':'review_changed','effect_started':False,'operation_id':operation,'payload_hash':digest,**expected,'draft':review}
+        if action in ('send','discard'):
+            from api.pa_mail_owner import consume
+            consume(_owner_review,action,payload)
+        from api.pa_mail_operations import reserve
+        reserve(home,operation,digest,action)
+        _mail_panel_bound(home,binding,account,before)
         started=True
-        if action=='draft':
-            result=resource.create(userId='me',body={'message':{'raw':raw}}).execute(num_retries=0)
+        if action in ('draft','reply'):
+            result=resource.create(userId='me',body={'message':reply_message if action=='reply' else {'raw':raw}}).execute(num_retries=0)
             draft_id=_safe_id(result.get('id'),'draft_id')
             _mail_panel_bound(home,binding,account,before)
             review=_mail_panel_review(resource,draft_id)
+            if action=='reply':
+                from api.pa_mail_reply import verify_review
+                verify_review(review,reply_meta)
         elif action=='send':result=resource.send(userId='me',body={'id':draft_id}).execute(num_retries=0)
         else:result=resource.delete(userId='me',id=draft_id).execute(num_retries=0)
         _mail_panel_bound(home,binding,account,before)
@@ -1673,13 +1653,14 @@ def _mail_panel_action(payload,action):
         after=_daily_fence()
         if after[1:]!=before[1:]:raise PermissionError('Mail authorization changed after the action')
         _mail_panel_bound(home,binding,account,after)
-        receipt={'schema':'biggy.mail.action.v1','state':{'draft':'drafted','send':'sent','discard':'discarded'}[action],'operation_id':operation,'payload_hash':digest,
+        receipt={'schema':'biggy.mail.action.v1','state':{'draft':'drafted','reply':'drafted','send':'sent','discard':'discarded'}[action],'operation_id':operation,'payload_hash':digest,
                  'binding_id':binding,'account_id':account,'generation':_daily_generation(home,account,after)}
-        if action=='draft':receipt['draft']=review
+        if action in ('draft','reply'):receipt['draft']=review
         if action=='send':receipt['message_id']=result['id']
         if action=='discard':receipt['draft_id']=draft_id
         return receipt
-    except Exception:
+    except Exception as error:
+        if isinstance(error,BlockingIOError):started=True
         # Provider errors/404s do not establish that a draft was sent/discarded.
         # A client must retain this operation and never automatically replay it.
         if digest is None:
@@ -1689,3 +1670,24 @@ def _mail_panel_action(payload,action):
                 'operation_id':operation,'payload_hash':digest,'binding_id':expected.get('binding_id') if isinstance(expected,dict) else None,
                 'account_id':expected.get('account_id') if isinstance(expected,dict) else None,
                 'error':'Mail outcome is unknown. Nothing will be resent.' if started else 'Nothing was submitted. Refresh this account and review the draft or correct its fields before confirming again.'}
+
+
+def mail_reply_context(thread_id,message_id=None):
+    from api.pa_mail_reply import context
+    import sys
+    return context(sys.modules[__name__],thread_id,message_id)
+
+
+def create_mail_reply_draft(payload):
+    if not isinstance(payload,dict):raise ValueError("Bound reply object required")
+    return _mail_panel_action(payload,"reply")
+
+
+def mail_draft_review(draft_id):
+    """Reopen a saved draft from current account metadata; no send or deletion."""
+    from api.profiles import get_active_hermes_home
+    home=Path(get_active_hermes_home()).resolve();binding=_daily_profile(home);before=_daily_fence();account=_daily_account()
+    if account!='google:'+hashlib.sha256(b'flabouy@gmail.com').hexdigest()[:24]:raise PermissionError('Existing FlaBouy Gmail account required')
+    review=_mail_panel_review(_google_service('gmail','v1').users().drafts(),_safe_id(draft_id,'draft id'))
+    _mail_panel_bound(home,binding,account,before)
+    return {'schema':'biggy.mail.draft-review.v1','context':{'binding_id':binding,'account_id':account,'generation':_daily_generation(home,account,before)},'draft':review}

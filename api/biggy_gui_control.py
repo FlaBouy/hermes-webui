@@ -32,7 +32,20 @@ OPERATIONS_ACTIONS = ('nats_open', 'nats_close', 'temporal_open', 'temporal_clos
 PERSONAL_ACTIONS = ('daily_brief_open', 'daily_brief_close', 'daily_planner_open', 'daily_planner_close', 'planner_reviews_open', 'planner_reviews_close')
 WAVE_A_ACTIONS = ('uglys_open', 'uglys_close', 'settings_open', 'settings_close', 'model_selector_open', 'model_selector_close', 'model_effort_open', 'model_effort_close', 'nats_open', 'nats_close', 'temporal_open', 'temporal_close', 'webui_open', 'webui_close', 'daily_brief_open', 'daily_brief_close', 'daily_planner_open', 'daily_planner_close', 'planner_reviews_open', 'planner_reviews_close', 'email_filters_open', 'email_filters_close', 'subscriptions_open', 'subscriptions_close', 'armory_open', 'armory_close')
 REOLINK_ACTIONS = ('reolink_find','reolink_open','reolink_still')
-SCREEN_ACTIONS = ('audio_open', 'audio_close', 'audio_youtube', 'audio_podcast', 'phone_open', 'phone_close', 'phone_app') + PHONE_USE_ACTIONS + INSTALLED_MODULE_ACTIONS + PANE_CLOSE_ACTIONS + PAPERCLIP_ACTIONS + PHASEWORKS_ACTIONS + WAVE_A_ACTIONS + REOLINK_ACTIONS
+CATEGORY_ACTIONS = ('weather_open', 'weather_close', 'travel_open', 'travel_close') + tuple(
+    # 2026-11-27 (Rick): every right-rail PA category, by voice. pa_ keeps them apart from the phone mirror and
+    # the Workspace Planner, which already own phone_* and daily_planner_*.
+    'pa_%s_%s' % (c, a) for c in ('phone', 'planner', 'calendar', 'mail', 'tasks', 'notes', 'alerts', 'lodging',
+                                 'meals', 'entertainment', 'fuel') for a in ('open', 'close'))
+ANI_ACTIONS = ('ani_open', 'ani_close')
+WORKSPACE_DIALOG_CLOSE = 'workspace_dialog_close'
+SENTINEL_VIEW = 'sentinel_view'
+SENTINEL_VIEWS = ('property', 'network', 'earth', 'solar', 'galaxy')
+SENTINEL_CONTROL = __import__('re').compile(r'panel:(?:explore|layers|library|knowledge|workspace|sources|settings):(?:on|off)'
+                                        r'|(?:terrain|clean):(?:on|off)|goto:(?:earth|moon|mars|sun|mercury|venus|jupiter|saturn|uranus|neptune)')
+PROJECT_REVIEW_ACTIONS = ('project_reviews_open', 'project_reviews_close')
+PROJECT_REVIEW_NAV = 'project_reviews_navigate'
+SCREEN_ACTIONS = (PROJECT_REVIEW_NAV, WORKSPACE_DIALOG_CLOSE, SENTINEL_VIEW) + ANI_ACTIONS + CATEGORY_ACTIONS + PROJECT_REVIEW_ACTIONS + ('audio_open', 'audio_close', 'audio_youtube', 'audio_podcast', 'phone_open', 'phone_close', 'phone_app') + PHONE_USE_ACTIONS + INSTALLED_MODULE_ACTIONS + PANE_CLOSE_ACTIONS + PAPERCLIP_ACTIONS + PHASEWORKS_ACTIONS + WAVE_A_ACTIONS + REOLINK_ACTIONS
 # phone_close with a query closes that app on the phone itself; without one it only puts the phone view away.
 QUERY_ACTIONS = REOLINK_ACTIONS + ('audio_open', 'audio_youtube', 'audio_podcast', 'phone_app', 'phone_close', 'vision_open', 'vision_close', 'rea_open', 'rea_close') + PHONE_USE_ACTIONS + ('phaseworks_open', 'settings_open', 'webui_open', 'webui_close')
 _REOLINK_LOOKED = {}  # Bounded one-operation inventory replies; never reused as current status.
@@ -70,9 +83,13 @@ PHASEWORKS_NAMES = {'phaseworks': 'PhaseWorks', 'power': 'PhaseWorks Power',
                     'ground': 'PhaseWorks Ground'}
 WEBUI_PANELS = {'profiles': ('agent profiles', 'profiles'),
                 'tasks': ('scheduled jobs', 'scheduled tasks'),
-                'skills': ('skills',), 'memory': ('personal memory', 'memory')}
+                'skills': ('skills',), 'memory': ('personal memory', 'memory'),
+                # 2026-11-27: the rest of the orb buttons.
+                'chat': ('chat',), 'kanban': ('kanban',), 'workspaces': ('spaces',),
+                'todos': ('todos',), 'insights': ('insights',), 'logs': ('logs',)}
 WEBUI_NAMES = {'profiles': 'WebUI Profiles', 'tasks': 'WebUI scheduled Tasks',
-               'skills': 'WebUI Skills', 'memory': 'WebUI Memory'}
+               'skills': 'WebUI Skills', 'memory': 'WebUI Memory', 'chat': 'the chat view',
+               'kanban': 'Kanban', 'workspaces': 'Spaces', 'todos': 'Todos', 'insights': 'Insights', 'logs': 'Logs'}
 REA_PANES = {'website': ('website', 'web site'), 'software': ('software',), 'workspace': ('workspace',)}
 
 
@@ -112,6 +129,31 @@ def screen_detail(args):
             return {'camera_id':query,'mode':'find','inventory':safe}
         return {'schema':'biggy.reolink.request.v1','camera_id':query,'mode':action.split('_')[1]}
 
+    if action == PROJECT_REVIEW_NAV:
+        detail = {'module': 'project_reviews', 'view': args['view'], 'project_rel': '', 'operation_id': args['operation_id']}
+        if args['view'] in ('project', 'context', 'memory'):
+            from api.biggy_projects import list_projects
+            wanted = str(args['project']).strip().casefold()
+            rows = list_projects().get('projects', [])
+            matches = [row for row in rows if any(str(row.get(key) or '').strip().casefold() == wanted for key in ('rel', 'folder', 'number', 'title'))]
+            if len(matches) != 1:
+                raise ScreenRefused('project_reviews_project_ambiguous' if matches else 'project_reviews_project_not_found')
+            if matches[0].get('setup') is not True:
+                raise ScreenRefused('project_reviews_project_not_configured')
+            detail['project_rel'] = matches[0]['rel']
+        return detail
+    if action == SENTINEL_VIEW:
+        view = query.casefold().strip()
+        # 2026-11-27: also Sentinel's own controls (rail panels, 3D Terrain, clean view, a body to go to).
+        if view not in SENTINEL_VIEWS and not SENTINEL_CONTROL.fullmatch(view):
+            raise ScreenRefused('sentinel_view_unknown')
+        return {'module': 'sentinel', 'view': view}
+    if action in ANI_ACTIONS:
+        return {'pane': 'ani'}
+    if action in CATEGORY_ACTIONS:
+        return {'module': 'category', 'panel': action.rsplit('_', 1)[0]}
+    if action in PROJECT_REVIEW_ACTIONS:
+        return {'module': 'project_reviews', 'panel': 'projects'}
     if action in OPERATIONS_ACTIONS:
         return {'operations': action.rsplit('_', 1)[0]}
     if action in PERSONAL_ACTIONS:
@@ -260,7 +302,13 @@ def _screen_reply_plain(args, outcome, confirmed, reason=None):
         if outcome == 'rejected':
             return "I couldn't " + ('close' if action.endswith('_close') else 'open') + ' that pane just now.'
         return "I couldn't confirm whether that pane " + ('closed.' if action.endswith('_close') else 'opened.')
+    if action == PROJECT_REVIEW_NAV:
+        return 'Project Reviews ' + args['view'] + (' is open.' if outcome == 'committed' and confirmed else ' could not be confirmed.')
     if outcome == 'committed' and confirmed:
+        if action in CATEGORY_ACTIONS:
+            return action.rsplit('_', 1)[0].removeprefix('pa_').capitalize() + ' pane is ' + ('closed.' if action.endswith('_close') else 'open.')
+        if action in PROJECT_REVIEW_ACTIONS:
+            return 'Smedley Project Reviews is ' + ('closed.' if action.endswith('_close') else 'open.')
         if action in MAIL_LIST_ACTIONS:
             name = 'Email filters' if action.startswith('email_filters_') else 'The subscription list'
             return name + (' are ' if action.startswith('email_filters_') else ' is ') + ('closed.' if action.endswith('_close') else 'open.')
@@ -345,11 +393,11 @@ def _screen_reply_plain(args, outcome, confirmed, reason=None):
             'phone_label_not_found': "I don't see " + said + ' on the phone screen. I can scroll and look for it.',
             'gui_request_receiver_unavailable': "The screen link wasn't ready for that. Ask me again.",
         }
-        if action in MODULE_ACTIONS + PANE_CLOSE_ACTIONS + PAPERCLIP_ACTIONS + SETTINGS_ACTIONS + PERSONAL_ACTIONS + MAIL_LIST_ACTIONS:
+        if action in MODULE_ACTIONS + PANE_CLOSE_ACTIONS + PAPERCLIP_ACTIONS + SETTINGS_ACTIONS + PERSONAL_ACTIONS + MAIL_LIST_ACTIONS + PROJECT_REVIEW_ACTIONS + CATEGORY_ACTIONS:
             verb = 'close' if action.endswith('_close') else 'open'
             return fixed.get(str(reason or ''), "I couldn't " + verb + ' that pane just now.')
         return fixed.get(str(reason or ''), "I couldn't open that just now. Finish or close what's active on screen, then ask again.")
-    if action in MODULE_ACTIONS + PANE_CLOSE_ACTIONS + PAPERCLIP_ACTIONS + SETTINGS_ACTIONS + PERSONAL_ACTIONS + MAIL_LIST_ACTIONS:
+    if action in MODULE_ACTIONS + PANE_CLOSE_ACTIONS + PAPERCLIP_ACTIONS + SETTINGS_ACTIONS + PERSONAL_ACTIONS + MAIL_LIST_ACTIONS + PROJECT_REVIEW_ACTIONS + CATEGORY_ACTIONS:
         return "I couldn't confirm whether that pane " + ('closed.' if action.endswith('_close') else 'opened.')
     return "I couldn't confirm that opened. Nothing else was changed."
 
@@ -362,6 +410,13 @@ class GuiCommands(BrowserCommands):
             self._prune()
             row=self._pending.get(receiver)
             if not row or row['id']!=command_id:return False
+            if row['command']['action'] == PROJECT_REVIEW_NAV:
+                if not row['started'] or row['reply'] is not None:return False
+                if ok:
+                    expected = {'schema':'biggy.project-reviews.view.v1', **row['command']['detail'], 'session_id':receiver.sid, 'generation':receiver.generation, 'request_id':row['command']['request_id'], 'client_id':receiver.client_id}
+                    if view != expected:return False
+                elif view is not None:return False
+                row['reply']=ok;row['view']=deepcopy(view);self._condition.notify_all();return True
             if row['command']['action'] in ('synology_find','synology_login'):
                 if not row['started'] or row['reply'] is not None:return False
                 if ok:
@@ -463,10 +518,17 @@ def phaseworks_schemas():
       'settings':obj({k:{'type':'boolean','enum':v} if k=='freeAir' else {'type':'integer' if type(v[0])is int else 'string','enum':v}for k,v in PW_SETTINGS.items()},[])},['action','operation_id','expected_revision','settings']))
     return variants
 
+def project_reviews_schemas():
+    base = {'action': {'const': PROJECT_REVIEW_NAV}, 'operation_id': {'type': 'string', 'format': 'uuid'}}
+    return [
+        {'type': 'object', 'additionalProperties': False, 'properties': {**base, 'view': {'enum': ['list', 'system']}}, 'required': ['action', 'operation_id', 'view']},
+        {'type': 'object', 'additionalProperties': False, 'properties': {**base, 'view': {'enum': ['project', 'context', 'memory']}, 'project': {'type': 'string', 'minLength': 1, 'maxLength': 300}}, 'required': ['action', 'operation_id', 'view', 'project']},
+    ]
+
 def action_schema():
     legacy=legacy_action_schema()
-    legacy['properties']['action']['enum']=[a for a in legacy['properties']['action']['enum']if a not in PHASEWORKS_ACTIONS]
-    return {'oneOf':[legacy]+phaseworks_schemas()}
+    legacy['properties']['action']['enum']=[a for a in legacy['properties']['action']['enum']if a not in PHASEWORKS_ACTIONS + (PROJECT_REVIEW_NAV,)]
+    return {'oneOf':[legacy]+project_reviews_schemas()+phaseworks_schemas()}
 
 def validate_phaseworks(args):
     from api.shared_backend_contract import validate_schema

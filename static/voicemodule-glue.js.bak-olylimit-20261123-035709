@@ -1,0 +1,756 @@
+/* VoiceModule glue for the Biggy GUI.
+
+   DRAFT, NOT INSTALLED, NEVER RUN IN THE REAL GUI. Lives in /Users/rick/Projects/voicemodule/cutover/ until Rick's
+   cutover go. Read cutover/README.md first.
+
+   What it does when switched on (it does nothing at all when off, so the old voice path is untouched):
+     typed box        Enter / Send on the Biggy profile  -> harness (source "typed")
+     microphone       hold                               -> harness (source "ptt")
+     Biggy Voice      click on / click off               -> harness (source "biggy_voice"), hands free
+     Stop             the existing voice Stop button     -> harness Stop
+     pane commands    harness -> this page -> the page's existing executor (BiggyGuiExecutor), same safety probes
+                      the old voice gate used (window.__biggyGuiSafetyExternal)
+     display          NO box or styling of its own (Rick 2026-11-15). Status: two chips in the cockpit strip, in
+                      the cockpit's own classes. Conversation: the GUI's existing Live Dialogue box.
+     which screen     the page a typed/PTT/Biggy Voice turn came from takes its pane commands; the pedal goes to
+                      the screen in front that Rick touched last; the watch answers on the phone unless this
+                      screen is selected for it (the "Watch" chip in the cockpit strip)
+     what is on screen every pane this page can tell is open is reported to the harness (see getPanes)
+     map route        a route the harness worked out is handed to the page's own travel map (see drawRoute)
+
+   Switch: ON by default on every page. localStorage "biggy_voicemodule" = "off" puts one browser back on the old path.
+       off:  open /static/voicemodule-off.html      on again:  open /static/voicemodule-on.html
+
+   Left on the old path on purpose (they need the Hermes chat agent, not a voice turn):
+     a message that starts with "/", a message with files attached, any profile other than Biggy.
+
+   NOT DONE (see README): lesson intake; voice turns are not saved into the chat session's history (display only;
+   they come back from the harness's own recent-turn list after a reload); the Audio and Phone panes and the travel
+   map are not reported in "what is on screen".
+*/
+(() => {
+  'use strict';
+  if (window.__voicemoduleGlue) return;
+  // ON for every Biggy page (Rick 2026-11-15 06:13: no per-screen step). One browser can be put back on the old
+  // path with localStorage biggy_voicemodule = "off" (the page /static/voicemodule-off.html does it).
+  // 2026-11-15 06:24: Rick stopped the attended test ("not ready for production"). Back to OFF by default:
+  // the old voice path is what every page gets. Only a browser that sets biggy_voicemodule = "on" gets this.
+  let on = false;
+  // Rick 2026-11-15 07:46 "go": ON for every screen, no step from him. "off" in one browser still opts it out.
+  try { on = localStorage.getItem('biggy_voicemodule') !== 'off'; } catch (_) { on = true; }
+  if (!on || !window.VoiceModule) return;
+  window.__voicemoduleGlue = true;
+
+  const MIC = '#btnMic, #biggyPromptDictateProxy';
+  const VOICE = '#btnGptVoice, #biggyPromptVoiceProxy';
+  const STOP = '#btnGptVoiceStop';
+  // The executor's own rule for which actions carry a "detail" (copied from static/biggy-gui-executor.js, SCREEN).
+  const SCREEN = /^(?:audio|phone|phaseworks|luminous|visual_ies|vision|rea|uglys|settings|model_selector|model_effort|nats|temporal|webui|daily_brief|daily_planner|planner_reviews|email_filters|subscriptions|armory)_/;
+  const SURFACES = {workspace: 'workspace', biggycalc: 'phaseworks', 'photometrics-quick': 'luminous',
+    'photometrics-studio': 'visual_ies', 'uglys-reference': 'uglys', rea: 'rea', 'rea-software': 'rea',
+    'rea-workspace': 'rea', armory: 'armory'};
+  const GEN = crypto.randomUUID();
+  const $ = id => document.getElementById(id);
+  const profile = () => typeof S === 'undefined' ? '' : String(S.activeProfile || '');
+  const sid = () => typeof S !== 'undefined' && S.activeProfile === 'biggy' && S.session?.profile === 'biggy'
+    && typeof S.session.session_id === 'string' ? S.session.session_id : '';
+  const biggy = () => profile() === 'biggy';
+  // Who a pane command belongs to: the open Biggy chat session, or, on a page with none (the home screen), this
+  // page load itself. The executor only needs the owner to stay the same from start to finish, so opening or
+  // switching a chat mid-command still cancels it.
+  const owner = () => sid() || (biggy() ? 'voicemodule-page-' + GEN : '');
+  const shown = node => !!node && !!(node.offsetWidth || node.offsetHeight || node.getClientRects().length);
+  const after = (ms, value) => new Promise(resolve => setTimeout(() => resolve(value), Math.max(0, ms)));
+
+  // ---- display: nothing of its own ---------------------------------------------------------------------------
+  // Rick 2026-11-15: anything added to the GUI follows the GUI's own CSS, and conversation goes in the dialog boxes
+  // the GUI already has. So this file sets NO styles and builds no box of its own:
+  //   status        two chips in the cockpit strip, made exactly like the chips already there
+  //                 (class "biggy-fleet-machine biggy-cockpit-action" + ok / active / down / muted)
+  //   conversation  the existing Live Dialogue box (window.__biggyLiveDialogue.showVoiceConversation)
+  function cockpitChip(id, testid) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.id = id; b.dataset.testid = testid;
+    b.className = 'biggy-fleet-machine biggy-cockpit-action ok';
+    return b;
+  }
+  // Rick 2026-11-15 10:23: Voice does not belong on the top rail. It is a button in Settings > SESSION CONTROLS,
+  // made exactly like the buttons already in that row (class "biggy-settings-session-control"); clicking it shows
+  // the voice status in the Live Dialogue box. Nothing of Voice's is on the rail.
+  const voiceChip = document.createElement('button');
+  voiceChip.type = 'button'; voiceChip.id = 'biggyVoiceModule'; voiceChip.dataset.testid = 'biggy-voicemodule';
+  voiceChip.className = 'biggy-settings-session-control';
+  voiceChip.addEventListener('click', () => { const row = voiceRows().find(r => r.text === 'STATUS DETAIL'); if (row) row.run(); });
+  const watchChip = cockpitChip('biggyVoiceWatch', 'biggy-voice-watch');
+  setTimeout(() => {      // after the rest of this file has run: the menus read state declared further down
+    chipMenu(watchChip, 'Watch and phone connection status', watchRows);
+    mount();
+  }, 0);
+  function setChip(chip, state, text, title) {
+    const cls = ('biggy-fleet-machine biggy-cockpit-action ' + state).trim();
+    if (chip.className !== cls) chip.className = cls;
+    if (chip.textContent !== text) chip.textContent = text;
+    if (chip.title !== title) { chip.title = title; chip.setAttribute('aria-label', title); }
+  }
+  function mount() {
+    const bar = $('biggyCockpitStrip');
+    if (!bar) return;
+    const watch = watchChip.parentElement;                                       // the chip sits in its menu wrap
+    if (!watch) return;                                                          // menu not built yet (first tick)
+    if (watch.parentElement !== bar) {
+      const at = $('biggyPtt');
+      if (at && at.parentElement === bar) at.after(watch); else bar.append(watch);
+    }
+    watch.hidden = !biggy();
+    const row = document.querySelector('#biggySettingsSessionControls .biggy-settings-session-control-row');
+    if (row && voiceChip.parentElement !== row) row.append(voiceChip);
+    voiceChip.hidden = !biggy();
+    relocate(bar, row);
+  }
+  // Rick 2026-11-15 12:27: PTT - Link does not belong on the top rail, it goes in Settings > SESSION CONTROLS;
+  // SYNC goes in the Animator panel. Both are the GUI's own controls, moved as they are (same node, same handlers,
+  // no styles of their own). The cockpit strip is rebuilt on profile and session changes, which puts fresh ones on
+  // the rail; each pass moves the fresh one and drops the one it replaced.
+  // PTT is moved only once the GUI has wired it (it then carries ok / down / ptt-pending): the GUI looks for it
+  // in the header while wiring, and would not find it in Settings.
+  let movedSync = null;
+  function relocate(bar, row) {
+    const ptt = bar.querySelector('#biggyPtt');
+    if (ptt && row && ['ok', 'down', 'ptt-pending'].some(name => ptt.classList.contains(name))) {
+      row.querySelectorAll('#biggyPtt').forEach(old => old.remove());
+      ptt.classList.remove('biggy-fleet-machine', 'biggy-cockpit-action');
+      ptt.classList.add('biggy-settings-session-control');
+      row.append(ptt);
+    }
+    const animator = $('biggyPetPanel');
+    if (!animator) return;
+    const sync = bar.querySelector('.biggy-fleet-sync-wrap');
+    if (sync) {
+      animator.querySelectorAll('.biggy-fleet-sync-wrap').forEach(old => old.remove());
+      animator.append(sync); movedSync = sync;
+    } else if (movedSync && movedSync.parentElement !== animator) animator.append(movedSync);
+  }
+
+  // Rick 2026-11-15: an indicator on the top rail must have a drop-down with connection status or troubleshooting.
+  // This is the rail's own drop-down, the one the VISION chip uses (span.biggy-vision-wrap > button + div.biggy-vision-menu
+  // of button.biggy-vision-menu-item, styled by biggy-brand.css). No styles of its own.
+  const menus = [];
+  function chipMenu(chip, label, rows) {
+    const wrap = document.createElement('span');
+    wrap.className = 'biggy-vision-wrap'; wrap.dataset.testid = chip.dataset.testid + '-wrap';
+    const menu = document.createElement('div');
+    menu.id = chip.id + 'Menu'; menu.className = 'biggy-vision-menu'; menu.hidden = true;
+    menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', label); menu.dataset.testid = chip.dataset.testid + '-menu';
+    chip.setAttribute('aria-haspopup', 'menu'); chip.setAttribute('aria-expanded', 'false'); chip.setAttribute('aria-controls', menu.id);
+    wrap.append(chip, menu);
+    // 2026-11-15 11:31: nothing in the menu worked. The rows were rebuilt on every status update (about once a
+    // second), so the button under the pointer was replaced between press and release and the click was lost.
+    // The rows are now rebuilt only when what they say changes, and the click is taken on the menu itself.
+    let current = [], drawn = '';
+    const fill = () => {
+      current = rows();
+      const sig = current.map(row => row.text + '|' + (row.tone || '') + '|' + (row.run ? 1 : 0)).join('\n');
+      if (sig === drawn && menu.children.length === current.length) return;
+      drawn = sig;
+      menu.replaceChildren(...current.map((row, index) => {
+        const item = document.createElement('button');
+        item.type = 'button'; item.setAttribute('role', 'menuitem'); item.dataset.row = String(index);
+        item.className = 'biggy-vision-menu-item' + (row.tone ? ' ' + row.tone : '');
+        item.textContent = row.text;
+        if (!row.run) item.setAttribute('aria-disabled', 'true');
+        return item;
+      }));
+    };
+    menu.addEventListener('click', event => {
+      const item = event.target.closest('[data-row]');
+      if (!item) return;
+      event.preventDefault(); event.stopPropagation();
+      const row = current[Number(item.dataset.row)];
+      if (row && row.run) { setOpen(false); row.run(); }
+    });
+    const setOpen = open => {
+      if (open) { for (const other of menus) if (other.menu !== menu) other.setOpen(false); fill(); }
+      menu.hidden = !open; wrap.classList.toggle('is-menu-open', !!open); chip.setAttribute('aria-expanded', String(!!open));
+      if (open) liftMenu(wrap, menu); else dropMenu(wrap, menu);
+    };
+    // The click is NOT stopped from travelling on: the rail's other menus close themselves on an outside click
+    // (2026-11-15: the Watch and VISION menus were both left open, one over the other).
+    chip.addEventListener('click', event => { event.preventDefault(); setOpen(menu.hidden); });
+    const entry = {menu, wrap, setOpen, refresh: () => { if (!menu.hidden) fill(); }};
+    menus.push(entry);
+    return entry;
+  }
+  document.addEventListener('click', event => {
+    for (const m of menus) if (!m.menu.hidden && !m.wrap.contains(event.target) && !m.menu.contains(event.target)) m.setOpen(false);
+  }, true);       // capture: seen even when another control stops its own click from travelling
+  // Rick 2026-11-15: every drop-down from the top rail must be readable, with an opaque background. The brain art is
+  // a layer on the page body that paints above the whole main view, so a menu inside the rail was drawn UNDER it.
+  // While a rail menu is open it is placed on the page body, above that layer, at the same spot under its chip; when
+  // it closes it goes back where it was. Position only, the way the rail's own menu code sets it; no other styling.
+  function liftMenu(wrap, menu) {
+    try {
+      const r = wrap.getBoundingClientRect();
+      document.body.append(menu);
+      Object.assign(menu.style, {position: 'fixed', left: Math.round(r.left + r.width / 2) + 'px',
+        top: Math.round(r.bottom + 8) + 'px', right: 'auto', bottom: 'auto'});
+    } catch (_) {}
+  }
+  function dropMenu(wrap, menu) {
+    try {
+      if (menu.parentElement !== wrap) wrap.append(menu);
+      for (const key of ['position', 'left', 'top', 'right', 'bottom']) menu.style[key] = '';
+    } catch (_) {}
+  }
+  // The rail's existing VISION drop-down gets the same treatment, from outside, without touching its code.
+  function liftVisionMenu() {
+    const menu = $('biggyVisionMenu'), wrap = menu && (menu.closest('.biggy-vision-wrap') || $('biggyVision')?.parentElement);
+    if (!menu || !wrap || wrap.dataset.voicemoduleLift) return;
+    wrap.dataset.voicemoduleLift = '1';
+    new MutationObserver(() => {
+      const open = wrap.classList.contains('is-menu-open') && !menu.hidden;
+      if (open) for (const m of menus) m.setOpen(false);          // one rail menu at a time
+      if (open && menu.parentElement === wrap) liftMenu(wrap, menu);
+      else if (!open && menu.parentElement !== wrap) dropMenu(wrap, menu);
+    }).observe(wrap, {attributes: true, attributeFilter: ['class']});
+  }
+  setInterval(liftVisionMenu, 3000);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') for (const m of menus) m.setOpen(false); });
+  const GOOD = 'is-live-activity', BAD = 'is-error-activity';
+  let lastStatus = null;
+  function voiceRows() {
+    const flags = (lastStatus && lastStatus.flags) || {}, gui = (lastStatus && lastStatus.gui) || {};
+    const line = (name, label, okText) => {
+      const f = flags[name];
+      if (!f) return null;
+      const fine = f.state === 'ok' || f.state === 'off';
+      return {text: label + ' · ' + (fine ? (okText || 'OK') : String(f.state).toUpperCase() + (f.detail ? ' · ' + f.detail : '')),
+              tone: fine ? GOOD : BAD};
+    };
+    // Short rows only (2026-11-15: long rows wrapped in the narrow menu, ran down over the brain and could not be
+    // read). One summary row when all is well, one row per link that is not; the detail goes in the dialogue box.
+    const links = [line('whisper', 'HEARING'), line('model', 'MODEL', 'OK'), line('speech', 'SPEECH', 'OK'),
+      line('internet', 'INTERNET'), line('core', 'CORE GATE'), line('memory', 'MEMORY')].filter(Boolean);
+    const bad = links.filter(row => row.tone === BAD).map(row => ({text: row.text.slice(0, 26), tone: BAD}));
+    const screen = reachable && gui.connected;
+    const noMic = /microphone/.test(lastState.note || '');
+    const report = ['Voice service: ' + (reachable ? 'up' : 'NOT reachable (it runs on Smedley)') + '.']
+      .concat(links.map(row => row.text.replace(' · ', ': ').toLowerCase().replace(/^./, c => c.toUpperCase()) + '.'))
+      .concat(['This screen: ' + (screen ? 'connected' : 'not connected') + '.',
+        noMic ? 'Microphone: blocked for this page. Allow it in the browser’s site settings, then reload.' : '',
+        !reachable ? 'What to do: the voice service on Smedley has stopped. Tell Claude.' : '',
+        reachable && !screen ? 'What to do: reload this page.' : '']).filter(Boolean).join(' ');
+    return [
+      !reachable ? {text: 'SERVICE · DOWN', tone: BAD}
+        : bad.length || !screen || noMic ? null : {text: 'ALL LINKS · OK', tone: GOOD},
+      ...(reachable ? bad : []),
+      reachable && !screen ? {text: 'SCREEN · NOT LINKED', tone: BAD} : null,
+      noMic ? {text: 'MIC · BLOCKED', tone: BAD} : null,
+      workMode ? {text: 'WORK MODE · ON', tone: GOOD} : null,
+      {text: 'SHOW CONVERSATION', run: () => { if (!dialogueKey) dialogueKey = 'opened-' + Date.now(); showDialogue(true); }},
+      {text: 'STOP SPEAKING', run: () => vm.stop()},
+      {text: 'STATUS DETAIL', run: () => showHelp('Voice', report)},
+    ].filter(Boolean);
+  }
+  // Detail and troubleshooting go in the GUI's existing dialogue box, where there is room to read them.
+  function showHelp(what, text) {
+    const box = window.__biggyLiveDialogue;
+    let up = false;
+    try {
+      up = !!box && typeof box.showVoiceConversation === 'function' && box.showVoiceConversation({key: 'help-' + Date.now(),
+        status: what + ' status', turns: [{via: 'status', heard: '', reply: text.slice(0, 9000), core: false, speaker: what + ' status'}]},
+        {ownerOpened: true}) !== false;
+    } catch (_) {}
+    // The dialogue box is taken (another conversation is showing in it): say it in the GUI's own toast instead.
+    if (!up && typeof window.showToast === 'function') { try { window.showToast(text.slice(0, 400), 9000); } catch (_) {} }
+  }
+  function watchRows() {
+    const ago = phone && phone.device ? (phone.seen_ago_s < 90 ? 'JUST NOW' : phone.seen_ago_s < 5400 ? Math.round(phone.seen_ago_s / 60) + ' MIN AGO'
+      : Math.round(phone.seen_ago_s / 3600) + ' H AGO') : '';
+    const online = !!(phone && phone.reachable), heard = !!(phone && phone.device);
+    const help = 'Watch gate: ' + (reachable ? 'up' : 'NOT reachable') + '. '
+      + 'Phone: ' + (online ? 'online (it answers on Tailscale)' : phone && phone.reachable === false ? 'OFFLINE (it does not answer on Tailscale)' : 'not checked') + '. '
+      + (heard ? 'Last watch or phone request: ' + ago.toLowerCase() + ' (' + phone.device + '). ' : 'No watch or phone request on record. ')
+      + 'Watch requests act on: ' + (watchSelected ? 'this screen' : 'the phone') + '. '
+      + 'IF THE WATCH SAYS IT CAN’T REACH THE PHONE: the watch is not paired to this phone. Pair it in Galaxy Wearable. '
+      + 'IF THE PHONE SAYS IT IS NOT ENROLLED: open the Phantom app on the phone, save its token, then tap Test. '
+      + 'IF NOTHING HAPPENS AT ALL: the phone must be on Tailscale, and the Phantom app must be allowed to run in the background.';
+    return [
+      !reachable ? {text: 'GATE · DOWN', tone: BAD}
+        : online ? {text: 'PHONE · ONLINE', tone: GOOD}
+        : phone && phone.reachable === false ? {text: 'PHONE · OFFLINE', tone: BAD} : {text: 'PHONE · NOT CHECKED'},
+      {text: heard ? 'LAST REQUEST · ' + ago : 'LAST REQUEST · NONE'},
+      {text: 'ACTS ON · ' + (watchSelected ? 'THIS SCREEN' : 'PHONE')},
+      watchSelected ? {text: 'SWITCH TO PHONE', run: () => vm.selectWatch(false)}
+                    : {text: 'SWITCH TO THIS SCREEN', run: () => vm.selectWatch(true)},
+      // Rick 2026-11-21: the Phantom pane (phone configuration and control) opens from this menu.
+      {text: 'PHANTOM', run: () => { if (typeof window.openPhantomPane === 'function') window.openPhantomPane('phone'); }},
+      {text: 'TROUBLESHOOT', run: () => showHelp('Watch', help)},
+    ];
+  }
+  let latched = false;      // microphone button tapped (not held): listening until the next tap
+  let workMode = false, faults = [], reachable = true, lastNote = '', lastState = {state: 'idle', mode: '', note: ''};
+  function paintHead() {
+    const busy = lastState.state !== 'idle';
+    const noMic = !busy && /microphone/.test(lastState.note || '');   // the page could not open the microphone
+    const state = !reachable || faults.length || noMic ? 'down' : (workMode || busy || lastState.mode === 'voice') ? 'active' : 'ok';
+    const text = 'Voice' + (workMode ? ' · Work' : '') + (lastState.mode === 'voice' ? ' · Open' : '') + (busy ? ' · ' + lastState.state : '')
+      + (noMic ? ' · no mic' : '');
+    const title = !reachable ? 'Voice: the voice service is not reachable.'
+      : 'Voice: ' + lastState.state + (lastState.note ? ' (' + lastState.note + ')' : '') + '.'
+        + (workMode ? ' Work mode: Core path, heavy model.' : '')
+        + (faults.length ? ' Not ok: ' + faults.join(', ') + '.' : '')
+        + (lastNote ? ' Last turn: ' + lastNote + '.' : '') + ' Click for connection status.';
+    // Rick 2026-11-20: a memory-only problem is not a voice fault. MEMORY when the memory flag is the only one down.
+    const voiceFaults = faults.filter(f => !/^memory /.test(f));
+    const label = text + (state !== 'down' ? '' : (!reachable || voiceFaults.length || noMic) ? ' · FAULT' : ' · MEMORY');
+    if (voiceChip.textContent !== label) voiceChip.textContent = label;
+    if (voiceChip.title !== title) { voiceChip.title = title; voiceChip.setAttribute('aria-label', title); }
+    // The GUI's own lit states for its two buttons (style.css: .mic-btn.recording, .gpt-voice-btn.active).
+    const talking = lastState.mode === 'ptt' && lastState.state === 'listening';
+    for (const b of document.querySelectorAll(MIC)) { b.classList.toggle('recording', talking); b.setAttribute('aria-pressed', String(talking)); }
+    for (const b of document.querySelectorAll(VOICE)) { b.classList.toggle('active', lastState.mode === 'voice'); b.setAttribute('aria-pressed', String(lastState.mode === 'voice')); }
+  }
+  // The Watch chip is an indicator as well as a switch (Rick 2026-11-15: it looked dead). Green when the phone has
+  // checked in with the gate since the voice service started; plain when it has not been heard from. The words say
+  // where a watch request acts: Phone (default) or GUI (this screen).
+  let watchSelected = false, phone = null;
+  function paintWatch(selected) {
+    if (typeof selected === 'boolean') watchSelected = selected;
+    // 2026-11-15 11:31: the chip looked offline whenever the watch had not just been used. It now shows the
+    // phone itself: lit when the phone answers on Tailscale (checked by the voice service every 20 seconds).
+    const ago = phone && phone.device ? (phone.seen_ago_s < 90 ? 'just now' : phone.seen_ago_s < 5400 ? Math.round(phone.seen_ago_s / 60) + ' min ago'
+      : Math.round(phone.seen_ago_s / 3600) + ' h ago') : '';
+    const link = (phone && phone.reachable ? 'Phone online. ' : phone && phone.reachable === false ? 'Phone OFFLINE. ' : 'Phone not checked. ')
+      + (ago ? 'Last watch or phone request ' + ago + '. ' : '');
+    setChip(watchChip, phone && phone.reachable ? 'ok' : phone && phone.reachable === false ? 'down' : '', watchSelected ? 'Watch · GUI' : 'Watch · Phone',
+      link + (watchSelected ? 'Watch requests can open panes on this screen.' : 'Watch requests answer on the phone and touch no screen.')
+        + ' Click for connection status and options.');
+  }
+  function onState(s) { lastState = s; if (s.mode !== 'ptt') latched = false; paintHead(); showDialogue(false); }
+  function onStatus(status) {
+    reachable = !!status;
+    if (status) {
+      lastStatus = status;
+      workMode = status.work_mode === true;
+      phone = status.watch && typeof status.watch.device === 'string' ? status.watch : null;
+      paintWatch();
+      faults = Object.keys(status.flags || {}).filter(name => {
+        const s = status.flags[name].state; return s !== 'ok' && s !== 'off' && name !== 'core';
+      }).map(name => name.replace(/_/g, ' ') + ' ' + status.flags[name].state);
+    }
+    if (!status) lastStatus = null;
+    paintHead();
+    for (const m of menus) m.refresh();
+  }
+
+  // ---- conversation: the GUI's existing Live Dialogue box -----------------------------------------------------
+  // Display only: voice turns are not part of the chat session's saved history and the chat agent does not see them.
+  const turns = [], seenTurns = new Set();
+  let dialogueKey = '';                 // the newest turn Rick has not dismissed; '' = nothing new to show
+  const statusText = () => !reachable ? 'The voice service is not reachable.'
+    : (workMode ? 'Work mode · ' : '') + ({idle: 'Ready', listening: 'Listening', hearing: 'Hearing you',
+        thinking: 'Biggy is working', speaking: 'Biggy is speaking'}[lastState.state] || lastState.state)
+      + (faults.length ? ' · not ok: ' + faults.join(', ') : '');
+  function showDialogue(ownerOpened) {
+    const box = window.__biggyLiveDialogue;
+    if (!turns.length || !dialogueKey || !box || typeof box.showVoiceConversation !== 'function') return false;
+    try {
+      const up = box.showVoiceConversation({key: dialogueKey, status: statusText().slice(0, 240), turns: turns.slice(-12)},
+        {ownerOpened: ownerOpened === true});
+      if (up) setTimeout(clearDocuments, 0);      // a document the voice module opened must not sit on this box
+      return up;
+    } catch (_) { return false; }
+  }
+  function addTurn(turn, old) {
+    const key = String(turn.turn_id || '');
+    if (key && seenTurns.has(key)) return false;
+    if (key) seenTurns.add(key);
+    const said = [...(turn.announcements || []), turn.reply || ''].filter(Boolean).join(' ');
+    if (!turn.heard && !said) return false;
+    turns.push({via: String(turn.source || 'voice').replace('_', ' ').slice(0, 24), heard: String(turn.heard || '').slice(0, 2000),
+      reply: said.slice(0, 10000), core: turn.path === 'CORE', speaker: String(turn.speaker || '').slice(0, 24)});
+    while (turns.length > 24) turns.shift();
+    const t = turn.timings || {};
+    lastNote = [t.total_s != null ? t.total_s + ' s' : '', turn.tool ? 'tool ' + turn.tool : '',
+      turn.failed_link ? 'broken link: ' + turn.failed_link : '', turn.refused ? 'refused: ' + turn.refused : '',
+      turn.speech && turn.speech.note || ''].filter(Boolean).join(', ');
+    if (!old) dialogueKey = (key || String(Date.now())).slice(0, 64);
+    return true;
+  }
+  function onTurn(turn) { if (addTurn(turn, false)) { paintHead(); showDialogue(false); } }
+  let synced = false;
+  async function syncTurns() {          // the harness's recent turns: restores them after a reload (without popping the
+    if (!biggy() || document.hidden) return;   // dialog), and brings in turns from the pedal, the watch or another screen
+    try {
+      const r = await fetch('/api/voicemodule/v1/turns?limit=20', {headers: {'X-Hermes-CSRF-Token': window.__HERMES_CONFIG__?.csrfToken || ''}});
+      if (!r.ok) return;
+      let fresh = false;
+      for (const turn of (await r.json()).turns || []) fresh = addTurn(turn, !synced) || fresh;
+      if (synced && fresh) { paintHead(); showDialogue(false); }
+      synced = true;
+    } catch (_) {}
+  }
+
+  // ---- what is on screen ----------------------------------------------------------------------------------------
+  // Names are the harness's module names. Each line only reports what the page can positively tell is open, using
+  // the same panels and view objects the page executor checks. NOT reported: Audio and Phone (no "is it open" check
+  // was found for them).
+  const upNow = node => shown(node) && !node.hidden && !node.inert;
+  const viewShown = (views, panel) => { try { return !!views && typeof views.shown === 'function' && views.shown(panel) === true; } catch (_) { return false; } };
+  function getPanes() {
+    const out = new Set();
+    const panel = $('biggyPlannerWorkspace');
+    const kind = panel && shown(panel) ? SURFACES[panel.dataset.surfaceKind] : '';
+    if (kind) out.add(kind);
+    for (const [id, name] of [['argusSentinelPanel', 'sentinel'], ['biggyArgusRagOverview', 'rag'],
+      ['biggySmedleyResources', 'resources'], ['biggyPaperclipWorkspace', 'paperclip'], ['fleetNatsStatusPanel', 'nats'],
+      ['biggyTemporalWorkspace', 'temporal'], ['biggyVisionSurface', 'vision']])    // the travel map is NOT reported:
+      // its dock reads as shown on the home screen even when no map is up (seen in the real GUI 2026-11-15 05:53)
+      if (upNow($(id))) out.add(name);
+    for (const [p, name] of [['daily', 'planner'], ['brief', 'daily_brief'], ['reviews', 'project_review']])
+      if (viewShown(window.BiggyPersonalViews, p)) out.add(name);
+    for (const [p, name] of [['rules', 'email_filters'], ['subscriptions', 'subscriptions']])
+      if (viewShown(window.BiggyMailListViews, p)) out.add(name);
+    // Native OLYMPUS is separate from the travel-map dock: report its actual ready, rendered mount only.
+    try {
+      const native = window.biggyNativeInstrument?.inspect?.();
+      const panel = $('biggyNativePanel');
+      const rendered = node => { if (!upNow(node)) return false; const box = node.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility !== 'hidden'; };
+      if (biggy() && native?.ready === true && native.panel === panel && panel?.isConnected && rendered(panel)
+        && native.frame?.isConnected && panel.contains(native.frame) && rendered(native.frame)) out.add('olympus');
+    } catch (_) {}
+    if (shown($('biggySettingsSessionControls'))) out.add('settings');
+    return [...out];
+  }
+
+  // ---- a route on the map ---------------------------------------------------------------------------------------
+  // The harness worked the route out (Mapbox). The page's travel map draws it through its own entry point,
+  // window.__biggyRenderMapViewModel. That function only accepts models from the emitters it lists; the harness is
+  // named honestly here ("VoiceModule"), so the map refuses it until that name is added to its list at cutover
+  // (one line in static/biggy-brand.js, renderMapViewModelOnce). Until then Biggy still speaks the route.
+  async function drawRoute(command) {
+    const p = command.payload || {}, o = p.origin || {}, d = p.destination || {};
+    const render = window.__biggyRenderMapViewModel;
+    if (typeof render !== 'function') return {ok: false, detail: 'the map is not loaded on this screen'};
+    const num = v => Number.isFinite(Number(v)) ? Number(v) : null;
+    if (!p.geometry || num(o.lat) === null || num(o.lon) === null || num(d.lat) === null || num(d.lon) === null)
+      return {ok: false, detail: 'the route had no line to draw'};
+    const model = {schema: 'argus.map_view_model.v1', emitted_by: 'VoiceModule', available: true,
+      origin: {label: String(o.label || 'Start'), lat: num(o.lat), lon: num(o.lon)},
+      destination: {label: String(d.label || 'Destination'), lat: num(d.lat), lon: num(d.lon)},
+      route: {distance_m: num(p.distance_m), duration_min: num(p.duration_s) === null ? null : Math.round(num(p.duration_s) / 60),
+        geometry: p.geometry},
+      navigation: {}, source: String(p.source || '')};
+    try {
+      const done = await Promise.race([Promise.resolve(render(model)), after(3500, 'slow')]);
+      if (done === false) return {ok: false, detail: 'the map did not accept the route'};
+      return upNow($('biggyTravelMapDialog')) ? {ok: true, detail: ''} : {ok: false, detail: 'the map did not come up'};
+    } catch (error) {
+      return {ok: false, detail: String(error && error.message || error).slice(0, 160)};
+    }
+  }
+
+  // The viewer centres a library PDF; the voice conversation sits at the left. When the two would overlap and there
+  // is room, the document is moved right until it clears the conversation, using the viewer's own move control (the
+  // arrow keys on its title bar, 20 px a step), so the viewer still owns its position and Rick can drag it after.
+  // Rick 2026-11-15: the document opened on top of the conversation.
+  // Where a pane starts: just under the top rail. Published as a CSS variable for the GUI's stylesheet to use
+  // (the voice dialogue's own rule in biggy-live-dialog.css reads it); this file still sets no styles on elements.
+  function paneTop() {
+    const rail = $('biggyTopRailGroup') || $('biggyCockpitStrip');
+    return rail ? Math.round(rail.getBoundingClientRect().bottom + 12) : 69;
+  }
+  function publishPaneTop() {
+    const value = paneTop() + 'px', root = document.documentElement;
+    if (root.style.getPropertyValue('--biggy-voice-pane-top') !== value) root.style.setProperty('--biggy-voice-pane-top', value);
+    // The left pane's width: the same as the right pane's (its last seen width).
+    const wide = Math.round(dockWidth) + 'px';
+    if (root.style.getPropertyValue('--biggy-voice-pane-width') !== wide) root.style.setProperty('--biggy-voice-pane-width', wide);
+    // Rick 11:29: all three panes are the same height: the left and centre end where the right pane ends.
+    const low = Math.round(dockBottom) + 'px';
+    if (root.style.getPropertyValue('--biggy-voice-pane-bottom') !== low) root.style.setProperty('--biggy-voice-pane-bottom', low);
+  }
+  let dockWidth = 560, dockRight = 64, dockBottom = 60;   // the right dock's last seen size and its gap to the page bottom
+  publishPaneTop(); setInterval(publishPaneTop, 2000); window.addEventListener('resize', publishPaneTop);
+  setInterval(() => {                          // the right pane is measured even when no document is open
+    const dock = $('biggyTravelMapDialog'), r = dock ? dock.getBoundingClientRect() : null;
+    if (r && r.width > 40 && r.height > 200 && (Math.round(r.width) !== Math.round(dockWidth) || Math.round(innerHeight - r.bottom) !== Math.round(dockBottom))) {
+      dockWidth = r.width; dockRight = innerWidth - r.right; dockBottom = Math.max(0, innerHeight - r.bottom); publishPaneTop();
+    }
+  }, 1500);
+  const voiceDocs = [];
+  setInterval(() => clearDocuments(), 1500);  // keeps the centre pane fitted as side panes open and close
+  function clearDocuments() {
+    for (let i = voiceDocs.length - 1; i >= 0; i--) {
+      if (!voiceDocs[i].isConnected) voiceDocs.splice(i, 1); else clearOfDialogue(voiceDocs[i]);
+    }
+  }
+  function clearOfDialogue(panel) {
+    try {
+      if (!panel || !panel.isConnected || panel.dataset.voicemoduleMoved) return;
+      // Rick 2026-11-15 11:11: the centre pane sits in the centre of the page, tucked under the top rail. It is not
+      // pushed sideways for the dialogue: the dialogue keeps to the left column (its width is set in the GUI's own
+      // biggy-live-dialog.css) and the right column stays free for a right pane.
+      const bar = panel.querySelector('.biggy-document-header'), grip = panel.querySelector('.biggy-document-resize');
+      if (!bar) return;
+      // Rick 2026-11-15 11:23 (screenshots): with the left dialogue and a right pane both open, the centre pane must
+      // fit between them, over the brain. Its width is what the narrower side leaves, kept centred on the page.
+      // The right column is the GUI's right dock (the Phone, Planner, Travel... pane): its real edge when it is
+      // open, and the width it last had when it is closed, so the centre pane does not jump when it opens.
+      const centre = innerWidth / 2, gap = 12;
+      const dialogue = $('biggyLiveDialog'), dock = $('biggyTravelMapDialog');
+      const dockRect = dock ? dock.getBoundingClientRect() : null;
+      if (dockRect && dockRect.width > 40 && dockRect.height > 200) {
+        dockWidth = dockRect.width; dockRight = innerWidth - dockRect.right; dockBottom = Math.max(0, innerHeight - dockRect.bottom); publishPaneTop();
+      }
+      const leftEdge = shown(dialogue) ? dialogue.getBoundingClientRect().right : 12 + Math.min(dockWidth, innerWidth * 0.3);
+      const rightEdge = dockRect && dockRect.width > 40 ? dockRect.left : innerWidth - dockRight - dockWidth;
+      // Rick 11:26: left and right panes are the same width; the centre pane uses what is left between them.
+      const width = Math.max(320, Math.floor(rightEdge - leftEdge - 2 * gap));
+      const leftAt = Math.round(leftEdge + gap);
+      // Sized and moved with the viewer's own drag handling, so the viewer keeps track of where the window is.
+      const drag = (handle, x0, y0, dx, dy) => {
+        const at = (type, x, y) => handle.dispatchEvent(new PointerEvent(type, {pointerId: 941, button: 0,
+          buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, bubbles: true, cancelable: true}));
+        try { at('pointerdown', x0, y0); } catch (_) {}
+        try { at('pointermove', x0 + dx, y0 + dy); } catch (_) {}
+        try { at('pointerup', x0 + dx, y0 + dy); } catch (_) {}
+      };
+      let p = panel.getBoundingClientRect();
+      const dw = Math.round(width - p.width), dh = Math.round(innerHeight - dockBottom - paneTop() - p.height);
+      if ((dw || dh) && grip) { drag(grip, Math.round(p.right - 4), Math.round(p.bottom - 4), dw, dh); p = panel.getBoundingClientRect(); }
+      const dx = Math.round(leftAt - p.left), dy = Math.round(paneTop() - p.top);
+      if (dx || dy) drag(bar, Math.round(p.left + 24), Math.round(p.top + 10), dx, dy);
+    } catch (_) { /* placement is a nicety; the document is already open */ }
+  }
+
+  // ---- a library document: the GUI's own document viewer (window.BiggyDocumentViewer), nothing new ------------
+  async function showDocument(command) {
+    const p = command.payload || {}, rel = String(p.source || '').trim();
+    if (!rel || rel.startsWith('/') || rel.startsWith('~') || /[\\\x00]/.test(rel) || rel.split('/').some(s => !s || s === '.' || s === '..'))
+      return {ok: false, detail: 'the library gave no usable file path'};
+    const lower = rel.toLowerCase(), encoded = rel.split('/').map(encodeURIComponent).join('/');
+    // Same addresses the GUI's library filter uses (biggy-brand.js ragLibraryViewerUrl).
+    let url = /\.(pdf|docx?|xlsx?|pptx?)$/.test(lower) ? '/api/biggy/rag/preview/' + encoded
+      : '/api/biggy/rag-file?path=' + encodeURIComponent(rel);
+    const page = Number(p.page);
+    // The viewer shows a PDF in place only when the address names a page (2026-11-15: an answer with no page number
+    // opened an empty box with a link instead of the document). No page known means page 1.
+    if (lower.endsWith('.pdf')) url += '#page=' + (Number.isSafeInteger(page) && page > 0 ? page : 1);
+    // One voice-opened document at a time: the one before is closed, unless Rick has moved it (then it is his).
+    for (let i = voiceDocs.length - 1; i >= 0; i--) {
+      const old = voiceDocs[i];
+      if (!old.isConnected) { voiceDocs.splice(i, 1); continue; }
+      if (old.dataset.voicemoduleMoved) continue;
+      try { old.querySelector('.biggy-document-close')?.click(); } catch (_) {}
+      voiceDocs.splice(i, 1);
+    }
+    try {
+      await Promise.race([Promise.resolve(window.__biggyDocumentViewerReady), after(3000, null)]);
+      if (!window.BiggyDocumentViewer || typeof window.BiggyDocumentViewer.open !== 'function')
+        return {ok: false, detail: 'the document viewer is not loaded on this screen'};
+      const before = new Set(document.querySelectorAll('.biggy-document-window'));
+      const opened = window.BiggyDocumentViewer.open(url, rel.split('/').pop());
+      if (opened !== false) {
+        const panel = [...document.querySelectorAll('.biggy-document-window')].find(p => !before.has(p));
+        if (panel) {
+          // The conversation box often appears a moment AFTER the document (it shows when the turn finishes), so
+          // the document is checked again as the box comes up (2026-11-15: it stayed on top of the box).
+          voiceDocs.push(panel);
+          const mine = event => { if (event.isTrusted) panel.dataset.voicemoduleMoved = '1'; };
+          panel.querySelector('.biggy-document-header')?.addEventListener('pointerdown', mine);   // Rick moved it: leave it
+          panel.querySelector('.biggy-document-resize')?.addEventListener('pointerdown', mine);   // or sized it
+          clearOfDialogue(panel);
+          for (const ms of [400, 1200, 2500, 5000]) setTimeout(() => clearOfDialogue(panel), ms);
+        }
+      }
+      return opened === false ? {ok: false, detail: 'the document viewer would not open that file'} : {ok: true, detail: ''};
+    } catch (error) {
+      return {ok: false, detail: String(error && error.message || error).slice(0, 160)};
+    }
+  }
+
+  // ---- pane commands: the page's existing executor, external safety, local confirm --------------------------
+  let executor = null, active = null;
+  // Rick 2026-11-19 08:43: "when he closes the Brief, he leaves the Workspace open". The Daily Brief, the Daily
+  // Planner and the Planner reviews live inside the Workspace. When Biggy's own open brought the Workspace up for
+  // one of them, closing that view takes the Workspace down too. A Workspace Rick already had open is left alone.
+  const INSIDE_WORKSPACE = /^(daily_brief|daily_planner|planner_reviews)_(open|close)$/;
+  const broughtWorkspaceUp = new Set();
+  const workspaceUp = () => { const p = $('biggyPlannerWorkspace'); return !!p && shown(p); };
+  setInterval(() => { if (broughtWorkspaceUp.size && !workspaceUp()) broughtWorkspaceUp.clear(); }, 1500);   // Rick closed it himself
+
+  async function runPane(command) {
+    if (command.refused) return {ok: false, detail: command.refused};
+    if (command.action === 'route') {
+      if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
+      return drawRoute(command);
+    }
+    if (command.action === 'camera') {
+      // Rick 2026-11-23: one camera on OLYMPUS by his own words; OLYMPUS opens first when it is closed.
+      if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
+      const run = window.__biggyOlympusCamera;
+      if (typeof run !== 'function') return {ok: false, detail: 'OLYMPUS is not available on this screen'};
+      return run(String(command.query || ''), 27000);
+    }
+    if (command.action === 'document' && command.payload && command.payload.speak) {
+      // A watch reply to be spoken HERE, not on the phone (the Watch chip is set to this screen). It travels as a
+      // 'document' command because the WebUI proxy already passes that through; a name of its own ('speak') needs
+      // a WebUI restart and is on the punch list.
+      if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
+      if (!/^[a-f0-9]{12}$/.test(String(command.payload.speak))) return {ok: false, detail: 'no audio to play'};
+      // The phone is told the screen has it only once sound has actually started here (2026-11-15: it was told at
+      // once, nothing was heard, and the phone had been given no audio). Otherwise the phone speaks it.
+      if (typeof vm.playAudioStarted !== 'function') return {ok: false, detail: 'this screen cannot confirm it is playing'};
+      const started = await vm.playAudioStarted(command.payload.speak);
+      return started ? {ok: true, detail: ''} : {ok: false, detail: 'the screen could not start the audio'};
+    }
+    if (command.action === 'document') {
+      if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
+      return showDocument(command);
+    }
+    const action = command.executor_action;
+    if (!action) return {ok: false, detail: 'the page was not told which action to run'};
+    const owned = owner(), expiresAt = Date.now() + 10000;       // the harness gives a command 12 s in all
+    if (document.hidden || !biggy()) return {ok: false, detail: 'the Biggy screen is not in front'};
+    if (!owned) return {ok: false, detail: 'the Biggy screen is not in front'};
+    if (active) return {ok: false, detail: 'the GUI is still busy with the last command'};
+    if (!window.BiggyGuiExecutor || typeof window.__biggyGuiSafetyExternal !== 'function')
+      await Promise.race([window.__biggyGuiDriverReady || Promise.resolve(), after(2000, null)]);
+    const external = window.__biggyGuiSafetyExternal;
+    if (!window.BiggyGuiExecutor || typeof external !== 'function') return {ok: false, detail: 'the GUI executor is not loaded'};
+    const me = {rid: 'voicemodule:' + command.id, sid: owned, expiresAt};
+    active = me;
+    try {
+      if (!executor) executor = window.BiggyGuiExecutor.create({
+        scope: () => ({session_id: owner(), generation: GEN, request_id: active?.rid || '', profile: profile()}),
+        state: a => external(a),          // external context: unsaved or in-flight work always blocks
+        confirm: async () => ({ok: !!active && Date.now() < active.expiresAt && owner() === active.sid}),
+        ack: async () => ({ok: true}),    // local only; the harness gets its own acknowledgement below
+      });
+      const job = {action, command_id: command.id, expires_at: expiresAt,
+        owner: {session_id: owned, generation: GEN, request_id: me.rid, client_id:vm.clientId, profile: 'biggy'}};
+      if (SCREEN.test(action)||/^synology_(?:find|login)$/.test(action)) job.detail = command.detail || {};
+      const inside = INSIDE_WORKSPACE.exec(action), hadWorkspace = workspaceUp();
+      const result = await Promise.race([executor.execute(job), after(expiresAt - Date.now() + 500, {state: 'outcome_unknown', reason: 'timed out on the page'})]);
+      if (result && result.state === 'committed') {
+        if (inside && inside[2] === 'open' && !hadWorkspace) broughtWorkspaceUp.add(inside[1]);
+        if (inside && inside[2] === 'close' && broughtWorkspaceUp.delete(inside[1]) && !broughtWorkspaceUp.size && workspaceUp()) {
+          try {       // the view is already closed: a Workspace that will not close is not a failure of what Rick asked
+            await Promise.race([executor.execute({action: 'workspace_close', command_id: command.id + ':workspace', expires_at: expiresAt,
+              owner: {session_id: owned, generation: GEN, request_id: me.rid, profile: 'biggy'}}), after(Math.max(500, expiresAt - Date.now()), null)]);
+          } catch (_) { /* left open */ }
+        }
+        if(/^synology_(?:find|login)$/.test(action)){
+          if(!result.view||result.view.command_id!==command.id)return {ok:false,detail:'missing fixed Synology browser receipt'};
+          return {ok:true,detail:JSON.stringify({...result.view,request_id:command.detail.request_id,...(command.detail.typed_request_id?{synology_request_id:command.detail.typed_request_id}:{})})};
+        }
+        if(action==='phone_open'){
+          const frame=document.getElementById('biggyPhantomDialog')?.__phoneMirror?.();
+          if(!frame?.live || frame.view!=='activity' || !frame.connected || !frame.device)return {ok:false,detail:'no fresh source phone frame'};
+          return {ok:true,detail:JSON.stringify({schema:'biggy.phone-mirror.frame.v1',device:frame.device,frame_at:frame.frame_at,stream_id:frame.stream_id})};
+        }
+        return {ok: true, detail: ''};
+      }
+      const why = {active_or_unsaved_work: 'there is unsaved or running work on the screen',
+        existing_central_editor_preserved: 'another editor is open in the middle of the screen',
+        another_editor_surface_open: 'another editor is open in the middle of the screen',
+        stale_scope: 'the Biggy screen changed while I was doing it',
+        safety_state_unavailable: 'the screen could not tell me whether it was safe'}[result && result.reason];
+      return {ok: false, detail: why || ('the GUI answered ' + (result && (result.reason || result.state) || 'nothing'))};
+    } catch (error) {
+      return {ok: false, detail: String(error && error.message || error).slice(0, 160)};
+    } finally { if (active === me) active = null; }
+  }
+
+  let visualTouch = null;
+  for (const name of ['pointerdown','keydown','wheel','touchstart']) window.addEventListener(name, e => { if(e.isTrusted)visualTouch=Date.now(); }, {capture:true,passive:true});
+  const getVisualContext = () => ({protocol:window.BiggyPhoneMirrorProtocol===1 && window.BiggyGuiExecutor?.phoneMirrorProtocol===1 ? 1 : 0,profile:profile(),session_id:sid(),focused:document.hasFocus(),
+    cockpit:biggy() && document.body.dataset.biggyShellReady==='true' && shown($('biggyCockpitStrip')) && /^\/(?:session\/[A-Za-z0-9-]+)?\/?$/.test(location.pathname),
+    preview:navigator.webdriver === true || /(?:preview|worker|exercise|test)=/i.test(location.search),
+    touched_age_s:visualTouch === null ? null : (Date.now()-visualTouch)/1000});
+
+  // ---- the client ---------------------------------------------------------------------------------------------
+  const vm = window.VoiceModule.create({
+    base: '/api/voicemodule',
+    headers: () => ({'X-Hermes-CSRF-Token': window.__HERMES_CONFIG__?.csrfToken || ''}),
+    onTurn, onState, onStatus, getPanes, getVisualContext, runPane, onWatch: paintWatch,
+  });
+  window.__voicemodule = vm;
+  // Chip clicks open the chip's drop-down (chipMenu); the actions that used to be on the click are rows in it.
+
+  // ---- inputs (capture phase, so the old handlers never see what this takes) --------------------------------
+  const take = event => { event.preventDefault(); event.stopImmediatePropagation(); };
+  let pendingSynology=null;
+  const releaseSynology=()=>{if(pendingSynology){window.BiggySynologyAction?.release(pendingSynology.id);pendingSynology=null;}};
+  const nativeStop=vm.stop;vm.stop=(...args)=>{releaseSynology();return nativeStop(...args);};
+  window.addEventListener('pagehide',releaseSynology);
+  window.addEventListener('biggy:session-adopted',releaseSynology);
+  window.addEventListener('biggy:cancel-olympus',releaseSynology);
+  function typedTurn(event) {
+    const box = $('msg');
+    if (!box || !biggy()) return false;
+    const text = box.value.trim();
+    const files = typeof S !== 'undefined' && Array.isArray(S.pendingFiles) ? S.pendingFiles.length : 0;
+    if (!text || text.startsWith('/') || files) return false;      // slash commands and attachments: old path
+    const namedView=window.BiggySynologyAction?.isActionRequest(text)===true;
+    const binding=vm.synologyBinding?.();
+    if(namedView&&(!binding||binding.client_id!==vm.clientId)){take(event);window.showToast?.('The Synology viewer is still connecting. Your message is retained; try Send again.',7000,'info');return true;}
+    take(event);
+    box.value = '';
+    box.dispatchEvent(new Event('input', {bubbles: true}));
+    let nonce=namedView?crypto.randomUUID():'';
+    if(namedView)window.BiggySynologyAction.markTypedTurn(text);
+    const safety=window.__biggyGuiSafetyExternal?.('synology_login');
+    if(!pendingSynology&&binding?.eligible===true&&binding.session_id===sid()&&window.BiggySynologyAction?.clearLogin(text)&&safety&&['dirty','pending','voice','capture'].every(k=>safety[k]===false)){
+      const id=nonce;if(id&&window.BiggySynologyAction.reserveTyped({text,request_id:id,client_id:vm.clientId,session_id:owner()})){nonce=id;pendingSynology={id,owner:owner()};}
+    }
+    const mine=nonce;vm.sendText(text,nonce?{synology_request_id:nonce}:undefined).finally(()=>{if(mine&&pendingSynology?.id===mine)releaseSynology();});
+    return true;
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.target !== $('msg')) return;
+    typedTurn(event);
+  }, true);
+  document.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || !biggy()) return;
+    if (target.closest('#btnSend')) { typedTurn(event); return; }
+    if (target.closest(MIC)) { take(event); return; }             // hold-to-talk is handled on pointer events
+    if (target.closest(VOICE)) { take(event); if (vm.state().mode === 'voice') vm.stopVoice(); else vm.startVoice(); return; }
+    if (target.closest(STOP)) { take(event); releaseSynology(); vm.stop(); }
+  }, true);
+  document.addEventListener('input', event => {                   // he is typing to Biggy: warm the model now
+    if (event.target === $('msg') && biggy() && !$('msg').value.startsWith('/')) vm.wake(false);
+  }, true);
+  // The microphone button works both ways: hold it and talk (sends on release), or tap it, talk, and tap it
+  // again to send. (2026-11-15: a plain tap did nothing, which read as a dead microphone.)
+  let held = null, downAt = 0;
+  document.addEventListener('pointerdown', event => {
+    const button = event.target instanceof Element && biggy() ? event.target.closest(MIC) : null;
+    if (!button) return;
+    take(event);
+    if (latched) { latched = false; held = null; vm.pttUp(); return; }      // second tap: send
+    held = button; downAt = Date.now();
+    try { button.setPointerCapture(event.pointerId); } catch (_) {}
+    vm.pttDown();
+  }, true);
+  for (const name of ['pointerup', 'pointercancel'])
+    document.addEventListener(name, event => {
+      if (!held) return;
+      take(event); held = null;
+      if (name === 'pointerup' && Date.now() - downAt < 400) { latched = true; return; }   // a tap: keep listening
+      vm.pttUp();
+    }, true);
+  document.addEventListener('contextmenu', event => {
+    if (event.target instanceof Element && biggy() && event.target.closest(MIC)) event.preventDefault();
+  }, true);
+  document.addEventListener('keydown', event => {                 // Escape while Biggy is talking: Stop
+    if (event.key === 'Escape' && biggy() && lastState.state === 'speaking'){releaseSynology();vm.stop();}
+  });
+
+  mount(); paintHead(); paintWatch(false);
+  syncTurns();
+  setInterval(mount, 2000);            // the cockpit strip is rebuilt on profile and session changes
+  setInterval(syncTurns, 3000);
+})();

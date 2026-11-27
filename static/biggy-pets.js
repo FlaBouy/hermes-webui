@@ -53,6 +53,7 @@
   }
   const state=initialState(), runtimes=new Map(), reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   let root,button,panel,catalogSelect,addButton,instanceSelect,toggle,removeButton,range,output,speed,speedOutput,pause,pauseOutput,random,resetPosition,status,showAllButton,hideAllButton,observer,visibilityObserver,brainControls,orbGeometryObserver,pathwayControls,pathwayTopic,pathwaySpeed,pathwaySpeedOutput,pathwayBright,pathwayBrightOutput,pathwayHold,pathwayHoldOutput,pathwayRoutes,pathwayBox,pathwayStatus,pathwayRest,pathwayRestCount,pathwayRestCountOutput,pathwayRestSpeed,pathwayRestSpeedOutput,pathwayAsks,asksBound=false;
+  let aniButtons={};
   let pets=[],loading=false,destroyed=false,catalogRequest=0,catalogAbort,drag=null,orbDrag=null,boundOrb=null,orbPointerDown=null;
   const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(state));}catch(_){}};
   const selectedInstance=()=>state.instances.find(item=>item.instanceId===state.selectedInstanceId);
@@ -184,6 +185,7 @@
       pathwayTopic=node('select',{id:'biggyBrainTopic','aria-label':'Pathway topic'});
       const lightButton=node('button',{type:'button'},'Light'),randomButton=node('button',{type:'button'},'Random'),thinkButton=node('button',{type:'button'},'Think 3s + light'),clearButton=node('button',{type:'button'},'Clear'),tripButton=node('button',{type:'button',class:'biggy-pet-reset'},'Trip chain (sample)');
       const rowA=node('div',{class:'biggy-pet-actions'}),rowB=node('div',{class:'biggy-pet-actions'});rowA.append(lightButton,randomButton);rowB.append(thinkButton,clearButton);
+      aniButtons={light:lightButton,random:randomButton,think:thinkButton,clear:clearButton,trip:tripButton};
       pathwaySpeed=node('input',{id:'biggyBrainSpeed',type:'range',min:'150',max:'1500',step:'10','aria-label':'Pulse speed'});pathwaySpeedOutput=node('output',{for:'biggyBrainSpeed'});
       pathwayBright=node('input',{id:'biggyBrainBright',type:'range',min:'30',max:'200',step:'5','aria-label':'Pulse brightness'});pathwayBrightOutput=node('output',{for:'biggyBrainBright'});
       pathwayHold=node('input',{id:'biggyBrainHold',type:'range',min:'0.5',max:'15',step:'0.5','aria-label':'Seconds the node stays lit'});pathwayHoldOutput=node('output',{for:'biggyBrainHold'});
@@ -217,5 +219,62 @@
     anchor:id=>brainLayer()?.anchor(id)||null,
     stats:()=>brainLayer()?.stats()||null
   };
-  window.BiggyPets={mount,unmount};
+  // 2026-11-27 (Rick: ANI training): Biggy runs ANI's own controls by name. Each action presses the same control Rick
+  // would and is answered only from what ANI then shows; nothing here bypasses the panel's own handlers.
+  const aniWait=ms=>new Promise(done=>setTimeout(done,ms));
+  const until=async(test,ms=4000)=>{const end=Date.now()+ms;while(Date.now()<end&&!test())await aniWait(80);return test();};
+  const norm=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const findPet=name=>{const n=norm(name);if(!n)return null;return pets.find(pet=>norm(pet.displayName)===n||norm(pet.id)===n)||pets.find(pet=>norm(pet.displayName).includes(n)||n.includes(norm(pet.displayName)));};
+  const shownOnScreen=instance=>{const runtime=instance&&runtimes.get(instance.instanceId);return !!runtime&&instance.enabled&&runtime.loaded&&!runtime.stage.hidden;};
+  const ofPet=pet=>state.instances.filter(item=>item.catalogId===pet.id);
+  const findTopic=name=>{const all=window.BiggyNeuralPathways?.list()||[],n=norm(name);if(!n)return null;return all.find(item=>norm(item.label)===n||norm(item.id)===n)||all.find(item=>item.category&&(norm(item.label).includes(n)||n.includes(norm(item.label))))||all.find(item=>norm(item.label).includes(n));};
+  const brainUp=()=>{const instance=state.instances.find(item=>item.catalogId===BRAIN_ID);return shownOnScreen(instance)&&instance.layers.pathways!==false&&!!runtimes.get(instance.instanceId)?.pathways?instance:null;};
+  async function control(name,args={}){
+    if(!panel)return{ok:false,error:'ANI is not on this screen'};
+    if(!pets.length||loading){await refresh();await until(()=>!loading,5000);}
+    const names=()=>pets.map(pet=>pet.displayName).join(', ');
+    if(name==='list')return{ok:true,say:`Objects ANI can load: ${names()}. On screen: ${state.instances.filter(shownOnScreen).map(displayLabel).join(', ')||'only the Orb'}.`};
+    if(name==='add'||name==='remove'||name==='show'||name==='hide'){
+      if((name==='show'||name==='hide')&&norm(args.object)==='all'){
+        (name==='show'?showAllButton:hideAllButton).click();
+        const want=name==='show';return await until(()=>state.instances.every(item=>shownOnScreen(item)===want),5000)?{ok:true,object:'all'}:{ok:false,error:'not every object changed'};
+      }
+      const pet=findPet(args.object);if(!pet)return{ok:false,error:`there is no object called ${args.object||'that'}; ANI can load ${names()}`};
+      if(name==='add'){
+        catalogSelect.value=pet.id;catalogSelect.dispatchEvent(new Event('change'));
+        const had=ofPet(pet).length;if(!(pet.registeredLayers&&had))addButton.click();
+        const instance=ofPet(pet).at(-1);if(instance){selectInstance(instance.instanceId);if(!instance.enabled)toggle.click();}
+        return await until(()=>shownOnScreen(ofPet(pet).at(-1)),8000)?{ok:true,object:pet.displayName}:{ok:false,error:`${pet.displayName} did not appear`};
+      }
+      const items=ofPet(pet);if(!items.length)return name==='add'?{ok:false}:{ok:true,object:pet.displayName,note:'not on screen'};
+      for(const instance of items){
+        selectInstance(instance.instanceId);
+        if(name==='remove')removeButton.click();
+        else if(instance.enabled!==(name==='show'))toggle.click();
+      }
+      const done=name==='remove'?()=>!ofPet(pet).length&&items.every(item=>!runtimes.has(item.instanceId)):()=>ofPet(pet).every(item=>shownOnScreen(item)===(name==='show'));
+      return await until(done,6000)?{ok:true,object:pet.displayName}:{ok:false,error:`${pet.displayName} did not ${name==='remove'?'unload':'change'}`};
+    }
+    if(name==='layer'){
+      const instance=state.instances.find(item=>item.catalogId===BRAIN_ID);if(!instance)return{ok:false,error:'the Neural Brain is not loaded'};
+      const key={brain:'brain',node_tags:'tags',tags:'tags',rotation_arrows:'arrows',arrows:'arrows',pathways:'pathways'}[args.layer];if(!key)return{ok:false,error:'there is no such Neural Brain layer'};
+      selectInstance(instance.instanceId);const box=brainControls.querySelector(`input[data-layer="${key}"]`);if(!box)return{ok:false,error:'that layer control is not showing'};
+      const on=args.on===true;if(box.checked!==on){box.checked=on;box.dispatchEvent(new Event('change'));}
+      return await until(()=>instance.layers[key]===on,3000)?{ok:true,layer:key,on}:{ok:false,error:'the layer did not change'};
+    }
+    if(['light','think','random','clear','trip'].includes(name)){
+      const brain=brainUp();if(!brain)return{ok:false,error:'the Neural Brain must be showing with Pathways on'};
+      selectInstance(brain.instanceId);await until(()=>!aniButtons.light?.disabled,3000);
+      let label='';
+      if(name==='light'||name==='think'){const topic=findTopic(args.topic);if(!topic)return{ok:false,error:`the brain has no node called ${args.topic||'that'}`};pathwayTopic.value=topic.id;label=topic.label;}
+      delete pathwayStatus.dataset.sticky;pathwayStatus.textContent='';aniButtons[name].click();
+      const expect={light:/^Lighting /,think:/^Thinking /,random:/^Lighting /,clear:/^Cleared\./,trip:/^Sample trip chain/}[name];
+      const ok=await until(()=>expect.test(pathwayStatus.textContent),3000);
+      if(name==='random')label=(pathwayStatus.textContent.match(/^Lighting (.*)\.$/)||[])[1]||'';
+      return ok?{ok:true,topic:label}:{ok:false,error:pathwayStatus.textContent||'the pathway did not light'};
+    }
+    return{ok:false,error:'not an ANI control'};
+  }
+  // 2026-11-27: open/close for voice (ANI at the foot of the right rail); control for Biggy's ani_control tool.
+  window.BiggyPets={mount,unmount,setOpen:open=>{if(panel)setOpen(open===true);},shown:()=>!!panel&&!panel.hidden,control};
 })();

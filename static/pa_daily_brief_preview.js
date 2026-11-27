@@ -220,6 +220,7 @@
     const target=briefNavigationTarget(host,profile);if(!target)return false;
     const same=()=>{const current=target.top.biggyWorkspaceTaskReviewContext?.();return current?.profile==='biggy'&&current.session_id===target.context.session_id;};
     try{
+      if(kind==='notes'){const buttons=[...target.document.querySelectorAll('#biggy-workspace-notes-entry button[aria-controls="biggy-workspace-notes-dialog"]')];if(buttons.length!==1||!same())return false;target.close.click();buttons[0].click();return true;}
       if(kind==='planner'){if(!same())return false;target.close.click();target.document.getElementById('inbox-list')?.focus?.();return true;}
       if(kind==='projects'){const buttons=[...target.doc.querySelectorAll('.biggy-projects-launcher button')].filter(b=>b.textContent.trim()==='PROJECT REVIEWS');if(buttons.length!==1||!same())return false;target.close.click();buttons[0].click();return true;}
       if(kind==='task'){
@@ -595,6 +596,7 @@
   }
 
   function createDailyBriefPreview(root, options = {}) {
+    let workflowMount=null;
     if (!root) throw new Error('Preview root required');
     const doc = options.document || root.ownerDocument;
     const fetcher = options.fetch || ((...args) => scope.fetch(...args));
@@ -1433,6 +1435,13 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
       }
       tasksSection.setAttribute('data-brief-fixed-row-height','120');
       sheet.appendChild(header);
+      workflowMount?.destroy();workflowMount=null;
+      if(scope.BiggyBriefWorkflow){
+        const workflow=element('section');sheet.appendChild(workflow);
+        workflowMount=scope.BiggyBriefWorkflow.mount(workflow,{presentation,inbox:inboxDisplay,projection:briefFormatProjection,now,itemLink,
+          navigate:kind=>nativeBriefNavigation(options.navigationWindow||scope,data.profile,kind),
+          loadWorkers:async signal=>{const response=await (options.fetch||scope.fetch)('/api/biggy/pa/daily-brief/preview?workers=1',{credentials:'same-origin',cache:'no-store',signal});if(!response.ok)throw new Error('Worker observation unavailable');return response.json();}});
+      }
       sheet.appendChild(w);
       sheet.appendChild(tasksSection);
       sheet.appendChild(project);
@@ -1627,10 +1636,11 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
       },
       collect: onBuild, collectIndependent:onIndependent, previous:onPrevious, recover: onRecover, saved:onSaved,
       updateAuburn: value => {if(!destroyed){auburnDisplay=value;paintAuburn();}},
-      updateInbox: value => {if(!destroyed){inboxDisplay=value;paintInbox();}},
+      updateInbox: value => {if(!destroyed){inboxDisplay=value;paintInbox();workflowMount?.updateInbox(value);}},
       updateYouTubeConnection: value => {if(!destroyed && value?.schema==='brief.youtube.connection.v1' && value.profile==='biggy'){options.youtubeConnection=value;for(const button of root.querySelectorAll('[data-brief-youtube-connect]'))button.textContent=value.connected?'Reconnect':'Connect';}},
       testPaint: (data, presentation) => paint(data, presentation, true),
       destroy() {
+        workflowMount?.destroy();workflowMount=null;
         destroyed = true; sequence++; busy = false;rowFitCleanup();if(youtubeDialog){youtubeDialog.close();youtubeDialog.remove();youtubeDialog=null;}
         root.removeEventListener('keydown', onDetailKey);
         closeDetail = null;
@@ -1662,7 +1672,7 @@ headerDate.setAttribute('title','Saved Brief source cutoff '+stamp(data.snapshot
         } catch (_) { /* Optional captured supplement never blocks saved Brief or collection. */ } finally { scope.clearTimeout(captureTimer); }
         const youtubeAbort=new AbortController(),youtubeTimer=scope.setTimeout(()=>youtubeAbort.abort(),3000);
         const youtubePromise=scope.fetch('/api/biggy/pa/daily-brief/youtube/status',{credentials:'same-origin',cache:'no-store',signal:youtubeAbort.signal}).then(response=>response.ok?response.json():null).catch(()=>null).finally(()=>scope.clearTimeout(youtubeTimer));
-        const app=createDailyBriefPreview(root, { csrfToken: root.getAttribute('data-csrf-token') ?? undefined,ownerBrowserCapture });app.init();youtubePromise.then(value=>app.updateYouTubeConnection(value));inboxPromise.then(value=>app.updateInbox(value));auburnPromise.then(value=>app.updateAuburn(value));
+        const app=createDailyBriefPreview(root, { csrfToken: root.getAttribute('data-csrf-token') ?? undefined,ownerBrowserCapture });app.init();scope.addEventListener('pagehide',()=>app.destroy(),{once:true});youtubePromise.then(value=>app.updateYouTubeConnection(value));inboxPromise.then(value=>app.updateInbox(value));auburnPromise.then(value=>app.updateAuburn(value));
       }
     };
     if (scope.document.readyState === 'loading') scope.document.addEventListener('DOMContentLoaded', start, { once: true });

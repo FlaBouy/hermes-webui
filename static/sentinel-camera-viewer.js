@@ -130,7 +130,7 @@ export function createCameraPane(win,doc,id,onClosed=()=>{},options={}){
  back.onclick=close;configure.onclick=setup;header.append(title,configure,back);view.append(style,header,state,body);doc.body.append(view);
  observer.observe(doc.body,{childList:true,subtree:true});doc.addEventListener('keydown',key,true);win.addEventListener('popstate',close);win.addEventListener('pagehide',close);
  if(route)startView();else setup();back.focus();
- const handle={close,view};win[paneOwner]=handle;return handle;
+ const handle={close,view,cameraId:id};win[paneOwner]=handle;return handle;
 }
 
 /** Biggy owns the fullscreen pane; a child supplies only the fixed camera identity. */

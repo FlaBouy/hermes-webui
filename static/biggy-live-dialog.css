@@ -51,4 +51,9 @@
 
 /* VoiceModule voice conversation: left column, starting under the top rail */
 #biggyLiveDialog.is-workspace-discussion{top:var(--biggy-voice-pane-top,69px);bottom:var(--biggy-voice-pane-bottom,86px);width:min(var(--biggy-voice-pane-width,560px),30%);min-width:280px}
+
+/* The existing conversation can float above full-screen panes without a blocking backdrop. */
+:is(#biggyLiveDialog,#biggyDialoguePane)[data-biggy-conversation-overlay]{position:fixed!important;inset:auto!important;left:var(--biggy-overlay-left)!important;top:var(--biggy-overlay-top)!important;bottom:auto!important;right:auto!important;width:var(--biggy-overlay-width)!important;height:var(--biggy-overlay-height)!important;min-width:0!important;max-width:none!important;max-height:none!important;margin:0!important;z-index:2147483646!important}
+:is(#biggyLiveDialog,#biggyDialoguePane)[data-biggy-conversation-overlay].is-collapsed{width:min(230px,var(--biggy-overlay-width))!important;height:auto!important}
+:is(#biggyLiveDialog,#biggyDialoguePane)[data-biggy-conversation-overlay]::backdrop{background:transparent;pointer-events:none}
 #biggyLiveDialog #chief-live-dialog-ptt.is-on{background:#1d5a45;border-color:#7feacb;color:#eafff7}

@@ -1,7 +1,7 @@
 /* Staged actual frontend executor. No receiver auto-registration or production activation. */
 (() => {
   'use strict';
-  const ACTIONS = Object.freeze(["reolink_find","reolink_open","reolink_still","synology_find","synology_login","cockpit_home", "olympus_open", "olympus_close", "workspace_open", "resources_open", "object_controls_open", "workspace_comms", "workspace_content", "workspace_workshop", "workspace_library", "workspace_whiteboard", "sentinel_open", "rag_open", "workspace_notes", "galaxy_filter_open", "galaxy_focus_selected_document", "audio_open", "audio_close", "audio_youtube", "audio_podcast", "phone_open", "phone_close", "phone_app", "phone_read", "phone_scroll", "phone_find", "phone_tap", "phaseworks_open", "phaseworks_close", "luminous_open", "luminous_close", "visual_ies_open", "visual_ies_close", "vision_open", "vision_close", "rea_open", "rea_close", "workspace_close", "resources_close", "object_controls_close", "sentinel_close", "rag_close", "galaxy_filter_close", "paperclip_open", "paperclip_close", "phaseworks_read", "phaseworks_set_inputs", "phaseworks_set_settings", "phaseworks_calculate", "uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
+  const ACTIONS = Object.freeze(["reolink_find","reolink_open","reolink_still","synology_find","synology_login","cockpit_home", "olympus_open", "olympus_close", "workspace_open", "resources_open", "object_controls_open", "workspace_comms", "workspace_content", "workspace_workshop", "workspace_library", "workspace_whiteboard", "sentinel_open", "rag_open", "workspace_notes", "galaxy_filter_open", "galaxy_focus_selected_document", "audio_open", "audio_close", "audio_youtube", "audio_podcast", "phone_open", "phone_close", "phone_app", "phone_read", "phone_scroll", "phone_find", "phone_tap", "phaseworks_open", "phaseworks_close", "luminous_open", "luminous_close", "visual_ies_open", "visual_ies_close", "vision_open", "vision_close", "rea_open", "rea_close", "workspace_close", "resources_close", "object_controls_close", "sentinel_close", "rag_close", "galaxy_filter_close", "paperclip_open", "paperclip_close", "phaseworks_read", "phaseworks_set_inputs", "phaseworks_set_settings", "phaseworks_calculate", "uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "project_reviews_open", "project_reviews_close", "project_reviews_navigate", "weather_open", "weather_close", "travel_open", "travel_close", "pa_phone_open", "pa_phone_close", "pa_planner_open", "pa_planner_close", "pa_calendar_open", "pa_calendar_close", "pa_mail_open", "pa_mail_close", "pa_tasks_open", "pa_tasks_close", "pa_notes_open", "pa_notes_close", "pa_alerts_open", "pa_alerts_close", "pa_lodging_open", "pa_lodging_close", "pa_meals_open", "pa_meals_close", "pa_entertainment_open", "pa_entertainment_close", "pa_fuel_open", "pa_fuel_close", "ani_open", "ani_close", "workspace_dialog_close", "sentinel_view", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
   // Audio pane and Visual Phone: the server names what to show in job.detail; nothing central is replaced.
   const SYNOLOGY=/^synology_(?:find|login)$/;
   const OLYMPUS = /^olympus_(?:open|close)$/;
@@ -10,11 +10,14 @@
   const PANE_CLOSE = /^(?:workspace|resources|object_controls|sentinel|rag|galaxy_filter)_close$/;
   const SETTINGS = /^(?:settings|model_selector|model_effort)_(?:open|close)$/;
   const OPERATIONS = /^(?:nats|temporal)_(?:open|close)$/;
+  const CATEGORY = /^(?:weather|travel|pa_phone|pa_planner|pa_calendar|pa_mail|pa_tasks|pa_notes|pa_alerts|pa_lodging|pa_meals|pa_entertainment|pa_fuel)_(?:open|close)$/;
+  const ANI = /^ani_(?:open|close)$/;
+  const PROJECT_REVIEWS = /^project_reviews_(?:open|close)$/;
   const PERSONAL = /^(?:daily_brief|daily_planner|planner_reviews)_(?:open|close)$/;
   const MAIL_LISTS = /^(?:email_filters|subscriptions)_(?:open|close)$/;
-  const SCREEN = /^(?:audio|phone|phaseworks|luminous|visual_ies|vision|rea|uglys|settings|model_selector|model_effort|nats|temporal|webui|daily_brief|daily_planner|planner_reviews|email_filters|subscriptions|armory)_/;
+  const SCREEN = /^(?:(?:audio|phone|phaseworks|luminous|visual_ies|vision|rea|uglys|settings|model_selector|model_effort|nats|temporal|webui|daily_brief|daily_planner|planner_reviews|project_reviews|weather|travel|pa_phone|pa_planner|pa_calendar|pa_mail|pa_tasks|pa_notes|pa_alerts|pa_lodging|pa_meals|pa_entertainment|pa_fuel|ani|email_filters|subscriptions|armory)_|sentinel_view$)/;
   const visible = node => !!node && !!(node.offsetWidth || node.offsetHeight || node.getClientRects().length);
-  function create({scope, confirm, ack, state, onSynologyTab=()=>{}}) {
+  function create({scope, confirm, ack, state, onSynologyTab=()=>{}, olympusVoiceOpening=()=>false}) {
     if (![scope,confirm,ack,state].every(value => typeof value === 'function')) throw Error('explicit_scope_and_safety_probes_required');
     const seen = new Set();
     const same = (left, right) => left && right && ['session_id','generation','request_id'].every(key => left[key] === right[key]);
@@ -23,7 +26,7 @@
       try { live = scope(); flags = state(action); } catch (_) { return 'safety_state_unavailable'; }
       if (!same(owner, live) || live.profile !== 'biggy' || document.hidden) return 'stale_scope';
       if (!flags || !['dirty','pending','voice','capture'].every(key => typeof flags[key] === 'boolean')) return 'safety_state_unavailable';
-      if (flags.dirty || flags.pending || flags.voice || flags.capture) return 'active_or_unsaved_work';
+      if (flags.dirty || flags.pending || flags.voice || flags.capture) return typeof flags.reason==='string'&&/^workspace_[a-z_]+$/.test(flags.reason)?flags.reason:'active_or_unsaved_work';
       return '';
     }
     // Layout boxes alone survive a collapsed/covered dock. Check its owner and
@@ -84,11 +87,11 @@
         }
         return false;
       };
-      let ok = false, reason = '', phaseworksReceipt;
+      let ok = false, reason = '', phaseworksReceipt, projectReviewReceipt, olympusPhase;
       const paneClose=PANE_CLOSE.test(job.action)||/^paperclip_(?:open|close)$/.test(job.action);
       const workspaceAction=job.action.startsWith('workspace_')&&!paneClose;
       const existing=document.getElementById('biggyPlannerWorkspace');
-      if(job.action!=='cockpit_home'&&!workspaceAction&&!screenAction&&!paneClose&&existing){
+      if(job.action!=='cockpit_home'&&!workspaceAction&&!screenAction&&!paneClose&&!/^(?:resources|object_controls)_open$/.test(job.action)&&existing&&existing.dataset.surfaceKind!=='workspace'){
         try{await ack(job.command_id,false);}catch(_){return {state:'outcome_unknown',reason:'refusal_ack_transport_unconfirmed'};}
         return {state:'rejected',reason:'existing_central_editor_preserved'};
       }
@@ -118,15 +121,20 @@
       const notesReady=async dialog=>{
         const until=Math.min(job.expires_at-500,Date.now()+8000);
         while(Date.now()<until){
-          if(refusal(job.owner,job.action))throw Error('notes_scope_or_safety_changed');
+          // 2026-11-27: Notes counts itself busy while it loads, so a safety check inside this wait refused the open
+          // it was waiting for. Wait for "Notes loaded.", then check once before reporting it open.
           const statuses=[...dialog.querySelectorAll('.notes-workspace [role="status"]')].map(n=>n.textContent);
-          if(dialog.open&&visible(dialog)&&statuses.includes('Notes loaded.'))return true;
+          if(dialog.open&&visible(dialog)&&statuses.includes('Notes loaded.')){
+            if(refusal(job.owner,job.action))throw Error('notes_scope_or_safety_changed');
+            return true;
+          }
           if(statuses.some(t=>/unavailable|unauthorized|error|failed/i.test(t)))throw Error('notes_read_unavailable');
           await new Promise(r=>setTimeout(r,50));
         }
         return null;
       };
       const cleanWorkspace=doc=>{
+        if(window.BiggyWorkspaceSafety){const state=window.BiggyWorkspaceSafety.inspect();return state.known&&!state.dirty&&!state.pending;}
         if([...doc.querySelectorAll('dialog[open],[aria-modal="true"]')].some(visible))return false;
         return ![...doc.querySelectorAll('textarea,input:not([type]),input[type="text"],input[type="file"],[contenteditable="true"]')].some(n=>visible(n)&&!n.readOnly&&(n.files?.length||String(n.value??n.textContent??'').trim()));
       };
@@ -174,17 +182,109 @@
             // Already-open is observed; never reset its view or refresh its iframe.
             if(!target.panel){native.open();target=native.inspect();}
             if(!target?.panel||!target.frame)throw Error('olympus_native_unavailable');
-            const until=Math.min(job.expires_at-100,Date.now()+8000);
-            while(admitted()&&Date.now()<until){
-              const live=native.inspect();
-              if(live.panel!==target.panel||live.frame!==target.frame||live.epoch!==target.epoch||live.busy)break;
-              if(live.ready===true&&visible(target.panel)&&document.getElementById('biggyNativePanel')===target.panel&&target.panel.contains(target.frame)){ok=true;break;}
-              await new Promise(resolve=>setTimeout(resolve,30));
+            const sameTarget=live=>live.panel===target.panel&&live.frame===target.frame&&live.epoch===target.epoch
+              &&!live.busy&&visible(target.panel)&&document.getElementById('biggyNativePanel')===target.panel&&target.panel.contains(target.frame);
+            // Only an explicit direct Voice open can acknowledge observed loading.
+            // Other callers retain the existing native-ready contract and bound.
+            const loadingAllowed=olympusVoiceOpening(job)===true;
+            if(loadingAllowed&&admitted()&&sameTarget(native.inspect())){
+              ok=true;olympusPhase=native.inspect().ready===true?'ready':'opening';
+            }else{
+              const until=Math.min(job.expires_at-100,Date.now()+8000);
+              while(admitted()&&Date.now()<until){
+                const live=native.inspect();
+                if(!sameTarget(live))break;
+                if(live.ready===true){ok=true;break;}
+                await new Promise(resolve=>setTimeout(resolve,30));
+              }
             }
             const live=native.inspect();
-            ok=ok&&admitted()&&live.panel===target.panel&&live.frame===target.frame&&live.epoch===target.epoch&&live.ready===true&&!live.busy;
+            ok=ok&&admitted()&&sameTarget(live)&&(live.ready===true||loadingAllowed&&olympusPhase==='opening');
+            if(ok&&live.ready===true&&loadingAllowed)olympusPhase='ready';
           }
           if(!ok)reason='olympus_native_unconfirmed';
+        } else if (CATEGORY.test(job.action)) {
+          const panel=job.action.replace(/_(?:open|close)$/,''),d=job.detail,views=window.BiggyCategoryViews;
+          if(!d||Object.keys(d).sort().join(',')!=='module,panel'||d.module!=='category'||d.panel!==panel
+              ||typeof views?.navigate!=='function')throw Error('category_detail_invalid');
+          const closing=job.action.endsWith('_close');
+          await views.navigate(panel,closing,()=>!refusal(job.owner,job.action)&&Date.now()<job.expires_at);
+          ok=await observe(()=>views.shown(panel)===!closing);
+        } else if (job.action==='sentinel_view') {
+          // 2026-11-27: open Sentinel if needed, then ask Sentinel for the view; ok only on Sentinel's own confirmation.
+          const d=job.detail,views=['property','network','earth','solar','galaxy'];
+          const control=/^(?:panel:(?:explore|layers|library|knowledge|workspace|sources|settings):(?:on|off)|(?:terrain|clean):(?:on|off)|goto:(?:earth|moon|mars|sun|mercury|venus|jupiter|saturn|uranus|neptune))$/;
+          if(!d||d.module!=='sentinel'||!(views.includes(d.view)||control.test(d.view)))throw Error('sentinel_view_detail_invalid');
+          if(document.body.classList.contains('argus-property-editing'))throw Error('sentinel_editor_preserved');
+          if(!visible(document.getElementById('argusSentinelPanel'))){
+            const b=document.getElementById('biggyCockpitSentinel');if(!visible(b)||b.disabled)throw Error('sentinel_unavailable');b.click();
+          }
+          let frame=null;
+          while(Date.now()<job.expires_at-1500){
+            const f=document.getElementById('argusSentinelPanel')?.querySelector('iframe');
+            try{const br=f?.contentWindow?.BiggySentinelViewBridge;if(br?.protocol===1&&(views.includes(d.view)||br.controls===1)){frame=f;break;}}catch(_){}
+            await new Promise(r=>setTimeout(r,50));
+          }
+          if(!frame)throw Error('sentinel_view_bridge_unavailable');
+          const done=await new Promise(resolve=>{
+            const t=setTimeout(()=>{removeEventListener('message',m);resolve(null);},Math.max(500,job.expires_at-Date.now()-300));
+            const m=ev=>{const r=ev.data;if(ev.source!==frame.contentWindow||ev.origin!==location.origin||r?.type!=='biggy.sentinel.view.done.v1'||r.command_id!==job.command_id)return;
+              clearTimeout(t);removeEventListener('message',m);resolve(r);};
+            addEventListener('message',m);
+            frame.contentWindow.postMessage({type:'biggy.sentinel.view.v1',command_id:job.command_id,view:d.view},location.origin);
+          });
+          if(!done)return {state:'outcome_unknown',reason:'sentinel_view_unconfirmed',action:job.action,command_id:job.command_id};
+          if(!done.ok)throw Error(done.reason||'sentinel_view_failed');
+          ok=true;
+        } else if (job.action==='workspace_dialog_close') {
+          // 2026-11-27: close the Workspace tab dialog that is open (Notes, Content, Library, Comms panel) with its own
+          // Close control. Unsaved or busy work refuses; nothing is closed behind Rick's back.
+          // Whiteboard and Workshop are surfaces over the Workspace with their own Close buttons.
+          const surface=['biggyWorkshopSurface','biggyPlannerDockedWhiteboard'].map(id=>document.getElementById(id)).find(visible);
+          if(surface){
+            const own=[...document.querySelectorAll('button')].find(b=>visible(b)&&/^close (workshop|whiteboard)$/i.test((b.textContent||'').trim()));
+            if(!own)throw Error('workspace_close_control_unavailable');
+            own.click();
+            ok=await observe(()=>!['biggyWorkshopSurface','biggyPlannerDockedWhiteboard'].some(id=>visible(document.getElementById(id))));
+          } else {
+          const frame=workspaceFrame(),doc=frame?.contentDocument;
+          if(!doc)throw Error('workspace_unavailable');
+          if(doc.querySelector('[data-dirty="true"],[aria-busy="true"]'))throw Error('workspace_editor_or_modal_preserved');
+          const shown=n=>!!n&&(n.open===true||visible(n));
+          const dialogs=['biggy-workspace-notes-dialog','biggy-workspace-content-dialog','library-search-dialog'].map(id=>doc.getElementById(id)).filter(shown);
+          for(const d of dialogs){
+            const own=[...d.querySelectorAll('button')].find(b=>/^\s*close\s*$/i.test(b.textContent||'')||/close/i.test(b.getAttribute('aria-label')||''));
+            if(own&&visible(own))own.click();else if(typeof d.close==='function')d.close();
+          }
+          const trigger=doc.querySelector('button[aria-controls="tb-comms"]');
+          if(trigger?.getAttribute('aria-expanded')==='true'&&visible(trigger))trigger.click();
+          ok=await observe(()=>!['biggy-workspace-notes-dialog','biggy-workspace-content-dialog','library-search-dialog'].some(id=>shown(doc.getElementById(id)))
+            &&doc.querySelector('button[aria-controls="tb-comms"]')?.getAttribute('aria-expanded')!=='true');
+          }
+        } else if (ANI.test(job.action)) {
+          // ANI (the Animator panel at the foot of the right rail), 2026-11-27.
+          const pets=window.BiggyPets,closing=job.action==='ani_close';
+          if(typeof pets?.setOpen!=='function'||typeof pets?.shown!=='function')throw Error('ani_unavailable');
+          if(pets.shown()!==!closing)pets.setOpen(!closing);
+          ok=await observe(()=>pets.shown()===!closing);
+        } else if (job.action==='project_reviews_navigate') {
+          const d=job.detail,views=window.BiggyProjectReviewViews;
+          if(!d||Object.keys(d).sort().join(',')!=='module,operation_id,project_rel,view'||d.module!=='project_reviews'
+             ||!['list','system','project','context','memory'].includes(d.view)||typeof d.project_rel!=='string'
+             ||!(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(d.operation_id||''))
+             ||(['list','system'].includes(d.view)?d.project_rel!=='':!d.project_rel)
+             ||typeof views?.project_reviews_navigate!=='function')throw Error('project_reviews_detail_invalid');
+          const observed=await views.project_reviews_navigate(d,()=>!refusal(job.owner,job.action)&&Date.now()<job.expires_at);
+          ok=!!observed?.ready && observed.view===d.view && observed.project_rel===d.project_rel;
+          if(ok)projectReviewReceipt={schema:'biggy.project-reviews.view.v1',...d,
+            session_id:job.owner.session_id,generation:job.owner.generation,request_id:job.owner.request_id,client_id:job.owner.client_id};
+        } else if (PROJECT_REVIEWS.test(job.action)) {
+          const d=job.detail,views=window.BiggyProjectReviewViews;
+          if(!d||Object.keys(d).sort().join(',')!=='module,panel'||d.module!=='project_reviews'||d.panel!=='projects'
+              ||typeof views?.[job.action]!=='function')throw Error('project_reviews_detail_invalid');
+          await views[job.action](()=>!refusal(job.owner,job.action)&&Date.now()<job.expires_at);
+          ok=await observe(()=>job.action.endsWith('_close')?!views.shown():views.shown()&&views.ready());
+          if(!ok)reason='project_reviews_not_ready';
         } else if (PERSONAL.test(job.action)) {
           const panel={daily_brief:'brief',daily_planner:'daily',planner_reviews:'reviews'}[job.action.replace(/_(?:open|close)$/,'')];
           const d=job.detail,views=window.BiggyPersonalViews;
@@ -236,7 +336,16 @@
             if(shown()){
               const exit=document.getElementById('biggyPlannerCloseWorkspace');
               if(!visible(exit)||exit.getAttribute('aria-label')!=='Close Workspace')throw Error('workspace_close_control_unavailable');
+              // 2026-11-27: with the Workshop or Whiteboard up, the first click steps back to the Workspace; a
+              // second click closes it. Clicking once left the Workspace up and timed out as outcome_unknown.
+              const layered=visible(document.getElementById('biggyWorkshopSurface'))||visible(document.getElementById('biggyPlannerDockedWhiteboard'));
               exit.click();
+              if(layered){
+                const until=Date.now()+2000;
+                while(Date.now()<until&&(visible(document.getElementById('biggyWorkshopSurface'))||visible(document.getElementById('biggyPlannerDockedWhiteboard'))))await new Promise(r=>setTimeout(r,50));
+                const again=document.getElementById('biggyPlannerCloseWorkspace');
+                if(shown()&&visible(again)&&again.getAttribute('aria-label')==='Close Workspace'&&!refusal(job.owner,job.action))again.click();
+              }
             }
             ok=await gone(()=>!shown());
           }else if(pane==='sentinel'){
@@ -297,13 +406,14 @@
           if (!panel) {
             const button = document.getElementById('biggyCockpitWorkspace');
             if (!visible(button) || button.disabled) throw Error('workspace_unavailable');
-            button.click();
+            button.click();window.BiggyWorkspaceSafety?.beginOpen(job.action);
           }
           const retainedTarget=job.action==='workspace_workshop'?document.getElementById('biggyWorkshopSurface'):job.action==='workspace_whiteboard'?document.getElementById('biggyPlannerDockedWhiteboard'):null;
           if(visible(retainedTarget)){ok=true;}else{
           const ready=await workspaceReady();
           if(!ready)return {state:'outcome_unknown',reason:'workspace_readiness_timeout',action:job.action,command_id:job.command_id};
-          if(job.action==='workspace_open')ok=true;
+          window.BiggyWorkspaceSafety?.finishOpen();
+          if(job.action==='workspace_open'){window.BiggyWorkspaceSafety?.claimOwner();ok=true;}
           else {
             const {frame,doc}=ready;
             const ownDialog=job.action==='workspace_notes'?doc.getElementById('biggy-workspace-notes-dialog'):job.action==='workspace_content'?doc.getElementById('biggy-workspace-content-dialog'):job.action==='workspace_library'?doc.getElementById('library-search-dialog'):null;
@@ -371,15 +481,19 @@
         } else if(/^webui_(?:open|close)$/.test(job.action)){
           const d=job.detail, closing=job.action.endsWith('_close');
           if(!d || Object.keys(d).sort().join(',')!=='module,panel' || d.module!=='webui'
-              || !['profiles','tasks','skills','memory'].includes(d.panel)
+              || !['profiles','tasks','skills','memory','chat','kanban','workspaces','todos','insights','logs'].includes(d.panel)
               || typeof window.BiggyModuleViews?.[job.action]!=='function')throw Error('webui_detail_invalid');
           if(existing)throw Error('existing_central_editor_preserved');
-          const shown=()=>typeof _isDesktopWidth==='function'
+          // 2026-11-27: chat is the default view (no showing- class, no sidebar); Todos lives in the sidebar only.
+          const cap=d.panel[0].toUpperCase()+d.panel.slice(1), mainEl=document.querySelector('main.main');
+          const shown=()=>d.panel==='chat'
+            ?typeof _currentPanel==='string'&&_currentPanel==='chat'&&!Array.from(mainEl?.classList||[]).some(c=>c.startsWith('showing-'))
+            :typeof _isDesktopWidth==='function'
             &&(_isDesktopWidth()?!document.querySelector('.layout')?.classList.contains('sidebar-collapsed')
               :document.querySelector('.sidebar')?.classList.contains('mobile-open'))
-            &&document.querySelector('main.main')?.classList.contains('showing-'+d.panel)
-            &&document.getElementById('panel'+d.panel[0].toUpperCase()+d.panel.slice(1))?.classList.contains('active')
-            &&visible(document.getElementById('main'+d.panel[0].toUpperCase()+d.panel.slice(1)));
+            &&(d.panel==='todos'||mainEl?.classList.contains('showing-'+d.panel))
+            &&document.getElementById('panel'+cap)?.classList.contains('active')
+            &&(d.panel==='todos'||visible(document.getElementById('main'+cap)));
           if(closing || !shown())await window.BiggyModuleViews[job.action](d.panel,()=>!refusal(job.owner,job.action)&&Date.now()<job.expires_at);
           ok=await observe(()=>closing?!shown():shown());
         } else if(MODULE.test(job.action)){
@@ -402,7 +516,8 @@
           // Central owner openers replace the current editor. Preserve a different editor;
           // only an explicit close of its own target may remove a central pane.
           const overlay=module==='vision'&&['camera','presentation'].includes(d.panel);
-          if(!closing&&!overlay&&existing&&existing.dataset.surfaceKind!==kind)throw Error('existing_central_editor_preserved');
+          if(!closing&&!overlay&&existing&&existing.dataset.surfaceKind!==kind
+              && !(existing.dataset.surfaceKind==='workspace'&&cleanWorkspace(existing.querySelector('iframe')?.contentDocument)))throw Error('existing_central_editor_preserved');
           const shown=()=>visible(target())&&(module!=='phaseworks'||d.panel==='phaseworks'||!!target()?.querySelector('.biggycalc-tabs button[data-mode="'+d.panel+'"][aria-pressed="true"]'))&&(module!=='vision'||['camera','presentation','surface'].includes(d.panel)
             ||target()?.querySelector('[data-vision-panel="'+d.panel+'"][aria-pressed="true"]'));
           if(closing || !shown())await views[job.action](d.panel,()=>!refusal(job.owner,job.action)&&Date.now()<job.expires_at);
@@ -524,16 +639,11 @@
           ok=await observe(()=>visible(document.getElementById(sentinel?'argusSentinelPanel':'biggyArgusRagOverview')));
         } else if (job.action === 'resources_open') {
           if (!visible(document.getElementById('biggySmedleyResources'))) {
-            let button = document.getElementById('biggySettingsSmedleyResources');
-            if(!visible(button)){
-              // Exact approved native Settings handler; never change a field.
-              const settings=document.querySelectorAll('button.biggy-hermes-panel[data-panel="settings"]');
-              if(settings.length!==1||!visible(settings[0])||settings[0].disabled)throw Error('settings_navigation_unavailable');settings[0].click();window.__biggyResourcesOpenedSettings=true;
-              const mounted=await observe(()=>visible(document.getElementById('biggySettingsSmedleyResources')));
-              if(!mounted)throw Error('resources_prerequisite_unavailable');button=document.getElementById('biggySettingsSmedleyResources');
-            }
-            if (!visible(button) || button.disabled) throw Error('resources_unavailable');
-            button.click();
+            const views=window.BiggySmedleyResourcesView;
+            if(typeof views?.open!=='function')throw Error('resources_owner_adapter_unavailable');
+            // Same function as the existing Settings launcher; no Settings navigation or extra host.
+            if(refusal(job.owner,job.action))throw Error('resources_scope_or_safety_changed');
+            views.open();
           }
           ok = await observe(() => visible(document.getElementById('biggySmedleyResources')));
         } else {
@@ -558,9 +668,9 @@
         document.getElementById('biggyTravelMapDialog').__biggyFilterOwner = { ...job.owner, at: Date.now() };
       }
       let accepted;
-      try { accepted = await ack(job.command_id, ok, ok?phaseworksReceipt:undefined); }
+      try { accepted = await ack(job.command_id, ok, ok?(projectReviewReceipt||phaseworksReceipt):undefined); }
       catch (_) { return {state:'outcome_unknown', reason:'ack_transport_unconfirmed', action:job.action, command_id:job.command_id}; }
-      return {state: ok && accepted?.ok ? 'committed' : 'outcome_unknown', action:job.action, command_id:job.command_id, ...(reason ? {reason} : {})};
+      return {state: ok && accepted?.ok ? (olympusPhase==='opening'?'opening':'committed') : 'outcome_unknown', action:job.action, command_id:job.command_id, ...(olympusPhase?{olympus_phase:olympusPhase}:{}), ...(projectReviewReceipt?{view:projectReviewReceipt}:{}), ...(reason ? {reason} : {})};
     }
     return Object.freeze({execute});
   }

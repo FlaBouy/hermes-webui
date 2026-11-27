@@ -854,7 +854,7 @@ def _briefing_shell_script() -> bytes:
     return b'<script type="module" src="/static/biggy-planner-briefing.js?v=' + version + b'&gate=public-search-1"></script>'
 
 
-_NOTES_SHELL_SCRIPT = b'<script type="module" src="/static/biggy-workspace-notes.js?v=workshop-20261111-1"></script>'
+_NOTES_SHELL_SCRIPT = b'<script type="module" src="/static/biggy-workspace-notes.js?v=b9e727790a9890d30e95"></script>'
 
 
 class _NotesShellAnchors(HTMLParser):

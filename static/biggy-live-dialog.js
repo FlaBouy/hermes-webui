@@ -502,3 +502,113 @@
   if (window.__biggyBootHydrationPhase || !readDialoguePreference()) hideForCleanHome();
   else syncSettingsToggle();
 })();
+
+/* Keep the same conversation nodes above large app panes; no conversation state or input routing changes. */
+(() => {
+  'use strict';
+  if (window.__biggyConversationOverlay) return;
+  window.__biggyConversationOverlay = true;
+  const states = new WeakMap(), tracked = new Set();
+  const shown = node => !!node?.isConnected && !node.hidden && getComputedStyle(node).display !== 'none'
+    && getComputedStyle(node).visibility !== 'hidden' && node.getBoundingClientRect().width > 0;
+  const large = node => shown(node) && node.getBoundingClientRect().width >= innerWidth * .65
+    && node.getBoundingClientRect().height >= innerHeight * .55;
+  const captureScroll = node => [...node.querySelectorAll('.live-dialog-scroll,.biggy-dialogue-history,textarea')]
+    .map(element => ({element,top:element.scrollTop,left:element.scrollLeft}));
+  const restoreScroll = state => { for (const item of state?.scroll || []) {
+    item.element.scrollTop = item.top; item.element.scrollLeft = item.left;
+  } };
+  let scheduled = false;
+  function restore(node, state) {
+    if (node.matches(':popover-open')) node.hidePopover();
+    if (state?.popoverAdded) node.removeAttribute('popover');
+    node.removeAttribute('data-biggy-conversation-overlay');
+    for (const key of ['left','top','width','height']) node.style.removeProperty('--biggy-overlay-' + key);
+    if (state?.home && node.parentNode !== state.home.parent) {
+      const {parent, next} = state.home;
+      (parent.isConnected ? parent : document.body).insertBefore(node, next?.parentNode === parent ? next : null);
+    }
+    restoreScroll(state);
+    states.delete(node); tracked.delete(node);
+  }
+  function layout() {
+    scheduled = false;
+    const modals = [...document.querySelectorAll('dialog:modal')];
+    const modal = modals.at(-1);
+    const nativeFullscreen = document.fullscreenElement;
+    // Embedded/player fullscreen owns a different input surface. Keep native controls intact.
+    const embeddedFullscreen = nativeFullscreen && /^(IFRAME|VIDEO|CANVAS|EMBED|OBJECT|IMG)$/.test(nativeFullscreen.tagName);
+    const fullscreen = embeddedFullscreen ? null : nativeFullscreen;
+    const surfaces = [...document.querySelectorAll('#biggyPhantomDialog,#biggyNativePanel,#argusSentinelCameraView,#biggyA2AWorkspace,#biggyTemporalWorkspace,#argusSentinelPanel,#biggyPlannerWorkspace,#biggyPaperclipWorkspace,.biggy-vision-surface,body > [role=dialog]')].filter(node => !['biggyLiveDialog','biggyDialoguePane'].includes(node.id) && large(node));
+    surfaces.sort((a,b) => (parseInt(getComputedStyle(a).zIndex) || 0) - (parseInt(getComputedStyle(b).zIndex) || 0));
+    // Small confirmation dialogs keep native foreground/focus precedence.
+    const surface = embeddedFullscreen ? null : modal ? (large(modal) ? modal : null) : fullscreen || surfaces.at(-1);
+    for (const node of new Set([...document.querySelectorAll('#biggyLiveDialog,#biggyDialoguePane'), ...tracked])) {
+      let state = states.get(node);
+      if (!node.isConnected && state?.home && node.parentNode === state.modalHost && !state.modalHost?.isConnected) {
+        const home = state.home;
+        (home.parent.isConnected ? home.parent : document.body).append(node);
+        restoreScroll(state);
+      }
+      if (!node.isConnected) { states.delete(node); tracked.delete(node); continue; }
+      if (!surface || !shown(node)) { if (state) restore(node, state); continue; }
+      if (!state) { state = {surface:null, popoverAdded:!node.hasAttribute('popover'), home:null,scroll:captureScroll(node)}; states.set(node,state); tracked.add(node); }
+      state.scroll = captureScroll(node);
+      const topHost = modal || fullscreen;
+      if (topHost && node.parentNode !== topHost) {
+        if (!state.home) state.home = {parent:node.parentNode,next:node.nextSibling};
+        state.modalHost = topHost;
+        topHost.append(node); // Existing controls must remain inside a native modal's non-inert subtree.
+      } else if (!topHost && state.home) {
+        const home = state.home; state.home = null; state.modalHost = null;
+        (home.parent.isConnected ? home.parent : document.body).append(node);
+        restoreScroll(state);
+      }
+      const rect = surface.getBoundingClientRect();
+      const header = surface.querySelector(':scope > header,:scope > .biggy-vision-surface-bar,:scope > div:first-child');
+      let top = Math.max(12, Math.min(innerHeight - 80, (header?.getBoundingClientRect().bottom || rect.top + 42) + 8));
+      let left = 12, width = Math.min(560, innerWidth * .3), height = Math.max(60, innerHeight - top - 12);
+      const phone = surface.id === 'biggyPhantomDialog' ? surface.querySelector('.phantom-device')?.getBoundingClientRect() : null;
+      const nav = surface.id === 'biggyPhantomDialog' ? surface.querySelector('.phantom-pill')?.getBoundingClientRect() : null;
+      const sidebar = phone ? surface.querySelector('.phantom-side')?.getBoundingClientRect() : null;
+      const freeLeft = sidebar?.width > 0 ? sidebar.right + 12 : left;
+      const beside = phone?.width > 0 ? phone.left - freeLeft - 12 : 0;
+      if (innerWidth > 800 && (!phone || beside >= 280)) {
+        if (phone) { left = freeLeft; width = Math.min(width, beside); }
+      } else {
+        width = Math.min(420, innerWidth - 24);
+        // Keep the phone's vertical navigation pill outside the compact overlay.
+        if (nav?.width > 0 && nav.left > 180) width = Math.min(width, nav.left - left - 12);
+        height = Math.min(node.id === 'biggyDialoguePane' ? 360 : 240, innerHeight * (node.id === 'biggyDialoguePane' ? .5 : .3));
+        top = Math.max(top, innerHeight - height - 12);
+        if (nav?.width > 0 && top < nav.bottom && top + height > nav.top
+            && left < nav.right && left + width > nav.left) {
+          const afterNav = nav.right + 12, available = innerWidth - afterNav - 12;
+          if (available >= 180) { left = afterNav; width = Math.min(width, available); }
+        }
+      }
+      width = Math.max(160, Math.min(width, innerWidth - 24));
+      node.setAttribute('data-biggy-conversation-overlay','');
+      for (const [key,value] of Object.entries({left,top,width,height})) {
+        const css = Math.round(value) + 'px';
+        if (node.style.getPropertyValue('--biggy-overlay-' + key) !== css) node.style.setProperty('--biggy-overlay-' + key,css);
+      }
+      if (typeof node.showPopover === 'function') {
+        if (!node.hasAttribute('popover')) node.setAttribute('popover','manual');
+        if (state.surface !== surface && node.matches(':popover-open')) node.hidePopover();
+        if (!node.matches(':popover-open')) node.showPopover();
+      }
+      restoreScroll(state);
+      state.surface = surface;
+    }
+  }
+  const schedule = () => { if (!scheduled) { scheduled = true; requestAnimationFrame(layout); } };
+  new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','class','style','open']});
+  document.addEventListener('scroll',event => { for (const node of tracked) {
+    if (node.contains(event.target) && shown(node)) states.get(node).scroll = captureScroll(node);
+  } },true);
+  window.addEventListener('resize',schedule);
+  document.addEventListener('fullscreenchange',schedule);
+  document.addEventListener('toggle',schedule,true);
+  schedule();
+})();

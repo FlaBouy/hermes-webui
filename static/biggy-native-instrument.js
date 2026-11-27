@@ -19,6 +19,21 @@ window.__biggyOlympusCamera=async(query,budgetMs=27000)=>{
  return new Promise(resolve=>{const timer=setTimeout(()=>{localJobs.delete(id);resolve({ok:false,detail:'OLYMPUS did not confirm in time'});},ttl_ms+500);
   localJobs.set(id,{timer,resolve});frame.contentWindow.postMessage({type:'gev:olympus-command',id,command:{action:'camera',query:words},ttl_ms},origin);});
 };
+// Rick 2026-11-27: VoiceModule drives OLYMPUS's own controls (panels, layers, display, CCTV, Street Level, Context,
+// visual presets, top rail). Opens OLYMPUS when closed; OLYMPUS runs its own action and answers with a short receipt.
+window.__biggyOlympusControl=async(spec,budgetMs=27000)=>{
+ const name=String(spec?.name||''),args=spec?.args;
+ if(!/^[a-z_]{1,40}$/.test(name)||!args||typeof args!=='object'||Array.isArray(args))return{ok:false,detail:'no OLYMPUS control was named'};
+ if(browserCommand)return{ok:false,detail:'OLYMPUS is busy with another command'};
+ const until=performance.now()+Math.max(3000,Math.min(48000,budgetMs));
+ if(!panel)open();
+ while(!(ready&&frame)&&performance.now()<until)await new Promise(r=>setTimeout(r,200));
+ if(!(ready&&frame))return{ok:false,detail:'OLYMPUS did not finish opening'};
+ const ttl_ms=Math.min(21500,Math.floor(until-performance.now()));if(ttl_ms<1000)return{ok:false,detail:'OLYMPUS ran out of time'};
+ const id=`biggy-${epoch}-${++seq}`;
+ return new Promise(resolve=>{const timer=setTimeout(()=>{localJobs.delete(id);resolve({ok:false,detail:'OLYMPUS did not confirm in time'});},ttl_ms+500);
+  localJobs.set(id,{timer,resolve,kind:'control'});frame.contentWindow.postMessage({type:'gev:olympus-command',id,command:{action:'control',name,args},ttl_ms},origin);});
+};
 const usedPromptEvents=new WeakSet();
 let knowledgePreparation=null,openedWithoutSession=false,knowledgeLayoutObserver=null;
 function layoutKnowledge(){
@@ -43,7 +58,7 @@ function bindKnowledgePreparation(token,sid){
  k.sid=sid;return true;
 }
 function endKnowledgePreparation(token){if(knowledgePreparation?.token===token)knowledgePreparation=null;}
-const knowledgeStyle=document.createElement('style');knowledgeStyle.id='biggy-olympus-knowledge-layout';knowledgeStyle.textContent='body.biggy-olympus-knowledge-active #biggyLiveDialog.is-workspace-discussion{position:fixed;z-index:200001;top:var(--biggy-olympus-dialog-top,112px);bottom:var(--biggy-olympus-dialog-bottom,156px)}';document.head.append(knowledgeStyle);
+const knowledgeStyle=document.createElement('style');knowledgeStyle.id='biggy-olympus-knowledge-layout';knowledgeStyle.textContent='body.biggy-olympus-knowledge-active #biggyLiveDialog.is-workspace-discussion{position:fixed;z-index:200001;top:var(--biggy-olympus-dialog-top,112px);bottom:var(--biggy-olympus-dialog-bottom,156px)}'+/* Rick 2026-11-27: while OLYMPUS is open, its own Chat holds the lower-left corner in place of Biggy's dialog. */'body.biggy-olympus-knowledge-active #biggyLiveDialog,body.biggy-olympus-knowledge-active #biggyDialoguePane{display:none!important}';document.head.append(knowledgeStyle);
 window.addEventListener('resize',layoutKnowledge);
 
 const status=()=>document.getElementById('biggyNativeStatus');
@@ -57,6 +72,7 @@ const bar=document.createElement('div');bar.style.cssText='display:flex;flex-wra
 function send(payload,restore=false){if(!ready||!frame)return null;for(const c of captures.values()){clearTimeout(c.timer);c.resolve(false);}captures.clear();const id=`biggy-${epoch}-${++seq}`;status().textContent=restore?'Restoring saved view…':'Applying view…';latestId=id;outstanding.set(id,{restore,timer:setTimeout(()=>{if(outstanding.delete(id)&&id===latestId&&status())status().textContent='View request timed out';},30000)});frame.contentWindow.postMessage({type:'gev:view',id,...payload},origin);return id;}
 function handoff(view){pendingView=null;if(!ready){pendingView=view;return null;}return send({view});}
 window.addEventListener('message',e=>{if(e.origin!==origin||e.source!==frame?.contentWindow)return;const d=e.data;if(d?.type==='gev:snapshot'&&captures.has(d.id)){const c=captures.get(d.id);captures.delete(d.id);clearTimeout(c.timer);if(d.ok&&valid(d.record)){c.resolve(persist(d.record));}else c.resolve(false);return;}
+if(d?.type==='gev:olympus-result'&&localJobs.has(d.id)&&localJobs.get(d.id).kind==='control'){const j=localJobs.get(d.id);localJobs.delete(d.id);clearTimeout(j.timer);const c=d.control&&typeof d.control==='object'?d.control:{ok:false,error:'OLYMPUS did not run that'};j.resolve({ok:d.ok===true&&c.ok===true,detail:JSON.stringify(c).slice(0,1500)});return;}
 if(d?.type==='gev:olympus-result'&&localJobs.has(d.id)){const j=localJobs.get(d.id);localJobs.delete(d.id);clearTimeout(j.timer);j.resolve({ok:d.ok===true,detail:d.ok===true?String(d.camera||'').slice(0,160):'OLYMPUS found no camera matching that'});return;}
 if(d?.type==='gev:olympus-result'&&browserCommand?.frameId===d.id){
   finishCommand(d.ok===true,d.view);return;

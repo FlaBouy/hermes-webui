@@ -297,6 +297,8 @@ body.biggy-brand:has(main.main[data-biggy-hermes-panel="todos"]) .layout > .side
 #mainChat.biggy-brand-iwo .composer-model-wrap,
 #mainChat.biggy-brand-iwo #composerReasoningWrap{display:none!important}
 .biggy-settings-session-controls{margin:0 0 14px;padding:12px;border:1px solid rgba(78,204,163,.26);border-radius:7px;background:rgba(5,10,14,.7);color:#bfe6d4}
+.biggy-settings-session-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#biggySettingsClose{flex:none;min-height:36px;padding:6px 12px!important}
 .biggy-settings-session-controls h3{margin:0;color:#75e5b8;font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.11em}
 .biggy-settings-session-controls p{margin:5px 0 9px;color:#8da4b8;font:11px/1.35 ui-sans-serif,system-ui,sans-serif}
 .biggy-settings-session-control-row{display:flex;gap:7px;flex-wrap:wrap}
@@ -1736,3 +1738,10 @@ body.biggy-brand.biggy-conversation-search-open #sessionList {flex:1;min-height:
 #biggyPhantomDialog .phantom-del{color:#ffb4b4;border-color:rgba(240,100,100,.4)}
 #biggyPhantomDialog .phantom-applist{margin:4px 0 6px;padding-left:22px;columns:2;column-gap:18px;font-size:11px;color:var(--ph-text)}
 #biggyPhantomDialog .phantom-card .phantom-side-label{margin:12px 0 4px}
+
+/* Keep Calendar actions above the fields on narrow screens. */
+@media (max-width: 600px) {
+  .biggy-calendar-form { display: flex; flex-direction: column; }
+  .biggy-calendar-form > .biggy-operator-panel-title { order: -2; }
+  .biggy-calendar-form > .biggy-operator-actions { order: -1; flex-wrap: wrap; }
+}

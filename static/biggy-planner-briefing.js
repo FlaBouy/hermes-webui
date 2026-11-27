@@ -13,6 +13,7 @@ function mountBriefing(){
  let columns=[],items=new Map(),history=[],historyMore=false,busy=false,pending=null,showDeferred=false,showHandled=false,selectedFocus=null,bindingId=null,storageError=false,sourceGeneration=0,loadGeneration=0,pendingBinding=null,expandedSources=new Set(),resolvedRows=new Map(),selectionGeneration=0;
  const verifiedPending=new WeakSet();
  const original=document.getElementById('app');
+ original.__biggyWorkspaceBriefingSafety=()=>({busy:busy&&!!pending,pending:!!pending});
  const style=el('link');style.rel='stylesheet';style.href='/static/biggy-planner-briefing.css?v=planner-controls-20261028';document.head.append(style);
  const shell=el('main',undefined,'biggy-briefing');shell.id='biggy-planner-briefing';
  const header=el('header'),intro=el('div'),nav=el('nav');intro.append(el('h1','Planner'),el('p','Your work and incoming information, ready for decisions.'));
@@ -126,6 +127,7 @@ function mountBriefing(){
   const visualLabel=el('label','Workspace color (optional)'),visualEnable=el('input'),visualColor=el('input');visualEnable.type='checkbox';visualColor.type='color';visualColor.value='#34d399';visualColor.setAttribute('aria-label','Appointment Workspace color');visualLabel.prepend(visualEnable);visualLabel.append(visualColor);entryFields.append(visualLabel);
   const retryColor=button('Retry color only',saveAppointmentColor);retryColor.hidden=true;
   const destinationLabel=el('p','Calendar: Scheduled Chaos','daily-appointment-destination'),entryZone=el('p'),saveAppointment=el('button','Save appointment');saveAppointment.type='submit';const checkAppointment=button('Check saved result',()=>submitAppointment('check')),retryAppointment=button('Retry same appointment',()=>submitAppointment('retry')),back=button('Back to planner',()=>{entry.hidden=true;paper.hidden=false;noteInput.focus({preventScroll:true});}),discard=button('Discard draft',()=>{if(operation&&['pending','uncertain'].includes(operation.state))return;draft=null;operation=null;if(draftKey)sessionStorage.removeItem(draftKey);entry.hidden=true;paper.hidden=false;});
+  entry.__biggyWorkspaceEntrySafety=()=>({dirty:!!draft&&operation?.state!=='saved',pending:appointmentBusy||!!operation&&['pending','uncertain'].includes(operation.state)});
   entryForm.append(entryFields,destinationLabel,entryZone,saveAppointment);entry.append(entryTitle,entryStatus,entryForm,checkAppointment,retryAppointment,retryColor,back,discard);dailyDialog.append(entry);
   const newAppointment=button('New appointment',()=>openAppointment(9)),refreshDaily=button('Refresh',()=>{void loadDaily();void loadOffice();});dailyToolbar.insertBefore(newAppointment,dailyClose);dailyToolbar.insertBefore(refreshDaily,dailyClose);
   function readDraft(){return {...Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,input.value])),timezone:dailyContext?.timezone||'',visual:{color:visualEnable.checked?visualColor.value:null}};}

@@ -3,7 +3,7 @@
   'use strict';
   const OVERLAY_KEY = 'biggy:round-trip-overlay:v1';
   const rows = new Map();
-  let selected = '', chiefSelected = '', serial = 0, pedalPhase = '';
+  let selected = '', chiefSelected = '', voiceSelected = '', serial = 0, pedalPhase = '';
   const readOverlayVisible = () => {
     try {
       const stored = localStorage.getItem(OVERLAY_KEY);
@@ -47,7 +47,7 @@
     const railRect = rail?.getBoundingClientRect();
     const boxRect = box.getBoundingClientRect();
     box.style.top = `${railRect && railRect.left < boxRect.right + 8 && railRect.right > boxRect.left ? Math.max(8, railRect.bottom + 4) : 8}px`;
-    const row = rows.get(chiefSelected || selected);
+    const row = rows.get(voiceSelected || chiefSelected || selected);
     const tools = row?.core?.tools || {};
     const state = !row ? 'ready' : row.physicalOutcome || (row.cancelled ? 'cancelled' : row.failed ? 'failed' : row.done ? 'response received' : 'running');
     const useful = row?.useful ? `${ms(row.useful.elapsed)} · ${row.useful.kind}` : (row ? 'pending' : 'not measured');
@@ -78,6 +78,23 @@
       row?.chief ? `Chief request ${row.requestId || 'awaiting queue receipt'} · hash ${row.payloadHash || '—'}\nTarget ${row.target || '—'} · turn ${row.nativeTurn || 'not provided'} · final ${row.nativeFinal || 'not provided'}` : `Request ${row?.id ?? '—'} · ${row?.corr || 'no correlation'}`,
       row?.chief ? 'Queue acknowledgment is not a Chief reply. Only this tab’s new submissions are timed; retained history is not retroactively measured.' : '',
     ].join('\n');
+    if (row?.voiceModule) {
+      const t = row.voiceModule.timings;
+      line1.textContent = 'Ack — · not measured by VoiceModule';
+      line2.textContent = 'First useful — · not measured by VoiceModule';
+      line3.textContent = `Response ${ms(t.total_s)} · ${row.voiceModule.status} · ${row.origin}`;
+      line4.textContent = 'Presentation · Voice dialogue displayed; duration not measured';
+      line5.textContent = `Core ${ms(t.core_s)} · VoiceModule server spans`;
+      line6.textContent = `Speech generation ${ms(t.speak_s)} · playback not measured`;
+      detailBody.textContent = [
+        `Input · ${row.origin} · VoiceModule recorded turn`,
+        `Turn ${row.corr} · ${row.voiceModule.at || 'time not reported'}`,
+        `Total ${ms(t.total_s)} · server processing through speech generation; excludes playback`,
+        ...Object.entries(t).filter(([key]) => key !== 'total_s').map(([key, value]) => `${key} ${ms(value)} · server span`),
+        'Stage spans may overlap or be nested; do not add. Missing values are not measured.',
+        'Ack, first useful, browser presentation duration and speaker playback are not measured by this record.',
+      ].join('\n');
+    }
     box.title = 'Ack is the first payload this tab observes. First useful is verified dialog text, a loaded map image, a rendered card, or a loaded document viewer — not an acknowledgement, spinner, empty panel, or a prior request. Response received is the final payload. Presentation complete is that useful surface, or an explicit unavailable/not-run outcome after the response; it does not wait forever. Core and tool times are server spans and are not added to browser marks. Observe is advisory. Unallocated residual is browser elapsed minus Core round trip across different clocks, not network latency. Playback is player launch, not acoustic output.';
     box.hidden = !overlayVisible;
     if (!overlayVisible) { releaseOverlaySpace(); return; }
@@ -161,7 +178,7 @@
   }
 
   async function inspect(row) {
-    if (row.chief || !current(row) || row.sealed || !row.corr || row.inspectBusy || row.polls >= 8) return;
+    if (row.voiceModule || row.chief || !current(row) || row.sealed || !row.corr || row.inspectBusy || row.polls >= 8) return;
     // Until Core returns, the ceiling bounds polling instead of the count.
     const awaitingCore = !row.done && !Number.isFinite(row.core?.round_trip_ms);
     if (awaitingCore && performance.now() - (row.corrAt ?? row.start) > INSPECT_CEILING_MS) return;
@@ -257,7 +274,7 @@
     },
     start(sid, origin = 'typed', approx = false) {
       if (!sid) return;
-      chiefSelected = '';selected = sid;
+      voiceSelected = '';chiefSelected = '';selected = sid;
       const previous = rows.get(sid);
       clearPresentationTimer(previous);
       clearTimeout(previous?.physicalDeadline);
@@ -317,7 +334,7 @@
       clearPresentationTimer(row);
       clearTimeout(row?.physicalDeadline);
       if (row) row.sealed = true;
-      if (selected === sid) selected = '';
+      if (selected === sid) { selected = ''; voiceSelected = ''; }
       paint();
     },
     generation(sid) {
@@ -379,6 +396,7 @@
       }
     },
     view(sid, messages) {
+      if ((sid || '') !== selected) voiceSelected = '';
       selected = sid || '';
       const row = rows.get(sid);
       if (row?.sealed) { paint(); return; }
@@ -414,7 +432,7 @@
   };
   monitor.chief = {
     start(target){
-      const sid='chief:'+target;clearPresentationTimer(rows.get(sid));
+      voiceSelected='';const sid='chief:'+target;clearPresentationTimer(rows.get(sid));
       const row={sid,chief:true,target,origin:'Chief',id:++serial,start:performance.now(),polls:0,done:false,sealed:false};
       rows.set(sid,row);chiefSelected=sid;paint();return {sid,id:row.id};
     },
@@ -432,7 +450,39 @@
     fail(token,reason){const row=rows.get(token?.sid);if(!row?.chief||row.id!==token.id||row.presentation?.state==='complete')return;row.failed=true;row.sealed=true;row.failureReason=reason;row.presentation={elapsed:performance.now()-row.start,state:'unavailable'};paint();},
     view(){if(rows.has(chiefSelected))paint();},
   };
+  // Called only after the existing Voice relay successfully displays a fresh turn.
+  // These server spans never become browser clocks or legacy chat correlations.
+  const voiceSeen = new Set(), voiceLatest = new Map();
+  monitor.voiceTurn = (turn, context = {}) => {
+    if (context.profile !== 'biggy' || !context.owner || context.historical || turn?.exercise
+        || !/^[a-f0-9]{12}$/.test(turn?.turn_id || '')
+        || !['typed', 'pedal', 'ptt', 'biggy_voice', 'watch'].includes(turn.source)
+        || !['ok', 'failed', 'stopped', 'timeout'].includes(turn.status)) return false;
+    const at = Date.parse(turn.at);
+    const chat = rows.get(selected);
+    const latest = Math.max(voiceLatest.get(context.owner) || 0, chat?.wallStart ? Math.floor(chat.wallStart) * 1000 : 0);
+    if (!Number.isFinite(at) || at < latest) return false;
+    const key = `${context.owner}:${turn.turn_id}`;
+    if (voiceSeen.has(key)) return false;
+    voiceSeen.add(key);
+    voiceLatest.set(context.owner, at);
+    while (voiceLatest.size > 20) voiceLatest.delete(voiceLatest.keys().next().value);
+    // Retain IDs only; payloads and transcript text are never copied to the meter.
+    while (voiceSeen.size > 200) voiceSeen.delete(voiceSeen.values().next().value);
+    const timings = {};
+    for (const [name, seconds] of Object.entries(turn.timings || {})) {
+      if (/^[a-z][a-z0-9_]*_s$/.test(name) && typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0) timings[name] = seconds * 1000;
+    }
+    const sid = `voicemodule:${context.owner}`;
+    const row = {sid, id: turn.turn_id, corr: turn.turn_id, origin: `VoiceModule ${turn.source.replace(/_/g, ' ')}`,
+      done: true, sealed: false, voiceModule: {timings, status: turn.status, at: typeof turn.at === 'string' ? turn.at : ''}};
+    rows.set(sid, row);
+    while (rows.size > 20) { const oldest = rows.keys().next().value; clearPresentationTimer(rows.get(oldest)); clearTimeout(rows.get(oldest)?.physicalDeadline); rows.delete(oldest); }
+    selected = context.session_id || ''; voiceSelected = sid; chiefSelected = ''; paint();
+    return true;
+  };
   window.__biggyRoundTrip = monitor;
+  window.dispatchEvent?.(new Event('biggy:round-trip-ready'));
   monitor.viewer = (owner, state) => {
     if (!owner || typeof owner !== 'object' || !owner.id || !owner.sid || !owner.correlation) return;
     const row = rows.get(owner.sid);
@@ -444,8 +494,8 @@
   setInterval(() => {
     if (document.hidden) return;
     paint();
-    const row = rows.get(chiefSelected || selected);
-    if (row?.corr && (!row.done || !row.core || row.reflex?.status === 'pending')) void inspect(row);
+    const row = rows.get(voiceSelected || chiefSelected || selected);
+    if (!row?.voiceModule && row?.corr && (!row.done || !row.core || row.reflex?.status === 'pending')) void inspect(row);
   }, 1000);
   window.addEventListener('resize', paint);
   paint();

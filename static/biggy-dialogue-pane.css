@@ -34,3 +34,21 @@ body.biggy-brand.biggy-left-conversation-visible main.main>#mainSettings.main-vi
  body.biggy-brand.biggy-left-conversation-visible :is(#biggyPlannerWorkspace,#biggyPaperclipWorkspace).biggy-planner-workspace:not([data-surface-kind=photometrics-studio]),
  body.biggy-brand.biggy-left-conversation-visible #argusSentinelPanel{left:var(--biggy-dialogue-centre-left)!important}
 }
+
+/* Rick 2026-11-27 08:54: the WebUI centre panes (the orb buttons: Tasks, Kanban, Skills, Memory, Spaces, Profiles, Todos,
+   Insights, Logs) sat under the dialogue too. While it shows they centre in the space to its right, list and detail
+   together, inside the same published boundary. */
+@media(min-width:801px){
+ body.biggy-brand.biggy-left-conversation-visible main.main>.main-view:not(#mainChat):not(#mainSettings){
+  left:calc(var(--biggy-dialogue-centre-left) + var(--biggy-dialogue-centre-width) / 2)!important;
+  width:min(856px,var(--biggy-dialogue-centre-width))!important}
+ body.biggy-brand.biggy-left-conversation-visible:has(main.main:is([data-biggy-hermes-panel="tasks"],[data-biggy-hermes-panel="skills"],
+  [data-biggy-hermes-panel="memory"],[data-biggy-hermes-panel="workspaces"],[data-biggy-hermes-panel="profiles"],
+  [data-biggy-hermes-panel="todos"])) .layout>.sidebar{
+  left:calc(var(--biggy-dialogue-centre-left) + var(--biggy-dialogue-centre-width) / 2)!important;
+  width:min(856px,var(--biggy-dialogue-centre-width))!important}
+ body.biggy-brand.biggy-left-conversation-visible main.main:is([data-biggy-hermes-panel="tasks"],[data-biggy-hermes-panel="skills"],
+  [data-biggy-hermes-panel="memory"],[data-biggy-hermes-panel="workspaces"],[data-biggy-hermes-panel="profiles"])>.main-view:not(#mainChat):not(#mainSettings){
+  left:calc(var(--biggy-dialogue-centre-left) + var(--biggy-dialogue-centre-width) / 2 + 150px)!important;
+  width:min(556px,calc(var(--biggy-dialogue-centre-width) - 300px))!important}
+}

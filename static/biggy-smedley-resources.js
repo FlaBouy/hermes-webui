@@ -111,6 +111,8 @@ function open(){if(panel){panel.querySelector('button').focus();return;}trigger=
  panel.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}});
  document.body.append(panel);document.dispatchEvent(new Event('biggy-monitor-pane-change'));back.focus({preventScroll:true});sample();
 }
+// Finite view adapter reuses the owner's existing launcher and Close; no configuration or model actions.
+window.BiggySmedleyResourcesView=Object.freeze({open,close,shown:()=>!!panel?.isConnected});
 const style=document.createElement('style');style.textContent=`#biggyMonitorColumn:has(#biggySmedleyResources){bottom:auto;height:fit-content;max-height:max(60px,calc(var(--monitor-available-height,calc(100dvh - 96px)) - 44px))}
 #biggySmedleyResources{position:fixed;top:90px;right:22px;width:min(480px,calc(100vw - 28px));max-height:calc(100dvh - 110px);overflow:auto;z-index:200000;background:#04050a;border:1px solid rgba(98,219,255,.34);border-radius:8px;color:#d7e4ec;box-shadow:0 15px 80px rgba(0,0,0,.55);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
 #biggySmedleyResources .biggy-planner-workspace-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:1px solid rgba(98,219,255,.28);font-size:11px}

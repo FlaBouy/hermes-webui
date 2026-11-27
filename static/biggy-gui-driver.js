@@ -3,7 +3,7 @@
   'use strict';
   let owner=null, request=null, stopped=false, timer=null, polling=false, preparing=false, pollPromise=null, preparationEpoch=0;
   const moduleActions=new Set(['phaseworks_open','phaseworks_close','luminous_open','luminous_close','visual_ies_open','visual_ies_close','vision_open','vision_close','rea_open','rea_close','uglys_open','uglys_close','armory_open','armory_close']);
-  const awarenessActions=new Set(['synology_find','synology_login',"uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
+  const awarenessActions=new Set(['synology_find','synology_login','sentinel_view','pa_phone_open','pa_phone_close','pa_planner_open','pa_planner_close','pa_calendar_open','pa_calendar_close','pa_mail_open','pa_mail_close','pa_tasks_open','pa_tasks_close','pa_notes_open','pa_notes_close','pa_alerts_open','pa_alerts_close','pa_lodging_open','pa_lodging_close','pa_meals_open','pa_meals_close','pa_entertainment_open','pa_entertainment_close','pa_fuel_open','pa_fuel_close','ani_open','ani_close',"uglys_open", "uglys_close", "settings_open", "settings_close", "model_selector_open", "model_selector_close", "model_effort_open", "model_effort_close", "nats_open", "nats_close", "temporal_open", "temporal_close", "webui_open", "webui_close", "daily_brief_open", "daily_brief_close", "daily_planner_open", "daily_planner_close", "planner_reviews_open", "planner_reviews_close", "project_reviews_open", "project_reviews_close", "project_reviews_navigate", "weather_open", "weather_close", "travel_open", "travel_close", "email_filters_open", "email_filters_close", "subscriptions_open", "subscriptions_close", "armory_open", "armory_close"]);
   const phaseworksActions=new Set(['phaseworks_read','phaseworks_set_inputs','phaseworks_set_settings','phaseworks_calculate']);
   const key=/^[A-Za-z0-9_.:-]{1,160}$/;
   const current=()=>typeof S!=='undefined'&&S.activeProfile==='biggy'&&S.session?.profile==='biggy'?S.session.session_id:'';
@@ -57,23 +57,28 @@
       .some(n=>!!(n.offsetWidth||n.offsetHeight||n.getClientRects().length)));
     const panel=document.getElementById('biggyPlannerWorkspace');
     // Audio pane and Visual Phone open beside whatever is on screen; only truly unsaved work blocks them.
-    const screen=/^(?:audio|phone)_/.test(action||'')||/^(?:workspace|resources|object_controls|sentinel|rag|galaxy_filter)_close$/.test(action||'')||/^paperclip_(?:open|close)$/.test(action||'');
+    const screen=/^(?:audio|phone|project_reviews|weather|travel|pa_phone|pa_planner|pa_calendar|pa_mail|pa_tasks|pa_notes|pa_alerts|pa_lodging|pa_meals|pa_entertainment|pa_fuel|ani)_/.test(action||'')||action==='workspace_dialog_close'||action==='sentinel_view'||/^(?:workspace|resources|object_controls|sentinel|rag|galaxy_filter)_close$/.test(action||'')||/^paperclip_(?:open|close)$/.test(action||'');
     const module=moduleActions.has(action)||phaseworksActions.has(action);
     const family=phaseworksActions.has(action)?'phaseworks':module?action.replace(/_(?:open|close)$/, ''):'';
     const kinds={phaseworks:['biggycalc'],luminous:['photometrics-quick'],visual_ies:['photometrics-studio'],uglys:['uglys-reference'],
       rea:['rea','rea-software','rea-workspace'],vision:[],armory:['armory']};
     const ownModule=module&&!!panel&&kinds[family].includes(panel.dataset.surfaceKind);
-    const otherSurface=!screen&&!!panel&&(module?!ownModule:panel.dataset.surfaceKind!=='workspace');
-    const dirty=_previewDirty||webuiDirty||(settings&&_settingsDirty)||otherSurface||document.body.classList.contains('argus-property-editing')
-      ||Array.from(document.querySelectorAll(screen?'[data-dirty="true"]':'[data-dirty="true"], [aria-modal="true"]')).some(n=>{
+    const workspace=panel?.dataset.surfaceKind==='workspace';
+    const workspaceState=workspace ? window.BiggyWorkspaceSafety?.inspect() : null;
+    const workspaceWaiting=workspace&&!workspaceState?.known&&workspaceState?.waiting===true&&workspaceState.waitingAction===action;
+    const workspaceBlocked=workspace&&!workspaceWaiting&&(!workspaceState?.known||workspaceState.dirty||workspaceState.pending);
+    const sidecar=/^(?:resources|object_controls)_open$/.test(action||'');
+    const otherSurface=!screen&&!sidecar&&!!panel&&!workspace&&(module?!ownModule:true);
+    const dirty=_previewDirty||webuiDirty||(settings&&_settingsDirty)||otherSurface||workspaceBlocked||document.body.classList.contains('argus-property-editing')
+      ||Array.from(document.querySelectorAll(screen?'[data-dirty="true"], dialog[open]':'[data-dirty="true"], [aria-modal="true"], dialog[open]')).some(n=>{
         const target={workspace_notes:'biggyPlannerWorkspace',workspace_comms:'biggyPlannerWorkspace',workspace_content:'biggyPlannerWorkspace',workspace_workshop:'biggyPlannerWorkspace',workspace_library:'biggyPlannerWorkspace',workspace_whiteboard:'biggyPlannerWorkspace',workspace_open:'biggyPlannerWorkspace',email_filters_open:'biggyPlannerWorkspace',email_filters_close:'biggyPlannerWorkspace',subscriptions_open:'biggyPlannerWorkspace',subscriptions_close:'biggyPlannerWorkspace',daily_brief_open:'biggyPlannerWorkspace',daily_brief_close:'biggyPlannerWorkspace',daily_planner_open:'biggyPlannerWorkspace',daily_planner_close:'biggyPlannerWorkspace',planner_reviews_open:'biggyPlannerWorkspace',planner_reviews_close:'biggyPlannerWorkspace',resources_open:'biggySmedleyResources',object_controls_open:'biggyPetPanel'}[action];
         const moduleTarget=ownModule&&n===panel || family==='vision'&&['biggyVisionSurface','biggyTdCameraSettings','biggyPresentationPanel'].includes(n.id);
-        if((n.id===target||moduleTarget)&&n.getAttribute('data-dirty')!=='true')return false;
+        if((n.id===target||moduleTarget||workspace&&n===panel&&!workspaceBlocked)&&n.getAttribute('data-dirty')!=='true')return false;
         return !!(n.offsetWidth||n.offsetHeight||n.getClientRects().length);});
     const otherInflight=Object.keys(INFLIGHT).some(id=>id!==sid);
     const capture=window.BiggyCapture.busy(),voice=window.__hermesNativeTtsBusy();
     if(typeof capture!=='boolean'||typeof voice!=='boolean')return {};
-    return {dirty,pending:S.pendingFiles.length>0||otherInflight||(SESSION_QUEUES[sid]?.length||0)>0
+    return {dirty,...(workspaceBlocked?{reason:workspaceState?.reason||'workspace_state_unavailable'}:{}),pending:S.pendingFiles.length>0||otherInflight||(SESSION_QUEUES[sid]?.length||0)>0
       ||(S.busy&&!own)||(!!S.activeStreamId&&!(nas&&own&&request?.nas===true&&(!request.streamId||request.streamId===S.activeStreamId))),
       voice,capture};
   }
@@ -148,7 +153,7 @@
         ...((/^(?:audio|phone)_/.test(data.command.action||'')||moduleActions.has(data.command.action)||phaseworksActions.has(data.command.action)||awarenessActions.has(data.command.action))?{detail:data.command.detail}:{})});}finally{clearInterval(renew);o.synologyCommand=null;o.synologyTerminalUntil=0;if(request?.nas&&request.id===rid){window.BiggySynologyAction?.release(rid);request=null;}if(document.hidden)reset();}
       // Early safety rejection has not confirmed: terminally acknowledge false,
       // never click again or replay after transport uncertainty.
-      if(result.state==='rejected'&&['active_or_unsaved_work','safety_state_unavailable','stale_scope'].includes(result.reason)){
+      if(result.state==='rejected'&&(['active_or_unsaved_work','safety_state_unavailable','stale_scope'].includes(result.reason)||/^workspace_[a-z_]+$/.test(result.reason||''))){
         const permit=await post(o,'confirm',{command_id:data.command_id});
         if(permit.ok)await post(o,'ack',{command_id:data.command_id,ok:false});
       }

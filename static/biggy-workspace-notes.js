@@ -64,7 +64,7 @@ function installNotes(comms, trigger) {
       status.textContent = lists.every(item => item.status === 'fulfilled') ? ''
         : 'Some planner links are unavailable. Existing notes and saved references are preserved.';
       if (!widget) {
-        const module = await import('/static/office-planner/notes-ui.js?v=c846e8f09051b128');
+        const module = await import('/static/office-planner/notes-ui.js?v=3e864c5580cdd536');
         widget = module.mountNotes(root, {getTasks: () => tasks, getProjects: () => projects,
           taskKind: 'workspace_task', projectKind: 'workspace_project'});
       } else await widget.refresh();

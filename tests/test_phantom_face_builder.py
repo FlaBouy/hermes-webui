@@ -443,7 +443,12 @@ OTHER_TOOL_XML = (
 def test_imported_face_becomes_a_design_of_its_own_parts(library):
     fi, fd = builder._mod('face_import'), _fd()
     design, store, notes = fi.to_design(OTHER_TOOL_XML, {'c_one': 'Blue', 'c_zero': 'c_zero'}, 'Other Tool')
-    assert notes == [] and [l['type'] for l in design['layers']] == ['wff'] * 3
+    assert notes == [] and [l['type'] for l in design['layers']] == ['wpic', 'wtext', 'wshape']
+    assert [l['name'] for l in design['layers']] == ['Picture (full face) 1', 'Text: Day Of Week S', 'AOD Circle 1']
+    # Each part's own settings are read into the builder's boxes.
+    pic, words, disc = design['layers']
+    assert (pic['tinted'], pic['themed']) == (True, True) and (words['text'], words['size'], words['color']) == ('{DAY_OF_WEEK_S}', 28, '#ffffff')
+    assert (disc['has_fill'], disc['has_stroke'], disc['fill']) == (True, False, '#ff0000')
     assert [l['aod'] for l in design['layers']] == ['hide', 'hide', 'only']                # the normal half, then the always-on half
     assert design['background'] == '#101010' and design['imported'] == store['id']
     assert design['styles'] == [{'name': 'Blue', 'color': '#00bff0'}, {'name': '#FF9E23', 'color': '#ff9e23'}]      # the face's default leads
@@ -507,7 +512,8 @@ def test_a_face_imported_as_it_came_is_adopted_on_edit(library):
     assert builder.design_of('old') is None
     got = builder.get('old')
     assert got['ok'] and got['design']['id'] == 'old' and got['design']['name'] == 'Old Import' and len(got['design']['layers']) == 3
-    assert any(t['type'] == 'wff' and t['addable'] is False for t in got['catalog']['types']) and got['catalog']['max_layers'] >= 150
+    assert {t['type'] for t in got['catalog']['types'] if t['addable'] is False} == {'wff', 'wtext', 'wpic', 'wshape'}
+    assert got['catalog']['max_layers'] >= 150
     assert ['only', 'Always-on only'] in got['catalog']['aod']
     saved = builder.save(got['design'])
     assert saved['ok'] and '<Group name="imp_i1"' in (library / 'faces' / 'old/res/raw/watchface.xml').read_text()
@@ -528,3 +534,57 @@ def test_long_formulas_from_other_tools_are_read_for_the_preview_only(library):
     for typed in (long, '[HEART_RATE]!=false', 'C'):                  # none of that is accepted in the builder's own formula boxes
         with pytest.raises(ValueError):
             we.check(typed)
+
+
+def test_imported_parts_are_edited_through_their_own_settings(library):
+    fi, fd = builder._mod('face_import'), _fd()
+    design, store, _notes = fi.to_design(OTHER_TOOL_XML, {}, 'Other Tool')
+    fi.write_store(store, {('drawable', 'bg', 'png'): _png(size=(40, 40))}, library / 'imports')
+    design['id'] = 'edit'
+    face = library / 'faces' / 'edit'
+    made, _package = fd.generate(design, face, preview=False, imports=library / 'imports')
+    untouched = (face / 'res/raw/watchface.xml').read_text()
+    for part in store['parts'].values():                       # nothing changed in the builder: every part is built exactly as it came
+        assert part in untouched
+    pic, words, disc = made['layers']
+    new = builder.image(_png(size=(30, 30)))['id']
+    pic.update(image=new, themed=False, tint='#112233')
+    words.update(text='HR {HEART_RATE}', size=56, color='#00ff00')
+    disc.update(fill='#0000ff')
+    fd.generate(made, face, preview=False, imports=library / 'imports')
+    xml = (face / 'res/raw/watchface.xml').read_text()
+    root = ET.fromstring(xml)
+    image = root.find('.//PartImage')
+    assert image.get('tintColor') == '#ff112233' and image.find('Image').get('resource') == 'img_' + new
+    assert (face / 'res/drawable-nodpi' / ('img_%s.png' % new)).exists()
+    font = root.find('.//PartText//Font')
+    assert font.get('color') == '#ff00ff00' and font.get('size') == '60'                    # 56 at our size is 60 at the import's 480
+    assert font.find('Template').text == 'HR %d' and font.find('Template/Parameter').get('expression') == '[HEART_RATE]'
+    assert root.find('.//PartText/Transform').get('value') == '([HEART_RATE]!=false?[HEART_RATE]:0)*2'      # its own fade formula stays
+    assert root.find('.//Ellipse/Fill').get('color') == '#ff0000ff'
+    assert 'CONFIGURATION' not in xml                           # nothing follows the colour styles any more
+    # Text that cannot be read into the box (a formula longer than the box takes) is left alone until something is typed.
+    long = OTHER_TOOL_XML.replace('[DAY_OF_WEEK_S]', '+'.join(['[STEP_COUNT]'] * 60))
+    d2, s2, _n = fi.to_design(long, {}, 'Long')
+    assert d2['layers'][1]['text'] == '' and d2['layers'][1]['name'].startswith('Text: Step Count')
+    fi.write_store(s2, {}, library / 'imports')
+    fd.generate(dict(d2, id='long'), library / 'faces' / 'long', preview=False, imports=library / 'imports')
+    assert s2['parts']['p2'] in (library / 'faces' / 'long/res/raw/watchface.xml').read_text()
+
+
+def test_preview_says_what_is_drawn_and_solo_shows_one_part(library):
+    fi = builder._mod('face_import')
+    design, store, _notes = fi.to_design(OTHER_TOOL_XML, {}, 'Other Tool')
+    fi.write_store(store, {('drawable', 'bg', 'png'): _png(size=(40, 40))}, library / 'imports')
+    design['id'] = 'solo'
+    png, parts = builder.preview_parts(design, at=[10, 8, 32], data={'heart': 64})
+    assert png[:8] == b'\x89PNG\r\n\x1a\n' and set(parts) == {'i1', 'i2'} and parts['i2']      # the always-on disc is not drawn now
+    _png2, parts = builder.preview_parts(design, at=[10, 8, 32], ambient=True)
+    assert set(parts) == {'i3'}
+    _png3, parts = builder.preview_parts(design, at=[10, 8, 32], data={'heart': 0})
+    assert set(parts) == {'i1'}                                 # the text's own formula fades it out with no heart rate
+    _png4, parts = builder.preview_parts(design, at=[10, 8, 32], data={'heart': 0}, solo='i2')
+    assert set(parts) == {'i2'}                                 # Solo draws it anyway, alone
+    _png5, parts = builder.preview_parts(design, solo='i3')
+    assert set(parts) == {'i3'}
+    assert builder.preview_parts(design, solo='../x')[1].keys() >= {'i1'}                   # a bad name is no Solo at all

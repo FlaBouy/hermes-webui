@@ -15,6 +15,7 @@ POST /api/biggy/pa/phantom/watch/rpc {"op":"face_import","name","data_b64"} -> a
 """
 import base64
 import binascii
+import io
 import importlib.util
 import json
 import re
@@ -26,7 +27,7 @@ import time
 from pathlib import Path
 
 FACES = Path('/Users/rick/Projects/phantom/watchfaces')
-OPS = {'design_preview', 'design_save', 'design_image', 'design_font', 'design_bitmap_font', 'design_anim', 'design_build', 'expr_check', 'face_import'}
+OPS = {'design_map', 'design_preview', 'design_save', 'design_image', 'design_font', 'design_bitmap_font', 'design_anim', 'design_build', 'expr_check', 'face_import'}
 MAX_FACES = 60
 _ID = re.compile(r'^[a-z][a-z0-9-]{0,40}$')
 _lock = threading.Lock()          # the generator and the preview renderer are not written for two callers at once
@@ -112,6 +113,34 @@ def _biggy_live(design):
 
 def preview(design, at=None, battery=None, ambient=False, style=None, data=None, look=None) -> bytes:
     """PNG of the design exactly as the generator would build it, with today's date and the given time/battery."""
+    return preview_parts(design, at, battery, ambient, style, data, look)[0]
+
+
+def face_map(design, at=None, battery=None, ambient=False, style=None, data=None, look=None) -> dict:
+    """The editor's map of the face as it is drawn right now: for each part its drawn box and words, and a picture
+    whose pixels say which part is on top at each point (so the editor can point at the real drawing, not at a box)."""
+    try:
+        _png, _report, parts = _draw(design, at, battery, ambient, style, data, look, None, True)
+    except ValueError:
+        return {'ok': False, 'error': 'That is not a face design.'}
+    except Exception as exc:
+        return {'ok': False, 'error': 'The face could not be drawn (%s).' % type(exc).__name__}
+    order, pic = parts.pop('__order__', []), parts.pop('__map__', None)
+    buf = io.BytesIO()
+    if pic is not None:
+        pic.save(buf, 'PNG', optimize=True)
+    return {'ok': True, 'order': order, 'parts': parts, 'size': list(pic.size) if pic is not None else [450, 450],
+            'map_b64': base64.b64encode(buf.getvalue()).decode()}
+
+
+def preview_parts(design, at=None, battery=None, ambient=False, style=None, data=None, look=None, solo=None):
+    """The same picture, with which imported parts are drawn in it right now: (PNG, {layer id: the words it shows}).
+    solo: a layer id to draw alone, whatever would hide it (the builder's Solo view), or a list of ids to draw with
+    nothing else (the parts that take the face colour)."""
+    return _draw(design, at, battery, ambient, style, data, look, solo, False)[:2]
+
+
+def _draw(design, at, battery, ambient, style, data, look, solo, mapped):
     fd, rp = _mod('face_design'), _mod('render_preview')
     now = time.localtime()
     over = {'DAY': now.tm_mday, 'DAY_OF_WEEK_S': time.strftime('%a', now).upper(), 'DAY_OF_WEEK_F': time.strftime('%A', now),
@@ -132,11 +161,15 @@ def preview(design, at=None, battery=None, ambient=False, style=None, data=None,
     tmp = Path(tempfile.mkdtemp(prefix='phantom-face-'))
     try:
         with _lock:
-            fd.generate(design, tmp, preview=False, images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims', imports=FACES / 'imports')
+            ok = lambda v: isinstance(v, str) and bool(re.match(r'^[a-z0-9]{1,12}$', v))
+            solo = solo if ok(solo) else [v for v in solo[:400] if ok(v)] if isinstance(solo, list) else None
+            fd.generate(design, tmp, preview=False, images=FACES / 'images', fonts=FACES / 'fonts', anims=FACES / 'anims',
+                        imports=FACES / 'imports', solo=solo, mark=mapped)
             whole = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else None
-            out = rp.render(tmp, overrides=over, target=tmp / 'p.png', at=tuple(at), ambient=ambient is True,
-                            style=whole(style), look=whole(look), biggy=_biggy_live(design))
-        return Path(out).read_bytes()
+            report, parts = {}, ({} if mapped else None)
+            out = rp.render(tmp, overrides=over, target=tmp / 'p.png', at=tuple(at), ambient=ambient is True and not isinstance(solo, str),
+                            style=whole(style), look=whole(look), biggy=_biggy_live(design), report=report, parts=parts)
+        return Path(out).read_bytes(), report, parts
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -406,6 +439,8 @@ def rpc(body) -> dict:
     op = body.get('op')
     if op == 'design_image':
         return image(_upload(body))
+    if op == 'design_map':
+        return face_map(body.get('design'), body.get('at'), body.get('battery'), body.get('ambient'), body.get('style'), body.get('data'), body.get('look'))
     if op == 'face_import':
         return import_face(body.get('name'), _upload(body))
     if op == 'design_font':

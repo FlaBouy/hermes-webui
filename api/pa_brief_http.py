@@ -447,7 +447,7 @@ def view_shell(config,csrf_token='',request=None,saved_request=None,prepared_req
     return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>Daily Brief preview</title><link rel="stylesheet" href="'+asset_url(STYLE)+'"></head><body>'
             '<main id="daily-brief-preview" data-request-id="'+request+'" data-saved-request-id="'+saved+'" data-prepared-request-id="'+prepared+'" data-profile="'+html.escape(config.profile,quote=True)+
-            '" data-routine-id="'+html.escape(config.routine_id,quote=True)+'" data-csrf-token="'+html.escape(csrf_token,quote=True)+'"></main><script src="'+asset_url(SCRIPT)+'" defer></script></body></html>')
+            '" data-routine-id="'+html.escape(config.routine_id,quote=True)+'" data-csrf-token="'+html.escape(csrf_token,quote=True)+'"></main><script src="'+asset_url('pa_brief_workflow.js')+'" defer></script><script src="'+asset_url(SCRIPT)+'" defer></script></body></html>')
 
 
 def handle(handler,parsed,post=False,*,service=None,responder=None,csrf_resolver=None):
@@ -476,6 +476,16 @@ def handle(handler,parsed,post=False,*,service=None,responder=None,csrf_resolver
                         or not isinstance(result.get('snapshot'),dict)):
                     raise ValueError('current_refresh scope required; no legacy collection started')
             return responder(handler,result,status=202 if result.get('state')=='collection_uncertain' else 200,extra_headers={'Cache-Control':'no-store'})
+        if parsed.path==BASE+'/preview' and query=={'workers':['1']}:
+            from api.auth import ensure_trusted_auth_session, trusted_session_allows_active_profile
+            principal=ensure_trusted_auth_session(handler)
+            if (not principal or principal.get('auth_type') not in {None,'password','trusted'}
+                    or not trusted_session_allows_active_profile(principal) or service.config.profile!='biggy'):
+                return responder(handler,{'error':'Signed-in Biggy owner required'},status=403,extra_headers={'Cache-Control':'no-store'})
+            from api.biggy_worker_awareness import Read, observe
+            # Explicit authenticated owner click only; saved-view opening never calls this.
+            packet=observe(Read(('paperclip','temporal'),'queue'))
+            return responder(handler,dict(packet,schema='pa.brief.worker-observation.v1'),extra_headers={'Cache-Control':'no-store'})
         if parsed.path==BASE+'/preview' and query=={'auburn':['1']}:
             from api.pa_brief_auburn_display import read_auburn_display
             return responder(handler,read_auburn_display(service.config),extra_headers={'Cache-Control':'no-store'})

@@ -40,8 +40,12 @@ GUI_SOURCES = ("typed", "ptt", "biggy_voice")       # the three inputs the GUI p
 TURN_OPTIONS = ("text_only", "memory_context", "exercise", "owner_procedure")
 TURN_TIMEOUT_S, OTHER_TIMEOUT_S = 250, 10
 # Harness module name -> the page executor's family name, where they differ.
-MODULE_NAMES = {"planner": "daily_planner", "project_review": "planner_reviews"}
-NO_DETAIL = re.compile(r"^(?:workspace|resources|sentinel|rag|paperclip)_(?:open|close)$")
+MODULE_NAMES = {"planner": "daily_planner", "project_review": "project_reviews"}
+NO_DETAIL = re.compile(r"^(?:(?:workspace|resources|sentinel|rag|paperclip)_(?:open|close)|workspace_(?:comms|content|workshop|library|whiteboard|notes|dialog_close))$")
+# 2026-11-27: the Workspace tabs are open-only actions named without _open. Voice asks for them as
+# module workspace_<tab>, action open. They take no detail (screen_detail has no branch for them).
+WORKSPACE_TABS = ("workspace_comms", "workspace_content", "workspace_workshop", "workspace_library",
+                  "workspace_whiteboard", "workspace_notes")
 
 
 def _send(handler, status, body, mime="application/json"):
@@ -60,8 +64,47 @@ def page_command(command, control=None):
     executor_action (+ detail when that action takes one) or refused (a short reason). Never raises."""
     out = dict(command)
     module, action = str(command.get("module") or ""), str(command.get("action") or "")
+    if module == "planner" and action == "planner":
+        payload = command.get("payload")
+        if (
+            not isinstance(payload, dict)
+            or set(payload)
+            != {"schema", "request_id", "turn_id", "phase", "owner", "request"}
+            or payload.get("schema") != "biggy.planner.gui-request.v1"
+            or payload.get("phase") not in ("context", "list", "action")
+            or not isinstance(payload.get("request_id"), str)
+            or not re.fullmatch("[a-f0-9]{32}", payload["request_id"])
+            or not isinstance(payload.get("turn_id"), str)
+            or not re.fullmatch("[a-f0-9]{12}", payload["turn_id"])
+            or not isinstance(payload.get("owner"), dict)
+            or set(payload["owner"]) != {"account", "session_id"}
+            or any(
+                not isinstance(v, str) or not 0 < len(v) <= 160
+                for v in payload["owner"].values()
+            )
+            or not isinstance(payload.get("request"), dict)
+        ):
+            out["refused"] = "invalid bound Planner request"
+        return out
+    if module == 'calendar' and action == 'calendar':
+        payload = command.get('payload')
+        if (not isinstance(payload, dict) or set(payload) != {'schema','request_id','turn_id','phase','owner','request'}
+            or payload.get('schema') != 'biggy.calendar.gui-request.v1' or payload.get('phase') not in ('context','list','action')
+            or not isinstance(payload.get('request_id'), str) or not re.fullmatch('[a-f0-9]{32}', payload['request_id'])
+            or not isinstance(payload.get('turn_id'), str) or not re.fullmatch('[a-f0-9]{12}', payload['turn_id'])
+            or not isinstance(payload.get('owner'), dict) or set(payload['owner']) != {'account','session_id'}
+            or any(not isinstance(v,str) or not 0 < len(v) <= 160 for v in payload['owner'].values())
+            or not isinstance(payload.get('request'), dict)):
+            out['refused'] = 'invalid bound Calendar request'
+        return out
     if module=='reolink' and action=='private_camera':
         return out
+    if module == "olympus" and action == "control":   # Rick 2026-11-27: OLYMPUS's own controls; the page glue runs them
+        return out
+    if module == "ani" and action == "control":   # Rick 2026-11-27: ANI's own controls; the page glue runs them
+        return out
+    if module == "chief" and action in ("open", "close") and not str(command.get("query") or "").strip():
+        return out      # Rick 2026-11-27: Biggy opens or closes Chief; the page glue uses the pane's own controls
     if action in ("route", "document", "camera"):   # a map route, a library document or an OLYMPUS camera: the page glue does these itself
                                            # with the map module and the document viewer the GUI already has
         return out
@@ -75,6 +118,20 @@ def page_command(command, control=None):
         if payload.get('synology_request_id') and (not isinstance(payload['synology_request_id'],str) or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',payload['synology_request_id'])):
             out['refused']='invalid typed Synology binding';return out
         out.update(executor_action='synology_'+payload['mode'],detail={'target':'net-ds1618','mode':payload['mode'],'request_id':payload['request_id'],**({'typed_request_id':payload['synology_request_id']} if payload.get('synology_request_id') else {})})
+        return out
+    if module in ('project_review','project_reviews') and action == 'navigate':
+        try:
+            if str(command.get('query') or '').strip():raise ValueError('navigation takes typed payload, not query')
+            payload=command.get('payload')
+            if not isinstance(payload,dict) or set(payload)-{'view','project'}:raise ValueError('invalid navigation payload')
+            if not re.fullmatch('[a-f0-9]{32}',str(command.get('id') or '')):raise ValueError('navigation command identity required')
+            if control is None:
+                from api import biggy_gui_control as control
+            import uuid
+            args=control.validate_owner_action({'action':'project_reviews_navigate','operation_id':str(uuid.UUID(command['id'])),**payload},'')
+            out.update(executor_action='project_reviews_navigate',detail=control.screen_detail(args))
+        except Exception as error:
+            out['refused']='the GUI could not resolve review navigation (%s)' % str(error)[:120]
         return out
     if action not in ("open", "close"):
         out["refused"] = "the page cannot do '%s' from the voice module yet" % action
@@ -95,6 +152,24 @@ def page_command(command, control=None):
             out["executor_action"] = "olympus_" + action
         return out
     name = "%s_%s" % (MODULE_NAMES.get(module, module), action)
+    if module == "sentinel" and action == "open" and str(command.get("query") or "").strip():
+        name = "sentinel_view"      # 2026-11-27: a named Sentinel view
+    if module == "sentinel" and str(command.get("query") or "").strip():
+        # 2026-11-27: Sentinel's own controls; open/close means on/off. A view name keeps its meaning above.
+        q = " ".join(str(command.get("query")).casefold().replace("_", " ").split())
+        rail = {"explore": "explore", "layers": "layers", "library": "library", "ask sentinel": "knowledge",
+                "knowledge": "knowledge", "saved": "workspace", "saved views": "workspace", "sources": "sources",
+                "settings": "settings"}
+        on = "on" if action == "open" else "off"
+        bodies = ("earth", "moon", "mars", "sun", "mercury", "venus", "jupiter", "saturn", "uranus", "neptune")
+        coded = ("panel:%s:%s" % (rail[q], on) if q in rail else "terrain:" + on if q in ("terrain", "3d terrain")
+                 else "clean:" + on if q in ("clean", "clean view") else "goto:" + q if q in bodies and q != "earth" and action == "open"
+                 else "")
+        if coded:
+            name = "sentinel_view"
+            command = dict(command, query=coded)
+    if module in WORKSPACE_TABS:
+        name = module if action == "open" else "workspace_dialog_close"
     try:
         if control is None:
             from api import biggy_gui_control as control        # the WebUI's own tables
@@ -102,6 +177,9 @@ def page_command(command, control=None):
         # Checking ACTIONS alone refused the Planner, Daily Brief, Settings and every close (found 2026-11-15).
         if name not in tuple(control.ACTIONS) + tuple(getattr(control, "SCREEN_ACTIONS", ())):
             out["refused"] = "%s is not something the GUI can %s by command" % (module.replace("_", " "), action)
+            return out
+        if name in tuple(getattr(control, "PROJECT_REVIEW_ACTIONS", ())) + tuple(getattr(control, "CATEGORY_ACTIONS", ())) and str(command.get("query") or "").strip():
+            out["refused"] = "this pane navigation takes no query"
             return out
         out["executor_action"] = name
         if not NO_DETAIL.match(name):
@@ -199,7 +277,7 @@ def handle(handler, parsed, method, connect=http.client.HTTPConnection, control=
                 from api.models import get_session
                 session = get_session(session_id)
                 eligible = eligible and session.profile == "biggy" and not getattr(session,"read_only",False)
-            request_data["visual"] = {"private_camera_protocol":1 if type(visual.get("private_camera_protocol")) is int and visual["private_camera_protocol"]==1 else 0, "eligible": bool(eligible), "account": identity["account"],
+            request_data["visual"] = {"planner_protocol":1 if type(visual.get("planner_protocol")) is int and visual["planner_protocol"]==1 else 0, "calendar_protocol":1 if type(visual.get("calendar_protocol")) is int and visual["calendar_protocol"]==1 else 0, "private_camera_protocol":1 if type(visual.get("private_camera_protocol")) is int and visual["private_camera_protocol"]==1 else 0, "eligible": bool(eligible), "account": identity["account"],
                 "session_id": str(session_id or "")[:160], "focused": visual.get("focused") is True,
                 "touched_age_s": visual.get("touched_age_s") if type(visual.get("touched_age_s")) in (int,float) else None}
             body = json.dumps(request_data).encode()

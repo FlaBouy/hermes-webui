@@ -127,11 +127,11 @@
         "api/pa_phone_look.py": "a820ec80ea7958b46b0ee30fed9632a13ccb5240e7cd754400a49c8e415cda8b",
         "api/reolink_relay.py": "46d96297510e558196e449a4027f676ee0a43d8d53101a0afe7c3a17a844384e",
         "api/sentinel.py": "fcc079452f17e8da50c696829ef25f26363b873ea2c2906a55e627c70b764288",
-        "api/voicemodule_proxy.py": "173ef34159db41fcce36199809c0cf0922a2ad8d0f01d7e7b6bdbf79092b23d4",
+        "api/voicemodule_proxy.py": "ea3982616cd236d5c84f8c67deac478f8d315b052e7c93ab4d9728c73cab399e",
         "static/biggy-private-camera.js": "854d2bf127d97ab6174bcbbeb051b4ce11ed43582f8950ab91aa9a246d83b2b3",
         "static/sentinel-camera-viewer.js": "8b14ee0e112f9f6bbfa73537150195705c51cd7eaf2c545b668f7644d3ba403d",
         "static/sentinel-host.js": "ffb9cd5719534fea22bea7a45a342ff4a38f13b9bafccf587a7726d9b799092f",
-        "static/voicemodule-glue.js": "f9819ab4141e5137e01caf2a8172cb0a0a569ebd528134a201bc2bea91b9eaf6"
+        "static/voicemodule-glue.js": "07f048cd03044787efe78a24b3cd9d5bcf75335b858c9fbc96ebe3901a01b98c"
       }
     }
   ]
