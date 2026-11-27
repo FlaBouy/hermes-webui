@@ -13683,6 +13683,14 @@ def handle_get(handler, parsed) -> bool:
         from api.pa_phone_device import handle
         return handle(handler, parsed, post=False)
 
+    if parsed.path in ("/api/biggy/pa/planner-context", "/api/biggy/pa/planner-list", "/api/biggy/pa/planner-action"):
+        from api.pa_planner_http import handle
+        return handle(handler, parsed, post=False)
+
+    if parsed.path in ("/api/biggy/pa/calendar-context", "/api/biggy/pa/calendar-list", "/api/biggy/pa/calendar-action"):
+        from api.pa_calendar_http import handle
+        return handle(handler, parsed, post=False)
+
     if parsed.path == "/api/biggy/pa/phone-use":
         from api.pa_phone_use import handle
         return handle(handler, parsed, post=False)
@@ -13763,6 +13771,28 @@ def handle_get(handler, parsed) -> bool:
         except Exception:
             logger.exception("biggy mail source failed")
             return j(handler, {"schema": "biggy.pa.mail.v1", "connected": False, "messages": [], "error": "mail unavailable"}, status=200)
+
+    if parsed.path == "/api/biggy/pa/mail/owner-status":
+        from api.pa_mail_owner import status as mail_owner_status
+        return j(handler,mail_owner_status(handler),status=200)
+
+    if parsed.path == "/api/biggy/pa/mail/draft-review":
+        try:
+            query=parse_qs(parsed.query or "",keep_blank_values=True)
+            if set(query)!={'draft_id'} or len(query['draft_id'])!=1:raise ValueError('Exact saved draft required')
+            from api.biggy_pa_sources import mail_draft_review
+            return j(handler,mail_draft_review(query['draft_id'][0]),status=200)
+        except (ValueError,PermissionError,KeyError):return bad(handler,'Saved draft review unavailable; refresh Mail or review it in Gmail.',409)
+        except Exception:return bad(handler,'Draft could not be checked. Nothing was sent.',503)
+
+    if parsed.path == "/api/biggy/pa/mail/reply-context":
+        try:
+            query=parse_qs(parsed.query or "",keep_blank_values=True)
+            if set(query)-{'thread_id','message_id'} or 'thread_id' not in query or any(len(v)!=1 for v in query.values()):raise ValueError('Exact selected thread required')
+            from api.biggy_pa_sources import mail_reply_context
+            return j(handler,mail_reply_context(query['thread_id'][0],query.get('message_id',[None])[0]),status=200)
+        except (ValueError,PermissionError):return bad(handler,'Selected reply context unavailable; refresh and choose a received message.',409)
+        except Exception:return bad(handler,'Reply metadata unavailable; nothing was drafted.',503)
 
     if parsed.path == "/api/biggy/pa/mail/thread":
         try:
@@ -15585,6 +15615,9 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path.startswith('/api/voicemodule/'):     # VoiceModule (cutover 2026-11-15)
         from api.voicemodule_proxy import handle as _voicemodule
         return _voicemodule(handler, parsed, 'POST')
+    if parsed.path == '/api/biggy/pa/argus-core':     # VoiceModule's Core path for ARGUS's PA work (Rick 2026-11-27)
+        from api.voicemodule_argus_core import handle as _argus_core
+        return _argus_core(handler, parsed, read_body(handler), j)
     if parsed.path.startswith('/api/biggy/health/phone/'):
         from api.phone_health import handle_http as phone_health_http
         return phone_health_http(handler, parsed, 'POST')
@@ -16067,6 +16100,14 @@ def handle_post(handler, parsed) -> bool:
         from api.pa_phone_device import handle
         return handle(handler, parsed, post=True)
 
+    if parsed.path in ("/api/biggy/pa/planner-context", "/api/biggy/pa/planner-list", "/api/biggy/pa/planner-action"):
+        from api.pa_planner_http import handle
+        return handle(handler, parsed, post=True)
+
+    if parsed.path in ("/api/biggy/pa/calendar-context", "/api/biggy/pa/calendar-list", "/api/biggy/pa/calendar-action"):
+        from api.pa_calendar_http import handle
+        return handle(handler, parsed, post=True)
+
     if parsed.path == "/api/biggy/pa/phone-use":
         from api.pa_phone_use import handle
         return handle(handler, parsed, post=True)
@@ -16282,6 +16323,7 @@ def handle_post(handler, parsed) -> bool:
 
     pa_google_actions = {
         "/api/biggy/pa/mail/draft": ("create_mail_draft", "mail draft"),
+        "/api/biggy/pa/mail/reply-draft": ("create_mail_reply_draft", "mail reply draft"),
         "/api/biggy/pa/mail/send": ("send_mail_draft", "mail send"),
         "/api/biggy/pa/mail/discard": ("discard_mail_draft", "mail draft discard"),
         "/api/biggy/pa/calendar/create": ("create_calendar_event", "calendar create"),
@@ -16337,6 +16379,16 @@ def handle_post(handler, parsed) -> bool:
             from api import biggy_pa_sources
 
             action = getattr(biggy_pa_sources, function_name)
+            if function_name == "delete_calendar_event":
+                from api.pa_calendar_http import authorize
+                return j(handler, action(body, _owner_check=authorize(handler, mutating=True)), status=200)
+            if function_name in ("create_calendar_event", "update_calendar_event") and body.get("schema") == "biggy-calendar-write-v1":
+                from api.pa_calendar_http import authorize
+                return j(handler, action(body, _authority_check=authorize(handler, mutating=True)), status=200)
+            if function_name in ("send_mail_draft","discard_mail_draft"):
+                from api.pa_mail_owner import authorize
+                owner_review=authorize(handler,body,"send" if function_name=="send_mail_draft" else "discard")
+                return j(handler,action(body,_owner_review=owner_review),status=200)
             return j(handler, action(body), status=200)
         except PermissionError as exc:
             return bad(handler, _sanitize_error(exc), 403)
