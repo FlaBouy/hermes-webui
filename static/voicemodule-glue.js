@@ -742,17 +742,35 @@
       return run(String(command.query || ''), 45000);
     }
     if (command.module === 'travel' && command.action === 'document') {
-      // Rick 2026-11-27: PA Core's trip/briefing result from a voice turn goes to the GUI's own travel display, the
-      // same renderer his routine used (route, lodging, meals, entertainment, fuel cards, calendar evidence).
+      // Rick 2026-11-27: his trip/briefing routine from a voice turn. The routine runs whole on the server against
+      // this screen's own session. This screen first gives its session, then presents ARGUS's reply FROM that session
+      // with the GUI's own travel display (route, lodging, meals, entertainment, fuel cards, calendar evidence).
       const show = window.__biggyHandoffTravelVisualsFromMessages, m = command.payload || {};
-      if (document.hidden || typeof show !== 'function') return {ok: false, detail: 'the travel display is not on this screen'};
-      const corr = String(m.correlation_id || '');
-      const message = {role: 'assistant', _correlation_id: corr, core_result_receipt: m.receipt || true,
-        map_view_model: m.map_view_model, trip_plan_view_model: m.trip_plan_view_model,
-        recommendation_view_model: m.recommendation_view_model, lodging_view_model: m.lodging_view_model,
-        calendar_evidence: m.calendar_evidence, weather_briefing: m.weather_briefing, radar_view_model: m.radar_view_model};
-      try { const shown = await show([message], corr, {liveCompletion: true}); return {ok: shown !== false, detail: shown === false ? 'not shown' : 'shown'}; }
-      catch (error) { return {ok: false, detail: String(error?.message || error).slice(0, 160)}; }
+      const load = typeof window.loadSession === 'function' ? window.loadSession : (typeof loadSession === 'function' ? loadSession : null);
+      if (!biggy() || document.hidden || typeof show !== 'function' || !load) return {ok: false, detail: 'the travel display is not on this screen'};
+      if (m.session === true) {
+        let sid = '';
+        const valid = (v) => /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(v);
+        try { sid = String((typeof S !== 'undefined' && S && S.session && S.session.session_id) || document.body.dataset.sessionId || ''); } catch (_) {}
+        if (!valid(sid)) {
+          // A screen with no conversation open yet gets one the way the GUI itself opens its first (same call).
+          try {
+            const r = await fetch('/api/session/new', {method: 'POST', headers: {'Content-Type': 'application/json'}, cache: 'no-store',
+              body: JSON.stringify({profile: 'biggy', worktree: false})});
+            const made = r.ok ? await r.json() : null;
+            sid = String(made?.session_id || made?.session?.session_id || '');
+            if (valid(sid)) await load(sid, {force: true, externalRefreshReason: 'gui-session-mint'});
+          } catch (_) { sid = ''; }
+        }
+        return valid(sid) ? {ok: true, detail: sid} : {ok: false, detail: 'this screen has no session open'};
+      }
+      const sid = String(m.present?.session_id || ''), corr = String(m.present?.correlation_id || '');
+      if (!sid || !corr) return {ok: false, detail: 'the travel display was not told what to present'};
+      try {
+        await load(sid, {force: true, externalRefreshReason: 'voicemodule-argus-routine'});
+        const shown = await show(null, corr, {liveCompletion: true});
+        return {ok: shown !== false, detail: shown === false ? 'not shown' : 'shown'};
+      } catch (error) { return {ok: false, detail: String(error?.message || error).slice(0, 160)}; }
     }
     if (command.module === 'ani' && command.action === 'control') {
       // Rick 2026-11-27: ANI (the Animator) by voice: ANI's own controls, answered from what ANI then shows.
