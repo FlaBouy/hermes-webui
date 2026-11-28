@@ -348,6 +348,7 @@
   const turns = [], seenTurns = new Set();
   let meterTurn = null;
   let dialogueKey = '';                 // the newest turn Rick has not dismissed; '' = nothing new to show
+  let quietTurn = false;                // set when Rick has just had the voice panel closed by voice (see addTurn)
   const statusText = () => !reachable ? 'The voice service is not reachable.'
     : (workMode ? 'Work mode · ' : '') + ({idle: 'Ready', listening: 'Listening', hearing: 'Hearing you',
         thinking: 'Biggy is working', speaking: 'Biggy is speaking'}[lastState.state] || lastState.state)
@@ -381,8 +382,11 @@
       turn.failed_link ? 'broken link: ' + turn.failed_link : '', turn.refused ? 'refused: ' + turn.refused : '',
       turn.speech && turn.speech.note || ''].filter(Boolean).join(', ');
     if (!old) {
-      dialogueKey = (key || String(Date.now())).slice(0, 64);
-      meterTurn = turn;
+      // Glass 2026-11-28 07:52: "Close dialogue" closed the panel and the reply to that request raised it again (a pedal
+      // turn arrives through syncTurns, so the earlier guard in onTurn never saw it). The reply to a close is kept in
+      // the history under the key Rick's close dismissed, so nothing raises the panel until the next request.
+      if (quietTurn) { quietTurn = false; meterTurn = null; }
+      else { dialogueKey = (key || String(Date.now())).slice(0, 64); meterTurn = turn; }
     }
     return true;
   }
@@ -726,6 +730,180 @@
       const m=await import('/static/biggy-private-camera.js?v=7262a5951744f0f6');
       return m.runPrivateCamera(window,document,command.payload);
     }
+    if (command.module === 'screen' && command.action === 'control') {
+      // Rick 2026-11-28: views the screen has a button for but no command (Health, the Watch view, a Sentinel Network
+      // tab, an open document, the voice panel). The harness names one fixed target; the page presses its own button.
+      if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
+      let spec; try { spec = JSON.parse(String(command.query || '')); } catch (_) { return {ok: false, detail: 'the screen request was not readable'}; }
+      const seen = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+      const docs = d => { const out = []; const walk = x => { if (!x) return; out.push(x); for (const f of x.querySelectorAll('iframe')) { try { walk(f.contentDocument); } catch (_) {} } }; walk(d); return out; };
+      const within = sel => { const out = []; for (const h of [...document.querySelectorAll(sel)].filter(seen)) { out.push(h); for (const f of (h.tagName === 'IFRAME' ? [h] : h.querySelectorAll('iframe'))) { try { out.push(...docs(f.contentDocument)); } catch (_) {} } } return out; };
+      const find = (roots, label) => { const want = label.toLowerCase(); for (const r of roots) for (const e of r.querySelectorAll('button,[role=tab],[role=button],a')) { if ((e.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase() === want && seen(e)) return e; } return null; };
+      const until = async (fn, ms) => { const end = Date.now() + ms; for (;;) { const v = fn(); if (v) return v; if (Date.now() > end) return null; await new Promise(r => setTimeout(r, 120)); } };
+      const TABS = ['Overview', 'Dashboard', 'Entrance', 'Photo Rack', 'Main Office', 'Media Rack', 'Bedroom', 'Monitor Wall'];
+      const t = String(spec.target || '');
+      if (t === 'document_close') {
+        const open = () => [...document.querySelectorAll('.biggy-document-window')].filter(seen);
+        if (!open().length) return {ok: false, detail: 'no document is open'};
+        for (const w of open()) { try { w.querySelector('.biggy-document-close')?.click(); } catch (_) {} }
+        return (await until(() => !open().length, 2500)) ? {ok: true, detail: ''} : {ok: false, detail: 'the document did not close'};
+      }
+      if (t === 'luminous_quick') {
+        // Rick 2026-11-28 (02:08 run: "Change the fixture rows to three" had no control). Luminous' own room-layout form:
+        // the values Rick gave go into its own fields and its own Calculate button is pressed; the answer is what
+        // Luminous then shows. Nothing else in the pane is touched.
+        const pane = document.querySelector('#biggyPlannerWorkspace[data-surface-kind="photometrics-quick"]');
+        if (!pane || !seen(pane)) return {ok: false, detail: 'Luminous is not open on the screen'};
+        const form = [...pane.querySelectorAll('form.bp-form')].find(f => f.querySelector('input[name="rows"]'));
+        if (!form) return {ok: false, detail: 'the Luminous room layout form is not on the screen'};
+        const KEYS = ['length', 'width', 'mountingHeight', 'workplaneHeight', 'rows', 'count', 'lumens', 'beamAngle', 'gridSpacing', 'targetMin', 'targetMax'];
+        const fields = spec.fields && typeof spec.fields === 'object' && !Array.isArray(spec.fields) ? spec.fields : {};
+        const names = Object.keys(fields);
+        if (!names.length || names.some(k => !KEYS.includes(k) || typeof fields[k] !== 'number' || !Number.isFinite(fields[k])))
+          return {ok: false, detail: 'that is not a Luminous room layout value'};
+        const status = pane.querySelector('.bp-status');
+        const was = {}; for (const k of names) was[k] = form.querySelector('input[name="' + k + '"]').value;
+        for (const k of names) { const input = form.querySelector('input[name="' + k + '"]'); input.value = String(fields[k]); input.dispatchEvent(new Event('input', {bubbles: true})); }
+        const bad = names.find(k => !form.querySelector('input[name="' + k + '"]').checkValidity());
+        if (bad) {
+          const label = form.querySelector('input[name="' + bad + '"]').getAttribute('aria-label');
+          for (const k of names) { const input = form.querySelector('input[name="' + k + '"]'); input.value = was[k]; input.dispatchEvent(new Event('input', {bubbles: true})); }
+          return {ok: false, detail: 'Luminous will not take that value for ' + label};
+        }
+        if (status) status.textContent = '';
+        if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.querySelector('button[type=submit]').click();
+        const said = await until(() => (status && status.textContent.trim()) || '', 3000);
+        if (!said || status.classList.contains('is-error')) {
+          for (const k of names) { const input = form.querySelector('input[name="' + k + '"]'); input.value = was[k]; input.dispatchEvent(new Event('input', {bubbles: true})); }
+          return {ok: false, detail: said ? 'Luminous says: ' + said.slice(0, 150) : 'Luminous did not answer'};
+        }
+        const shown = {}; for (const k of names) shown[k] = form.querySelector('input[name="' + k + '"]').value;
+        const stats = (pane.querySelector('.bp-stats')?.innerText || '').replace(/\s+/g, ' ').trim();
+        return {ok: true, detail: JSON.stringify({said: said.slice(0, 80), shown, stats: stats.slice(0, 400)})};
+      }
+      if (t === 'review_close') {
+        // Rick 2026-11-28 09:05 ("Close MCC Elevation"): a pane open on the project page (MCC Elevation, Single Line,
+        // Create 3D) is closed with its own close button. The pane his words name; or, when the caller says any, the one
+        // pane that is open.
+        const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const open = () => [...document.querySelectorAll('.c3d')].filter(seen).map(el => ({el, name: norm(String(el.querySelector('.bp-crumb')?.textContent || '').split('/').pop())}));
+        const subs = open();
+        if (!subs.length) return {ok: false, detail: 'no pane is open on the project page'};
+        const want = norm(spec.label).split(' ').filter(Boolean);
+        const near = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+        let hit = want.length ? subs.filter(s => { const have = s.name.split(' '); return have.some(h => want.some(w => near(h, w))); }) : [];
+        if (hit.length !== 1 && spec.any === true && subs.length === 1) hit = subs;
+        if (hit.length !== 1) return {ok: false, detail: hit.length ? 'more than one open pane matches that' : 'no open pane on the project page has that name'};
+        const button = hit[0].el.querySelector('[data-c3="close"]');
+        if (!button) return {ok: false, detail: 'that pane has no close button'};
+        button.click();
+        return (await until(() => !hit[0].el.isConnected || !seen(hit[0].el), 3000)) ? {ok: true, detail: JSON.stringify({closed: hit[0].name})} : {ok: false, detail: 'the pane did not close'};
+      }
+      if (t === 'review_button') {
+        // Rick 2026-11-28 08:57 ("Open MCC Elevation"): any button on the Project Review page by its own name. The one
+        // button his words name is pressed: its own text first, then the row it sits in ("Context" + View). Remove and
+        // Clear are left to his hand.
+        const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const want = norm(spec.label).split(' ').filter(Boolean);
+        if (!want.length) return {ok: false, detail: 'no button was named'};
+        const WHERE = '.bp-proj button, .bp-sections button, .c3d button, [class*="bp-gen"] button, .bp-proj a[href], .bp-sections a[href]';
+        const pool = () => { const modal = [...document.querySelectorAll('.bp-modal')].find(seen); return modal ? [...modal.querySelectorAll('button,a[href]')] : [...document.querySelectorAll(WHERE)]; };
+        if (!pool().some(seen)) return {ok: false, detail: 'no project page is on the screen in Project Review'};
+        const has = (set, w) => set.some(s => s === w || (Math.min(s.length, w.length) >= 4 && (s.startsWith(w) || w.startsWith(s))));
+        const seenOnce = new Set(), found = [];
+        const scan = () => {
+          found.length = 0; seenOnce.clear();
+          for (const b of pool()) {
+            if (seenOnce.has(b) || !seen(b) || b.disabled || b.hasAttribute('data-ref-del') || b.hasAttribute('data-tpl-clear')) continue;
+            seenOnce.add(b);
+            const own = norm((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || '')).split(' ').filter(Boolean);
+            const rowEl = b.closest('.bp-row2, .bp-item');
+            const lab = rowEl ? (rowEl.querySelector('b') || rowEl.querySelector('span')) : null;
+            const rowText = norm(lab ? [...lab.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ') : '');
+            const row = rowText.split(' ').filter(Boolean);
+            if (!want.every(w => has(own, w) || has(row, w))) continue;
+            const inOwn = want.filter(w => has(own, w)).length;
+            found.push({b, score: 2 * inOwn + (want.length - inOwn) - 0.01 * own.filter(w => !has(want, w)).length, own: own.join(' '), row: rowText});
+          }
+          return found.length ? found : null;
+        };
+        if (!(await until(scan, 6000))) return {ok: false, detail: 'no button by that name is on the project page'};
+        found.sort((x, y) => y.score - x.score);
+        let top = found.filter(f => Math.abs(f.score - found[0].score) < 0.005);
+        if (top.length > 1) { for (const first of ['view', 'edit', 'set', 'change', 'open']) { const pick = top.filter(f => f.own === first); if (pick.length === 1) { top = pick; break; } } }
+        if (top.length !== 1) return {ok: false, detail: 'more than one button matches that: ' + top.slice(0, 4).map(f => (f.row ? f.row + ' ' : '') + f.own).join(', ')};
+        const text = (top[0].b.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        top[0].b.click();
+        return {ok: true, detail: JSON.stringify({pressed: text, row: top[0].row.slice(0, 60)})};
+      }
+      if (t === 'create3d_open' || t === 'create3d_close') {
+        // Rick 2026-11-28 08:48: "Open Create 3D" had no command. Create 3D opens from the CREATE 3D button on a
+        // project's page in Project Review and closes with its own close button; the page presses those.
+        const up = () => { const h = document.querySelector('.c3d .c3d-head'); return h && seen(h) ? h : null; };
+        if (t === 'create3d_close') {
+          const h = up();
+          if (!h) return {ok: false, detail: 'Create 3D is not open'};
+          h.querySelector('[data-c3="close"]')?.click();
+          return (await until(() => !up(), 3000)) ? {ok: true, detail: ''} : {ok: false, detail: 'Create 3D did not close'};
+        }
+        let h = up();
+        if (!h) {
+          const button = await until(() => [...document.querySelectorAll('button[data-act="create-3d"]')].find(b => seen(b) && !b.disabled) || null, 8000);
+          if (!button) return {ok: false, detail: 'no project with a CREATE 3D button is on the screen'};
+          button.click();
+          h = await until(up, 12000);
+          if (!h) return {ok: false, detail: 'Create 3D did not open'};
+        }
+        return {ok: true, detail: JSON.stringify({crumb: (h.querySelector('.bp-crumb')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160)})};
+      }
+      const plan = t === 'health' ? ['#biggyPlannerWorkspace', 'Health'] : t === 'watch' ? ['#biggyPhantomDialog', 'Watch']
+        : t === 'dialogue_close' ? ['#biggyLiveDialog,#biggyDialoguePane', 'Close']
+        : t === 'network_tab' && TABS.includes(spec.tab) ? ['#argusSentinelPanel', spec.tab]
+        // Rick 2026-11-28 (02:09 run: "Open Visual" refused while Luminous was open). The screen counts an open Luminous
+        // as work in hand and refuses any other opener; Luminous' own button hands its layout to Visual IES.
+        : t === 'luminous_visual' ? ['#biggyPlannerWorkspace[data-surface-kind="photometrics-quick"]', 'Open in Visual IES'] : null;
+      if (!plan) return {ok: false, detail: 'that is not a view this screen can press'};
+      if (t === 'network_tab') {
+        // Glass 2026-11-28 08:00: on the Tailscale address the Network view is on its own origin (port 5280) and this page
+        // cannot press its tabs. There the page names the area to the Network view, which switches and answers with the
+        // tab it then shows. On 127.0.0.1 the view is same-origin and its own tab is pressed below as before.
+        const NET = 'https://smedley.tail061f03.ts.net:5280';
+        const ZONES = {'Overview': 'site', 'Dashboard': 'dashboard', 'Entrance': 'photo-entrance', 'Photo Rack': 'photo-rack', 'Main Office': 'main-office', 'Media Rack': 'media-rack', 'Bedroom': 'bedroom', 'Monitor Wall': 'monitor-wall'};
+        const frame = () => { for (const r of within(plan[0])) { if (r.nodeType !== 9) continue; const f = r.querySelector('iframe[data-local-fleet-frame]'); if (f) return f; } return null; };
+        // One budget for the frame and its answer: the first open after a reload has taken over 9 s to draw.
+        const stop = Date.now() + 18000;
+        const f = await until(frame, 9500);
+        let origin = '';
+        if (f) { try { origin = new URL(f.getAttribute('src'), f.ownerDocument.location.href).origin; } catch (_) {} }
+        if (f && origin === NET && origin !== location.origin) {
+          const zone = ZONES[spec.tab];
+          const shown = await new Promise(resolve => {
+            let timer = 0;
+            const end = v => { clearInterval(timer); window.removeEventListener('message', got); resolve(v); };
+            const got = e => { if (e.source !== f.contentWindow || e.origin !== NET || !e.data || e.data.type !== 'argus-sentinel:network-zone-shown' || e.data.zone !== zone) return; end(String(e.data.active || '')); };
+            const send = () => { if (Date.now() > stop) return end(null); try { f.contentWindow.postMessage({type: 'argus-sentinel:show-network-zone', zone}, NET); } catch (_) {} };
+            window.addEventListener('message', got);
+            timer = setInterval(send, 400); send();
+          });
+          if (shown === null) return {ok: false, detail: 'the Network view did not answer'};
+          return shown.toLowerCase().startsWith(spec.tab.toLowerCase()) ? {ok: true, detail: ''} : {ok: false, detail: 'the Network view shows ' + (shown || 'another tab')};
+        }
+      }
+      const button = await until(() => find(within(plan[0]), plan[1]), 9500);   // 2026-11-28: the Network view took longer than 6 s to draw its tabs on the first open after a reload
+      if (!button) return {ok: false, detail: 'the ' + plan[1] + ' button is not on the screen'};
+      button.click();
+      if (t === 'luminous_visual')
+        return (await until(() => document.querySelector('#biggyPlannerWorkspace[data-surface-kind="photometrics-studio"]'), 4000))
+          ? {ok: true, detail: ''} : {ok: false, detail: 'Visual IES did not come up'};
+      if (t === 'dialogue_close') {
+        // Glass 2026-11-28 07:10: Biggy said the voice panel was closed and it was still up, because the reply to that
+        // very request put the panel back. The reply to a close is kept in the history without raising the panel.
+        quietTurn = true;
+        const gone = await until(() => !within(plan[0]).some(r => r.nodeType === 1 && seen(r)), 2500);
+        if (!gone) { quietTurn = false; return {ok: false, detail: 'the voice panel did not close'}; }
+      }
+      return {ok: true, detail: ''};
+    }
     if (command.module === 'olympus' && command.action === 'control') {
       // Rick 2026-11-27: OLYMPUS's own controls by voice; OLYMPUS opens first when it is closed.
       if (!biggy() || document.hidden) return {ok: false, detail: 'the Biggy screen is not in front'};
@@ -833,23 +1011,24 @@
     }
     const action = command.executor_action;
     if (!action) return {ok: false, detail: 'the page was not told which action to run'};
-    const owned = owner(), expiresAt = Date.now() + 10000;       // the harness gives a command 12 s in all
+    const pw = /^phaseworks_(?:read|set_inputs|set_settings|calculate)$/.test(action);   // 2026-11-28: owned by the conversation PhaseWorks was opened in (none on the home screen)
+    const owned = pw ? sid() : owner(), expiresAt = Date.now() + 10000;       // the harness gives a command 12 s in all
     if (document.hidden || !biggy()) return {ok: false, detail: 'the Biggy screen is not in front'};
-    if (!owned) return {ok: false, detail: 'the Biggy screen is not in front'};
+    if (!owned && !pw) return {ok: false, detail: 'the Biggy screen is not in front'};
     if (active) return {ok: false, detail: 'the GUI is still busy with the last command'};
     if (!window.BiggyGuiExecutor || typeof window.__biggyGuiSafetyExternal !== 'function')
       await Promise.race([window.__biggyGuiDriverReady || Promise.resolve(), after(2000, null)]);
     const external = window.__biggyGuiSafetyExternal;
     if (!window.BiggyGuiExecutor || typeof external !== 'function') return {ok: false, detail: 'the GUI executor is not loaded'};
-    const me = {rid: 'voicemodule:' + command.id, sid: owned, expiresAt, directOlympus: command.module==='olympus'&&command.action==='open'&&command.payload?.schema==='biggy.voice.olympus-open.v1'&&Object.keys(command.payload).length===1};
+    const me = {rid: 'voicemodule:' + command.id, sid: owned, pw, expiresAt, directOlympus: command.module==='olympus'&&command.action==='open'&&command.payload?.schema==='biggy.voice.olympus-open.v1'&&Object.keys(command.payload).length===1};
     active = me;
     try {
       if (!executor) executor = window.BiggyGuiExecutor.create({
-        scope: () => ({session_id: owner(), generation: GEN, request_id: active?.rid || '', profile: profile()}),
+        scope: () => ({session_id: active?.pw ? sid() : owner(), generation: GEN, request_id: active?.rid || '', profile: profile()}),
         olympusVoiceOpening: () => active?.directOlympus === true,
         state: a => external(a),          // external context: unsaved or in-flight work always blocks
-        confirm: async () => ({ok: !!active && Date.now() < active.expiresAt && owner() === active.sid}),
-        ack: async () => ({ok: true}),    // local only; the harness gets its own acknowledgement below
+        confirm: async () => ({ok: !!active && Date.now() < active.expiresAt && (active.pw ? sid() : owner()) === active.sid}),
+        ack: async (id, ok, view) => { if (active) active.view = view; return {ok: true}; },    // local only; the harness gets its own acknowledgement below. 2026-11-28: keeps the receipt the executor hands over (PhaseWorks)
       });
       const job = {action, command_id: command.id, expires_at: expiresAt,
         owner: {session_id: owned, generation: GEN, request_id: me.rid, client_id:vm.clientId, profile: 'biggy'}};
@@ -858,6 +1037,13 @@
       if (action==='olympus_open'&&me.directOlympus&&result?.state==='opening'&&result.olympus_phase==='opening')
         return {ok:true,detail:'olympus:opening'};
       if (result && result.state === 'committed') {
+        if(/^phaseworks_(?:read|set_inputs|set_settings|calculate)$/.test(action)){
+          // Rick 2026-11-28: PhaseWorks by voice. The harness gets what the pane's own receipt says, cut to what it speaks from.
+          const v=me.view;
+          if(!v || v.schema!=='phaseworks.receipt.v1' || v.operation_id!==command.detail?.operation_id)return {ok:false,detail:'missing PhaseWorks receipt'};
+          return {ok:true,detail:JSON.stringify({operation_id:v.operation_id,revision:v.revision,status:v.status,error:String(v.error||'').slice(0,200),category:v.category,
+            display:{label:v.display.label,text:v.display.text,unit:v.display.unit,origin:v.display.origin},settings:v.settings,notices:(v.notices||[]).slice(0,2)})};
+        }
         if(action==='project_reviews_navigate'){
           if(!result.view || result.view.operation_id!==command.detail?.operation_id)return {ok:false,detail:'missing Project Reviews navigation receipt'};
           return {ok:true,detail:JSON.stringify({...result.view,command_id:command.id})};
@@ -877,7 +1063,8 @@
         existing_central_editor_preserved: 'another editor is open in the middle of the screen',
         another_editor_surface_open: 'another editor is open in the middle of the screen',
         stale_scope: 'the Biggy screen changed while I was doing it',
-        safety_state_unavailable: 'the screen could not tell me whether it was safe'}[result && result.reason];
+        safety_state_unavailable: 'the screen could not tell me whether it was safe'}[result && result.reason]
+        || (/^phaseworks_/.test(String(result && result.reason || '')) ? String(result.reason).slice(0, 120) : '');
       return {ok: false, detail: why || window.BiggyWorkspaceSafety?.describe(result?.reason) || ('the GUI answered ' + (result && (result.reason || result.state) || 'nothing'))};
     } catch (error) {
       return {ok: false, detail: String(error && error.message || error).slice(0, 160)};

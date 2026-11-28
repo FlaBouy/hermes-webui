@@ -14059,7 +14059,7 @@ document.addEventListener('click',event=>{
   if (document.getElementById('biggyLiveDialogLoader')) return;
   const script = document.createElement('script');
   script.id = 'biggyLiveDialogLoader';
-  script.src = '/static/biggy-live-dialog.js?v=514133eab89ea165';
+  script.src = '/static/biggy-live-dialog.js?v=f619f19567bf76c9';
   script.addEventListener('load', () => {
     const adapter = document.createElement('script');
     adapter.id = 'chiefLiveDialogAdapter';
@@ -14081,4 +14081,4 @@ document.addEventListener('click',event=>{
 /* Owner-authorized Settings worker/project monitor, 2026-10-29. */
 import("/static/paperclip-monitor/live-monitor.js?v=20261113-pc-home-15").catch(error=>console.warn("Workers monitor unavailable",error));
 
-;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=76e92037c9d1a31b';document.head.append(script);})();
+;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=fd36c3091f18277b';document.head.append(script);})();

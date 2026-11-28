@@ -59,6 +59,39 @@ def _send(handler, status, body, mime="application/json"):
     return True
 
 
+def review_project(said, rows=None):
+    """Rick 2026-11-28: the project he named, as Project Review lists it. He says a job number or part of a title, and
+    hearing drops or changes a character ("25BR-095" for 26BR-095). Exactly one project matching, or exactly one close
+    to it, is that project; none or several, and his words go on unchanged for the GUI to refuse."""
+    try:
+        import difflib
+        if rows is None:
+            from api.biggy_projects import list_projects
+            rows = list_projects().get('projects', [])
+        flat = lambda s: ''.join(c for c in str(s).casefold() if c.isalnum())
+        want = flat(said)
+        if not want:
+            return said
+        names = {}
+        for row in rows:
+            for key in ('number', 'folder', 'title'):
+                if flat(row.get(key) or ''):
+                    names.setdefault(flat(row[key]), set()).add(row['rel'])
+        rels = set(names.get(want) or ())
+        if not rels:
+            words = flat(' '.join(w for w in re.findall(r"[A-Za-z0-9]+", str(said)) if w.casefold() not in ('the', 'project', 'job', 'review', 'folder')))
+            rels = {r['rel'] for r in rows if len(words) >= 4 and words in flat(r.get('title') or '')}
+        if not rels:
+            for close in difflib.get_close_matches(want, list(names), n=3, cutoff=0.85):
+                rels |= names[close]
+        if len(rels) != 1:
+            return said
+        row = next(r for r in rows if r['rel'] in rels)
+        return str(row.get('folder') or row.get('number') or said)
+    except Exception:
+        return said
+
+
 def page_command(command, control=None):
     """Add what the page's executor needs to one harness pane command. Returns the command with either
     executor_action (+ detail when that action takes one) or refused (a short reason). Never raises."""
@@ -101,6 +134,8 @@ def page_command(command, control=None):
         return out
     if module == "olympus" and action == "control":   # Rick 2026-11-27: OLYMPUS's own controls; the page glue runs them
         return out
+    if module == "screen" and action == "control":   # Rick 2026-11-28: views with a button but no command; the page glue presses its own button
+        return out
     if module == "ani" and action == "control":   # Rick 2026-11-27: ANI's own controls; the page glue runs them
         return out
     if module == "chief" and action in ("open", "close") and not str(command.get("query") or "").strip():
@@ -128,10 +163,25 @@ def page_command(command, control=None):
             if control is None:
                 from api import biggy_gui_control as control
             import uuid
+            if isinstance(payload.get('project'),str):payload=dict(payload,project=review_project(payload['project']))
             args=control.validate_owner_action({'action':'project_reviews_navigate','operation_id':str(uuid.UUID(command['id'])),**payload},'')
             out.update(executor_action='project_reviews_navigate',detail=control.screen_detail(args))
         except Exception as error:
             out['refused']='the GUI could not resolve review navigation (%s)' % str(error)[:120]
+        return out
+    if module == 'phaseworks' and action == 'control':   # Rick 2026-11-28: PhaseWorks' own governed read / settings / inputs / calculate
+        try:
+            if str(command.get('query') or '').strip():raise ValueError('PhaseWorks takes a typed payload, not a query')
+            payload=command.get('payload')
+            if control is None:
+                from api import biggy_gui_control as control
+            if not isinstance(payload,dict) or payload.get('action') not in control.PHASEWORKS_ACTIONS or set(payload)&{'operation_id','use_request'}:raise ValueError('invalid PhaseWorks payload')
+            if not re.fullmatch('[a-f0-9]{32}',str(command.get('id') or '')):raise ValueError('command identity required')
+            import uuid
+            args=control.validate_phaseworks({**payload,'operation_id':str(uuid.UUID(command['id']))})
+            out.update(executor_action=args['action'],detail=args)
+        except Exception as error:
+            out['refused']='PhaseWorks could not take that (%s)' % (str(error) or type(error).__name__)[:120]
         return out
     if action not in ("open", "close"):
         out["refused"] = "the page cannot do '%s' from the voice module yet" % action
@@ -168,6 +218,23 @@ def page_command(command, control=None):
         if coded:
             name = "sentinel_view"
             command = dict(command, query=coded)
+    if module == "audio" and action == "open":      # 2026-11-28: a video or podcast Rick described, by voice
+        kind, found, rest = str(command.get("query") or "").strip().partition(":")
+        if found and kind in ("youtube", "podcast") and rest.strip():
+            name = "audio_" + kind
+            command = dict(command, query=rest.strip())
+        elif found and kind in ("youtube?", "podcast?"):
+            hit = None
+            try:
+                from api import pa_audio_agent
+                hit = (pa_audio_agent.resolve_youtube if kind == "youtube?" else pa_audio_agent.resolve_podcast)(rest.strip())
+            except Exception:
+                hit = None
+            if isinstance(hit, dict) and hit.get("ok"):
+                name = "audio_" + kind[:-1]
+                command = dict(command, query=rest.strip())
+            else:
+                command = dict(command, query="youtube" if kind == "youtube?" else "library")
     if module in WORKSPACE_TABS:
         name = module if action == "open" else "workspace_dialog_close"
     try:

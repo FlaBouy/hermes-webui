@@ -551,7 +551,12 @@
         restoreScroll(state);
       }
       if (!node.isConnected) { states.delete(node); tracked.delete(node); continue; }
-      if (!surface || !shown(node)) { if (state) restore(node, state); continue; }
+      // Rick 2026-11-28 07:51: with Network (or PhaseWorks, a camera) open the conversation box started lower and ran
+      // off the bottom. This overlay moved it under the big pane's header, which made sense while the pane lay under
+      // it. A pane that starts at the conversation's right edge is not under it, so the box keeps its own place and
+      // height. A modal or fullscreen surface still takes the overlay.
+      const paneBeside = surface && !modal && !fullscreen && surface.getBoundingClientRect().left >= 12 + Math.min(560, innerWidth * .3) - 2;
+      if (!surface || !shown(node) || paneBeside) { if (state) restore(node, state); continue; }
       if (!state) { state = {surface:null, popoverAdded:!node.hasAttribute('popover'), home:null,scroll:captureScroll(node)}; states.set(node,state); tracked.add(node); }
       state.scroll = captureScroll(node);
       const topHost = modal || fullscreen;

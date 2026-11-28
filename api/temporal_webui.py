@@ -10,6 +10,7 @@ native table labels, brain artifacts) and is not modified by this module.
 import http.client
 import json
 import re
+import secrets
 from urllib.parse import unquote, urlsplit
 
 PREFIX = '/temporal/'
@@ -22,6 +23,27 @@ LEGACY_ROUTES = ('/temporal/brain-artifacts', '/temporal/owner-actions',
 WRITE_METHODS = ('POST', 'PUT', 'PATCH', 'DELETE')
 PASS_HEADERS = ('Content-Range', 'Accept-Ranges', 'Content-Disposition', 'Last-Modified', 'ETag')
 FRAME_CSP = "frame-src 'self'; frame-ancestors 'self'; object-src 'none'"
+
+
+def adapt_html(data):
+    """Trust only the verified rewritten bootstrap.
+
+    Chrome enforces strict-dynamic for modulepreload fetches. A fresh document
+    nonce preserves that policy without allowing arbitrary same-origin scripts.
+    The legacy adapter still validates the upstream bootstrap hash and labels.
+    """
+    from api import temporal_gateway as legacy
+    text = legacy.adapt_html(data).decode('utf-8')
+    nonce = secrets.token_urlsafe(24)
+    policy = re.search(r'<meta http-equiv="content-security-policy" content="([^"]+)">', text)
+    if not policy or not policy.group(1).startswith("script-src 'strict-dynamic' 'sha256-"):
+        raise ValueError('Unrecognized Temporal script policy')
+    if len(re.findall(r'<script>', text)) != 1:
+        raise ValueError('Unrecognized Temporal bootstrap count')
+    text = text.replace(policy.group(0), policy.group(0).replace(policy.group(1),
+                        policy.group(1) + " 'nonce-" + nonce + "'"), 1)
+    text = text.replace('<script>', '<script nonce="' + nonce + '">', 1)
+    return text.encode('utf-8')
 
 
 def _legacy(path):
@@ -141,7 +163,7 @@ def handle(h, parsed):
         content = response.getheader('Content-Type', 'application/octet-stream')
         is_page = response.status == 200 and content.startswith('text/html') and not sub.startswith('/render')
         if is_page:
-            data = legacy.adapt_html(data)
+            data = adapt_html(data)
         elif response.status == 200 and sub == '/api/v1/settings':
             settings = json.loads(data)
             settings.update({'DefaultNamespace': legacy.NAMESPACE, 'DisableNewsFetch': True,

@@ -384,15 +384,3 @@ a { color:var(--brief-focus); }
 .brief-pane-heading > .brief-category-link { width:auto; flex:1 1 auto; min-width:0; text-align:left; }
 
 .brief-youtube-art-unavailable { display:flex; align-items:center; justify-content:center; width:64px; height:64px; float:left; margin:0 8px 5px 0; border-radius:50%; background:var(--brief-surface); color:var(--brief-muted); border:1px solid var(--brief-line); box-sizing:border-box; }
-
-/* Approved daily routine; existing Brief panes and controls remain below. */
-.brief-daily-workflow { border-top:2px solid var(--brief-line); padding-top:12px; min-width:0; }
-.brief-daily-workflow h3 { margin:0 0 8px; }
-.brief-workflow-controls { display:flex; flex-wrap:wrap; gap:8px; }
-.brief-workflow-controls button[aria-pressed="true"] { border-color:var(--brief-focus); }
-.brief-workflow-sections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
-.brief-workflow-section { min-width:0; border-top:1px solid var(--brief-line); padding-top:8px; }
-.brief-workflow-section h4 { margin:0 0 6px; font:inherit; font-weight:650; }
-.brief-workflow-section p { overflow-wrap:anywhere; }
-.brief-workflow-section[data-workflow-section="priorities"],.brief-workflow-section[data-workflow-section="capture"] { grid-column:1/-1; }
-@media(max-width:720px) { .brief-workflow-sections { grid-template-columns:1fr; } }

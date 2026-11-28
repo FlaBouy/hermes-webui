@@ -52,3 +52,21 @@ body.biggy-brand.biggy-left-conversation-visible main.main>#mainSettings.main-vi
   left:calc(var(--biggy-dialogue-centre-left) + var(--biggy-dialogue-centre-width) / 2 + 150px)!important;
   width:min(556px,calc(var(--biggy-dialogue-centre-width) - 300px))!important}
 }
+
+/* Rick 2026-11-28 02:05 and 02:10: Project Review and Visual IES opened UNDER the dialogue pane, which hid their left
+   third (project cards, fixture controls). While the dialogue pane shows they start at its right edge, on the same
+   published boundary the Workspace, Paperclip board and Sentinel use. */
+@media(min-width:801px){
+ /* Glass 2026-11-28 07:10: the rule above named a pane that is not the one on screen, and the page was still loading
+    the old stylesheet. Measured in the GUI at Rick's screen size with the conversation pane up: Project Review
+    (#biggyProjectsV2) lay 202 px under it, the Audio pane (#biggyMediaDialog) and Vision (#biggyVisionSurface) 72 px. */
+ body.biggy-brand.biggy-left-conversation-visible :is(#biggyProjectsV2,#biggyMediaDialog,#biggyVisionSurface,#biggyArgusRagOverview){left:var(--biggy-dialogue-centre-left)!important;right:auto!important;transform:none!important;margin-left:0!important;max-width:calc(100vw - var(--biggy-dialogue-centre-left) - 12px)!important}
+ body.biggy-brand.biggy-left-conversation-visible #biggyPlannerWorkspace[data-surface-kind=photometrics-studio]{left:var(--biggy-dialogue-centre-left)!important}
+}
+
+/* Glass 2026-11-28 07:10: the private camera viewer (#argusSentinelCameraView) fills the screen and its left third,
+   title included, sat under the conversation pane. While that pane shows, the viewer starts at its right edge
+   (measured: picture 20..1900 px became 604..1900 px, clear of the pane's 572 px edge). */
+@media(min-width:801px){
+ body.biggy-brand.biggy-left-conversation-visible #argusSentinelCameraView{left:var(--biggy-dialogue-centre-left)!important;right:0!important;width:calc(100vw - var(--biggy-dialogue-centre-left))!important}
+}
