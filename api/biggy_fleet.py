@@ -23,6 +23,7 @@ PRISM_DESKTOP_HOSTS = {
     "THUNDERDOME": ("machine-td", "ThunderDome\\Smedley"),
     "HAL9000": ("machine-hal", "Hal9000\\Smedley"),
     "PROMETHEUS": ("machine-prometheus", "Prometheus\\Smedley"),
+    "HEPHAESTUS": ("machine-hephaestus", "Hephaestus\\Flabouy"),
 }
 
 
@@ -78,6 +79,13 @@ _MACHINES = (
         "kind": "web",
         "host": "192.168.0.25",
         "launch_url": "https://192.168.0.25/",
+    },
+    {
+        # PLC software VM on PLATO (DirectSOFT, C-more). Remote desktop through Prism, like TD and Prometheus.
+        "id": "HEPHAESTUS",
+        "label": "HEPHAESTUS",
+        "kind": "rdp",
+        "host": "192.168.0.160",
     },
 )
 

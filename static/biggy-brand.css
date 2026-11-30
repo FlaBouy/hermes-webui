@@ -1272,18 +1272,18 @@ body.argus-planner-workspace-active #j-orb{
 }
 
 #biggyFleetDesktop.biggy-fleet-desktop{
-  position:fixed;z-index:117;display:flex;flex-direction:column;
-  background:#04050a;border:1px solid rgba(98,219,255,.34);border-radius:8px;
-  overflow:hidden;box-shadow:0 15px 80px rgba(0,0,0,.55);
+  position:fixed;z-index:140;display:flex;flex-direction:column;
+  background:#04050a;border:0;border-radius:0;
+  overflow:hidden;box-shadow:none;
 }
 #biggyFleetDesktop .biggy-fleet-desktop-bar{
   display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:6px 12px;border-bottom:1px solid rgba(98,219,255,.28);flex:none;
+  padding:3px 10px;border-bottom:1px solid rgba(98,219,255,.28);flex:none;
   color:#d7e4ec;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;
 }
 #biggyFleetDesktop .biggy-fleet-desktop-close{
-  min-height:36px;background:#09161f;color:#d7e4ec;border:1px solid rgba(98,219,255,.34);
-  border-radius:5px;padding:6px 12px;font:11px inherit;cursor:pointer;letter-spacing:.08em;
+  min-height:28px;background:#09161f;color:#d7e4ec;border:1px solid rgba(98,219,255,.34);
+  border-radius:5px;padding:3px 12px;font:11px inherit;cursor:pointer;letter-spacing:.08em;
 }
 #biggyFleetDesktop iframe{
   flex:1;min-height:0;width:100%;border:0;background:#04050a;

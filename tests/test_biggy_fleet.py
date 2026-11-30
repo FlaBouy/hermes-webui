@@ -31,7 +31,11 @@ def test_fleet_contract_includes_desktops_smedley_and_plato(monkeypatch, tmp_pat
 
     payload = fleet.fleet_status()
     by_id = {item["id"]: item for item in payload["machines"]}
-    assert set(by_id) == {"SMEDLEY", "THUNDERDOME", "HAL9000", "PROMETHEUS", "PLATO"}
+    assert set(by_id) == {"SMEDLEY", "THUNDERDOME", "HAL9000", "PROMETHEUS", "PLATO", "HEPHAESTUS"}
+    assert [item["id"] for item in payload["machines"]][-2:] == ["PLATO", "HEPHAESTUS"]
+    assert by_id["HEPHAESTUS"]["kind"] == "rdp"
+    assert by_id["HEPHAESTUS"]["prism_host"] == "machine-hephaestus"
+    assert by_id["HEPHAESTUS"]["launch_url"].endswith("office.html?session=desktop&host=machine-hephaestus")
     assert by_id["SMEDLEY"]["kind"] == "hermes"
     assert by_id["SMEDLEY"]["launch_url"] == "http://192.168.0.15:8787/"
     assert by_id["THUNDERDOME"]["launch_url"].startswith("rdp://")

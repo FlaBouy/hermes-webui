@@ -1161,7 +1161,7 @@
   let fleetVisibilityHandlerInstalled = false;
   const PRISM_OFFICE_ORIGIN = 'https://smedley.tail061f03.ts.net:5280';
   const PRISM_OFFICE_PATH = '/office.html';
-  const PRISM_DESKTOP_HOSTS = Object.freeze(['machine-td', 'machine-hal', 'machine-prometheus']);
+  const PRISM_DESKTOP_HOSTS = Object.freeze(['machine-td', 'machine-hal', 'machine-prometheus', 'machine-hephaestus']);
   let fleetStatusTimer = 0;
   let biggyFleetDesktopPanel = null;
   let biggyFleetDesktopFrame = null;
@@ -1197,16 +1197,12 @@
     const composer = document.querySelector('#mainChat .composer-wrap')
       || document.getElementById('composerBox')
       || document.querySelector('.composer-wrap');
-    const top = Math.max(76, Math.round((rail?.getBoundingClientRect().bottom || 64) + 8));
-    let bottom = 132;
-    if (composer) {
-      const gap = Math.round(window.innerHeight - composer.getBoundingClientRect().top + 8);
-      bottom = Math.max(72, gap);
-    }
-    panel.style.top = `${top}px`;
-    panel.style.bottom = `${bottom}px`;
-    panel.style.left = '14px';
-    panel.style.right = '62px';
+    // Remote desktops take the whole window; the pane's own bar carries the title and Close.
+    void rail; void composer;
+    panel.style.top = '0px';
+    panel.style.bottom = '0px';
+    panel.style.left = '0px';
+    panel.style.right = '0px';
     positionBiggyWorkshop();
   }
 
@@ -3574,9 +3570,9 @@
     if (!fleetLastPayload) {
       try {
         const cached = JSON.parse(sessionStorage.getItem(fleetCacheKey) || 'null');
-        const ids = new Set(['SMEDLEY', 'THUNDERDOME', 'HAL9000', 'PROMETHEUS', 'PLATO']);
+        const ids = new Set(['SMEDLEY', 'THUNDERDOME', 'HAL9000', 'PROMETHEUS', 'PLATO', 'HEPHAESTUS']);
         if (cached?.schema === 'biggy.fleet_status.v1' && Number(cached.generated_at) > 0
-            && Array.isArray(cached.machines) && cached.machines.length <= 5
+            && Array.isArray(cached.machines) && cached.machines.length <= 6
             && cached.machines.every(machine => ids.has(machine.id))) fleetLastPayload = cached;
       } catch (_) {}
     }

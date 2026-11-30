@@ -15,7 +15,8 @@
     {key:'TD',selector:'[data-machine="THUNDERDOME"]',scope:'fleet-report',action:'Open ThunderDome desktop entry.'},
     {key:'HAL',selector:'[data-machine="HAL9000"]',scope:'fleet-report',action:'Open HAL desktop entry.'},
     {key:'PROMETHEUS',selector:'[data-machine="PROMETHEUS"]',scope:'fleet-report',action:'Open Prometheus desktop entry.'},
-    {key:'PLATO',selector:'[data-machine="PLATO"]',scope:'fleet-report',action:'Open NAS login. Browser/NAS access is unverified; listener reachability is not successful login.'}
+    {key:'PLATO',selector:'[data-machine="PLATO"]',scope:'fleet-report',action:'Open NAS login. Browser/NAS access is unverified; listener reachability is not successful login.'},
+    {key:'HEPHAESTUS',selector:'[data-machine="HEPHAESTUS"]',scope:'fleet-report',action:'Open Hephaestus (PLC software VM on PLATO) desktop entry.'}
   ]);
   const RAIL_FRESH_MS=Object.freeze({'health-report':45000,'device-report':10000,'fleet-report':45000});
   function qualifyRailControl(spec,button,now=Date.now(),tick=root.performance?.now?.()??Date.now()){
