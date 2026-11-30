@@ -22,6 +22,7 @@ HTTP (routes.py hook, prefix /api/biggy/projects):
   POST /upload    {rel, name, b64} add a file to the project folder (never replaces an existing file)
   POST /system/decide {name, file, accept}
   /create3d/*   Create 3D: build, review and approve a 3D model from the sheet drawing (api/biggy_create3d.py)
+  /cad/*        CAD import for Visual IES: a project drawing's line work (api/biggy_cad_import.py)
   GET/POST /generate/config · POST /generate {rel, kind} · GET /generate/status?job= · GET /generate/report?job=   drawing generators (api/biggy_drawing_generators.py)
 """
 from __future__ import annotations
@@ -44,10 +45,12 @@ try:
     from api import biggy_create3d as _c3d
     from api import biggy_create3d_chat as _c3dchat
     from api import biggy_gen_review as _genrev
+    from api import biggy_cad_import as _cad
 except ImportError:  # pragma: no cover - run from api/
     import biggy_create3d as _c3d
     import biggy_create3d_chat as _c3dchat
     import biggy_gen_review as _genrev
+    import biggy_cad_import as _cad
 
 ROOT = Path(os.environ.get('BIGGY_PROJECTS_ROOT', '/Users/rick/Mounts/RAG_Pool/Library/Projects'))
 SYSTEM = ROOT / 'Design Review Instructions' / '_Review System'
@@ -562,6 +565,12 @@ def handle(handler, parsed, method):
                 return _send(handler, 200, _c3dchat.history(_resolve(q.get('rel')), q.get('kind')))
             if path == '/create3d/viewer':
                 return _send_file(handler, _c3d.viewer_path(_resolve(q.get('rel')), q.get('rev')))
+            if path == '/cad/drawings':
+                return _send(handler, 200, _cad.drawings(_resolve(q.get('rel'))))
+            if path == '/cad/status':
+                return _send(handler, 200, _cad.status(q.get('job')))
+            if path == '/cad/linework':
+                return _send_file(handler, _cad.linework_path(_resolve(q.get('rel')), q.get('key')))
             if path == '/browse':
                 return _send(handler, 200, browse(q.get('path', '')))
             return _send(handler, 404, {'error': 'not found'})
@@ -600,6 +609,8 @@ def handle(handler, parsed, method):
             return _send(handler, 200, _genrev.approve(_resolve(body.get('rel')), body.get('kind'), body.get('rev')))
         if path == '/create3d/approve':
             return _send(handler, 200, _c3d.approve(_resolve(body.get('rel')), body.get('rev')))
+        if path == '/cad/start':
+            return _send(handler, 200, _cad.start(_resolve(body.get('rel')), body.get('name'), body.get('space')))
         if path == '/system/decide':
             return _send(handler, 200, system_decide(body.get('file'), bool(body.get('accept'))))
         return _send(handler, 404, {'error': 'not found'})

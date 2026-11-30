@@ -1,4 +1,6 @@
-/* Biggy Photometrics v1: original direct-illuminance, point-source model. */
+/* Biggy Photometrics v1: original direct-illuminance, point-source model.
+   Zonal cavities: a fixture that names a zone (zoneId) lights only that zone; a fixture with no zone lights every zone.
+   A zone may carry a floor elevation; its z is the absolute height of the calculation plane. */
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -7,7 +9,7 @@
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
   const SCHEMA = 'biggy-photometrics-v1';
-  const LIMITS = Object.freeze({ fixtures:128, photometries:16, zones:8, points:12000, operations:1500000, iesBytes:1048576, iesSamples:100000, projectBytes:4194304 });
+  const LIMITS = Object.freeze({ fixtures:512, photometries:16, zones:64, points:40000, operations:4000000, iesBytes:1048576, iesSamples:100000, projectBytes:4194304 });
   const DEG = Math.PI / 180;
   const FT = 0.3048;
   const FC = 1 / (FT * FT);
@@ -92,18 +94,19 @@
     const ids=new Set(); for(const phot of p.photometries){if(!phot.id||ids.has(phot.id))fail('Photometry identifiers must be unique and nonempty.');ids.add(phot.id);}
     const fixtureIds=new Set();
     p.fixtures=array(raw.fixtures,'Fixtures',0,LIMITS.fixtures).map((f,i)=>{
-      record(f,'Fixture');const a={id:label(f.id,'f'+(i+1)),photometryId:f.photometryId,x:number(f.x,'Fixture x',-1e5,1e5),y:number(f.y,'Fixture y',-1e5,1e5),z:number(f.z,'Fixture z',-1e4,1e4),yaw:number(f.yaw===undefined?0:f.yaw,'Yaw',-36000,36000),tilt:number(f.tilt===undefined?0:f.tilt,'Tilt',0,180),multiplier:number(f.multiplier===undefined?1:f.multiplier,'Fixture multiplier',0,100)};
+      record(f,'Fixture');const a={id:label(f.id,'f'+(i+1)),photometryId:f.photometryId,x:number(f.x,'Fixture x',-1e5,1e5),y:number(f.y,'Fixture y',-1e5,1e5),z:number(f.z,'Fixture z',-1e4,1e4),yaw:number(f.yaw===undefined?0:f.yaw,'Yaw',-36000,36000),tilt:number(f.tilt===undefined?0:f.tilt,'Tilt',0,180),multiplier:number(f.multiplier===undefined?1:f.multiplier,'Fixture multiplier',0,100)};if(f.zoneId!==undefined)a.zoneId=label(f.zoneId,'');
       if(!ids.has(a.photometryId))fail('Fixture references missing photometry.');if(!a.id||fixtureIds.has(a.id))fail('Fixture identifiers must be unique and nonempty.');fixtureIds.add(a.id);return a;
     });
-    const zoneIds=new Set();let total=0;
+    const zoneIds=new Set();let total=0,ops=0;
     p.zones=array(raw.zones,'Zones',1,LIMITS.zones).map((z,i)=>{
-      record(z,'Zone');const a={id:label(z.id,'z'+(i+1)),name:label(z.name,'Zone '+(i+1)),x:number(z.x,'Zone x',-1e5,1e5),y:number(z.y,'Zone y',-1e5,1e5),width:number(z.width,'Zone width',0.001,1e4),length:number(z.length,'Zone length',0.001,1e4),z:number(z.z,'Zone height',-1e4,1e4),spacing:number(z.spacing,'Grid spacing',0.001,1e4)};
+      record(z,'Zone');const a={id:label(z.id,'z'+(i+1)),name:label(z.name,'Zone '+(i+1)),x:number(z.x,'Zone x',-1e5,1e5),y:number(z.y,'Zone y',-1e5,1e5),width:number(z.width,'Zone width',0.001,1e4),length:number(z.length,'Zone length',0.001,1e4),z:number(z.z,'Zone height',-1e4,1e4),spacing:number(z.spacing,'Grid spacing',0.001,1e4)};if(z.floor!==undefined){a.floor=number(z.floor,'Zone floor elevation',-1e4,1e4);if(a.floor>a.z)fail('A work plane cannot be below its zone floor.');}
       if(!a.id||zoneIds.has(a.id))fail('Zone identifiers must be unique and nonempty.');zoneIds.add(a.id);
-      total+=(Math.ceil(a.width/a.spacing)+1)*(Math.ceil(a.length/a.spacing)+1);
+      const count=(Math.ceil(a.width/a.spacing)+1)*(Math.ceil(a.length/a.spacing)+1);total+=count;
       if(total>LIMITS.points)fail('Calculation grid exceeds '+LIMITS.points+' points. Increase grid spacing.');
-      for(const f of p.fixtures) if(f.z<=a.z+0.001) fail('Every fixture must be at least 1 mm above every calculation plane.');return a;
+      for(const f of p.fixtures) if(f.zoneId===undefined||f.zoneId===a.id){ops+=count;if(f.z<=a.z+0.001) fail('Every fixture must be at least 1 mm above the calculation plane it lights.');}return a;
     });
-    if(total*p.fixtures.length>LIMITS.operations)fail('Calculation budget exceeded. Increase grid spacing or reduce fixtures.');
+    for(const f of p.fixtures)if(f.zoneId!==undefined&&!zoneIds.has(f.zoneId))fail('Fixture references a missing zone.');
+    if(ops>LIMITS.operations)fail('Calculation budget exceeded. Increase grid spacing or reduce fixtures.');
     if(raw.room!==undefined){record(raw.room,'Room');p.room={length:number(raw.room.length,'Room length',0.001,1e4),width:number(raw.room.width,'Room width',0.001,1e4),height:number(raw.room.height,'Room height',0.001,1e4)};}
     return p;
   }
@@ -128,8 +131,8 @@
   function prepare(p){const map=new Map(p.photometries.map(v=>[v.id,v]));return p.fixtures.map(f=>{const y=f.yaw*DEG,t=f.tilt*DEG,cy=Math.cos(y),sy=Math.sin(y),ct=Math.cos(t),st=Math.sin(t);return{f,p:map.get(f.photometryId),axis:[st*cy,st*sy,-ct],c0:[ct*cy,ct*sy,st],c90:[-sy,cy,0]};});}
   function pointLux(prepared,point){let sum=0;for(const a of prepared){const f=a.f,dx=point.x-f.x,dy=point.y-f.y,dz=point.z-f.z;if(dz>=0||f.multiplier===0)continue;const r2=dx*dx+dy*dy+dz*dz,r=Math.sqrt(r2),ray=[dx/r,dy/r,dz/r];const dot=v=>ray[0]*v[0]+ray[1]*v[1]+ray[2]*v[2];const theta=Math.acos(Math.max(-1,Math.min(1,dot(a.axis))))/DEG,phi=Math.atan2(dot(a.c90),dot(a.c0))/DEG;sum+=candelaAt(a.p,theta,phi)*(-dz/r)/r2*f.multiplier;}if(!Number.isFinite(sum))fail('Illuminance overflow.');return sum;}
   function illuminanceAt(raw,point){const p=validateProject(raw);record(point,'Point');for(const axis of ['x','y','z'])number(point[axis],'Point '+axis,-1e5,1e5);return pointLux(prepare(p),point);}
-  function calculate(raw){const p=validateProject(raw),prepared=prepare(p);return{zones:p.zones.map(z=>{const nx=Math.ceil(z.width/z.spacing)+1,ny=Math.ceil(z.length/z.spacing)+1,points=[];let min=Infinity,max=0,total=0;for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=z.x+i*z.width/(nx-1),y=z.y+j*z.length/(ny-1),lux=pointLux(prepared,{x,y,z:z.z});points.push({x,y,z:z.z,lux,fc:lux/FC});min=Math.min(min,lux);max=Math.max(max,lux);total+=lux;}const avg=total/points.length;return{id:z.id,name:z.name,nx,ny,points,stats:{minLux:min,avgLux:avg,maxLux:max,minFc:min/FC,avgFc:avg/FC,maxFc:max/FC,avgMinRatio:min>0?avg/min:null,maxMinRatio:min>0?max/min:null,uniformity:avg>0?min/avg:0}};}),fixtureCount:p.fixtures.length,assumptions:assumptions.slice()};}
+  function calculate(raw){const p=validateProject(raw),all=prepare(p);return{zones:p.zones.map(z=>{const prepared=all.filter(a=>a.f.zoneId===undefined||a.f.zoneId===z.id);const nx=Math.ceil(z.width/z.spacing)+1,ny=Math.ceil(z.length/z.spacing)+1,points=[];let min=Infinity,max=0,total=0;for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=z.x+i*z.width/(nx-1),y=z.y+j*z.length/(ny-1),lux=pointLux(prepared,{x,y,z:z.z});points.push({x,y,z:z.z,lux,fc:lux/FC});min=Math.min(min,lux);max=Math.max(max,lux);total+=lux;}const avg=total/points.length;return{id:z.id,name:z.name,nx,ny,points,fixtureCount:prepared.length,stats:{minLux:min,avgLux:avg,maxLux:max,minFc:min/FC,avgFc:avg/FC,maxFc:max/FC,avgMinRatio:min>0?avg/min:null,maxMinRatio:min>0?max/min:null,uniformity:avg>0?min/avg:0}};}),fixtureCount:p.fixtures.length,assumptions:assumptions.slice()};}
   function serializeProject(p){const text=JSON.stringify(validateProject(p),null,2);if(bytes(text)>LIMITS.projectBytes)fail('Project exceeds 4 MiB.');return text;}
   function deserializeProject(text){if(typeof text!=='string'||bytes(text)>LIMITS.projectBytes)fail('Project must be JSON text no larger than 4 MiB.');let p;try{p=JSON.parse(text);}catch(_){fail('Invalid project JSON.');}return validateProject(p);}
-  return Object.freeze({version:'1.0.0',SCHEMA,LIMITS,assumptions,units:Object.freeze({feetToMeters,metersToFeet,luxToFc,fcToLux}),feetToMeters,metersToFeet,luxToFc,fcToLux,createQuickProject,parseIES,validateProject,calculate,illuminanceAt,sampleCandela,serializeProject,deserializeProject});
+  return Object.freeze({version:'1.1.0',SCHEMA,LIMITS,assumptions,units:Object.freeze({feetToMeters,metersToFeet,luxToFc,fcToLux}),feetToMeters,metersToFeet,luxToFc,fcToLux,createQuickProject,parseIES,validateProject,calculate,illuminanceAt,sampleCandela,serializeProject,deserializeProject});
 });

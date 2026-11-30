@@ -4807,9 +4807,9 @@
     const sid = currentOriginalToolsSessionId(), originalSurface = biggyPlannerWorkspaceKind;
     const initialProfile = typeof S === 'undefined' ? '' : S.activeProfile || S.session?.profile || '';
     const generation = ++photometricsOpenGeneration;
-    await loadBiggyCalcAsset('link', '/static/biggy-photometrics.css?v=357cd16a791dbece');
-    await loadBiggyCalcAsset('script', '/static/biggy-photometrics-engine.js?v=2ee3aefc68dab0c0');
-    await loadBiggyCalcAsset('script', '/static/biggy-photometrics.js?v=d633248012861bb0');
+    await loadBiggyCalcAsset('link', '/static/biggy-photometrics.css?v=dcc15a851ad92f2f');
+    await loadBiggyCalcAsset('script', '/static/biggy-photometrics-engine.js?v=d7edf17780c25284');
+    await loadBiggyCalcAsset('script', '/static/biggy-photometrics.js?v=e5f18188f254b080');
     let owner = '';
     try {
       const auth = await api('/api/auth/status', {method:'GET', timeoutMs:4000, retries:0, timeoutToast:false, redirect401:false});
