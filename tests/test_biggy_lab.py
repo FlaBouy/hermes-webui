@@ -1,0 +1,66 @@
+"""TOOLS > LAB status: scope probe parsing, caching, printer placeholder, route wiring."""
+import types
+
+from api import biggy_lab
+
+
+def _runner(stdout):
+    calls = []
+
+    def run(args, **kw):
+        calls.append(args)
+        return types.SimpleNamespace(stdout=stdout, returncode=0)
+    return run, calls
+
+
+def test_scope_states():
+    for out, state, label in (("SCOPE=1 SHARPCAP=1\r\n", "ready", "READY"),
+                              ("SCOPE=1 SHARPCAP=0", "app_off", "APP OFF"),
+                              ("SCOPE=0 SHARPCAP=1", "not_seen", "NOT SEEN"),
+                              ("", "td_unreachable", "TD ?")):
+        run, calls = _runner(out)
+        r = biggy_lab._probe_scope(run=run)
+        assert (r["state"], r["label"]) == (state, label)
+        assert calls[0][0] == "/usr/bin/ssh" and "td" in calls[0] and "BatchMode=yes" in calls[0]
+
+
+def test_probe_exception_is_unreachable():
+    def boom(*a, **k):
+        raise TimeoutError
+    assert biggy_lab._probe_scope(run=boom)["state"] == "td_unreachable"
+
+
+def test_cache_holds_30s():
+    biggy_lab._cache.update(at=0.0, value=None)
+    n = {"calls": 0}
+
+    def probe():
+        n["calls"] += 1
+        return {"state": "ready", "label": "READY", "detail": "x"}
+    biggy_lab.scope_status(now=1000.0, probe=probe)
+    biggy_lab.scope_status(now=1020.0, probe=probe)
+    assert n["calls"] == 1
+    biggy_lab.scope_status(now=1031.0, probe=probe)
+    assert n["calls"] == 2
+
+
+def test_printer_not_onboarded():
+    assert biggy_lab.printer_status()["state"] == "not_onboarded"
+
+
+def test_handle_only_its_path():
+    sent = {}
+    biggy_lab._cache.update(at=1e12, value={"state": "ready", "label": "READY", "detail": "x"})
+    assert biggy_lab.handle(None, types.SimpleNamespace(path="/api/biggy/lab/other"), None) is False
+    assert biggy_lab.handle("h", types.SimpleNamespace(path="/api/biggy/lab/status"),
+                            lambda h, payload: sent.update(payload)) is True
+    assert sent["scope"]["state"] == "ready" and sent["printer"]["state"] == "not_onboarded"
+    biggy_lab._cache.update(at=0.0, value=None)
+
+
+def test_route_and_frontend_wired():
+    routes = open("api/routes.py").read()
+    assert "'/api/biggy/lab/status'" in routes and "from api.biggy_lab import handle" in routes
+    js = open("static/biggy-brand.js").read()
+    assert "function appendBiggyLabTools(body)" in js and "appendBiggyLabTools(body);" in js
+    assert "'/api/biggy/lab/status'" in js

@@ -5119,6 +5119,42 @@
                                            workspace: 'rea-workspace'}[panel]),
   });
 
+  // TOOLS > LAB (2026-12-01): coin scope (on TD, SharpCap) and Ender printer (Pi 4, not onboarded yet).
+  // Status only for now; controls come with each routine rebuild.
+  function appendBiggyLabTools(body) {
+    if (!body || body.querySelector('.biggy-lab-tools')) return;
+    const group = el('section', 'biggy-tools-group biggy-lab-tools');
+    const heading = document.createElement('h3'); heading.textContent = 'LAB';
+    const status = el('p', 'biggy-lab-status'); status.setAttribute('role', 'status'); status.hidden = true;
+    const make = (label) => {
+      const button = el('button', 'biggy-fleet-machine biggy-tool-launch'); button.type = 'button';
+      button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${label}</span>`;
+      return button;
+    };
+    const scope = make('SCOPE'), printer = make('PRINTER');
+    const LAMP = { ready: 'is-online', app_off: 'is-busy', not_seen: 'is-offline', td_unreachable: 'is-error' };
+    const paint = (button, state) => {
+      button.classList.remove('is-online', 'is-busy', 'is-offline', 'is-error');
+      if (LAMP[state?.state]) button.classList.add(LAMP[state.state]);
+      button.title = state?.detail || '';
+    };
+    async function refresh(show) {
+      try {
+        const response = await fetch('/api/biggy/lab/status', { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) throw new Error(`Lab status unavailable (${response.status})`);
+        const data = await response.json();
+        paint(scope, data.scope); paint(printer, data.printer);
+        if (show) { const s = data[show]; status.textContent = `${show.toUpperCase()} · ${s.label}`; status.title = s.detail || ''; status.hidden = false; }
+      } catch (error) {
+        if (show) { status.textContent = String(error.message || 'Lab status unavailable'); status.hidden = false; }
+      }
+    }
+    scope.addEventListener('click', () => refresh('scope'));
+    printer.addEventListener('click', () => refresh('printer'));
+    group.append(heading, scope, printer, status); body.append(group);
+    refresh(null);
+  }
+
   function appendBiggyPhotometricsTools(body) {
     if (!body || body.querySelector('.biggy-photometrics-tools')) return;
     const group = el('section', 'biggy-tools-group biggy-photometrics-tools');
@@ -5272,6 +5308,7 @@
       body.textContent = `Tools unavailable: ${error.message}`;
     } finally {
       appendBiggyPhotometricsTools(body);
+      appendBiggyLabTools(body);
       appendBiggyProjectsLauncher(body);
       appendBiggyReaTools(body);
       appendBiggyToolArmory(body);

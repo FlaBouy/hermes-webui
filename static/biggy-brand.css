@@ -401,7 +401,7 @@ body.biggy-brand:has(#mainSettings[data-biggy-settings-menu="composerReasoningDr
   box-shadow:0 8px 24px rgba(0,0,0,.32);pointer-events:auto;
 }
 .biggy-tools-rail[hidden]{display:none}
-.biggy-tools-rail-title,.biggy-tools-group.biggy-projects-launcher h3,.biggy-tools-group.biggy-rea-tools h3,.biggy-tools-group.biggy-tool-armory h3{margin:0 0 9px;color:#75e5b8;font:800 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.13em}
+.biggy-tools-rail-title,.biggy-tools-group.biggy-projects-launcher h3,.biggy-tools-group.biggy-lab-tools h3,.biggy-tools-group.biggy-rea-tools h3,.biggy-tools-group.biggy-tool-armory h3{margin:0 0 9px;color:#75e5b8;font:800 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.13em}
 .biggy-tools-rail-body{display:grid;gap:10px}
 .biggy-tools-group{display:grid;gap:5px}
 .biggy-tools-group h3{margin:0;color:#7896a6;font:800 8px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.11em}
