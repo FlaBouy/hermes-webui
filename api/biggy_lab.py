@@ -1,6 +1,6 @@
 """Biggy TOOLS > LAB: status of lab equipment (2026-12-01).
 
-GET /api/biggy/lab/status -> {"scope": {...}, "jetson": {...}, "printer": {...}}
+GET /api/biggy/lab/status -> {"scope": {...}, "jetson": {...}, "pi5": {...}, "printer": {...}}
 
 Scope: the TOMLOV coin scope is wired to TD (ThunderDome) and run by SharpCap there. This module asks TD over
 SSH (host alias "td" in ~/.ssh/config) whether the scope's USB device is present and SharpCap is running.
@@ -8,9 +8,12 @@ The answer is cached for 30 s so repeated clicks do not open repeated SSH sessio
 
 Jetson: Orin Nano at 192.168.0.39 (static). Asked over SSH (flabouy, key login) for L4T/CUDA and load; cached 30 s.
 
+Pi 5: the robotics-lab Raspberry Pi 5 (hostname pi5, 192.168.0.126, 2026-12-02). Asked over SSH (flabouy, key
+login) for OS release, uptime and load; cached 30 s.
+
 Printer: the Ender's Pi 4 is not on the network yet; status says so until it is onboarded.
 
-Read-only. Nothing here changes TD, the scope, SharpCap, the Jetson or the printer.
+Read-only. Nothing here changes TD, the scope, SharpCap, the Jetson, the Pi 5 or the printer.
 """
 import base64
 import re
@@ -95,6 +98,38 @@ def jetson_status(now=None, probe=_probe_jetson):
     return dict(value, checked_at=now)
 
 
+
+PI5_SSH = "flabouy@192.168.0.126"
+_PI5_CMD = ("printf 'OS=%s UP=%s LOAD=%s\\n' "
+            "\"$(. /etc/os-release; echo $VERSION_CODENAME)\" \"$(cut -d. -f1 /proc/uptime)\" \"$(cut -d' ' -f1 /proc/loadavg)\"")
+_pcache = {"at": 0.0, "value": None}
+
+
+def _probe_pi5(run=subprocess.run):
+    try:
+        r = run(["/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR",
+                 PI5_SSH, _PI5_CMD], capture_output=True, text=True, timeout=15)
+        m = re.search(r"OS=(\S*) UP=(\d+) LOAD=(\S+)", r.stdout or "")
+    except Exception:
+        m = None
+    if not m:
+        return {"state": "offline", "label": "OFFLINE", "detail": "Pi 5 192.168.0.126 did not answer"}
+    release, up, load = m.groups()
+    return {"state": "online", "label": "ONLINE",
+            "detail": "pi5 192.168.0.126 · Raspberry Pi OS %s · up %dh · load %s" % (release or "?", int(up) // 3600, load)}
+
+
+def pi5_status(now=None, probe=_probe_pi5):
+    now = time.time() if now is None else now
+    with _lock:
+        if _pcache["value"] is not None and now - _pcache["at"] < CACHE_S:
+            return dict(_pcache["value"], checked_at=_pcache["at"])
+    value = probe()
+    with _lock:
+        _pcache.update(at=now, value=value)
+    return dict(value, checked_at=now)
+
+
 def printer_status():
     return {"state": "not_onboarded", "label": "NOT SET", "detail": "Ender Pi 4 not on the network yet"}
 
@@ -102,5 +137,5 @@ def printer_status():
 def handle(handler, parsed, respond):
     if parsed.path != "/api/biggy/lab/status":
         return False
-    respond(handler, {"scope": scope_status(), "jetson": jetson_status(), "printer": printer_status()})
+    respond(handler, {"scope": scope_status(), "jetson": jetson_status(), "pi5": pi5_status(), "printer": printer_status()})
     return True

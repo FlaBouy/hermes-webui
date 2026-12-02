@@ -80,4 +80,28 @@ def test_jetson_states():
 def test_jetson_button_wired():
     import pathlib; src = (pathlib.Path(__file__).resolve().parents[1] / "static/biggy-brand.js").read_text()
     assert "make('JETSON')" in src and "paint(jetson, data.jetson)" in src
-    assert "openJetsonDevPane()" in src and "session=${kind}&host=${JETSON_DEV_HOST}" in src
+    assert "openLabDevPane('machine-jetson', 'JETSON')" in src and "session=${kind}&host=${hostId}" in src
+
+
+def test_pi5_button_wired():
+    import pathlib; src = (pathlib.Path(__file__).resolve().parents[1] / "static/biggy-brand.js").read_text()
+    assert "make('PI5')" in src and "paint(pi5, data.pi5)" in src
+    assert "openLabDevPane('machine-pi5', 'PI5')" in src
+    assert "group.append(heading, scope, jetson, pi5, printer, status)" in src
+
+
+def test_pi5_states():
+    class R:
+        def __init__(self, out): self.stdout = out
+    on = biggy_lab._probe_pi5(run=lambda *a, **k: R("OS=trixie UP=7200 LOAD=0.05\n"))
+    assert on["state"] == "online" and "trixie" in on["detail"] and "up 2h" in on["detail"]
+    assert biggy_lab._probe_pi5(run=lambda *a, **k: R(""))["state"] == "offline"
+    def boom(*a, **k): raise OSError("no route")
+    assert biggy_lab._probe_pi5(run=boom)["state"] == "offline"
+    n = {"calls": 0}
+    def probe():
+        n["calls"] += 1; return {"state": "online", "label": "ONLINE", "detail": "x"}
+    biggy_lab._pcache.update(at=0.0, value=None)
+    biggy_lab.pi5_status(now=1000.0, probe=probe); biggy_lab.pi5_status(now=1010.0, probe=probe)
+    assert n["calls"] == 1
+    biggy_lab._pcache.update(at=0.0, value=None)

@@ -1289,8 +1289,8 @@ body.argus-planner-workspace-active #j-orb{
   flex:1;min-height:0;width:100%;border:0;background:#04050a;
 }
 #biggyFleetDesktop iframe[hidden]{display:none;}
-#biggyFleetDesktop .biggy-jetson-dev-tabs{display:flex;gap:6px;margin-right:auto;}
-#biggyFleetDesktop .biggy-jetson-dev-tabs .is-active{border-color:#62dbff;color:#fff;}
+#biggyFleetDesktop .biggy-lab-dev-tabs{display:flex;gap:6px;margin-right:auto;}
+#biggyFleetDesktop .biggy-lab-dev-tabs .is-active{border-color:#62dbff;color:#fff;}
 body.argus-fleet-desktop-active #biggyArgusReactor,
 body.argus-fleet-desktop-active #j-orb{
   visibility:hidden!important;pointer-events:none!important;

@@ -1278,33 +1278,32 @@
   }
 
 
-  // Tools > LAB > JETSON: development pane with a Desktop (xrdp) and a Terminal (ssh) tab, both through Prism.
-  const JETSON_DEV_HOST = 'machine-jetson';
-  function openJetsonDevPane() {
+  // Tools > LAB > JETSON / PI5: development pane with a Desktop (VNC) and a Terminal (ssh) tab, both through Prism.
+  function openLabDevPane(hostId, name) {
     closeBiggyFleetDesktop();
     const panel = document.createElement('section');
     panel.id = 'biggyFleetDesktop';
-    panel.className = 'biggy-fleet-desktop biggy-jetson-dev';
+    panel.className = 'biggy-fleet-desktop biggy-lab-dev';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
-    panel.setAttribute('aria-label', 'JETSON development');
-    panel.setAttribute('data-testid', 'biggy-jetson-dev');
+    panel.setAttribute('aria-label', `${name} development`);
+    panel.setAttribute('data-testid', 'biggy-lab-dev');
     const bar = document.createElement('div');
     bar.className = 'biggy-fleet-desktop-bar';
     const title = document.createElement('b');
-    title.textContent = 'JETSON';
+    title.textContent = name;
     const tabs = document.createElement('div');
-    tabs.className = 'biggy-jetson-dev-tabs';
+    tabs.className = 'biggy-lab-dev-tabs';
     tabs.setAttribute('role', 'tablist');
     const frames = {};
     const buttons = {};
     const show = (kind) => {
       if (!frames[kind]) {
         const frame = document.createElement('iframe');
-        frame.title = `JETSON ${kind}`;
+        frame.title = `${name} ${kind}`;
         frame.setAttribute('data-fleet-desktop-frame', '1');
         frame.setAttribute('referrerpolicy', 'no-referrer');
-        frame.src = `${PRISM_OFFICE_ORIGIN}${PRISM_OFFICE_PATH}?session=${kind}&host=${JETSON_DEV_HOST}`;
+        frame.src = `${PRISM_OFFICE_ORIGIN}${PRISM_OFFICE_PATH}?session=${kind}&host=${hostId}`;
         frames[kind] = frame;
         panel.append(frame);
       }
@@ -1328,7 +1327,7 @@
     const exit = document.createElement('button');
     exit.type = 'button';
     exit.className = 'biggy-fleet-desktop-close';
-    exit.setAttribute('aria-label', 'Close Jetson pane');
+    exit.setAttribute('aria-label', `Close ${name} pane`);
     exit.textContent = 'Close';
     exit.addEventListener('click', (event) => { event.preventDefault(); closeBiggyFleetDesktop(); });
     bar.append(title, tabs, exit);
@@ -5223,7 +5222,7 @@
                                            workspace: 'rea-workspace'}[panel]),
   });
 
-  // TOOLS > LAB (2026-12-01): coin scope (on TD, SharpCap), Jetson Orin Nano (192.168.0.39) and Ender printer (Pi 4, not onboarded yet).
+  // TOOLS > LAB (2026-12-01): coin scope (on TD, SharpCap), Jetson Orin Nano (192.168.0.39), Raspberry Pi 5 (pi5, 2026-12-02) and Ender printer (Pi 4, not onboarded yet).
   // Status only for now; controls come with each routine rebuild.
   function appendBiggyLabTools(body) {
     if (!body || body.querySelector('.biggy-lab-tools')) return;
@@ -5235,7 +5234,7 @@
       button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${label}</span>`;
       return button;
     };
-    const scope = make('SCOPE'), jetson = make('JETSON'), printer = make('PRINTER');
+    const scope = make('SCOPE'), jetson = make('JETSON'), pi5 = make('PI5'), printer = make('PRINTER');
     const LAMP = { ready: 'is-online', online: 'is-online', app_off: 'is-busy', not_seen: 'is-offline', offline: 'is-offline', td_unreachable: 'is-error' };
     const paint = (button, state) => {
       button.classList.remove('is-online', 'is-busy', 'is-offline', 'is-error');
@@ -5247,16 +5246,17 @@
         const response = await fetch('/api/biggy/lab/status', { credentials: 'same-origin', cache: 'no-store' });
         if (!response.ok) throw new Error(`Lab status unavailable (${response.status})`);
         const data = await response.json();
-        paint(scope, data.scope); paint(jetson, data.jetson); paint(printer, data.printer);
+        paint(scope, data.scope); paint(jetson, data.jetson); paint(pi5, data.pi5); paint(printer, data.printer);
         if (show) { const s = data[show]; status.textContent = `${show.toUpperCase()} · ${s.label}`; status.title = s.detail || ''; status.hidden = false; }
       } catch (error) {
         if (show) { status.textContent = String(error.message || 'Lab status unavailable'); status.hidden = false; }
       }
     }
     scope.addEventListener('click', () => refresh('scope'));
-    jetson.addEventListener('click', () => openJetsonDevPane());
+    jetson.addEventListener('click', () => openLabDevPane('machine-jetson', 'JETSON'));
+    pi5.addEventListener('click', () => openLabDevPane('machine-pi5', 'PI5'));
     printer.addEventListener('click', () => refresh('printer'));
-    group.append(heading, scope, jetson, printer, status); body.append(group);
+    group.append(heading, scope, jetson, pi5, printer, status); body.append(group);
     refresh(null);
   }
 
