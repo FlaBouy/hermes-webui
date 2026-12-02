@@ -1,14 +1,16 @@
 """Biggy TOOLS > LAB: status of lab equipment (2026-12-01).
 
-GET /api/biggy/lab/status -> {"scope": {...}, "printer": {...}}
+GET /api/biggy/lab/status -> {"scope": {...}, "jetson": {...}, "printer": {...}}
 
 Scope: the TOMLOV coin scope is wired to TD (ThunderDome) and run by SharpCap there. This module asks TD over
 SSH (host alias "td" in ~/.ssh/config) whether the scope's USB device is present and SharpCap is running.
 The answer is cached for 30 s so repeated clicks do not open repeated SSH sessions.
 
+Jetson: Orin Nano at 192.168.0.39 (static). Asked over SSH (flabouy, key login) for L4T/CUDA and load; cached 30 s.
+
 Printer: the Ender's Pi 4 is not on the network yet; status says so until it is onboarded.
 
-Read-only. Nothing here changes TD, the scope, SharpCap or the printer.
+Read-only. Nothing here changes TD, the scope, SharpCap, the Jetson or the printer.
 """
 import base64
 import re
@@ -59,6 +61,40 @@ def scope_status(now=None, probe=_probe_scope):
     return dict(value, checked_at=now)
 
 
+JETSON_SSH = "flabouy@192.168.0.39"
+_JETSON_CMD = ("printf 'L4T=%s CUDA=%s UP=%s LOAD=%s\\n' "
+               "\"$(head -1 /etc/nv_tegra_release | sed -n 's/.*R\\([0-9]*\\).*REVISION: \\([0-9.]*\\).*/\\1.\\2/p')\" "
+               "\"$(/usr/local/cuda/bin/nvcc --version 2>/dev/null | sed -n 's/.*release \\([0-9.]*\\).*/\\1/p')\" "
+               "\"$(cut -d. -f1 /proc/uptime)\" \"$(cut -d' ' -f1 /proc/loadavg)\"")
+_jcache = {"at": 0.0, "value": None}
+
+
+def _probe_jetson(run=subprocess.run):
+    try:
+        r = run(["/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR",
+                 JETSON_SSH, _JETSON_CMD], capture_output=True, text=True, timeout=15)
+        m = re.search(r"L4T=(\S*) CUDA=(\S*) UP=(\d+) LOAD=(\S+)", r.stdout or "")
+    except Exception:
+        m = None
+    if not m:
+        return {"state": "offline", "label": "OFFLINE", "detail": "Jetson 192.168.0.39 did not answer"}
+    l4t, cuda, up, load = m.groups()
+    hours = int(up) // 3600
+    return {"state": "online", "label": "ONLINE",
+            "detail": "192.168.0.39 · L4T R%s · CUDA %s · up %dh · load %s" % (l4t or "?", cuda or "?", hours, load)}
+
+
+def jetson_status(now=None, probe=_probe_jetson):
+    now = time.time() if now is None else now
+    with _lock:
+        if _jcache["value"] is not None and now - _jcache["at"] < CACHE_S:
+            return dict(_jcache["value"], checked_at=_jcache["at"])
+    value = probe()
+    with _lock:
+        _jcache.update(at=now, value=value)
+    return dict(value, checked_at=now)
+
+
 def printer_status():
     return {"state": "not_onboarded", "label": "NOT SET", "detail": "Ender Pi 4 not on the network yet"}
 
@@ -66,5 +102,5 @@ def printer_status():
 def handle(handler, parsed, respond):
     if parsed.path != "/api/biggy/lab/status":
         return False
-    respond(handler, {"scope": scope_status(), "printer": printer_status()})
+    respond(handler, {"scope": scope_status(), "jetson": jetson_status(), "printer": printer_status()})
     return True

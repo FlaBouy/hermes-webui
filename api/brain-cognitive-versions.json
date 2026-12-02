@@ -72,8 +72,8 @@
     "/Users/rick/Projects/biggy-cognitive-core/exercises/cohort1.json": "b09ddf73b5d17584c59f5ea87afddd35e0409fdd5b1fd2a6807547c519a5dc54",
     "/Users/rick/Projects/biggy-cognitive-core/cogcore/runner.py": "bd2904245bc40b33d33ae45ed9fd79792ab7da969800bff1e6b02000869042ec",
     "/Users/rick/Projects/biggy-cognitive-core/cogcore/ledger.py": "836752ef1ed234ccf1fd959d3fcb1d479252fc7bbcf5e7f325f42923856f390a",
-    "/Users/rick/Projects/biggy-cognitive-core/cogcore/verifier.py": "65bda3ea4e7e55ca8b29629cdf1f1bb827392ef799aa903b25beb61a82bfbad8",
-    "/Users/rick/Projects/biggy-cognitive-core/cogcore/judge.py": "27ef34a21a3baab4a841e6e4d37b472123f7640b95b6af0075d27dbb439585da",
+    "/Users/rick/Projects/biggy-cognitive-core/cogcore/verifier.py": "0a3f41d3f43ff19591dfca4f250908466c9b1b386df4a07313587babae057ff7",
+    "/Users/rick/Projects/biggy-cognitive-core/cogcore/judge.py": "ee70911a0d58409dda7efc028b9a0ede16222868ee06f1cd957bd9538daf817c",
     "/Users/rick/Projects/biggy-cognitive-core/cogcore/config.py": "e4ae466271cc00a1e1624f852787cc94a00c2cd4ecff082a559edaca4d87bde9"
   },
   "derivation": "Current reviewed 64-exercise catalog and installed runner v2; exact source pins. Older versions remain historical.",

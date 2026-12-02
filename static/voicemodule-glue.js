@@ -434,6 +434,7 @@
     } catch (_) {}
     if (shown($('biggyPhantomDialog')) || shown($('argus-phone-screen'))) out.add('phone');
     if (shown($('biggySettingsSessionControls'))) out.add('settings');
+    if (upNow($('biggyHephLive'))) out.add('hephaestus_live');   // 2026-12-02: the live HEPHAESTUS view
     // Create 3D dialog with its VOICE button lit (Rick 2026-11-25): pedal, PTT and Biggy Voice go to that dialog.
     try { if (window.__biggyCreate3d?.armed() === true) out.add('create3d_dialog'); } catch (_) {}
     // Chief dialog pane with its PTT button lit (Rick 2026-11-26): pedal, PTT and Biggy Voice go to Chief (Duet).
@@ -855,6 +856,14 @@
           if (!h) return {ok: false, detail: 'Create 3D did not open'};
         }
         return {ok: true, detail: JSON.stringify({crumb: (h.querySelector('.bp-crumb')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160)})};
+      }
+      if (t === 'heph_live_open' || t === 'heph_live_close') {
+        // 2026-12-02: the live HEPHAESTUS view beside the dialogue pane (view only). The screen is asked by event; the
+        // pane that owns the view answers by showing or hiding it.
+        const want = t === 'heph_live_open';
+        window.dispatchEvent(new CustomEvent('biggy:heph-live', {detail: {open: want}}));
+        const ok = await until(() => { const n = document.getElementById('biggyHephLive'); return want ? !!n && seen(n) : !n || !seen(n); }, 2500);
+        return ok ? {ok: true, detail: ''} : {ok: false, detail: 'the HEPHAESTUS screen did not ' + (want ? 'open' : 'close')};
       }
       const plan = t === 'health' ? ['#biggyPlannerWorkspace', 'Health'] : t === 'watch' ? ['#biggyPhantomDialog', 'Watch']
         : t === 'dialogue_close' ? ['#biggyLiveDialog,#biggyDialoguePane', 'Close']

@@ -64,3 +64,20 @@ def test_route_and_frontend_wired():
     js = open("static/biggy-brand.js").read()
     assert "function appendBiggyLabTools(body)" in js and "appendBiggyLabTools(body);" in js
     assert "'/api/biggy/lab/status'" in js
+
+
+def test_jetson_states():
+    class R:
+        def __init__(self, out): self.stdout = out
+    on = biggy_lab._probe_jetson(run=lambda *a, **k: R("L4T=36.5.0 CUDA=12.6 UP=7200 LOAD=0.10\n"))
+    assert on["state"] == "online" and "L4T R36.5.0" in on["detail"] and "CUDA 12.6" in on["detail"] and "up 2h" in on["detail"]
+    off = biggy_lab._probe_jetson(run=lambda *a, **k: R(""))
+    assert off["state"] == "offline"
+    def boom(*a, **k): raise OSError("no route")
+    assert biggy_lab._probe_jetson(run=boom)["state"] == "offline"
+
+
+def test_jetson_button_wired():
+    import pathlib; src = (pathlib.Path(__file__).resolve().parents[1] / "static/biggy-brand.js").read_text()
+    assert "make('JETSON')" in src and "paint(jetson, data.jetson)" in src
+    assert "openJetsonDevPane()" in src and "session=${kind}&host=${JETSON_DEV_HOST}" in src

@@ -98,7 +98,7 @@
   function render() {
     if (!body) return;
     syncFollowLabel();
-    if (workspaceClose) workspaceClose.hidden = !workspaceView && !voiceView;
+    if (workspaceClose) workspaceClose.hidden = !!chiefView;
     if (panel) panel.classList.toggle('is-voice-conversation', !!voiceView);
     if(voiceView){
       body.replaceChildren();
@@ -276,7 +276,7 @@
     });
     toggle.setAttribute('aria-label','Show or hide live dialogue'); toggle.setAttribute('aria-expanded','true');
     workspaceClose = button('Close', closeWorkspaceDiscussion);
-    workspaceClose.setAttribute('aria-label', 'Close Ask dialog');
+    workspaceClose.setAttribute('aria-label', 'Close dialogue pane');
     workspaceClose.hidden = true;
     head.append(title, toggle, workspaceClose);
     body = document.createElement('div'); body.className = 'live-dialog-scroll'; body.tabIndex = 0;
@@ -318,7 +318,8 @@
   }
   function closeWorkspaceDiscussion() {
       if(voiceView){voiceDismissed=voiceView.key;setVisible(false,{ephemeral:true});return;}
-    if (!workspaceView || !panel) return;
+    if (!panel) return;
+    if (!workspaceView) { setVisible(false); return; }
     const returnFocus = workspaceReturnFocus;
     // Dismiss this view only; the parent owns the draft and retained request.
     setVisible(false);

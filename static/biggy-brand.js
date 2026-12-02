@@ -1278,6 +1278,69 @@
   }
 
 
+  // Tools > LAB > JETSON: development pane with a Desktop (xrdp) and a Terminal (ssh) tab, both through Prism.
+  const JETSON_DEV_HOST = 'machine-jetson';
+  function openJetsonDevPane() {
+    closeBiggyFleetDesktop();
+    const panel = document.createElement('section');
+    panel.id = 'biggyFleetDesktop';
+    panel.className = 'biggy-fleet-desktop biggy-jetson-dev';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('aria-label', 'JETSON development');
+    panel.setAttribute('data-testid', 'biggy-jetson-dev');
+    const bar = document.createElement('div');
+    bar.className = 'biggy-fleet-desktop-bar';
+    const title = document.createElement('b');
+    title.textContent = 'JETSON';
+    const tabs = document.createElement('div');
+    tabs.className = 'biggy-jetson-dev-tabs';
+    tabs.setAttribute('role', 'tablist');
+    const frames = {};
+    const buttons = {};
+    const show = (kind) => {
+      if (!frames[kind]) {
+        const frame = document.createElement('iframe');
+        frame.title = `JETSON ${kind}`;
+        frame.setAttribute('data-fleet-desktop-frame', '1');
+        frame.setAttribute('referrerpolicy', 'no-referrer');
+        frame.src = `${PRISM_OFFICE_ORIGIN}${PRISM_OFFICE_PATH}?session=${kind}&host=${JETSON_DEV_HOST}`;
+        frames[kind] = frame;
+        panel.append(frame);
+      }
+      Object.entries(frames).forEach(([key, frame]) => { frame.hidden = key !== kind; });
+      Object.entries(buttons).forEach(([key, button]) => {
+        button.setAttribute('aria-selected', String(key === kind));
+        button.classList.toggle('is-active', key === kind);
+      });
+      biggyFleetDesktopFrame = frames[kind];
+    };
+    [['terminal', 'Terminal'], ['desktop', 'Desktop']].forEach(([kind, label]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'biggy-fleet-desktop-close';
+      button.setAttribute('role', 'tab');
+      button.textContent = label;
+      button.addEventListener('click', (event) => { event.preventDefault(); show(kind); });
+      buttons[kind] = button;
+      tabs.append(button);
+    });
+    const exit = document.createElement('button');
+    exit.type = 'button';
+    exit.className = 'biggy-fleet-desktop-close';
+    exit.setAttribute('aria-label', 'Close Jetson pane');
+    exit.textContent = 'Close';
+    exit.addEventListener('click', (event) => { event.preventDefault(); closeBiggyFleetDesktop(); });
+    bar.append(title, tabs, exit);
+    panel.append(bar);
+    document.body.append(panel);
+    document.body.classList.add('argus-fleet-desktop-active');
+    biggyFleetDesktopPanel = panel;
+    show('terminal');
+    positionBiggyFleetDesktop();
+    installBiggyFleetDesktopLifecycle();
+  }
+
   function fleetButtonTitle(machine) {
     const state = String(machine.state || 'offline').toUpperCase();
     const worker = machine.worker_state ? ` · worker ${machine.worker_state}` : '';
@@ -3779,6 +3842,7 @@
         node.classList.toggle('active', active);
         node.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
+      syncBiggyHermesPanelClose();
     };
     HERMES_RAIL_PANELS.forEach(([panel, label]) => {
       const button = el('button', 'biggy-fleet-machine biggy-hermes-panel is-online');
@@ -4843,6 +4907,45 @@
     }
   }
   // webui-look01: the marker and pressed state the owner's rail button sets (see selectPanel), for voice-driven panel changes.
+  function syncBiggyHermesPanelClose() {
+    // One Close for every Hermes ring panel (ring, strip or voice opened it).
+    if (!window.__biggyHermesCloseHooked && typeof window.switchPanel === 'function') {
+      const original = window.switchPanel;
+      window.switchPanel = async function (...args) {
+        try { return await original.apply(this, args); }
+        finally { setTimeout(syncBiggyHermesPanelClose, 60); setTimeout(syncBiggyHermesPanelClose, 400); }
+      };
+      window.__biggyHermesCloseHooked = true;
+    }
+    let close = document.getElementById('biggyHermesPanelClose');
+    const panel = typeof _currentPanel === 'string' ? _currentPanel : (document.querySelector('main.main')?.dataset.biggyHermesPanel || 'chat');
+    const views = [...document.querySelectorAll('main.main .main-view, aside.sidebar')].map((node) => [node, node.getBoundingClientRect()])
+      .filter(([node, r]) => r.width > 200 && r.height > 160 && r.top > 40 && getComputedStyle(node).display !== 'none' && getComputedStyle(node).visibility !== 'hidden')
+      .sort((x, y) => (y[1].width * y[1].height) - (x[1].width * x[1].height));
+    if (!panel || panel === 'chat' || !views.length) { if (close) close.hidden = true; return; }
+    if (!close) {
+      close = el('button', 'biggy-hermes-panel-close');
+      close.type = 'button';
+      close.id = 'biggyHermesPanelClose';
+      close.textContent = 'Close';
+      close.addEventListener('click', async (event) => {
+        event.preventDefault();
+        close.hidden = true;
+        const open = typeof _currentPanel === 'string' ? _currentPanel : '';
+        try { await navigateBiggyWebui(open, true); }
+        catch (_) { if (typeof window.switchPanel === 'function') await window.switchPanel('chat'); }
+        if (typeof _currentPanel !== 'string' || _currentPanel === 'chat') markBiggyHermesPanel('chat');
+        else syncBiggyHermesPanelClose();
+      });
+      document.body.appendChild(close);
+      window.addEventListener('resize', syncBiggyHermesPanelClose);
+    }
+    const r = views[0][1];
+    close.style.top = `${Math.round(r.top + 10)}px`;
+    close.style.right = `${Math.round(window.innerWidth - r.right + 12)}px`;
+    close.setAttribute('aria-label', `Close ${panel}`);
+    close.hidden = false;
+  }
   function markBiggyHermesPanel(next) {
     const main = document.querySelector('main.main');
     if (main) {
@@ -4854,6 +4957,7 @@
       node.classList.toggle('active', active);
       node.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+    syncBiggyHermesPanelClose();
   }
   async function navigateBiggyWebui(panel, closing, admitted = () => true) {
     // 2026-11-27: every orb button (the Hermes rail) by voice: chat, kanban, spaces, todos, insights and logs too.
@@ -5119,7 +5223,7 @@
                                            workspace: 'rea-workspace'}[panel]),
   });
 
-  // TOOLS > LAB (2026-12-01): coin scope (on TD, SharpCap) and Ender printer (Pi 4, not onboarded yet).
+  // TOOLS > LAB (2026-12-01): coin scope (on TD, SharpCap), Jetson Orin Nano (192.168.0.39) and Ender printer (Pi 4, not onboarded yet).
   // Status only for now; controls come with each routine rebuild.
   function appendBiggyLabTools(body) {
     if (!body || body.querySelector('.biggy-lab-tools')) return;
@@ -5131,8 +5235,8 @@
       button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${label}</span>`;
       return button;
     };
-    const scope = make('SCOPE'), printer = make('PRINTER');
-    const LAMP = { ready: 'is-online', app_off: 'is-busy', not_seen: 'is-offline', td_unreachable: 'is-error' };
+    const scope = make('SCOPE'), jetson = make('JETSON'), printer = make('PRINTER');
+    const LAMP = { ready: 'is-online', online: 'is-online', app_off: 'is-busy', not_seen: 'is-offline', offline: 'is-offline', td_unreachable: 'is-error' };
     const paint = (button, state) => {
       button.classList.remove('is-online', 'is-busy', 'is-offline', 'is-error');
       if (LAMP[state?.state]) button.classList.add(LAMP[state.state]);
@@ -5143,15 +5247,16 @@
         const response = await fetch('/api/biggy/lab/status', { credentials: 'same-origin', cache: 'no-store' });
         if (!response.ok) throw new Error(`Lab status unavailable (${response.status})`);
         const data = await response.json();
-        paint(scope, data.scope); paint(printer, data.printer);
+        paint(scope, data.scope); paint(jetson, data.jetson); paint(printer, data.printer);
         if (show) { const s = data[show]; status.textContent = `${show.toUpperCase()} · ${s.label}`; status.title = s.detail || ''; status.hidden = false; }
       } catch (error) {
         if (show) { status.textContent = String(error.message || 'Lab status unavailable'); status.hidden = false; }
       }
     }
     scope.addEventListener('click', () => refresh('scope'));
+    jetson.addEventListener('click', () => openJetsonDevPane());
     printer.addEventListener('click', () => refresh('printer'));
-    group.append(heading, scope, printer, status); body.append(group);
+    group.append(heading, scope, jetson, printer, status); body.append(group);
     refresh(null);
   }
 
@@ -7558,6 +7663,15 @@
         + '<div class="biggy-argus-rag-state is-offline">● AWAITING INGEST STATUS</div></div>';
     }
     ensureArgusRagIngestTools(hud);
+    if (!hud.querySelector('#biggyArgusRagClose')) {
+      const close = el('button', 'biggy-argus-rag-close');
+      close.type = 'button';
+      close.id = 'biggyArgusRagClose';
+      close.textContent = 'Close';
+      close.setAttribute('aria-label', 'Close RAG panel');
+      close.addEventListener('click', (event) => { event.preventDefault(); setArgusRagPanelVisible(false, null, true); });
+      hud.prepend(close);
+    }
     return hud;
   }
 
@@ -13989,6 +14103,7 @@
     installComposerBranding();
     installFleetStrip();
     installHermesStrip(mainChat);
+    syncBiggyHermesPanelClose();
     installArgusConversationLane(mainChat);
     installSettingsSessionControls();
     installBiggyDeckLayoutObserver(mainChat);
@@ -14092,7 +14207,7 @@ document.addEventListener('click',event=>{
   if (document.getElementById('biggyLiveDialogLoader')) return;
   const script = document.createElement('script');
   script.id = 'biggyLiveDialogLoader';
-  script.src = '/static/biggy-live-dialog.js?v=f619f19567bf76c9';
+  script.src = '/static/biggy-live-dialog.js?v=d9cedeacd5ae25d5';
   script.addEventListener('load', () => {
     const adapter = document.createElement('script');
     adapter.id = 'chiefLiveDialogAdapter';
@@ -14114,4 +14229,4 @@ document.addEventListener('click',event=>{
 /* Owner-authorized Settings worker/project monitor, 2026-10-29. */
 import("/static/paperclip-monitor/live-monitor.js?v=20261113-pc-home-15").catch(error=>console.warn("Workers monitor unavailable",error));
 
-;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=fd36c3091f18277b';document.head.append(script);})();
+;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=8f355dd419de7240';document.head.append(script);})();

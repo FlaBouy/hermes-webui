@@ -12907,8 +12907,27 @@ def _handle_biggy_workspace_embed(handler, parsed, method: str):
     return handle_biggy_workspace_embed(handler, parsed, method)
 
 
+def _read_dialogue_ptt_body(handler, max_bytes):
+    try:
+        length = _safe_content_length(handler, max_bytes)
+    except (ValueError, TypeError, OverflowError):
+        raise ValueError('audio too large or length missing')
+    if length <= 0:
+        raise ValueError('no audio received')
+    raw = handler.rfile.read(length)
+    if len(raw) != length:
+        raise ValueError('incomplete audio upload')
+    return raw
+
+
 def handle_get(handler, parsed) -> bool:
     """Handle all GET routes. Returns True if handled, False for 404."""
+    if parsed.path == '/api/biggy/heph-worker/screen':
+        from api.heph_workers import handle_screen as heph_worker_screen
+        return heph_worker_screen(handler)
+    if parsed.path == '/api/biggy/heph-worker/jobs':
+        from api.heph_workers import handle_get as heph_worker_jobs
+        return heph_worker_jobs(handler,parsed,respond=j)
     if parsed.path == '/api/biggy/typed-knowledge/status':
         from api.typed_sentinel_learning import canary_status
         return canary_status(handler, parsed)
@@ -15835,6 +15854,7 @@ def handle_post(handler, parsed) -> bool:
         finally:
             if diag:
                 diag.finish()
+
     # CSRF: reject cross-origin or tokenless authenticated browser requests.
     # /api/auth/login has no authenticated session token yet, and /api/csp-report
     # is intentionally unauthenticated for browser-generated violation reports.
@@ -15847,6 +15867,15 @@ def handle_post(handler, parsed) -> bool:
             if diag:
                 diag.finish()
 
+
+    if parsed.path == '/api/biggy/dialogue-ptt/transcribe':
+        from api.dialogue_ptt import handle_post as dialogue_ptt_post
+        return dialogue_ptt_post(handler,respond=j,same_origin=_check_same_origin_browser_request,csrf=_check_csrf,read_body=_read_dialogue_ptt_body)
+
+    if parsed.path in ('/api/biggy/heph-worker/send', '/api/biggy/heph-worker/speak'):
+        from api.heph_workers import handle_post as heph_worker_send
+        return heph_worker_send(handler,respond=j,same_origin=_check_same_origin_browser_request,csrf=_check_csrf,
+                                read_json=lambda h:_read_json_request_body(h,max_bytes=12000))
 
     if parsed.path.startswith('/api/biggy/coordinator-armory/'):
         from api.coordinator_armory import handle as coordinator_armory_http

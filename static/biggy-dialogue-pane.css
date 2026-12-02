@@ -70,3 +70,21 @@ body.biggy-brand.biggy-left-conversation-visible main.main>#mainSettings.main-vi
 @media(min-width:801px){
  body.biggy-brand.biggy-left-conversation-visible #argusSentinelCameraView{left:var(--biggy-dialogue-centre-left)!important;right:0!important;width:calc(100vw - var(--biggy-dialogue-centre-left))!important}
 }
+/* On-screen PTT (Claude 2026-12-01): hold to talk, release puts words in the draft. */
+#biggyDialoguePane #biggyDialoguePTT{touch-action:none;user-select:none;-webkit-user-select:none}
+#biggyDialoguePane #biggyDialoguePTT.is-listening{background:#5a1d1d;border-color:#d06060;color:#ffe3e3}
+/* Worker picker for Send to Worker (Claude / GPT on HEPHAESTUS): sized like the pane's buttons. */
+/* Rick 2026-12-02 04:32: the action buttons sit in one row, not stacked. */
+#biggyDialoguePane>.biggy-dialogue-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 10px 10px;flex:none}
+#biggyDialoguePane>.biggy-dialogue-actions>*{flex:1 1 0;min-width:0;min-height:28px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#biggyDialoguePane>.biggy-dialogue-actions>select{width:auto;padding:4px 6px;font:11px/1.4 system-ui;text-align:center;text-align-last:center}
+
+/* Rick 2026-12-02 06:40: the worker's editor, live, beside the dialogue pane (the centre space to its right, the same
+   published boundary the other centre panes use). Same frame and buttons as the dialogue pane. View only. */
+#biggyHephLive{position:fixed;z-index:117;left:var(--biggy-dialogue-centre-left,12px);top:var(--biggy-voice-pane-top,69px);bottom:var(--biggy-voice-pane-bottom,86px);width:var(--biggy-dialogue-centre-width,calc(100vw - 24px));min-width:280px;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;border:1px solid #33545b;border-radius:8px;background:rgba(5,14,20,.95);color:#d9e9ed;box-shadow:0 10px 30px #0005;font:13px/1.5 system-ui,sans-serif}
+#biggyHephLive[hidden]{display:none!important}
+#biggyHephLive>.live-dialog-heading{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #29434a;color:#75dbc1;font-size:11px;letter-spacing:.08em;flex:none}
+#biggyHephLive .biggy-heph-live-note{flex:1;color:#9ec0c8;letter-spacing:0}
+#biggyHephLive button{border:1px solid #36565e;border-radius:4px;background:#12232c;color:#c6e9ee;padding:4px 9px;font:11px/1.4 system-ui;cursor:pointer}
+#biggyHephLive>img{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+#biggyHephLive.is-stale>img{opacity:.55}

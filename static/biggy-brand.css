@@ -1288,6 +1288,9 @@ body.argus-planner-workspace-active #j-orb{
 #biggyFleetDesktop iframe{
   flex:1;min-height:0;width:100%;border:0;background:#04050a;
 }
+#biggyFleetDesktop iframe[hidden]{display:none;}
+#biggyFleetDesktop .biggy-jetson-dev-tabs{display:flex;gap:6px;margin-right:auto;}
+#biggyFleetDesktop .biggy-jetson-dev-tabs .is-active{border-color:#62dbff;color:#fff;}
 body.argus-fleet-desktop-active #biggyArgusReactor,
 body.argus-fleet-desktop-active #j-orb{
   visibility:hidden!important;pointer-events:none!important;
@@ -1745,3 +1748,10 @@ body.biggy-brand.biggy-conversation-search-open #sessionList {flex:1;min-height:
   .biggy-calendar-form > .biggy-operator-panel-title { order: -2; }
   .biggy-calendar-form > .biggy-operator-actions { order: -1; flex-wrap: wrap; }
 }
+
+/* 2026-12-02 Close controls for RAG overview and Hermes ring panels (same look as workspace Close). */
+.biggy-argus-rag-overview>.biggy-argus-rag-close{float:right;margin:-8px -10px 6px 8px}
+.biggy-argus-rag-overview>.biggy-argus-rag-close,#biggyHermesPanelClose{min-height:26px;background:#09161f;color:#d7e4ec;border:1px solid rgba(98,219,255,.34);border-radius:5px;padding:4px 12px;font-size:11px;font-family:inherit;cursor:pointer;letter-spacing:.08em}
+#biggyHermesPanelClose{position:fixed;z-index:2147480000}
+#biggyHermesPanelClose[hidden]{display:none}
+:is(.biggy-argus-rag-overview>.biggy-argus-rag-close,#biggyHermesPanelClose):focus-visible{outline:1px solid rgba(103,232,249,.72);outline-offset:2px}

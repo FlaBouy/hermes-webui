@@ -190,13 +190,18 @@
     function sendText(text, options) {
       text = String(text || "").trim();
       if (!text) return Promise.resolve(null);
+      var replied, replyArrived = new Promise(function (r) { replied = r; });
       busy = true; stopPlayback(); setState("thinking"); touched();
       // Report the just-opened pane before a contextual question; a failed heartbeat preserves the turn route.
       var freshPane = root.AbortController ? pollPanes(500) : Promise.resolve();
-      return Promise.resolve(freshPane).catch(function () {}).then(function () {
+      var done = Promise.resolve(freshPane).catch(function () {}).then(function () {
         return call("/v1/turn", { method: "POST", headers: { "Content-Type": "application/json" },
                                   body: JSON.stringify(Object.assign({ source: "typed", text: text, client_id: clientId }, options && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(options.synology_request_id||'') ? {synology_request_id:options.synology_request_id} : {}, options && options.memory_context === true ? {memory_context: true, text_only: options.text_only === true, ...(options.owner_procedure === true ? {owner_procedure:true} : {})} : {})) });
-      }).then(finish, function (e) { return failed("typed", e); });
+      }).then(function (turn) { replied(turn); return finish(turn); },
+              function (e) { var f = failed("typed", e); replied(f); return f; });
+      // .reply settles as soon as the answer arrives; the promise itself still waits for speech to end.
+      done.reply = replyArrived;
+      return done;
     }
     function sendAudio(source, samples) {
       if (samples.length < RATE * VAD.minMs / 1000) { setState(mode === "voice" ? "listening" : "idle", "too short"); return Promise.resolve(null); }
