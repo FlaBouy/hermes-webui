@@ -70,7 +70,6 @@ LIST_FROM_YEAR = 2026        # Rick 2026-11-24: older folders belong to past Cla
 MAX_BODY = 90 * 1024 * 1024
 MODELS = [
     {'provider': 'local', 'name': 'td-heavy', 'label': 'Local · Qwen3.8 Flash Next (TD)'},
-    {'provider': 'local', 'name': 'smedley-20b', 'label': 'Local · GPT-OSS 20B (Smedley)'},
     {'provider': 'claude', 'name': 'claude', 'label': 'Claude (subscription)'},
 ]
 

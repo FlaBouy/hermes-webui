@@ -16,7 +16,8 @@ import urllib.request
 
 # ---------- models ----------
 CHAT_MODEL_FAST = "qwen/qwen3.5-35b-a3b"      # fast lookups: part numbers, simple specs, voice
-CHAT_MODEL_DEEP = "gpt-oss-20b"    # project docs, Brewton specs, NEC, design review
+CHAT_MODEL_DEEP = "td-heavy"       # project docs, Brewton specs, NEC, design review: Strata on TD via the
+                                    # model gateway (2026-12-03; gpt-oss-20b removed from Smedley)
 DEFAULT_MODEL   = CHAT_MODEL_DEEP       # 27B is the default answer model (GUI Mods_V3 #2)
 
 # Owner's role map (Settings > Model roles, or ask Biggy). The "heavy" role picks the
@@ -104,6 +105,10 @@ def ensure_model_loaded(model):
 
     Intended for startup use so the first real query is warm. Never raises.
     """
+    # Fleet models (td-heavy on TD) are not LM Studio's to load: the gateway answers for them or it does not.
+    gw = gateway_models(timeout=5)
+    if gw is not None and model in gw:
+        return model, ""
     models = loaded_models()
     if models is None:
         return model, "lms unreachable"
