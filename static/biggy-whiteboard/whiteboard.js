@@ -227,6 +227,14 @@ function zoomAt(f, sx, sy) {
   S.view.tx = sx - (sx - S.view.tx) * r; S.view.ty = sy - (sy - S.view.ty) * r; S.view.k = k; drawOverlay(); applyView();
 }
 function zoomCenter(f) { const r = svg.getBoundingClientRect(); zoomAt(f, r.width / 2, r.height / 2); }
+// Boards open at 60%, top-left of the content in view (Rick, 2026-12-03). Fit stays on its button.
+const OPEN_ZOOM = 0.6;
+function openView() {
+  const b = bbox(S.board.items), r = svg.getBoundingClientRect();
+  if (!b) { S.view = {k: OPEN_ZOOM, tx: r.width / 2, ty: r.height / 2}; }
+  else S.view = {k: OPEN_ZOOM, tx: 40 - b.x * OPEN_ZOOM, ty: 30 - b.y * OPEN_ZOOM};
+  drawOverlay(); applyView();
+}
 function fit() {
   const b = bbox(S.board.items), r = svg.getBoundingClientRect();
   if (!b || !r.width) { S.view = {k: 1, tx: r.width / 2, ty: r.height / 2}; applyView(); return; }
@@ -663,13 +671,13 @@ async function openBoard(id) {
     S.id = id; S.rev = r.rev; S.conflictRev = null; S.dirty = false; S.undo = []; S.redo = []; S.sel.clear();
     $('wb-title').value = S.board.title; store('biggy.whiteboard.last', id);
     const t = new Date(r.board.updated); status(isNaN(t) ? '' : 'Saved ' + t.toLocaleDateString([], {month: 'short', day: 'numeric'}) + ' ' + t.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}));
-    render(); fit(); $('wb-board').value = id;
+    render(); openView(); $('wb-board').value = id;
   } catch (e) { status('Open failed: ' + e.message, true); }
 }
 async function newBoard() {
   if (S.dirty) await save(true);
   S.board = {title: 'New board', items: [], connectors: []}; S.id = null; S.rev = 0; S.undo = []; S.redo = []; S.sel.clear(); S.conflictRev = null;
-  $('wb-title').value = S.board.title; render(); fit();
+  $('wb-title').value = S.board.title; render(); openView();
   S.dirty = true; await save(true);
   $('wb-title').focus(); $('wb-title').select();
 }
@@ -697,6 +705,6 @@ window.addEventListener('pagehide', () => {
   const last = store('biggy.whiteboard.last');
   const first = (last && S.list.find(b => b.id === last)) || S.list[0];
   if (first) await openBoard(first.id);
-  else { $('wb-title').value = S.board.title; render(); fit(); status('New board'); }
+  else { $('wb-title').value = S.board.title; render(); openView(); status('New board'); }
 })();
 window.__biggyWhiteboard = {state: S, render, save, fit};
