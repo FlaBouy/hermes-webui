@@ -392,9 +392,16 @@ function drawGuides(lines) { for (const l of lines) el('line', {class: 'wb-guide
 svg.addEventListener('pointerleave', () => { if (!drag && S.hover) { S.hover = null; drawOverlay(); } });
 svg.addEventListener('wheel', ev => {
   ev.preventDefault();
-  if (ev.shiftKey && !ev.ctrlKey) { S.view.tx -= ev.deltaX || ev.deltaY; S.view.ty -= ev.deltaX ? ev.deltaY : 0; applyView(); return; }
-  const r = svg.getBoundingClientRect();
-  zoomAt(Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015)), ev.clientX - r.left, ev.clientY - r.top);
+  // Wheel scrolls the board (Shift = sideways); ⌘/Ctrl + wheel or trackpad pinch zooms at the cursor.
+  if (ev.ctrlKey || ev.metaKey) {
+    const r = svg.getBoundingClientRect();
+    zoomAt(Math.exp(-ev.deltaY * (ev.ctrlKey && !ev.metaKey && Math.abs(ev.deltaY) < 20 ? 0.01 : 0.0015)), ev.clientX - r.left, ev.clientY - r.top);
+    return;
+  }
+  const unit = ev.deltaMode === 1 ? 32 : ev.deltaMode === 2 ? svg.clientHeight : 1;
+  if (ev.shiftKey && !ev.deltaX) S.view.tx -= ev.deltaY * unit;
+  else { S.view.tx -= ev.deltaX * unit; S.view.ty -= ev.deltaY * unit; }
+  drawOverlay(); applyView();
 }, {passive: false});
 svg.addEventListener('dblclick', ev => {
   const g = ev.target.closest?.('.wb-item'), c = ev.target.closest?.('.wb-conn');
