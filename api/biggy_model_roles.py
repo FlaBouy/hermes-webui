@@ -40,8 +40,9 @@ PROTECTED_UNLOAD = frozenset({EMBED_MODEL, "qwen/qwen3-14b"})
 DEFAULTS: dict[str, dict[str, str]] = {
     "coordinator": {"model": HEAVY_FALLBACK, "reasoning": "none"},
     "voice": {"model": HEAVY_FALLBACK, "reasoning": "none"},
-    "heavy": {"model": "td-27b", "reasoning": "low"},
+    "heavy": {"model": "td-heavy", "reasoning": "low"},   # Strata on TD via the model gateway (2026-12-03)
 }
+GATEWAY_MODELS = "http://127.0.0.1:8097/v1/models"
 
 _LOCK = threading.Lock()
 
@@ -121,6 +122,17 @@ def list_models(timeout: float = 4.0) -> list[dict[str, Any]] | None:
             "quant": str(m.get("quantization") or ""),
             "max_context": m.get("max_context_length"),
         })
+    # Fleet models served through the Biggy model gateway (td-heavy = Strata on TD), listed when they answer.
+    try:
+        with urllib.request.urlopen(GATEWAY_MODELS, timeout=timeout) as r:
+            gw = json.loads(r.read())
+        known = {m["id"] for m in out}
+        for m in gw.get("data", []) if isinstance(gw, dict) else []:
+            if m.get("served_by") and m.get("id") not in known:
+                out.append({"id": str(m["id"]), "state": "loaded", "quant": "", "max_context": None,
+                            "host": str(m.get("owned_by") or "")})
+    except Exception:
+        pass
     return out
 
 

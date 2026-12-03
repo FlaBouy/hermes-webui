@@ -69,7 +69,7 @@ MAX_UPLOAD = 60 * 1024 * 1024
 LIST_FROM_YEAR = 2026        # Rick 2026-11-24: older folders belong to past Claude reviews; list 2026 onward
 MAX_BODY = 90 * 1024 * 1024
 MODELS = [
-    {'provider': 'local', 'name': 'td-27b', 'label': 'Local · Qwen 27B (TD)'},
+    {'provider': 'local', 'name': 'td-heavy', 'label': 'Local · Qwen3.8 Flash Next (TD)'},
     {'provider': 'local', 'name': 'smedley-20b', 'label': 'Local · GPT-OSS 20B (Smedley)'},
     {'provider': 'claude', 'name': 'claude', 'label': 'Claude (subscription)'},
 ]
@@ -288,7 +288,7 @@ def get_project(rel: str) -> dict:
         return {'rel': _rel(proj), 'setup': False, 'folder': proj.name}
     meta = _meta(proj)
     if not isinstance(meta.get('model'), dict):          # schema-1 projects stored a bare string
-        meta['model'] = {'provider': 'local', 'name': 'td-27b', 'effort': 'medium'}
+        meta['model'] = {'provider': 'local', 'name': 'td-heavy', 'effort': 'medium'}
     instr = proj / '_Project' / 'INSTRUCTIONS.md'
     files = _context_files(proj, meta)
     return {
@@ -318,7 +318,7 @@ def setup_project(rel: str, title: str = '', description: str = '') -> dict:
         meta = {
             'schema': 2, 'number': proj.name.split(' ')[0], 'title': title or proj.name,
             'description': description, 'created': _now(), 'updated': _now(), 'pinned': False, 'private': True,
-            'model': {'provider': 'local', 'name': 'td-27b', 'effort': 'medium'}, 'mode': 'ask',
+            'model': {'provider': 'local', 'name': 'td-heavy', 'effort': 'medium'}, 'mode': 'ask',
             'context': {'project_folder': '..', 'added_folders': [], 'excluded': list(DEFAULT_EXCLUDED)},
             'use_library': True,
         }

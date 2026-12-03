@@ -43,7 +43,7 @@ def heavy_role():
         pass
     if not want:
         return DEFAULT_MODEL, reasoning
-    models = loaded_models(timeout=3)
+    models = gateway_models(timeout=4)
     if models is None or _is_loaded(want, models):
         return want, reasoning
     if _is_loaded(HEAVY_FALLBACK, models):
@@ -62,6 +62,9 @@ MAX_CHUNK_DEEP  = 1000
 
 # ---------- LM Studio ----------
 LMS_BASE         = "http://127.0.0.1:1234/v1"
+# Biggy model gateway (2026-12-03): LM Studio's models plus fleet models such as td-heavy (Strata on TD).
+# Heavy answers are sent here; everything else LM Studio serves passes straight through.
+GATEWAY_BASE     = "http://127.0.0.1:8097/v1"
 LMS_LOAD_TIMEOUT = 600   # seconds; a cold 27B load can be slow
 
 
@@ -69,6 +72,16 @@ def loaded_models(timeout=5):
     """Return the set of model ids currently loaded in LM Studio, or None if unreachable."""
     try:
         with urllib.request.urlopen(LMS_BASE + "/models", timeout=timeout) as r:
+            data = json.loads(r.read())
+        return {m.get("id", "") for m in data.get("data", [])}
+    except Exception:
+        return None
+
+
+def gateway_models(timeout=5):
+    """Model ids the gateway can answer for right now (LM Studio + reachable fleet models), or None."""
+    try:
+        with urllib.request.urlopen(GATEWAY_BASE + "/models", timeout=timeout) as r:
             data = json.loads(r.read())
         return {m.get("id", "") for m in data.get("data", [])}
     except Exception:

@@ -114,7 +114,11 @@ def chat(messages):
     payload = {"model": model, "messages": messages, "temperature": 0.2, "stream": False}
     if reasoning:
         payload["reasoning_effort"] = reasoning
-    res = _req(LMS + "/chat/completions", payload, timeout=300)
+    try:
+        from rag_config import GATEWAY_BASE as _chat_base   # heavy model may live on TD (2026-12-03)
+    except Exception:
+        _chat_base = LMS
+    res = _req(_chat_base + "/chat/completions", payload, timeout=300)
     return res["choices"][0]["message"]["content"]
 
 # ---------- extraction ----------

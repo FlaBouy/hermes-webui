@@ -12,7 +12,7 @@ from api import biggy_model_roles as mr
 MODELS = [
     {"id": "qwen/qwen3.5-35b-a3b", "state": "loaded"},
     {"id": "openai/gpt-oss-20b", "state": "loaded"},
-    {"id": "td-27b", "state": "loaded"},
+    {"id": "td-heavy", "state": "loaded"},
     {"id": "qwen/qwen3-14b", "state": "loaded"},
     {"id": "openai/gpt-oss-120b", "state": "not-loaded"},
 ]
@@ -45,7 +45,7 @@ def test_set_voice_and_heavy_persist(roles_file):
     mr.set_role("heavy", None, "medium", _models=MODELS)
     saved = json.loads(roles_file.read_text())
     assert saved["roles"]["voice"]["model"] == "openai/gpt-oss-20b"
-    assert saved["roles"]["heavy"] == {"model": "td-27b", "reasoning": "medium"}
+    assert saved["roles"]["heavy"] == {"model": "td-heavy", "reasoning": "medium"}
     assert oct(roles_file.stat().st_mode & 0o777) == "0o600"
 
 
@@ -66,7 +66,7 @@ def test_coordinator_write_failure_leaves_map_unchanged(roles_file):
 
 
 @pytest.mark.parametrize("kwargs,msg", [
-    ({"role": "chef", "model": "td-27b"}, "role must be"),
+    ({"role": "chef", "model": "td-heavy"}, "role must be"),
     ({"role": "voice", "model": "nope/model"}, "not available"),
     ({"role": "voice", "model": "openai/gpt-oss-120b"}, "not loaded"),
     ({"role": "voice", "reasoning": "extreme"}, "reasoning must be"),
@@ -80,14 +80,14 @@ def test_set_role_refusals(kwargs, msg):
 def test_set_role_refuses_when_lm_studio_down(monkeypatch):
     monkeypatch.setattr(mr, "list_models", lambda *a, **k: None)
     with pytest.raises(ValueError, match="not reachable"):
-        mr.set_role("voice", "td-27b")
+        mr.set_role("voice", "td-heavy")
 
 
 @pytest.mark.parametrize("model,msg", [
     (mr.EMBED_MODEL, "protected"),
     ("qwen/qwen3-14b", "protected"),
     ("qwen/qwen3.5-35b-a3b", "assigned to"),
-    ("td-27b", "assigned to"),
+    ("td-heavy", "assigned to"),
 ])
 def test_unload_guards(model, msg):
     calls = []
@@ -101,7 +101,7 @@ def test_unload_and_load_run_lms():
     run = lambda a, t: calls.append(a) or (0, "")
     assert mr.unload_model("openai/gpt-oss-20b", _run=run, _models=MODELS)["changed"] is True
     assert mr.load_model("openai/gpt-oss-120b", _run=run, _models=MODELS)["changed"] is True
-    assert mr.load_model("td-27b", _run=run, _models=MODELS)["changed"] is False
+    assert mr.load_model("td-heavy", _run=run, _models=MODELS)["changed"] is False
     assert calls == [["unload", "openai/gpt-oss-20b"], ["load", "openai/gpt-oss-120b", "-y"]]
 
 
@@ -111,8 +111,8 @@ def test_load_failure_raises():
 
 
 def test_heavy_fallback():
-    assert mr.heavy_model_now(MODELS) == ("td-27b", "")
-    no_td = [m for m in MODELS if m["id"] != "td-27b"]
+    assert mr.heavy_model_now(MODELS) == ("td-heavy", "")
+    no_td = [m for m in MODELS if m["id"] != "td-heavy"]
     model, note = mr.heavy_model_now(no_td)
     assert model == mr.HEAVY_FALLBACK and "not available" in note
 
@@ -142,17 +142,17 @@ def test_rag_heavy_role(tmp_path, monkeypatch):
     p = tmp_path / "roles.json"
     monkeypatch.setattr(rc, "MODEL_ROLES_PATH", str(p))
     assert rc.heavy_role() == (rc.DEFAULT_MODEL, "low")  # no map
-    p.write_text(json.dumps({"roles": {"heavy": {"model": "td-27b", "reasoning": "medium"}}}))
-    monkeypatch.setattr(rc, "loaded_models", lambda timeout=5: {"td-27b", "qwen/qwen3.5-35b-a3b"})
-    assert rc.heavy_role() == ("td-27b", "medium")
-    monkeypatch.setattr(rc, "loaded_models", lambda timeout=5: {"qwen/qwen3.5-35b-a3b"})
+    p.write_text(json.dumps({"roles": {"heavy": {"model": "td-heavy", "reasoning": "medium"}}}))
+    monkeypatch.setattr(rc, "gateway_models", lambda timeout=5: {"td-heavy", "qwen/qwen3.5-35b-a3b"})
+    assert rc.heavy_role() == ("td-heavy", "medium")
+    monkeypatch.setattr(rc, "gateway_models", lambda timeout=5: {"qwen/qwen3.5-35b-a3b"})
     assert rc.heavy_role() == (rc.HEAVY_FALLBACK, "medium")
-    monkeypatch.setattr(rc, "loaded_models", lambda timeout=5: {"openai/gpt-oss-20b"})
+    monkeypatch.setattr(rc, "gateway_models", lambda timeout=5: {"openai/gpt-oss-20b"})
     assert rc.heavy_role() == (rc.DEFAULT_MODEL, "medium")
 
 
 @pytest.mark.parametrize("raw", [None, "corrupt", {}, {"roles": {}},
-    {"roles": {"heavy": {"model": "td-27b", "reasoning": "low"}}},
+    {"roles": {"heavy": {"model": "td-heavy", "reasoning": "low"}}},
     {"roles": {"voice": {"model": "", "reasoning": "extreme"}}}])
 def test_missing_corrupt_partial_defaults_are_35b_without_writes(roles_file, raw):
     if raw is not None:
@@ -161,7 +161,7 @@ def test_missing_corrupt_partial_defaults_are_35b_without_writes(roles_file, raw
     roles = mr.read_roles()
     assert roles["coordinator"] == {"model": "qwen/qwen3.5-35b-a3b", "reasoning": "none"}
     assert roles["voice"] == {"model": "qwen/qwen3.5-35b-a3b", "reasoning": "none"}
-    assert roles["heavy"] == {"model": "td-27b", "reasoning": "low"}
+    assert roles["heavy"] == {"model": "td-heavy", "reasoning": "low"}
     assert (roles_file.read_bytes() if roles_file.exists() else None) == before
 
 
@@ -174,17 +174,17 @@ def test_explicit_owner_overrides_including_legacy_survive(roles_file):
 
 
 @pytest.mark.parametrize("models, expected, fallback", [
-    ([{"id": "td-27b", "state": "loaded"}, {"id": "qwen/qwen3.5-35b-a3b", "state": "loaded"}], "td-27b", False),
+    ([{"id": "td-heavy", "state": "loaded"}, {"id": "qwen/qwen3.5-35b-a3b", "state": "loaded"}], "td-heavy", False),
     ([{"id": "qwen/qwen3.5-35b-a3b", "state": "loaded"}], "qwen/qwen3.5-35b-a3b", True),
-    ([{"id": "qwen/qwen3.5-35b-a3b", "state": "not-loaded"}], "td-27b", False),
-    ([], "td-27b", False),
-    (None, "td-27b", False),
+    ([{"id": "qwen/qwen3.5-35b-a3b", "state": "not-loaded"}], "td-heavy", False),
+    ([], "td-heavy", False),
+    (None, "td-heavy", False),
 ])
 def test_heavy_actual_loaded_fallback_and_unreachable(monkeypatch, models, expected, fallback):
     monkeypatch.setattr(mr, "list_models", lambda *a, **k: models)
     model, note = mr.heavy_model_now()
     assert model == expected
-    assert note == ("td-27b is not available; using qwen/qwen3.5-35b-a3b on Smedley" if fallback else "")
+    assert note == ("td-heavy is not available; using qwen/qwen3.5-35b-a3b on Smedley" if fallback else "")
 
 
 @pytest.mark.parametrize("corrupt", [False, True])
