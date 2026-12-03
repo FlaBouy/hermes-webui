@@ -189,16 +189,15 @@
   // Central surfaces (VISION menu never opens these):
   // - Open Workspace → same-origin /biggy-workspace/ proxy (Hermes GUI session
   //   + server-to-server owner session mint). Never put secrets in the URL.
-  // - Whiteboard → private Whimsical board launcher, retaining local diagrams.
+  // - Whiteboard → local Whimsical-style board editor (boards in Build Docs/Whiteboard/boards).
   const BIGGY_WORKSPACE_URL = '/biggy-workspace/';
   const BIGGY_VISUAL_WHITEBOARD_URL =
-    '/static/planner-whimsical.html?v=ee4683fc115e5a5e';
+    '/static/biggy-whiteboard/index.html?v=20261203a';
   const PLANNER_WORKSPACE_BODY_CLASS = 'argus-planner-workspace-active';
   let biggyWhiteboardSession = null;
   let biggyPlannerWhiteboardDock = null;
   let biggyWorkshopDock = null;
   let biggyWorkshopOpening = false;
-  const BIGGY_LOCAL_DIAGRAM_URL = '/static/office-planner/index.html?workspace=1&whiteboard=1&v=18beea20b3b07ed8';
   let biggyPlannerWorkspacePanel = null;
   let biggyPlannerWorkspaceFrame = null;
   let biggyPlannerWorkspaceRestore = null;
@@ -1874,7 +1873,7 @@
       session.panel.removeAttribute('aria-hidden');
       session.panel.inert = false;
       biggyPlannerWorkspacePanel = session.panel;
-      biggyPlannerWorkspaceFrame = session.local && session.view === 'local' ? session.local : session.landing;
+      biggyPlannerWorkspaceFrame = session.landing;
       biggyPlannerWorkspaceKind = mode;
       document.body.classList.add(PLANNER_WORKSPACE_BODY_CLASS);
       document.getElementById('biggyPlannerOpenWhiteboard')?.setAttribute('aria-expanded', 'true');
@@ -2035,7 +2034,7 @@
     panel.setAttribute('data-surface-kind', mode);
     panel.setAttribute(
       'aria-label',
-      isPhotometrics ? photometricsTitle : isUglys ? 'Ugly’s References' : isBiggyCalc ? 'PhaseWorks electrical engineering calculator' : isReaWorkspace ? 'Biggy REA Workspace' : isSoftware ? 'Biggy Software Analysis' : mode === 'rea' ? 'Biggy Website Analysis' : mode === 'armory' ? 'Biggy Tool Armory' : mode === 'whiteboard' ? 'Whimsical Whiteboard' : 'Biggy Workspace',
+      isPhotometrics ? photometricsTitle : isUglys ? 'Ugly’s References' : isBiggyCalc ? 'PhaseWorks electrical engineering calculator' : isReaWorkspace ? 'Biggy REA Workspace' : isSoftware ? 'Biggy Software Analysis' : mode === 'rea' ? 'Biggy Website Analysis' : mode === 'armory' ? 'Biggy Tool Armory' : mode === 'whiteboard' ? 'Whiteboard' : 'Biggy Workspace',
     );
     panel.setAttribute('data-testid', isPhotometrics ? 'biggy-' + mode + '-pane' : isUglys ? 'biggy-uglys-reference-pane' : isBiggyCalc ? 'biggycalc-pane' : isReaWorkspace ? 'biggy-rea-workspace-pane' : isSoftware ? 'biggy-rea-software-pane' : mode === 'rea' ? 'biggy-rea-website-pane' : mode === 'armory' ? 'biggy-tool-armory-pane' : mode === 'whiteboard'
       ? 'biggy-visual-whiteboard'
@@ -2044,7 +2043,7 @@
     const bar = document.createElement('div');
     bar.className = 'biggy-planner-workspace-bar';
     const title = document.createElement('b');
-    title.textContent = isPhotometrics ? photometricsTitle : isUglys ? 'UGLY’S REFERENCES' : isBiggyCalc ? 'PhaseWorks' : isReaWorkspace ? 'REA · Software Investigation' : isSoftware ? 'Software Analysis · REA' : mode === 'rea' ? 'Website Analysis · REA' : mode === 'armory' ? 'Tool Armory · Biggy' : mode === 'whiteboard' ? 'Whiteboard · Whimsical' : 'Biggy Workspace';
+    title.textContent = isPhotometrics ? photometricsTitle : isUglys ? 'UGLY’S REFERENCES' : isBiggyCalc ? 'PhaseWorks' : isReaWorkspace ? 'REA · Software Investigation' : isSoftware ? 'Software Analysis · REA' : mode === 'rea' ? 'Website Analysis · REA' : mode === 'armory' ? 'Tool Armory · Biggy' : mode === 'whiteboard' ? 'Whiteboard' : 'Biggy Workspace';
     if (isUglys) { title.style.color = '#75e5b8'; title.style.fontWeight = '800'; }
     const exit = document.createElement('button');
     exit.type = 'button';
@@ -2061,17 +2060,6 @@
     });
     const controls = document.createElement('div');
     controls.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap';
-    if (mode === 'whiteboard') {
-      const back = document.createElement('button');
-      back.type = 'button';
-      back.className = 'biggy-planner-close-workspace';
-      back.textContent = 'Back to Whiteboard';
-      back.setAttribute('data-testid', 'biggy-whiteboard-back');
-      back.style.display = 'none';
-      back.addEventListener('click', () => showBiggyWhiteboardView('landing'));
-      controls.append(back);
-      panel.__whiteboardBack = back;
-    }
     controls.append(exit);
     bar.append(title, controls);
 
@@ -2163,11 +2151,11 @@
     }
 
     const frame = document.createElement('iframe');
-    frame.title = mode === 'whiteboard' ? 'Whimsical Whiteboard' : 'Biggy Workspace';
+    frame.title = mode === 'whiteboard' ? 'Whiteboard' : 'Biggy Workspace';
     frame.setAttribute('data-testid', mode === 'whiteboard'
       ? 'biggy-visual-whiteboard-frame'
       : 'biggy-planner-workspace-frame');
-    // Workspace: same-origin authenticated proxy. Whiteboard: private-board link launcher.
+    // Workspace: same-origin authenticated proxy. Whiteboard: local board editor.
     // Never put credentials or tokens in the URL.
     frame.addEventListener('load', () => { if (mode === 'workspace') {
       if(personalWorkspaceLease?.frame===frame&&!personalWorkspaceLease.doc&&workspaceOpeningLease?.frame===frame&&workspaceOpeningLease.until>Date.now()&&personalWorkspaceLease.sid===currentOriginalToolsSessionId()){
@@ -2177,32 +2165,10 @@
     frame.src = mode === 'whiteboard' ? BIGGY_VISUAL_WHITEBOARD_URL : BIGGY_WORKSPACE_URL;
     panel.append(bar, frame);
     if (mode === 'whiteboard') {
-      biggyWhiteboardSession = {panel, landing:frame, local:null, back:panel.__whiteboardBack, exit, view:'landing'};
+      biggyWhiteboardSession = {panel, landing:frame, exit};
     }
     document.body.append(panel);
     return {panel, frame, exit};
-  }
-
-  function showBiggyWhiteboardView(view) {
-    const session = biggyWhiteboardSession;
-    if (!session || (!biggyPlannerWhiteboardDock && (biggyPlannerWorkspacePanel !== session.panel || biggyPlannerWorkspaceKind !== 'whiteboard'))) return;
-    if (view === 'local' && !session.local) {
-      const local = document.createElement('iframe');
-      local.title = 'Local visual planner';
-      local.setAttribute('data-testid', 'biggy-local-diagram-frame');
-      local.src = BIGGY_LOCAL_DIAGRAM_URL;
-      session.panel.append(local);
-      session.local = local;
-    }
-    session.view = view === 'local' ? 'local' : 'landing';
-    session.landing.style.display = session.view === 'landing' ? '' : 'none';
-    if (session.local) session.local.style.display = session.view === 'local' ? '' : 'none';
-    session.back.style.display = session.view === 'local' ? '' : 'none';
-    if (!biggyPlannerWhiteboardDock) biggyPlannerWorkspaceFrame = session.view === 'local' ? session.local : session.landing;
-    try {
-      if (session.view === 'local') session.back.focus();
-      else (session.landing.contentDocument?.getElementById('local-diagram-editor') || session.exit).focus();
-    } catch (_err) { session.exit.focus(); }
   }
 
   function openBiggyPlannerWorkspace({origin='owner'}={}) {
@@ -2244,21 +2210,8 @@
       if (!data || typeof data !== 'object') return;
       if (data.type === 'biggy.workshop.open.v1' && Object.keys(data).length===1) { openBiggyWorkshop(event).catch(()=>{}); return; }
       const session = biggyWhiteboardSession;
-      if (data.type === 'biggy-whimsical-retry-board') {
-        const session = biggyWhiteboardSession;
-        const landing = session?.landing;
-        if (landing?.contentWindow && event.source === landing.contentWindow) {
-          try { landing.contentWindow.postMessage({type: 'biggy-whimsical-reload-embed'}, location.origin); } catch (_err) { /* cross */ }
-        }
-        return;
-      }
-      if (data.type === 'argus-open-local-diagram') {
-        if (session && (biggyPlannerWhiteboardDock || biggyPlannerWorkspacePanel === session.panel) && session.view === 'landing' && event.source === session.landing.contentWindow) showBiggyWhiteboardView('local');
-        return;
-      }
       if (data.type === 'argus-close-whiteboard') {
-        const activeFrame = session?.view === 'local' ? session?.local : session?.landing;
-        if (session && (biggyPlannerWhiteboardDock || biggyPlannerWorkspacePanel === session.panel) && event.source === activeFrame?.contentWindow) {
+        if (session && (biggyPlannerWhiteboardDock || biggyPlannerWorkspacePanel === session.panel) && event.source === session.landing?.contentWindow) {
           if (biggyPlannerWhiteboardDock) closeBiggyPlannerWhiteboard();
           else closeBiggyPlannerWorkspace();
         }

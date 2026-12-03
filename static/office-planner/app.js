@@ -176,11 +176,3 @@ if(workspaceMode){
  if(visual){visual.open=true;visual.scrollIntoView({block:'start'});}
 }
 
-// The outer popup owns navigation; form Escape remains local to the editor.
-if (new URLSearchParams(location.search).get('whiteboard') === '1') {
- document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || event.defaultPrevented) return;
-  event.preventDefault();
-  window.parent.postMessage({type:'argus-close-whiteboard'}, location.origin);
- });
-}

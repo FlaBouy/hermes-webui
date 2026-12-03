@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title>Whiteboard</title>
+  <link rel="stylesheet" href="/static/biggy-whiteboard/whiteboard.css?v=20261203a">
+</head>
+<body>
+  <header class="wb-top" role="toolbar" aria-label="Board">
+    <select id="wb-board" aria-label="Board" data-testid="wb-board-picker"></select>
+    <input id="wb-title" aria-label="Board title" spellcheck="false" data-testid="wb-title">
+    <button id="wb-new" type="button" title="New board">New</button>
+    <span class="wb-sep"></span>
+    <button id="wb-undo" class="wb-ico" type="button" title="Undo (⌘Z)" aria-label="Undo"><svg viewBox="0 0 20 20"><path d="M7 5L3 9l4 4M3 9h9a5 5 0 010 10h-2"/></svg></button>
+    <button id="wb-redo" class="wb-ico" type="button" title="Redo (⇧⌘Z)" aria-label="Redo"><svg viewBox="0 0 20 20"><path d="M13 5l4 4-4 4M17 9H8a5 5 0 000 10h2"/></svg></button>
+    <button id="wb-save" type="button" title="Save (⌘S)" data-testid="wb-save">Save</button>
+    <span id="wb-status" class="wb-status" role="status" data-testid="wb-status"></span>
+    <span class="wb-grow"></span>
+    <button id="wb-zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+    <button id="wb-zoom" type="button" title="Zoom to 100%" data-testid="wb-zoom">100%</button>
+    <button id="wb-zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+    <button id="wb-fit" type="button" title="Fit board (⇧1)">Fit</button>
+  </header>
+  <main class="wb-main">
+    <nav class="wb-rail" role="toolbar" aria-label="Tools" aria-orientation="vertical">
+      <button data-tool="select" title="Select (V)" aria-label="Select"><svg viewBox="0 0 20 20"><path d="M5 3l10 7-5 1-2 5z"/></svg></button>
+      <button data-tool="hand" title="Pan (H) · or drag with right/middle button" aria-label="Pan"><svg viewBox="0 0 20 20"><path d="M7 10V5a1 1 0 012 0v4V4a1 1 0 012 0v5V5a1 1 0 012 0v6l1-2a1 1 0 012 1l-3 6H8l-3-4a1 1 0 012-1z"/></svg></button>
+      <span class="wb-rail-sep"></span>
+      <button data-tool="rect" title="Rectangle (R)" aria-label="Rectangle"><svg viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="2"/></svg></button>
+      <button data-tool="pill" title="Pill (P)" aria-label="Pill"><svg viewBox="0 0 20 20"><rect x="2" y="6" width="16" height="8" rx="4"/></svg></button>
+      <button data-tool="cylinder" title="Cylinder / store (Y)" aria-label="Cylinder"><svg viewBox="0 0 20 20"><path d="M4 5c0-2 12-2 12 0v10c0 2-12 2-12 0z M4 5c0 2 12 2 12 0"/></svg></button>
+      <button data-tool="diamond" title="Decision (D)" aria-label="Decision"><svg viewBox="0 0 20 20"><path d="M10 2l8 8-8 8-8-8z"/></svg></button>
+      <button data-tool="sticky" title="Sticky note (S)" aria-label="Sticky note"><svg viewBox="0 0 20 20"><path d="M3 3h14v9l-5 5H3z M12 17v-5h5"/></svg></button>
+      <button data-tool="text" title="Text (T)" aria-label="Text"><svg viewBox="0 0 20 20"><path d="M4 4h12M10 4v13"/></svg></button>
+      <button data-tool="section" title="Section header (E)" aria-label="Section header"><svg viewBox="0 0 20 20"><path d="M3 5h14M3 9h10M3 15h14"/></svg></button>
+      <button data-tool="table" title="Table (B)" aria-label="Table"><svg viewBox="0 0 20 20"><path d="M3 4h14v12H3z M3 8h14 M3 12h14 M9 4v12"/></svg></button>
+      <span class="wb-rail-sep"></span>
+      <button data-tool="connector" title="Connector (C) · or drag from a shape's dot" aria-label="Connector"><svg viewBox="0 0 20 20"><path d="M4 15V9h12V5 M13 7l3-3 3 3"/></svg></button>
+    </nav>
+    <div class="wb-stage" id="wb-stage" data-testid="wb-stage">
+      <svg id="wb-svg" xmlns="http://www.w3.org/2000/svg" aria-label="Whiteboard canvas" tabindex="0">
+        <defs>
+          <pattern id="wb-dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="rgba(158,220,255,.13)"/></pattern>
+        </defs>
+        <g id="wb-world">
+          <rect id="wb-bg" x="-200000" y="-200000" width="400000" height="400000" fill="url(#wb-dots)"/>
+          <g id="wb-items"></g>
+          <g id="wb-conns"></g>
+          <g id="wb-overlay"></g>
+        </g>
+      </svg>
+      <div id="wb-ctx" class="wb-ctx" role="toolbar" aria-label="Selection" hidden data-testid="wb-context-bar"></div>
+      <div id="wb-pop" class="wb-pop" hidden></div>
+    </div>
+  </main>
+  <script type="module" src="/static/biggy-whiteboard/whiteboard.js?v=20261203a"></script>
+</body>
+</html>

@@ -13050,6 +13050,9 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path.startswith('/api/biggy/uglys/'):
         from api.biggy_uglys_reference import handle_http
         return handle_http(handler, parsed)
+    if parsed.path.startswith('/api/biggy/whiteboard/'):   # GUI Whiteboard boards (2026-12-03)
+        from api.biggy_whiteboard import handle_http as whiteboard_http
+        return whiteboard_http(handler, parsed, 'GET')
     if parsed.path.startswith('/api/biggy/rea/workspace/'):
         from api.biggy_rea_workspace_http import handle_http
         return handle_http(handler,parsed,'GET',None,get_session=get_session,
@@ -15866,6 +15869,10 @@ def handle_post(handler, parsed) -> bool:
         finally:
             if diag:
                 diag.finish()
+
+    if parsed.path.startswith('/api/biggy/whiteboard/'):   # GUI Whiteboard boards (2026-12-03), behind CSRF
+        from api.biggy_whiteboard import handle_http as whiteboard_http
+        return whiteboard_http(handler, parsed, 'POST')
 
 
     if parsed.path == '/api/biggy/dialogue-ptt/transcribe':

@@ -16,7 +16,6 @@ INDEX = (ROOT / "static" / "office-planner" / "index.html").read_text(encoding="
 def test_open_workspace_targets_biggy_workspace_not_visual_planner():
     assert "const BIGGY_WORKSPACE_URL = '/biggy-workspace/';" in BRAND
     assert "BIGGY_VISUAL_WHITEBOARD_URL" in BRAND
-    assert "office-planner/index.html?workspace=1" in BRAND
     workspace_line = next(
         line for line in BRAND.splitlines() if "const BIGGY_WORKSPACE_URL" in line
     )
@@ -27,9 +26,9 @@ def test_open_workspace_targets_biggy_workspace_not_visual_planner():
     whiteboard_assign = BRAND[
         BRAND.index("const BIGGY_VISUAL_WHITEBOARD_URL") : BRAND.index("const BIGGY_VISUAL_WHITEBOARD_URL") + 200
     ]
-    assert "office-planner/index.html?workspace=1" in whiteboard_assign
+    # 2026-12-03: Whiteboard is the local board editor; the old local diagram editor is removed.
+    assert "/static/biggy-whiteboard/index.html" in whiteboard_assign
     assert "openBiggyCentralSurface('workspace')" in BRAND
-    assert "title.textContent = mode === 'whiteboard' ? 'Visual Planner' : 'Biggy Workspace'" in BRAND
 
 
 def test_view_button_opens_central_whiteboard_beside_load_revisions():
