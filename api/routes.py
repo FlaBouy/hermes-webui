@@ -16733,6 +16733,17 @@ def handle_post(handler, parsed) -> bool:
         if len(text) > 8000:
             return bad(handler, "text too long (max 8000 chars)")
         prompts = _load_saved_prompts()
+        # 2026-12-02 (Rick): an id edits that saved prompt in place instead of adding a new one.
+        pid = str(body.get("id") or "").strip()
+        if pid:
+            for existing in prompts:
+                if existing.get("id") == pid:
+                    existing["text"] = text
+                    existing["label"] = label or text[:60]
+                    existing["updated_at"] = time.time()
+                    _save_saved_prompts(prompts)
+                    return j(handler, {"ok": True, "prompt": existing})
+            return bad(handler, "saved prompt not found", status=404)
         if len(prompts) >= 200:
             return bad(handler, "saved prompts limit reached (max 200)")
         new_prompt = {"id": uuid.uuid4().hex[:12], "label": label or text[:60], "text": text, "created_at": time.time()}

@@ -809,11 +809,15 @@ function insertSavedPromptIntoComposer(text){
   const composer=(typeof $==='function'&&$('msg'))||document.getElementById('msg');
   if(!composer||!text)return;
   const current=String(composer.value||'');
-  composer.value=current.trim()?`${current.replace(/\s+$/,'')}\n\n${text}\n\n`:`${text}\n\n`;
+  // 2026-12-02 (Rick): the saved prompt went in, but trailing blank lines left the one-line Biggy box scrolled to an
+  // empty line, so it looked like nothing arrived. Insert it without trailing blanks and show it from its first line.
+  const start=current.trim()?current.replace(/\s+$/,'').length+2:0;
+  composer.value=current.trim()?`${current.replace(/\s+$/,'')}\n\n${String(text).trim()}`:String(text).trim();
   composer.focus();
-  try{composer.setSelectionRange(composer.value.length, composer.value.length);}catch(_e){}
   composer.dispatchEvent(new Event('input',{bubbles:true}));
   if(typeof autoResize==='function') autoResize();
+  try{composer.setSelectionRange(start,start);}catch(_e){}
+  composer.scrollTop=0;
 }
 
 let _savedPromptsCache=null;
@@ -825,6 +829,15 @@ async function _loadSavedPrompts(){
   }catch(_e){_savedPromptsCache=[];}
   return _savedPromptsCache;
 }
+
+// 2026-12-02 (Rick): on the Biggy screen the ARGUS ring sat above the right two-thirds of this menu, so a click there
+// hit the ring and only closed the menu. While the menu is open its deck is lifted above the ring. Edit box styles too.
+(function(){if(document.getElementById('savedPromptsFixStyle'))return;const s=document.createElement('style');s.id='savedPromptsFixStyle';
+  s.textContent='#biggyPromptDeck:has(#savedPromptsPopup[style*="flex"]),#composerWrap:has(#savedPromptsPopup[style*="flex"]) #biggyPromptDeck{z-index:30}'
+  +'.saved-prompt-editor{display:flex;flex-direction:column;gap:6px;padding:6px 4px}'
+  +'.saved-prompt-editor textarea{width:100%;box-sizing:border-box;min-height:140px;resize:vertical;font:inherit;font-size:12px;padding:6px;border-radius:6px;background:rgba(0,0,0,.35);color:inherit;border:1px solid var(--accent-bg-strong,#3b5)}'
+  +'.saved-prompt-editor-bar{display:flex;gap:6px}';
+  (document.head||document.documentElement).appendChild(s);})();
 
 async function toggleSavedPromptsPopup(){
   const popup=(typeof $==='function'&&$('savedPromptsPopup'))||document.getElementById('savedPromptsPopup');
@@ -871,7 +884,47 @@ async function toggleSavedPromptsPopup(){
         await toggleSavedPromptsPopup();
         await toggleSavedPromptsPopup();
       };
+      // 2026-12-02 (Rick): saved prompts can be edited in place. The pencil opens the text here; Save keeps its place in the list.
+      const edit=document.createElement('button');
+      edit.className='saved-prompt-delete saved-prompt-edit';
+      edit.type='button';
+      edit.title='Edit';
+      edit.setAttribute('aria-label','Edit saved prompt');
+      edit.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+      edit.onclick=(e)=>{
+        e.stopPropagation();
+        if(row.nextElementSibling&&row.nextElementSibling.classList.contains('saved-prompt-editor')){row.nextElementSibling.remove();return;}
+        const box=document.createElement('div');
+        box.className='saved-prompt-editor';
+        const area=document.createElement('textarea');
+        area.value=p.text;
+        area.rows=8;
+        area.setAttribute('aria-label','Saved prompt text');
+        const bar=document.createElement('div');
+        bar.className='saved-prompt-editor-bar';
+        const save=document.createElement('button');
+        save.type='button';save.className='saved-prompt-save-btn';save.textContent='Save';
+        const cancel=document.createElement('button');
+        cancel.type='button';cancel.className='saved-prompt-save-btn';cancel.textContent='Cancel';
+        cancel.onclick=(ev)=>{ev.stopPropagation();box.remove();};
+        save.onclick=async(ev)=>{
+          ev.stopPropagation();
+          const text=area.value.trim();
+          if(!text){if(typeof showToast==='function')showToast('The prompt is empty. Use the X to delete it.',2400,'error');return;}
+          try{await api('/api/prompts',{method:'POST',body:JSON.stringify({id:p.id,text,label:text.slice(0,60)})});}catch(_e){
+            if(typeof showToast==='function')showToast(_e&&_e.message||'Failed to save prompt',2400,'error');return;}
+          _savedPromptsCache=null;
+          if(typeof showToast==='function')showToast('Prompt updated',1600);
+          await toggleSavedPromptsPopup();
+          await toggleSavedPromptsPopup();
+        };
+        bar.appendChild(save);bar.appendChild(cancel);
+        box.appendChild(area);box.appendChild(bar);
+        row.after(box);
+        area.focus();
+      };
       row.appendChild(label);
+      row.appendChild(edit);
       row.appendChild(del);
       popup.appendChild(row);
     }

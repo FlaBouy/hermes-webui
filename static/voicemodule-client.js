@@ -17,6 +17,7 @@
 (function (root) {
   "use strict";
   var RATE = 16000;                 // what the hearing service expects
+  var SPEECH_VOLUME = 0.75;         // Biggy's spoken replies, 25% below full (Rick, 2026-12-02)
   var VAD = { start: 0.018, stop: 0.010, startMs: 120, hangMs: 900, minMs: 350, maxMs: 30000, prerollMs: 300 };
 
   function wav(samples) {           // Float32 mono @16 kHz -> 16-bit PCM WAV
@@ -133,6 +134,7 @@
         stopPlayback();
         playerUrl = URL.createObjectURL(blob);
         player = new Audio(playerUrl);
+        player.volume = SPEECH_VOLUME;
         setState("speaking");
         return new Promise(function (done) {
           var mine = player;
@@ -163,6 +165,7 @@
           stopPlayback();
           playerUrl = URL.createObjectURL(blob);
           player = mine = new Audio(playerUrl);
+          mine.volume = SPEECH_VOLUME;
           function end() { if (player === mine) stopPlayback(); rest(); }
           mine.onplaying = function () { setState("speaking"); fin(true); };
           mine.onended = end;

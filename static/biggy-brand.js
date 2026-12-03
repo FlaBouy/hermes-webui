@@ -14229,4 +14229,4 @@ document.addEventListener('click',event=>{
 /* Owner-authorized Settings worker/project monitor, 2026-10-29. */
 import("/static/paperclip-monitor/live-monitor.js?v=20261113-pc-home-15").catch(error=>console.warn("Workers monitor unavailable",error));
 
-;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=8f355dd419de7240';document.head.append(script);})();
+;(()=>{const script=document.createElement('script');script.src='/static/biggy-dialogue-pane.js?v=20261202vol75a';document.head.append(script);})();

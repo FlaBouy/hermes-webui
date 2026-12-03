@@ -1114,6 +1114,9 @@
     const binding=vm.synologyBinding?.();
     if(namedView&&(!binding||binding.client_id!==vm.clientId)){take(event);window.showToast?.('The Synology viewer is still connecting. Your message is retained; try Send again.',7000,'info');return true;}
     take(event);
+    // 2026-12-02 (Rick's recording): a typed turn sent to Biggy left the conversation's saved draft on the server, so
+    // a later refresh put an older prompt back in the box. Clear it the same way the native send does.
+    try{const draftSid=(typeof S!=='undefined'&&S.session&&S.session.session_id)||'';if(draftSid&&typeof window._clearComposerDraft==='function')window._clearComposerDraft(draftSid,text,[]);}catch(_){}
     box.value = '';
     box.dispatchEvent(new Event('input', {bubbles: true}));
     let nonce=namedView?crypto.randomUUID():'';
