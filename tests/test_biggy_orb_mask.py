@@ -34,7 +34,7 @@ def test_object_masks_the_world_behind_orb_but_not_its_controls():
 
 def test_label_model_and_online_indicator_are_inside_object():
     assert '<div class="name">A.R.G.U.S.</div>' in OBJECT
-    assert '<div class="readout"><span class="model"></span><span class="state"></span></div>' in OBJECT
+    assert '<div class="readout"><span class="model"></span><span class="infer"></span><span class="state"></span></div>' in OBJECT
     assert "this.shadowRoot.querySelector('.name').textContent = label" in OBJECT
     assert "this.shadowRoot.querySelector('.model').textContent = `◆ ${model}`" in OBJECT
     assert "this.shadowRoot.querySelector('.state').textContent = status" in OBJECT

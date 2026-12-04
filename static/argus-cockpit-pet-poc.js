@@ -11,7 +11,7 @@
   ];
 
   class ArgusCockpitPet extends HTMLElement {
-    static get observedAttributes() { return ['beat', 'label', 'model', 'size', 'status', 'tracking']; }
+    static get observedAttributes() { return ['beat', 'label', 'model', 'size', 'status', 'tracking', 'infer', 'infer-level']; }
 
     constructor() {
       super();
@@ -51,6 +51,7 @@
           .name{position:absolute;left:calc(50% + .94cqw);bottom:5.139cqw;transform:translateX(-50%);max-width:54%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font:900 2.361cqw/1 "SF Mono",ui-monospace,monospace;letter-spacing:.2em;text-shadow:0 0 1.111cqw rgba(112,225,255,.72)}
           .readout{position:absolute;left:50%;bottom:.556cqw;transform:translateX(-50%);width:max-content;min-width:31.111cqw;max-width:calc(100% - 2.778cqw);padding:.694cqw 1.389cqw;display:flex;justify-content:center;gap:1.667cqw;border:max(1px,.139cqw) solid rgba(52,211,153,.42);border-radius:999px;background:rgba(5,16,14,.88);font-size:1.389cqw;font-weight:800;letter-spacing:.09em;color:#34d399;white-space:nowrap}
           .model{min-width:0;overflow:hidden;text-overflow:ellipsis}.state{flex-shrink:0}
+          .infer{flex-shrink:0;white-space:nowrap}.infer:empty{display:none}.infer::before{content:"";display:inline-block;width:.972cqw;height:.972cqw;margin-right:.833cqw;border-radius:50%;background:currentColor;box-shadow:0 0 1.111cqw currentColor}.infer[data-level="ok"]{color:#34d399}.infer[data-level="down"]{color:#ff6b6b;text-shadow:0 0 7px rgba(255,107,107,.55)}
           .state::before{content:"";display:inline-block;width:.972cqw;height:.972cqw;margin-right:.833cqw;border-radius:50%;background:currentColor;box-shadow:0 0 1.111cqw currentColor}.state{min-width:10.278cqw;text-align:center;transition:color .2s ease,text-shadow .2s ease}
           .entity[data-state="thinking"] .solid{animation-duration:7s}.entity[data-state="thinking"] .dash{animation-duration:10s}.entity[data-state="thinking"] .state{color:#f6bd43;text-shadow:0 0 7px rgba(246,189,67,.58)}
           .entity[data-state="thinking"] .eye-glow{animation-duration:2.8s}.entity[data-state="thinking"] .lamp{animation-duration:2.8s}
@@ -120,7 +121,7 @@
           </svg>
           <div id="buttons"></div>
           <div class="name">A.R.G.U.S.</div>
-          <div class="readout"><span class="model"></span><span class="state"></span></div>
+          <div class="readout"><span class="model"></span><span class="infer"></span><span class="state"></span></div>
         </div>`;
       this._eyeNode = this.shadowRoot.getElementById('eye');
       this.buildMenu();
@@ -207,6 +208,13 @@
       this.style.setProperty('--pet-width', `${720 * size / 100}px`);
       this.shadowRoot.querySelector('.name').textContent = label;
       this.shadowRoot.querySelector('.model').textContent = `◆ ${model}`;
+      // Strata route chip (Rick 2026-12-04): TD STRATA / P STRATA green, STRATA DOWN red; set by biggy-strata-resources.js.
+      const infer = this.shadowRoot.querySelector('.infer');
+      if (infer) {
+        infer.textContent = (this.getAttribute('infer') || '').trim().slice(0, 16);
+        infer.dataset.level = this.getAttribute('infer-level') || '';
+        infer.title = this.dataset.inferTitle || '';
+      }
       this.shadowRoot.querySelector('.state').textContent = status;
       const visualStates = new Set(['LISTENING', 'THINKING', 'SPEAKING', 'DISPATCH', 'WORKING', 'SUCCESS', 'WARNING', 'ERROR', 'SLEEP']);
       const visualState = status === 'OFFLINE' ? 'error' : (status === 'TOOL RUNNING' ? 'working' : (visualStates.has(status) ? status.toLowerCase() : 'idle'));

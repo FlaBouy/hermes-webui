@@ -28,7 +28,7 @@ def test_cockpit_pet_exposes_future_rewire_contract():
     assert "argus-cockpit-control" in POC_HTML
     assert "argus-cockpit-submit" in POC_HTML
     assert "setActiveActions(actions = [])" in POC_JS
-    assert "['beat', 'label', 'model', 'size', 'status', 'tracking']" in POC_JS
+    assert "['beat', 'label', 'model', 'size', 'status', 'tracking', 'infer', 'infer-level']" in POC_JS
     assert 'data-state="idle"' in POC_JS
     assert "['LISTENING', 'THINKING', 'SPEAKING', 'DISPATCH', 'WORKING', 'SUCCESS', 'WARNING', 'ERROR', 'SLEEP']" in POC_JS
 

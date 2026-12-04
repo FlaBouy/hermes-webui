@@ -13992,7 +13992,7 @@
     if (!customElements.get('argus-cockpit-pet') && !document.getElementById('argusCockpitObjectRuntime')) {
       const objectScript = document.createElement('script');
       objectScript.id = 'argusCockpitObjectRuntime';
-      objectScript.src = `/static/argus-cockpit-pet-poc.js?v=${BUILD_ID}&layout=model-readout-8a052a0d80cbec34`;
+      objectScript.src = `/static/argus-cockpit-pet-poc.js?v=${BUILD_ID}&layout=model-readout-strata-20261204`;
       objectScript.onerror = () => {
         objectScript.remove();
         if (document.getElementById('argusOrbLoadRetry')) return;

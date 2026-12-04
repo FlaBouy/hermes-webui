@@ -14027,6 +14027,34 @@ def handle_get(handler, parsed) -> bool:
         from api.smedley_resources import observe_resources
         return j(handler, observe_resources(), status=200)
 
+    if parsed.path in ("/api/biggy/strata/status", "/api/biggy/strata/monitor"):
+        # Strata panes + orb route indicator (Rick 2026-12-04). Read-only pass-through of the Biggy model
+        # gateway on loopback; the gateway holds the Strata keys and decides TD vs Prometheus.
+        import json as _json, urllib.request as _ur
+        if parsed.path.endswith("/status"):
+            _url, _schema = "http://127.0.0.1:8097/gateway/status", "biggy.model_gateway.status.v1"
+        else:
+            _host = (parse_qs(parsed.query or "").get("host", [""])[0] or "").lower()
+            _route = {"td": "td-heavy", "prometheus": "p-heavy"}.get(_host)
+            if not _route:
+                return j(handler, {"available": False, "error": "host must be td or prometheus"}, status=400)
+            _url, _schema = "http://127.0.0.1:8097/gateway/monitor/" + _route, "strata.monitor"
+        try:
+            _opener = _ur.build_opener(_ur.ProxyHandler({}))
+            try:
+                with _opener.open(_url, timeout=6) as _r:
+                    _raw = _r.read(4194305)
+            except _ur.HTTPError as _he:
+                _raw = _he.read(65537)
+            if len(_raw) > 4194304:
+                raise ValueError("oversized")
+            _data = _json.loads(_raw)
+            _data["sampled_at_ms"] = int(time.time() * 1000)
+            return j(handler, _data, status=200)
+        except Exception as exc:
+            return j(handler, {"schema": _schema, "available": False,
+                               "error": "model gateway did not answer (%s)" % type(exc).__name__}, status=502)
+
     if parsed.path == "/api/biggy/core/assurance":
         # Cognitive Assurance (Rick 2026-11-20): read-only pass-through of Core's /v1/assurance on loopback.
         import json as _json, urllib.request as _ur
