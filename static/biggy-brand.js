@@ -192,7 +192,7 @@
   // - Whiteboard → local Whimsical-style board editor (boards in Build Docs/Whiteboard/boards).
   const BIGGY_WORKSPACE_URL = '/biggy-workspace/';
   const BIGGY_VISUAL_WHITEBOARD_URL =
-    '/static/biggy-whiteboard/index.html?v=20261203c';
+    '/static/biggy-whiteboard/index.html?v=20261204b';
   const PLANNER_WORKSPACE_BODY_CLASS = 'argus-planner-workspace-active';
   let biggyWhiteboardSession = null;
   let biggyPlannerWhiteboardDock = null;

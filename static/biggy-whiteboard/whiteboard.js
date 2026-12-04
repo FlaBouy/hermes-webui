@@ -35,8 +35,10 @@ const S = {
   board: {title: 'Untitled board', items: [], connectors: []}, id: null, rev: 0,
   sel: new Set(), tool: 'select', view: {k: 1, tx: 0, ty: 0},
   undo: [], redo: [], dirty: false, saving: false, saveAgain: false, conflictRev: null,
-  hover: null, space: false, editing: null, clip: null, list: [],
+  hover: null, space: false, editing: null, clip: null, list: [], owner: false, doc: null,
 };
+const REVIEW = {draft: 'Draft', in_review: 'In review', approved: 'Approved', changes_requested: 'Changes requested'};
+const REVIEW_SHORT = {draft: 'Draft', in_review: 'In review', approved: 'Approved', changes_requested: 'Changes'};
 
 // ---------- helpers ----------
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -170,11 +172,33 @@ function textEl(it, g) {
   div.textContent = it.text || '';
   fo.append(div);
 }
+// Link mark (top-right) opens the linked Build Docs file; review badge (bottom-left) shows its status.
+function marks(it, g) {
+  if (it.link) {
+    const m = el('g', {class: 'wb-linkmark', 'data-link': it.id, transform: `translate(${it.w - 4},${-4})`}, g);
+    const t = el('title', {}, m); t.textContent = 'Open Build Docs/' + it.link;
+    el('circle', {r: 10}, m);
+    el('path', {d: 'M-4 4L4 -4M-1 -4H4V1'}, m);
+  }
+  const rv = it.review;
+  if (rv && REVIEW[rv.status]) {
+    const label = REVIEW_SHORT[rv.status], w = label.length * 6.4 + 14;
+    const b = el('g', {class: `wb-badge rv-${rv.status}`, transform: `translate(${12},${it.h - 9})`}, g);
+    const t = el('title', {}, b); t.textContent = reviewText(rv);
+    el('rect', {width: w, height: 18, rx: 9}, b);
+    const tx = el('text', {x: w / 2, y: 9, 'text-anchor': 'middle', 'dominant-baseline': 'central'}, b); tx.textContent = label;
+  }
+}
+function reviewText(rv) {
+  if (!rv || !REVIEW[rv.status]) return 'Not reviewed';
+  const t = new Date(rv.at), when = isNaN(t) ? '' : t.toLocaleDateString([], {month: 'short', day: 'numeric'}) + ' ' + t.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  return REVIEW[rv.status] + (rv.by ? ' by ' + rv.by : '') + (when ? ' · ' + when : '') + (rv.note ? ' · ' + rv.note : '');
+}
 function render() {
   gItems.replaceChildren(); gConns.replaceChildren();
   for (const it of S.board.items) {
     const g = el('g', {class: `wb-item t-${it.type}`, 'data-id': it.id, transform: `translate(${it.x},${it.y})`}, gItems);
-    shapeEl(it, g); textEl(it, g);
+    shapeEl(it, g); textEl(it, g); marks(it, g);
   }
   for (const c of S.board.connectors) {
     const a = itemById(c.from.id), b = itemById(c.to.id); if (!a || !b) continue;
@@ -272,6 +296,8 @@ svg.addEventListener('pointerdown', ev => {
     drag = {mode: 'pan', sx: ev.clientX, sy: ev.clientY, tx: S.view.tx, ty: S.view.ty}; svg.classList.add('panning'); return;
   }
   if (ev.button !== 0) return;
+  const linkMark = t.closest?.('.wb-linkmark');
+  if (linkMark) { openDoc(itemById(linkMark.dataset.link)); return; }
   const handle = t.closest?.('[data-handle]'), port = t.closest?.('[data-port]');
   const itemG = t.closest?.('.wb-item'), connG = t.closest?.('.wb-conn');
   if (handle) { const it = selItems()[0]; begin(); drag = {mode: 'resize', dir: handle.dataset.handle, start: pt, orig: {...it}, it}; return; }
@@ -481,14 +507,14 @@ function colorBtn(current, apply) {
   b.className = 'sw'; b.style.background = COLORS[current] || 'transparent'; return b;
 }
 function openPalette(anchorBtn, apply) {
-  pop.replaceChildren();
+  pop.replaceChildren(); pop.classList.remove('links');
   for (const [name, hex] of Object.entries(COLORS)) {
     const s = btn('', LEGEND[name], () => { apply(name); closePop(); }); s.className = 'sw'; s.style.background = hex; pop.append(s);
   }
   const r = anchorBtn.getBoundingClientRect(), sr = stage.getBoundingClientRect();
   pop.hidden = false; pop.style.left = Math.min(sr.width - 160, r.left - sr.left) + 'px'; pop.style.top = (r.bottom - sr.top + 6) + 'px';
 }
-function closePop() { pop.hidden = true; }
+function closePop() { pop.hidden = true; pop.classList.remove('links'); }
 const common = (list, key) => { const v = new Set(list.map(o => o[key])); return v.size === 1 ? [...v][0] : undefined; };
 function buildCtx() {
   ctxBar.replaceChildren();
@@ -518,6 +544,18 @@ function buildCtx() {
     const cur = common(conns.map(c => ({e: ends(c)})), 'e') || 'end', nxt = {end: 'both', both: 'none', none: 'end'};
     ctxBar.append(btn({end: '→', both: '↔', none: '—'}[cur], 'Arrowheads: ' + cur, () => change(() => { const n = nxt[cur]; for (const c of conns) { c.end = n === 'none' ? 'none' : 'arrow'; c.start = n === 'both' ? 'arrow' : 'none'; } })));
     if (conns.length === 1) ctxBar.append(btn('T', 'Label', () => editLabel(conns[0])));
+  }
+  if (items.length === 1 && conns.length === 0) {
+    const it = items[0];
+    ctxBar.append(sep(), btn(it.link ? '↗' : '🔗', it.link ? 'Linked: Build Docs/' + it.link + ' · click to change' : 'Link a Build Docs file', b => openLinkPicker(b, it)));
+    if (it.link) ctxBar.append(btn('Doc', 'Open the linked document', () => openDoc(it)));
+    const rv = document.createElement('select'); rv.title = 'Review: ' + reviewText(it.review); rv.setAttribute('aria-label', 'Review status');
+    rv.setAttribute('data-testid', 'wb-review-select');
+    rv.append(new Option(it.review ? REVIEW_SHORT[it.review.status] || 'Review' : 'Review…', ''));
+    for (const k of ['draft', 'in_review', ...(S.owner ? ['approved', 'changes_requested'] : [])]) if (!it.review || it.review.status !== k) rv.append(new Option(REVIEW[k], k));
+    rv.addEventListener('pointerdown', e => e.stopPropagation());
+    rv.addEventListener('change', () => { const v = rv.value; rv.value = ''; if (v) setReview(it, v); });
+    ctxBar.append(rv);
   }
   if (items.length > 1) {
     ctxBar.append(sep());
@@ -577,6 +615,89 @@ function paste(data, offset = 24) {
 }
 function duplicate() { paste(copySel()); }
 
+// ---------- links, review, document viewer (Rick 2026-12-04) ----------
+function openLinkPicker(anchorBtn, it) {
+  pop.replaceChildren(); pop.classList.add('links');
+  const inp = document.createElement('input'); inp.placeholder = 'Search Build Docs (.md)'; inp.value = it.link || ''; inp.setAttribute('data-testid', 'wb-link-search');
+  const list = document.createElement('div'); list.className = 'wb-link-list';
+  const pick = rel => { closePop(); if ((rel || '') !== (it.link || '')) change(() => { if (rel) it.link = rel; else delete it.link; }); };
+  let timer = 0;
+  const search = async () => {
+    try {
+      const r = await api('/docs?q=' + encodeURIComponent(inp.value.trim()));
+      list.replaceChildren(...(r.docs || []).map(rel => btn(rel, 'Link Build Docs/' + rel, () => pick(rel))));
+      if (!(r.docs || []).length) list.textContent = 'No matching .md files';
+    } catch (e) { list.textContent = 'Search failed: ' + e.message; }
+  };
+  inp.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 220); });
+  inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') closePop(); });
+  inp.addEventListener('pointerdown', e => e.stopPropagation());
+  pop.append(inp, list);
+  if (it.link) pop.append(btn('Remove link', 'Remove the link from this item', () => pick('')));
+  const r = anchorBtn.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+  pop.hidden = false; pop.style.left = Math.max(6, Math.min(sr.width - 430, r.left - sr.left)) + 'px'; pop.style.top = (r.bottom - sr.top + 6) + 'px';
+  inp.focus(); search();
+}
+async function setReview(it, status, note) {
+  if (status === 'changes_requested' && !note) {
+    note = (window.prompt('What needs to change?') || '').trim();
+    if (!note) return;
+  }
+  try {
+    if (S.dirty) await save(true);
+    if (S.conflictRev !== null || !S.id) { setStatusLine('Save the board first', true); return; }
+    const r = await api('/review', {id: S.id, item_id: it.id, status, ...(note ? {note} : {})});
+    it.review = r.review; S.rev = r.rev;
+    setStatusLine(REVIEW[status] + (it.link ? ' · stamped in ' + it.link.split('/').pop() : ''));
+    render();
+    if (S.doc && S.doc.id === it.id) openDoc(it);
+  } catch (e) { setStatusLine('Review not saved: ' + e.message, true); }
+}
+function setStatusLine(text, err) { status(text, err); }
+function mdInline(t) {
+  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<i>$2</i>').replace(/~~([^~]+)~~/g, '<s>$1</s>');
+}
+function mdHtml(src) {
+  const out = [], lines = src.replace(/\r/g, '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const ln = lines[i];
+    if (ln.startsWith('```')) { const buf = []; i++; while (i < lines.length && !lines[i].startsWith('```')) buf.push(lines[i++]); out.push('<pre>' + mdInline(buf.join('\n')).replace(/<\/?(b|i|s|code)>/g, '') + '</pre>'); continue; }
+    const h = ln.match(/^(#{1,4})\s+(.*)/); if (h) { out.push(`<h${h[1].length}>${mdInline(h[2])}</h${h[1].length}>`); continue; }
+    if (/^\s*\|/.test(ln)) {
+      const rows = []; while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]); i--;
+      const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => mdInline(c.trim()));
+      const body = rows.filter(r => !/^\s*\|[\s:|-]+\|\s*$/.test(r));
+      out.push('<table>' + body.map((r, ri) => '<tr>' + cells(r).map(c => ri === 0 ? `<th>${c}</th>` : `<td>${c}</td>`).join('') + '</tr>').join('') + '</table>'); continue;
+    }
+    const li = ln.match(/^(\s*)([-*]|\d+\.)\s+(.*)/); if (li) { out.push(`<div class="li" style="margin-left:${li[1].length * 7 + 4}px">${/\d/.test(li[2]) ? li[2] : '•'} ${mdInline(li[3])}</div>`); continue; }
+    if (ln.startsWith('>')) { out.push('<blockquote>' + mdInline(ln.replace(/^>\s?/, '')) + '</blockquote>'); continue; }
+    if (/^\s*(---|\*\*\*)\s*$/.test(ln)) { out.push('<hr>'); continue; }
+    out.push(ln.trim() ? '<p>' + mdInline(ln) + '</p>' : '');
+  }
+  return out.join('\n');
+}
+async function openDoc(it) {
+  if (!it?.link) return;
+  const pane = $('wb-doc');
+  S.doc = {id: it.id};
+  $('wb-doc-path').textContent = it.link; $('wb-doc-path').title = 'Build Docs/' + it.link;
+  $('wb-doc-review').textContent = reviewText(it.review);
+  $('wb-doc-review').className = 'wb-doc-review rv-' + (it.review?.status || 'none');
+  const acts = $('wb-doc-actions'); acts.replaceChildren();
+  if (S.owner) acts.append(btn('Approve', 'Approve this item and its document', () => setReview(it, 'approved')), btn('Changes…', 'Request changes (asks for a note)', () => setReview(it, 'changes_requested')));
+  if (!it.review || it.review.status === 'draft') acts.append(btn('In review', 'Mark as ready for review', () => setReview(it, 'in_review')));
+  $('wb-doc-body').textContent = 'Loading…';
+  pane.hidden = false;
+  try {
+    const r = await api('/doc?path=' + encodeURIComponent(it.link));
+    if (!S.doc || S.doc.id !== it.id) return;
+    $('wb-doc-body').innerHTML = mdHtml(r.text);
+  } catch (e) { $('wb-doc-body').textContent = 'Could not open the document: ' + e.message; }
+}
+function closeDoc() { S.doc = null; $('wb-doc').hidden = true; }
+
 // ---------- keyboard ----------
 document.addEventListener('keydown', ev => {
   const tag = ev.target?.tagName;
@@ -601,6 +722,7 @@ document.addEventListener('keydown', ev => {
   if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); del(); return; }
   if (ev.key === 'Escape') {
     ev.preventDefault();
+    if (S.doc) { closeDoc(); return; }
     if (S.tool !== 'select') { setTool('select'); return; }
     if (S.sel.size) { S.sel.clear(); render(); return; }
     window.parent?.postMessage({type: 'argus-close-whiteboard'}, location.origin);
@@ -668,7 +790,7 @@ async function openBoard(id) {
   try {
     const r = await api('/board?id=' + encodeURIComponent(id));
     S.board = {title: r.board.title, items: r.board.items || [], connectors: r.board.connectors || []};
-    S.id = id; S.rev = r.rev; S.conflictRev = null; S.dirty = false; S.undo = []; S.redo = []; S.sel.clear();
+    S.id = id; S.rev = r.rev; S.conflictRev = null; S.dirty = false; S.undo = []; S.redo = []; S.sel.clear(); closeDoc();
     $('wb-title').value = S.board.title; store('biggy.whiteboard.last', id);
     const t = new Date(r.board.updated); status(isNaN(t) ? '' : 'Saved ' + t.toLocaleDateString([], {month: 'short', day: 'numeric'}) + ' ' + t.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}));
     render(); openView(); $('wb-board').value = id;
@@ -691,6 +813,7 @@ $('wb-zoom-in').addEventListener('click', () => zoomCenter(1.2));
 $('wb-zoom-out').addEventListener('click', () => zoomCenter(1 / 1.2));
 $('wb-zoom').addEventListener('click', () => zoomCenter(1 / S.view.k));
 $('wb-fit').addEventListener('click', fit);
+$('wb-doc-close').addEventListener('click', closeDoc);
 $('wb-new').addEventListener('click', newBoard);
 $('wb-board').addEventListener('change', e => { if (e.target.value) openBoard(e.target.value); });
 $('wb-title').addEventListener('change', e => { const v = e.target.value.trim() || 'Untitled board'; if (v !== S.board.title) change(() => { S.board.title = v; }); e.target.value = v; });
@@ -701,6 +824,7 @@ window.addEventListener('pagehide', () => {
 });
 (async function init() {
   setTool('select');
+  try { S.owner = !!(await api('/whoami')).owner; } catch (_) { S.owner = false; }
   await refreshList();
   const last = store('biggy.whiteboard.last');
   const first = (last && S.list.find(b => b.id === last)) || S.list[0];

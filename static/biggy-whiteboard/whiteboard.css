@@ -62,3 +62,38 @@ select,input{background:var(--panel);border:1px solid var(--line);border-radius:
 .wb-pop{position:absolute;z-index:6;display:grid;grid-template-columns:repeat(5,22px);gap:6px;padding:8px;background:#0a1922;border:1px solid var(--line);border-radius:7px}
 .wb-pop .sw{width:22px;height:22px;min-width:22px;min-height:22px;border-radius:50%;padding:0;border:2px solid rgba(255,255,255,.25)}
 .wb-edit{position:absolute;z-index:7;margin:0;padding:6px 10px;border:1px solid #67e8f9;border-radius:4px;background:rgba(4,8,12,.94);color:#e6eef2;resize:none;outline:none;white-space:pre-wrap;overflow:auto;font-family:inherit}
+
+/* Links + review (Rick 2026-12-04) */
+.wb-linkmark{cursor:pointer}
+.wb-linkmark circle{fill:#0a1922;stroke:var(--line-hi);stroke-width:1.5}
+.wb-linkmark path{fill:none;stroke:#9edcff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wb-linkmark:hover circle{fill:#0f2c3b;stroke:#ecfeff}
+.wb-badge{pointer-events:auto}
+.wb-badge rect{stroke-width:1}
+.wb-badge text{font-size:10.5px;font-weight:600;letter-spacing:.04em;fill:#04080c}
+.wb-badge.rv-draft rect{fill:#8a99a8;stroke:#c7d3dc}
+.wb-badge.rv-in_review rect{fill:#f2cf4a;stroke:#fff1b0}
+.wb-badge.rv-approved rect{fill:#3fd0b5;stroke:#b9fff1}
+.wb-badge.rv-changes_requested rect{fill:#ef5b6b;stroke:#ffc2c8}
+.wb-pop.links{display:flex;flex-direction:column;gap:6px;width:420px;grid-template-columns:none}
+.wb-pop.links input{width:100%;box-sizing:border-box}
+.wb-link-list{display:flex;flex-direction:column;gap:3px;max-height:260px;overflow:auto;color:var(--dim)}
+.wb-link-list button{text-align:left;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-doc{position:absolute;z-index:7;top:8px;right:8px;bottom:8px;width:min(760px,62%);display:flex;flex-direction:column;background:#071219;border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.55)}
+.wb-doc[hidden]{display:none}
+.wb-doc-head{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid rgba(98,219,255,.2)}
+.wb-doc-path{color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.wb-doc-actions{display:flex;gap:4px}
+.wb-doc-review{padding:4px 10px;font-size:11px;color:var(--dim)}
+.wb-doc-review.rv-approved{color:#3fd0b5}.wb-doc-review.rv-in_review{color:#f2cf4a}.wb-doc-review.rv-changes_requested{color:#ff8a95}
+.wb-doc-body{flex:1;overflow:auto;padding:4px 14px 16px;font-size:13px;line-height:1.5}
+.wb-doc-body h1,.wb-doc-body h2,.wb-doc-body h3,.wb-doc-body h4{color:#ecfeff;margin:14px 0 6px;line-height:1.25}
+.wb-doc-body h1{font-size:18px}.wb-doc-body h2{font-size:15px}.wb-doc-body h3,.wb-doc-body h4{font-size:13.5px}
+.wb-doc-body p{margin:5px 0}.wb-doc-body .li{margin:2px 0}
+.wb-doc-body code{background:rgba(158,220,255,.1);padding:0 3px;border-radius:3px;font-size:12px}
+.wb-doc-body pre{background:#04080c;border:1px solid rgba(98,219,255,.2);border-radius:5px;padding:8px;overflow:auto;font-size:12px}
+.wb-doc-body blockquote{margin:6px 0;padding:3px 10px;border-left:3px solid var(--line-hi);color:#cfe9f5}
+.wb-doc-body table{border-collapse:collapse;margin:8px 0;font-size:12px}
+.wb-doc-body th,.wb-doc-body td{border:1px solid rgba(98,219,255,.25);padding:3px 6px;text-align:left;vertical-align:top}
+.wb-doc-body th{background:#0c2230;color:#ecfeff}
+.wb-doc-body hr{border:0;border-top:1px solid rgba(98,219,255,.2);margin:10px 0}

@@ -13,6 +13,17 @@ HTTP (routes.py hooks, prefix /api/biggy/whiteboard):
   GET  /boards              list boards {id, title, updated, rev}
   GET  /board?id=           {board, rev}
   POST /save  {id?, board, rev}   create (no id) or save; 409 when rev is stale
+  GET  /doc?path=           a linked Build Docs .md {path, text, updated}
+  GET  /docs?q=             Build Docs .md paths matching q (link picker)
+  POST /review {id, item_id, status, note?}   set an item's review status
+
+Links and review (Rick 2026-12-04): an item may carry `link` (a .md path relative to
+Build Docs) and `review` {status, by, at, note}. Statuses: draft, in_review, approved,
+changes_requested. Approved and Changes requested are Rick's alone (signed-in owner
+session, Biggy profile). Review is changed only through /review: /save keeps whatever
+review the stored board already has, so a save can never set or wipe an approval.
+Every review change is stamped at the top of the linked document, so the document
+says the same thing as the board; approving the item approves the linked document.
 """
 from __future__ import annotations
 
@@ -21,11 +32,20 @@ import json
 import os
 import re
 import secrets
+import threading
+import time
 from pathlib import Path
 from urllib.parse import parse_qs
 
 PREFIX = '/api/biggy/whiteboard'
 DEFAULT_ROOT = '/Users/rick/Mounts/Z/DATA/Build Docs/Whiteboard/boards'
+DEFAULT_DOCS_ROOT = '/Users/rick/Mounts/Z/DATA/Build Docs'
+REVIEW_STATUSES = {'draft': 'Draft', 'in_review': 'In review', 'approved': 'Approved',
+                   'changes_requested': 'Changes requested'}
+OWNER_STATUSES = {'approved', 'changes_requested'}
+OWNER_NAME = 'Rick'
+MAX_DOC_BYTES = 2 * 1024 * 1024
+STAMP_PREFIX = '> **Whiteboard review:**'
 ID_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
 MAX_ITEMS = 5000
 MAX_BYTES = 8 * 1024 * 1024
@@ -90,6 +110,8 @@ def _validate(board) -> dict:
         for k in ('x', 'y', 'w', 'h'):
             if not isinstance(it.get(k), (int, float)):
                 raise WhiteboardError('Invalid item geometry')
+        if it.get('link') not in (None, ''):
+            it['link'] = _doc_rel(it['link'])
         ids.add(it['id'])
     for c in conns:
         if not isinstance(c, dict) or not isinstance(c.get('from'), dict) or not isinstance(c.get('to'), dict):
@@ -111,6 +133,16 @@ def _atomic_write(path: Path, data: str) -> None:
 
 def _plain(text) -> str:
     return re.sub(r'\s+', ' ', str(text or '')).strip()
+
+
+def _extras(it: dict) -> str:
+    out = ''
+    if it.get('link'):
+        out += f" · doc: Build Docs/{it['link']}"
+    rv = it.get('review') or {}
+    if rv.get('status'):
+        out += ' · review: ' + _review_line(rv)[len(STAMP_PREFIX) + 1:]
+    return out
 
 
 def summary_markdown(board: dict) -> str:
@@ -153,14 +185,14 @@ def summary_markdown(board: dict) -> str:
             tag = f"[{color}{' · ' + state if state and state != color else ''}{' · dashed' if it.get('dash') else ''}]" if color else ''
             if it['type'] == 'table':
                 rows = it.get('rows') or []
-                lines.append(f'Table {tag}'.strip())
+                lines.append(f'Table {tag}{_extras(it)}'.strip())
                 for i, row in enumerate(rows):
                     lines.append('| ' + ' | '.join(_plain(c) for c in row) + ' |')
                     if i == 0:
                         lines.append('|' + '---|' * len(row))
                 lines.append('')
             else:
-                lines.append(f"- {tag} {_plain(it.get('text'))} ({it['type']})".replace('-  ', '- '))
+                lines.append(f"- {tag} {_plain(it.get('text'))} ({it['type']}){_extras(it)}".replace('-  ', '- '))
         lines.append('')
     conns = board.get('connectors') or []
     if conns:
@@ -172,6 +204,121 @@ def summary_markdown(board: dict) -> str:
             lines.append(f"- {a} → {b}{' — ' + label if label else ''}{' (dashed)' if c.get('dash') else ''}")
         lines.append('')
     return '\n'.join(lines)
+
+
+def docs_root() -> Path:
+    return Path(os.environ.get('BIGGY_WHITEBOARD_DOCS_ROOT') or DEFAULT_DOCS_ROOT)
+
+
+def _doc_rel(rel) -> str:
+    """Normalise a link to a .md path inside Build Docs (no escapes, no other types)."""
+    if not isinstance(rel, str) or not rel.strip() or len(rel) > 400:
+        raise WhiteboardError('Invalid document link')
+    rel = rel.strip().replace('\\', '/').lstrip('/')
+    prefix = DEFAULT_DOCS_ROOT.rstrip('/') + '/'
+    if rel.startswith(prefix.lstrip('/')):
+        rel = rel[len(prefix) - 1:]
+    parts = [x for x in rel.split('/') if x not in ('', '.')]
+    if not parts or any(x == '..' for x in parts) or not parts[-1].lower().endswith('.md'):
+        raise WhiteboardError('Links must point to a .md file in Build Docs')
+    return '/'.join(parts)
+
+
+def _doc_path(rel) -> Path:
+    base = docs_root().resolve()
+    p = (base / _doc_rel(rel)).resolve()
+    if base not in p.parents:
+        raise WhiteboardError('Links must point to a .md file in Build Docs')
+    return p
+
+
+def get_doc(rel) -> dict:
+    p = _doc_path(rel)
+    if not p.is_file():
+        raise WhiteboardError('Document not found: ' + _doc_rel(rel), status=404)
+    if p.stat().st_size > MAX_DOC_BYTES:
+        raise WhiteboardError('Document is too large to show here', status=413)
+    text = p.read_text(encoding='utf-8', errors='replace')
+    updated = _dt.datetime.fromtimestamp(p.stat().st_mtime).astimezone().isoformat(timespec='seconds')
+    return {'path': _doc_rel(rel), 'text': text, 'updated': updated}
+
+
+_DOCS_CACHE = {'at': 0.0, 'root': None, 'files': [], 'building': False}
+_DOCS_LOCK = threading.Lock()
+DOCS_TTL_S = 300
+
+
+def _scan_docs(base: Path) -> list:
+    out = []
+    if base.exists():
+        for p in base.rglob('*.md'):
+            rel = p.relative_to(base).as_posix()
+            if '/revisions/' in rel or '/.' in '/' + rel:
+                continue
+            try:
+                out.append((p.stat().st_mtime, rel))
+            except OSError:
+                continue
+    out.sort(reverse=True)
+    return out
+
+
+def _refresh_docs(base: Path) -> None:
+    try:
+        files = _scan_docs(base)
+        with _DOCS_LOCK:
+            _DOCS_CACHE.update(at=time.time(), root=str(base), files=files)
+    finally:
+        with _DOCS_LOCK:
+            _DOCS_CACHE['building'] = False
+
+
+def _doc_list() -> list:
+    """Build Docs .md list. The share walk takes seconds, so it is cached and refreshed
+    in the background; only the very first call waits for it."""
+    base = docs_root()
+    with _DOCS_LOCK:
+        fresh = _DOCS_CACHE['root'] == str(base)
+        stale = not fresh or time.time() - _DOCS_CACHE['at'] > DOCS_TTL_S
+        start = stale and not _DOCS_CACHE['building']
+        if start:
+            _DOCS_CACHE['building'] = True
+    if start and not fresh:
+        _refresh_docs(base)
+    elif start:
+        threading.Thread(target=_refresh_docs, args=(base,), daemon=True, name='wb-docs-scan').start()
+    with _DOCS_LOCK:
+        return list(_DOCS_CACHE['files']) if _DOCS_CACHE['root'] == str(base) else []
+
+
+def find_docs(q) -> dict:
+    words = [w for w in str(q or '').lower().split() if w]
+    hits = [rel for _, rel in _doc_list() if all(w in rel.lower() for w in words)]
+    return {'docs': hits[:40]}
+
+
+def _review_line(review: dict) -> str:
+    label = REVIEW_STATUSES.get(review.get('status'), review.get('status'))
+    when = str(review.get('at') or '').replace('T', ' ')[:16]
+    who = review.get('by') or ''
+    line = f'{STAMP_PREFIX} {label}' + (f' by {who}' if who else '') + (f' · {when}' if when else '')
+    note = _plain(review.get('note'))
+    return line + (f' · Note: {note}' if note else '')
+
+
+def stamp_doc(rel, review: dict) -> None:
+    """Put (or replace) the one review line at the top of the linked document."""
+    p = _doc_path(rel)
+    if not p.is_file():
+        raise WhiteboardError('Linked document not found: ' + _doc_rel(rel), status=404)
+    lines = p.read_text(encoding='utf-8').split('\n')
+    lines = [ln for ln in lines if not ln.startswith(STAMP_PREFIX)]
+    at = 1 if lines and lines[0].startswith('# ') else 0
+    if at == 1 and len(lines) > 1 and lines[1].strip() == '':
+        lines[1:2] = []
+    block = ([''] if at else []) + [_review_line(review), '']
+    lines[at:at] = block
+    _atomic_write(p, '\n'.join(lines))
 
 
 def list_boards() -> dict:
@@ -214,6 +361,7 @@ def save_board(payload) -> dict:
     board = _validate(payload.get('board'))
     base = _store()
     board_id = payload.get('id')
+    stored = {}
     if board_id:
         _check_id(board_id)
         p = base / (board_id + '.json')
@@ -224,11 +372,21 @@ def save_board(payload) -> dict:
         cur_rev = current.get('rev', 0)
         if payload.get('rev') != cur_rev:
             raise WhiteboardError('Board changed elsewhere', status=409, extra={'rev': cur_rev, 'board': current})
+        stored = {i.get('id'): i.get('review') for i in current.get('items') or [] if isinstance(i, dict)}
     else:
         board_id = _slug(board.get('title'))
         while (base / (board_id + '.json')).exists():
             board_id = _slug(board.get('title'))
         cur_rev = 0
+    # Review changes only through /review: keep the stored review, ignore what the client sent.
+    for it in board['items']:
+        it.pop('review', None)
+        if stored.get(it['id']):
+            it['review'] = stored[it['id']]
+    return _write_board(base, board_id, board, cur_rev)
+
+
+def _write_board(base: Path, board_id: str, board: dict, cur_rev: int) -> dict:
     board = dict(board, id=board_id, version=1, rev=cur_rev + 1, updated=_now())
     text = json.dumps(board, ensure_ascii=False, indent=1)
     if len(text.encode('utf-8')) > MAX_BYTES:
@@ -237,6 +395,47 @@ def save_board(payload) -> dict:
     _atomic_write(base / (board_id + '.md'), summary_markdown(board))
     _snapshot(base, board_id, text)
     return {'id': board_id, 'rev': board['rev'], 'updated': board['updated']}
+
+
+def set_review(payload, *, owner: bool) -> dict:
+    """Set one item's review status. Approved / Changes requested need Rick's owner session."""
+    if not isinstance(payload, dict):
+        raise WhiteboardError('Invalid request')
+    board_id = _check_id(payload.get('id'))
+    status = payload.get('status')
+    if status not in REVIEW_STATUSES:
+        raise WhiteboardError('Unknown review status')
+    if status in OWNER_STATUSES and not owner:
+        raise WhiteboardError('Only Rick can approve or request changes', status=403)
+    note = _plain(payload.get('note'))[:500]
+    if status == 'changes_requested' and not note:
+        raise WhiteboardError('Say what needs to change')
+    base = _store()
+    p = base / (board_id + '.json')
+    if not p.exists():
+        raise WhiteboardError('Board not found', status=404)
+    board = json.loads(p.read_text(encoding='utf-8'))
+    item = next((i for i in board.get('items') or [] if i.get('id') == payload.get('item_id')), None)
+    if item is None:
+        raise WhiteboardError('Item not found', status=404)
+    review = {'status': status, 'by': OWNER_NAME if owner else 'Biggy GUI', 'at': _now()}
+    if note:
+        review['note'] = note
+    if item.get('link'):
+        stamp_doc(item['link'], review)   # document first: a failed stamp leaves the board unchanged
+    item['review'] = review
+    out = _write_board(base, board_id, board, board.get('rev', 0))
+    return dict(out, item_id=item['id'], review=review)
+
+
+def is_owner(handler) -> bool:
+    """Rick's signed-in owner session on the Biggy profile (same check as A2A settings)."""
+    try:
+        from api.paperclip_attention_notifications import account_scope
+        from api.profiles import get_active_profile_name
+        return bool(account_scope(handler)) and get_active_profile_name() == 'biggy'
+    except Exception:
+        return False
 
 
 def handle_http(handler, parsed, method):
@@ -250,6 +449,16 @@ def handle_http(handler, parsed, method):
             return j(handler, get_board(q.get('id')))
         if method == 'POST' and path == '/save':
             return j(handler, save_board(read_body(handler)))
+        if method == 'GET' and path == '/doc':
+            return j(handler, get_doc(q.get('path')))
+        if method == 'GET' and path == '/docs':
+            return j(handler, find_docs(q.get('q')))
+        if method == 'POST' and path == '/review':
+            return j(handler, set_review(read_body(handler), owner=is_owner(handler)))
+        if method == 'GET' and path == '/whoami':
+            # The editor calls this on open: warm the Build Docs list so the link picker answers at once.
+            threading.Thread(target=_doc_list, daemon=True, name='wb-docs-warm').start()
+            return j(handler, {'owner': is_owner(handler)})
         return j(handler, {'error': 'not found'}, status=404)
     except WhiteboardError as e:
         return j(handler, {'error': str(e), **e.extra}, status=e.status)
