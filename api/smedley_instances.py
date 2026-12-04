@@ -29,7 +29,7 @@ SERVICES = {
  'com.rick.hermes-cursor-dispatch':'Hermes Cursor dispatch','com.rick.cursor-ide-glass-observer':'Cursor glass observer',
  'com.rick.cursor-mailbox-share-wake-consumer':'Cursor mailbox wake consumer',
  'com.rick.gpt-biggy-propose-edge':'GPT proposal edge','com.rick.gpt-biggy-propose':'GPT proposal service',
- 'com.rick.owner-ack-bridge':'Owner acknowledgment bridge','com.flabo.smedley.jarvis-tools-api':'Jarvis tools API',
+ 'com.flabo.smedley.jarvis-tools-api':'Jarvis tools API',
  'com.flabo.smedley.board-server':'Board server','com.rick.temporal.standup.20261107':'Temporal worker',
  'com.openai.smedley-request-consumer':'Smedley request consumer',
 }

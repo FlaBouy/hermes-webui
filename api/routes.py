@@ -14142,12 +14142,6 @@ def handle_get(handler, parsed) -> bool:
                 status=500,
             )
 
-    if parsed.path == "/api/gpt/propose-status":
-        return _handle_gpt_propose_status(handler)
-
-    if parsed.path == "/api/owner-ack" or parsed.path == "/api/owner-ack/health" or parsed.path.startswith("/api/owner-ack/"):
-        return _handle_owner_ack_proxy(handler, parsed)
-
     if parsed.path == "/api/reasoning":
         # Current reasoning config (shared source of truth with the CLI —
         # reads display.show_reasoning and agent.reasoning_effort from
@@ -16517,12 +16511,6 @@ def handle_post(handler, parsed) -> bool:
 
     if parsed.path == "/api/realtime/session":
         return _handle_realtime_voice_session(handler)
-
-    if parsed.path == "/api/gpt/propose-task":
-        return _handle_gpt_propose_task(handler)
-
-    if parsed.path == "/api/owner-ack" or parsed.path.startswith("/api/owner-ack/"):
-        return _handle_owner_ack_proxy(handler, parsed)
 
     if parsed.path == "/api/client-events/log":
         if diag:
@@ -21778,116 +21766,6 @@ def _handle_realtime_voice_session(handler):
         j(handler, {"error": str(exc), "category": error_category(exc)}, status=status)
         return True
     j(handler, payload)
-    return True
-
-
-def _handle_gpt_propose_status(handler):
-    """GET /api/gpt/propose-status — local propose gateway readiness (no secrets)."""
-    if handler.command not in (None, "GET", "HEAD"):
-        return bad(handler, "GET required for /api/gpt/propose-status", 405)
-    if not _realtime_voice_auth_ok(handler):
-        return bad(handler, "unauthorized", 401)
-    from api.gpt_propose_handoff import gateway_status
-
-    j(handler, gateway_status())
-    return True
-
-
-def _handle_owner_ack_proxy(handler, parsed):
-    """Same-origin proxy to the Owner-ACK bridge (Smedley :8791).
-
-    Biggy on ThunderDome must not call http://127.0.0.1:8791 in the browser —
-    that hits TD loopback. Authenticated WebUI clients call /api/owner-ack/*
-    and the server forwards to the bridge on Smedley.
-    """
-    method = (handler.command or "GET").upper()
-    if method not in {"GET", "HEAD", "POST"}:
-        return bad(handler, "GET or POST required for /api/owner-ack", 405)
-    if not _realtime_voice_auth_ok(handler):
-        return bad(handler, "unauthorized", 401)
-
-    from api.owner_ack_proxy import bridge_status, proxy_request
-
-    path = parsed.path or ""
-    if path.rstrip("/") in {"/api/owner-ack/health", "/api/owner-ack"} and method in {"GET", "HEAD"}:
-        # /api/owner-ack/health → status probe; bare /api/owner-ack → pending list
-        if path.rstrip("/").endswith("/health"):
-            j(handler, bridge_status())
-            return True
-
-    body = b""
-    content_type = None
-    if method == "POST":
-        try:
-            length = int(handler.headers.get("Content-Length") or "0")
-        except ValueError:
-            return bad(handler, "invalid Content-Length", 400)
-        if length < 0 or length > 64 * 1024:
-            return bad(handler, "body too large", 413)
-        body = handler.rfile.read(length) if length else b"{}"
-        content_type = handler.headers.get("Content-Type") or "application/json"
-
-    # Map /api/owner-ack → /v1/owner-ack, /api/owner-ack/health → /v1/health,
-    # /api/owner-ack/<id>/approve → /v1/owner-ack/<id>/approve
-    upstream_path = path
-    if path.rstrip("/").endswith("/health"):
-        upstream_path = "/v1/health"
-    elif path == "/api/owner-ack" or path == "/api/owner-ack/":
-        upstream_path = "/v1/owner-ack"
-    elif path.startswith("/api/owner-ack/"):
-        upstream_path = "/v1/owner-ack/" + path[len("/api/owner-ack/") :]
-
-    status, payload = proxy_request(
-        method="GET" if method == "HEAD" else method,
-        path=upstream_path,
-        body=body if method == "POST" else None,
-        content_type=content_type,
-    )
-    if isinstance(payload, dict):
-        payload.setdefault("gui_id", "biggy")
-    j(handler, payload, status=status)
-    return True
-
-
-def _handle_gpt_propose_task(handler):
-    """POST /api/gpt/propose-task — local GPT Voice → Owner-ACK propose-only handoff.
-
-    Proxies to loopback propose gateway. Never approves/rejects/enqueues.
-    Token stays server-side. Speak/confirmation fields are for the spoken reply.
-    """
-    if handler.command != "POST":
-        return bad(handler, "POST required for /api/gpt/propose-task", 405)
-    if not _realtime_voice_auth_ok(handler):
-        return bad(handler, "unauthorized", 401)
-
-    from api.gpt_propose_handoff import ProposeHandoffError, propose_task
-
-    try:
-        body = read_body(handler)
-    except ValueError as exc:
-        status = 413 if "too large" in str(exc).lower() else 400
-        return bad(handler, str(exc), status=status)
-    if not isinstance(body, dict):
-        return bad(handler, "JSON object required", 400)
-    try:
-        out = propose_task(body)
-    except ValueError as exc:
-        return bad(handler, str(exc), 400)
-    except ProposeHandoffError as exc:
-        j(
-            handler,
-            {
-                "ok": False,
-                "pending_owner_ack": False,
-                "error": "handoff_unavailable",
-                "message": str(exc),
-                "speak": str(exc),
-                "confirmation": str(exc),
-            },
-            status=503,
-        )
-        return True
-    j(handler, out, status=202)
     return True
 
 
