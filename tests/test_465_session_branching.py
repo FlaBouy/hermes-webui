@@ -470,7 +470,10 @@ def test_session_compact_includes_parent():
     # return-dict body without re-tightening every time compact() grows.
     compact_def_match = re.search(r"def compact\(self", src)
     assert compact_def_match, "Could not find compact() method"
-    snippet = src[compact_def_match.start():compact_def_match.start() + 3000]
+    # Scan the whole compact() body (up to the next method) instead of a fixed window,
+    # so the check does not break each time compact() grows (2026-12-04).
+    _next = src.find("\n    def ", compact_def_match.end())
+    snippet = src[compact_def_match.start():_next if _next != -1 else len(src)]
     assert "'parent_session_id'" in snippet, \
         "compact() should include parent_session_id"
 

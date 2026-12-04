@@ -16989,7 +16989,7 @@ def handle_post(handler, parsed) -> bool:
             enabled_toolsets=enabled_toolsets,
             # New Biggy conversations use the coordinated composer path.
             # Existing persisted sessions keep their exact recorded runtime.
-            agent_runtime=('hermes' if str(body.get("profile") or get_active_profile_name() or '').strip().lower()=='biggy' else None),
+            agent_runtime=('hermes' if str(body.get("profile") or _get_active_profile_name() or '').strip().lower()=='biggy' else None),
         )
         if worktree_info:
             publish_session_list_changed(
@@ -18795,7 +18795,7 @@ def handle_post(handler, parsed) -> bool:
             # regardless of which profile is "active" at the process level.
             # Matches the same principle as the profile chip fix — prefer
             # session-scoped state over global active profile. (#3325 follow-up)
-            _session_profile = getattr(s, 'profile', None) or get_active_profile_name()
+            _session_profile = getattr(s, 'profile', None) or _get_active_profile_name()
             target = next(
                 (p for p in load_projects() if p["project_id"] == target_pid),
                 None,
@@ -19403,7 +19403,7 @@ def handle_post(handler, parsed) -> bool:
             "project_id": uuid.uuid4().hex[:12],
             "name": name,
             "color": color,
-            "profile": _requested_profile or get_active_profile_name() or 'default',
+            "profile": _requested_profile or _get_active_profile_name() or 'default',
             "created_at": time.time(),
         }
         projects.append(proj)
@@ -19424,7 +19424,7 @@ def handle_post(handler, parsed) -> bool:
         if not proj:
             return bad(handler, "Project not found", 404)
         # #1614: a project can only be renamed by the profile that owns it.
-        active_profile = get_active_profile_name()
+        active_profile = _get_active_profile_name()
         if not _profiles_match(proj.get("profile"), active_profile):
             return bad(handler, "Project not found", 404)
         proj["name"] = body["name"].strip()[:128]
@@ -19448,7 +19448,7 @@ def handle_post(handler, parsed) -> bool:
         if not proj:
             return bad(handler, "Project not found", 404)
         # #1614: a project can only be deleted by the profile that owns it.
-        active_profile = get_active_profile_name()
+        active_profile = _get_active_profile_name()
         if not _profiles_match(proj.get("profile"), active_profile):
             return bad(handler, "Project not found", 404)
         projects[:] = [p for p in projects if p["project_id"] != body["project_id"]]
