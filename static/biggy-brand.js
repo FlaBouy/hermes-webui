@@ -1206,6 +1206,7 @@
   }
 
   function closeBiggyFleetDesktop() {
+    try { window.__hepRobotClose?.(); } catch (_err) { /* robot pane closes itself */ }
     if (biggyFleetDesktopFrame) {
       try { biggyFleetDesktopFrame.src = 'about:blank'; } catch (_err) { /* ignore */ }
       biggyFleetDesktopFrame.remove();
@@ -5213,6 +5214,44 @@
     refresh(null);
   }
 
+  // TOOLS > HEPHAESTUS (2026-12-05, owner Option 1 + P1-P4): the HEPHAESTUS VM desktop and the ROSpider operator pane.
+  function appendBiggyHephaestusTools(body) {
+    if (!body || body.querySelector('.biggy-hephaestus-tools')) return;
+    const group = el('section', 'biggy-tools-group biggy-hephaestus-tools');
+    const heading = document.createElement('h3'); heading.textContent = 'HEPHAESTUS';
+    const status = el('p', 'biggy-lab-status'); status.setAttribute('role', 'status'); status.hidden = true;
+    const make = (label) => {
+      const button = el('button', 'biggy-fleet-machine biggy-tool-launch'); button.type = 'button';
+      button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${label}</span>`;
+      return button;
+    };
+    const vm = make('VM'), robot = make('ROSPIDER');
+    vm.querySelector('.biggy-fleet-state').remove();
+    vm.addEventListener('click', () => openPrismDesktopSession({ label: 'HEPHAESTUS', prism_host: 'machine-hephaestus',
+      launch_url: prismDesktopSessionUrl('machine-hephaestus') }));
+    robot.addEventListener('click', async () => {
+      status.hidden = true;
+      try {
+        await loadBiggySharedAsset('link', '/static/hephaestus-robot.css?v=20261205n');
+        const mod = await import('/static/hephaestus-robot.js?v=20261205n');
+        closeBiggyFleetDesktop();
+        window.__hepRobotClose = () => { window.__hepRobotClose = null; mod.closeRospiderPane(); };
+        mod.openRospiderPane(() => { window.__hepRobotClose = null; });
+      } catch (error) {
+        status.textContent = String(error.message || 'ROSpider pane could not open.'); status.hidden = false;
+      }
+    });
+    (async () => {
+      try {
+        const r = await fetch('/api/hephaestus/status', { credentials: 'same-origin', cache: 'no-store' });
+        const s = await r.json();
+        robot.classList.add(s.bridge ? 'is-online' : 'is-offline');
+        robot.title = s.bridge ? `ROSpider bridge via ${s.via} (${s.addr})` : 'ROSpider bridge not reachable';
+      } catch (_) { robot.classList.add('is-offline'); }
+    })();
+    group.append(heading, vm, robot, status); body.append(group);
+  }
+
   function appendBiggyPhotometricsTools(body) {
     if (!body || body.querySelector('.biggy-photometrics-tools')) return;
     const group = el('section', 'biggy-tools-group biggy-photometrics-tools');
@@ -5367,6 +5406,7 @@
     } finally {
       appendBiggyPhotometricsTools(body);
       appendBiggyLabTools(body);
+      appendBiggyHephaestusTools(body);
       appendBiggyProjectsLauncher(body);
       appendBiggyReaTools(body);
       appendBiggyToolArmory(body);

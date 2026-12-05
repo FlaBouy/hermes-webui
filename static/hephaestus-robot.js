@@ -1,0 +1,1394 @@
+// TOOLS > HEPHAESTUS > ROSPIDER (2026-12-05): operator pane for the ROSpider through the Jetson's rosbridge.
+// Owner decisions P1-P4 (Build Docs/Hephaestus/ROSpider/08 - Hephaestus Integration/ROBOT-PANE-REFERENCE-20261205.md).
+// All authority, limits and STOP logic live in hep_supervisor on the robot; this pane only asks through /hep/command.
+import * as THREE from '/static/vendor/three/0.170.0/three.module.min.js';
+import { OrbitControls } from '/static/vendor/three/0.170.0/addons/OrbitControls.js';
+import { STLLoader } from '/static/vendor/three/0.170.0/addons/STLLoader.js';
+import { RoomEnvironment } from '/static/vendor/three/0.170.0/addons/RoomEnvironment.js';
+import { GLTFLoader } from '/static/vendor/three/0.170.0/addons/GLTFLoader.js';
+import URDFLoader from '/static/vendor/urdf-loader/0.13.1/URDFLoader.js';
+
+// Finishes after the real robot (Hiwonder product photo): brushed anodized-aluminium brackets and leg covers,
+// black bus servos, black rubber feet, black gripper and lidar, silver depth camera. Each URDF mesh is one part,
+// so the finish goes by mesh file name.
+const FINISH = {
+  alu: { color: 0x9aa1a9, metalness: 0.75, roughness: 0.4 },
+  servo: { color: 0x1d1f23, metalness: 0.25, roughness: 0.55 },
+  body: { color: 0x4c5158, metalness: 0.6, roughness: 0.45 },     // plates + servos + electronics in one mesh
+  rubber: { color: 0x0d0d0e, metalness: 0.0, roughness: 0.92 },
+  black: { color: 0x17181b, metalness: 0.35, roughness: 0.45 },
+  camera: { color: 0x878d95, metalness: 0.6, roughness: 0.4 },
+};
+// Controllers and voice box, installed as in Hiwonder's ROSpider User Manual 1.2.1 (pp. 11-13, Jetson Orin Nano/NX;
+// pp. 23-27, voice devices), owner 14:43: the Orin goes in bare, no case. Rear body bay of base_link (ROS, z up, m):
+// deck top z 0.035, top sheet-metal plate z 0.093-0.094, rear wall x -0.10; the bay opens on the robot's sides.
+// Owner 15:27: positions corrected from the manual's side view (p. 23): ports face the robot's right side. Bottom up:
+//   STM32 ROS Robot Controller (RRC) on the deck, switch / battery terminal / charger to the right side; Jetson Orin
+//   Nano dev kit on long M2.5 copper standoffs, port row to the right side (DC jack rearmost, 40-pin header at the
+//   front end), fan under the top plate's opening; Hiwonder expansion board on the 40-pin header; Wi-Fi antenna
+//   on two copper standoffs; then the top plate. The WonderEcho Pro sits on the top plate (four inner M4 holes). Both
+//   are already in Hiwonder's body mesh, so they are split out of it (SPLIT) rather than drawn again.
+// Sizes: Orin dev kit 100 x 79 mm, 21 mm high with feet (NVIDIA); RRC about 95 x 72 mm (scaled from the manual photo);
+// expansion board and antenna sizes estimated from the manual pictures.
+const PAYLOAD = {
+  rrc: { size: [0.072, 0.095], at: [-0.045, 0.0, 0.035] },                 // on the deck; switch, terminal and charger to the right side
+  orin: { size: [0.100, 0.079], at: [-0.040, -0.010, 0.0735] },            // carrier bottom on long standoffs, ports to the right
+                                                                            // side, fan under the top-plate opening
+  expansion: { size: [0.026, 0.056], at: [0.006, -0.0035, 0.0841] },        // on the 40-pin header at the Orin's front end
+  antenna: { size: [0.012, 0.050], at: [-0.086, 0.012, 0.0885] },          // flat antenna on two standoffs at the rear end
+};
+// Body-mesh triangles that are really separate parts: the voice box above the top plate, and the top plate itself
+const SPLIT = [
+  ['wonderecho', (x, y, z) => z > 0.0945 && x < 0.02 && Math.abs(y) < 0.055],
+  ['top_plate', (x, y, z) => z > 0.0885 && z <= 0.0945 && x < 0.02 && Math.abs(y) < 0.06],
+];
+
+// Bill of materials for the exploded view. Each Hiwonder URDF mesh is one part; matched by mesh/part name.
+// Part numbers are Hephaestus item numbers (HEP-RSP-nnn); vendor identifiers are given where verified.
+const BOM = [
+  ['HEP-RSP-001', 'Body chassis: plates, body servos, deck and top plate (Hiwonder)', 1, /^base_link\./],
+  ['HEP-RSP-010', 'Hip (coxa) bus servo with bracket (Hiwonder)', 6, /^coxa_/],
+  ['HEP-RSP-011', 'Femur leg bracket assembly (Hiwonder)', 6, /^femur_/],
+  ['HEP-RSP-012', 'Knee (tibia) bus servo section (Hiwonder)', 6, /^tibla_/],
+  ['HEP-RSP-013', 'Lower leg with aluminium cover and foot (Hiwonder)', 6, /^end_/],
+  ['HEP-RSP-020', 'Lidar (Hiwonder)', 1, /^lidar_link\./],
+  ['HEP-RSP-021', 'IMU / lidar mount (Hiwonder imu_link)', 1, /^imu_link\./],
+  ['HEP-RSP-030', 'Arm base turntable servo (Hiwonder link1)', 1, /^link1\./],
+  ['HEP-RSP-031', 'Arm shoulder link (Hiwonder link2)', 1, /^link2\./],
+  ['HEP-RSP-032', 'Arm elbow link (Hiwonder link3)', 1, /^link3\./],
+  ['HEP-RSP-033', 'Arm wrist link (Hiwonder link4)', 1, /^link4\./],
+  ['HEP-RSP-034', 'Arm wrist roll link (Hiwonder link5)', 1, /^link5\./],
+  ['HEP-RSP-035', 'Gripper body (Hiwonder)', 1, /^gripper_link\./],
+  ['HEP-RSP-036', 'Gripper finger (Hiwonder)', 2, /^[rl]_link\./],
+  ['HEP-RSP-037', 'Gripper finger linkage (Hiwonder)', 4, /^[rl]_(in|out)_link\./],
+  ['HEP-RSP-040', 'Depth camera bracket (Hiwonder)', 1, /^camera_connect_link\./],
+  ['HEP-RSP-041', 'Depth camera (Hiwonder)', 1, /^depth_cam_link\./],
+  ['HEP-RSP-050', 'NVIDIA Jetson Orin Nano 8GB Dev Kit Super, S/N 1421225031928 (bare, no case; NVIDIA CAD)', 1, 'orin'],
+  ['HEP-RSP-057', 'Samsung 990 EVO Plus 2 TB NVMe SSD, M.2 2280, Orin Key M slot (underside); boot/root', 1, 'ssd'],
+  ['HEP-RSP-051', 'Hiwonder expansion board on the Orin 40-pin header', 1, 'expansion'],
+  ['HEP-RSP-052', 'Wi-Fi antenna, flat, on copper standoffs', 1, 'antenna'],
+  ['HEP-RSP-053', 'Hiwonder STM32 robot controller (RRC), STM32F407VET6, about 95 x 72 mm', 1, 'rrc'],
+  ['HEP-RSP-054', 'M2.5 single-pass copper standoff (Orin and antenna mounting)', 4, 'standoff'],
+  ['HEP-RSP-055', 'Top sheet-metal plate over the controller bay (from Hiwonder body mesh)', 1, 'top_plate'],
+  ['HEP-RSP-056', 'Hiwonder WonderEcho Pro AI voice box, on the top plate (from Hiwonder body mesh)', 1, 'wonderecho'],
+].map(([pn, desc, qty, match], i) => ({ item: i + 1, pn, desc, qty, match }));
+function bomFor(key) {
+  return BOM.find((b) => (typeof b.match === 'string' ? b.match === key : b.match.test(key)));
+}
+function box(THREE_, w, d, h, mat, x = 0, y = 0, z = 0) {      // w along x, d along y, h up from z
+  const m = new THREE_.Mesh(new THREE_.BoxGeometry(w, d, h), mat);
+  m.position.set(x, y, z + h / 2);
+  return m;
+}
+function post(THREE_, r, h, mat, x, y, z) {                     // vertical cylinder standing on z
+  const m = new THREE_.Mesh(new THREE_.CylinderGeometry(r, r, h, 10), mat);
+  m.rotation.x = Math.PI / 2; m.position.set(x, y, z + h / 2);
+  return m;
+}
+function buildPayload(THREE_, mats, onTexture) {
+  const g = new THREE_.Group(); g.name = 'hep_payload';
+  const pcb = new THREE_.MeshStandardMaterial({ color: 0x14181c, metalness: 0.2, roughness: 0.6 });
+  const chip = new THREE_.MeshStandardMaterial({ color: 0x0c0d0f, metalness: 0.3, roughness: 0.5 });
+  const port = new THREE_.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.9, roughness: 0.3 });
+  const brass = new THREE_.MeshStandardMaterial({ color: 0xb8913a, metalness: 0.9, roughness: 0.35 });
+  const led = new THREE_.MeshStandardMaterial({ color: 0x1e88ff, emissive: 0x1e88ff, emissiveIntensity: 1.2 });
+  const part = (name, x, y, z) => { const p = new THREE_.Group(); p.name = name; p.position.set(x, y, z); g.add(p); return p; };
+  // RRC (STM32) on the deck, on 5 mm standoffs: the photo-textured board (buildRrcBoard), turned so the power switch,
+  // battery terminal and charger face the robot's right side (manual p. 23). Board top at z 0.0416.
+  { const [x, y, z] = PAYLOAD.rrc.at, r = part('rrc', x, y, z + 0.0056);
+    const board = buildRrcBoard(THREE_, onTexture, { labels: false }).group; board.rotation.z = Math.PI / 2; r.add(board);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) r.add(post(THREE_, 0.0022, 0.0040, brass, sx * 0.028, sy * 0.040, -0.0056)); }
+  // Long copper standoffs carrying the Orin (front corners; the rear corners take M2.5 screws), deck to carrier
+  { const [x, y, z] = PAYLOAD.orin.at;
+    for (const sy of [-1, 1]) {
+      const s = part('standoff', x + 0.046, y + sy * 0.0355, 0.035);
+      s.add(post(THREE_, 0.0025, z - 0.035, brass, 0, 0, 0));
+    } }
+  // Jetson Orin Nano dev kit, bare: NVIDIA's CAD (buildOrinCad), port row to the right side, 40-pin header at the front
+  { const [x, y, z] = PAYLOAD.orin.at, o = part('orin', x, y, z);
+    o.add(buildOrinCad(THREE_, onTexture, { labels: false, ssd: false }).group); }     // CAD port edge (-y) = robot right
+  { const [x, y, z] = PAYLOAD.orin.at, d = part('ssd', x + SSD_AT[0], y + SSD_AT[1], z + SSD_AT[2]); d.add(buildSsd(THREE_)); }
+  // Hiwonder expansion board on the 40-pin header (status LED1, keys)
+  { const [w, d] = PAYLOAD.expansion.size, [x, y, z] = PAYLOAD.expansion.at, e = part('expansion', x, y, z);
+    e.add(box(THREE_, w, d, 0.0016, pcb, 0, 0, 0));
+    e.add(box(THREE_, 0.003, 0.003, 0.001, led, w / 2 - 0.006, -d / 2 + 0.004, 0.0016));
+    for (const ex of [-0.012, 0.0]) e.add(box(THREE_, 0.006, 0.006, 0.003, chip, ex, -d / 2 + 0.006, 0.0016)); }
+  // Flat Wi-Fi antenna on two copper standoffs (manual p. 12 step 2)
+  { const [w, d] = PAYLOAD.antenna.size, [x, y, z] = PAYLOAD.antenna.at, a = part('antenna', x, y, z);
+    a.add(box(THREE_, w, d, 0.0012, mats.black, 0, 0, 0)); }
+  { const [x, y, z] = PAYLOAD.antenna.at;
+    for (const sy of [-1, 1]) {
+      const s = part('standoff', x, y + sy * 0.018, PAYLOAD.orin.at[2] + 0.0016);
+      s.add(post(THREE_, 0.0025, z - PAYLOAD.orin.at[2] - 0.0016, brass, 0, 0, 0));
+    } }
+  for (const c of g.children) c.userData.bom = bomFor(c.name);
+  return g;
+}
+// The voice box and top plate are part of Hiwonder's body mesh; split those triangles into their own meshes.
+function splitBody(THREE_, geom, bodyMat, partMats) {
+  const pos = geom.getAttribute('position'), nor = geom.getAttribute('normal');
+  const keep = SPLIT.map(() => []).concat([[]]), keepN = keep.map(() => []);
+  for (let t = 0; t < pos.count; t += 3) {
+    let cx = 0, cy = 0, cz = 0;
+    for (let k = 0; k < 3; k++) { cx += pos.getX(t + k); cy += pos.getY(t + k); cz += pos.getZ(t + k); }
+    let i = SPLIT.findIndex(([, f]) => f(cx / 3, cy / 3, cz / 3)) + 1;   // 0 = body
+    for (let k = 0; k < 3; k++) {
+      keep[i].push(pos.getX(t + k), pos.getY(t + k), pos.getZ(t + k));
+      if (nor) keepN[i].push(nor.getX(t + k), nor.getY(t + k), nor.getZ(t + k));
+    }
+  }
+  const make = (i, mat, name) => {
+    const gg = new THREE_.BufferGeometry();
+    gg.setAttribute('position', new THREE_.Float32BufferAttribute(keep[i], 3));
+    if (nor) gg.setAttribute('normal', new THREE_.Float32BufferAttribute(keepN[i], 3)); else gg.computeVertexNormals();
+    const m = new THREE_.Mesh(gg, mat); m.name = name; m.userData.bom = bomFor(name); return m;
+  };
+  const grp = new THREE_.Group();
+  grp.add(make(0, bodyMat, 'base_link.stl'), ...SPLIT.map(([name], k) => make(k + 1, partMats[k], name)));
+  return grp;
+}
+
+
+// ---------------- PORTS view (owner 14:55): each controller on its own, iso view, rotate by hand, pick a port ----------
+// Numbering ①-⑦ is Hiwonder's (ROSpider User Manual 1.2.2.2 Jetson Orin Nano p. 31, 1.2.2.4 STM32 controller p. 33).
+// Orin specs: NVIDIA Jetson Orin Nano Developer Kit user guide / carrier board spec. STM32 link details: Hiwonder source
+// (Build Docs .../07/STM32-RRC-REVIEW-20261205.md). Items marked VERIFY are not yet checked on our unit (delivery 12-08).
+// Boards: Orin from NVIDIA's CAD (buildOrinCad); STM32 from the manual photo (buildRrcBoard). Units m.
+const ORIN_PORTS = [
+  ['①', 'DC power jack', ['5.5 x 2.5 mm barrel', '19 V supply with the dev kit; 20 V max', 'ROSpider: fed from STM32 port ③ (VERIFY voltage first)']],
+  ['②', 'DisplayPort', ['DisplayPort 1.2 (+MST); the only display output', 'ROSpider: virtual display emulator (dummy plug) for remote desktop']],
+  ['③', 'USB-A, upper left', ['USB 3.2 Gen2, 10 Gb/s', 'ROSpider: depth camera (Aurora 930, USB 2.0, 5 V 1.5 A)']],
+  ['④', 'USB-A, upper right', ['USB 3.2 Gen2, 10 Gb/s', 'ROSpider: STM32 controller link (/dev/rrc, 1,000,000 baud)']],
+  ['⑤', 'USB-A, lower left', ['USB 3.2 Gen2, 10 Gb/s', 'ROSpider: custom expansion port (free)']],
+  ['⑥', 'USB-A, lower right', ['USB 3.2 Gen2, 10 Gb/s', 'ROSpider: microphone array / WonderEcho Pro (USB audio)']],
+  ['⑦', 'Ethernet', ['Gigabit Ethernet, RJ45', 'Lab: 192.168.0.39 (enP8p1s0, reserved)']],
+  ['', 'USB-C', ['USB 3.2 Type-C: host, device and recovery mode', 'No display output']],
+  ['', '40-pin expansion header', ['UART, SPI, I2S, I2C, GPIO (3.3 V logic)', 'ROSpider: Hiwonder expansion board (LED1, keys, LiDAR/I2C breakout)']],
+  ['', 'MIPI CSI camera connectors (x2)', ['22-pin, 0.5 mm pitch, MIPI CSI-2', 'Not used on the ROSpider']],
+  ['', 'microSD slot (module underside, back edge)', ['UHS-I, push-push', 'Ours: 461 GB exFAT card, label SDCARD (data, not boot)', 'Position along the edge approximate']],
+  ['', 'M.2 Key M 2280: Samsung 990 EVO Plus 2 TB', ['PCIe 3.0 x4 NVMe slot on the underside (990 is PCIe 4.0, runs at 3.0 x4 here)', 'Boot and root (L4T R36.5)', 'Slot position approximate: NVIDIA publishes no coordinates']],
+  ['', 'M.2 Key E 2230 (underside)', ['Wi-Fi/Bluetooth card (populated)', 'Ours: RTL8822CE; antennas needed off the bench']],
+  ['', 'Fan + heatsink', ['Module thermal solution', 'Keep the intake clear under the top plate']],
+];
+const RRC_PORTS = [
+  ['①', '5 V output (USB-C)', ['Powers a Jetson Nano or Raspberry Pi 5', 'Not used with the Orin Nano']],
+  ['②', 'Controller communication (USB-C)', ['USB serial, WCH 1a86:55d4, enumerates as /dev/rrc (ttyACM0)', '1,000,000 baud 8N1; to Orin USB ④', 'VERIFY on our board (12-08)']],
+  ['③', 'Orin power out + arm servo port', ['Jetson Orin Nano / Orin NX power and robotic-arm bus servo chain', 'Battery-level supply: VERIFY voltage, current and polarity before the Orin is connected']],
+  ['④', 'Wireless controller receiver (USB)', ['Gamepad USB receiver, fitted at delivery', 'Reported as FUNC 8 GAMEPAD frames']],
+  ['⑤', '12.6 V charger input', ['DC barrel', 'Charge with the robot OFF; about 2-3 h from 10 V']],
+  ['⑥', 'Battery input (screw terminal)', ['11.1 V 6000 mAh Li-ion pack', 'Stop and recharge below 10 V']],
+  ['⑦', 'Power switch', ['Only hardware disconnect in the manual', 'VERIFY whether it also cuts the Orin']],
+  ['', 'STM32F407VET6 MCU', ['Low-level controller: bus servos, PWM servos, buzzer, LEDs, keys', 'RRC protocol over port ②']],
+  ['', 'QMI8658 IMU', ['6-axis accelerometer + gyroscope', 'Published as ~/imu_raw at about 50 Hz']],
+  ['', 'Buzzer', ['RRC FUNC 2', 'Pane: BEEP']],
+  ['', 'Keys K1 / K2', ['Programmable buttons', 'Reported as FUNC 6 key events']],
+];
+
+function portLabelSprite(T, text) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = 'rgba(4,8,14,.85)'; x.beginPath(); x.arc(32, 32, 28, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = '#62dbff'; x.lineWidth = 3; x.stroke();
+  x.fillStyle = '#ffffff'; x.font = 'bold 34px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(text, 32, 34);
+  const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthTest: false }));
+  s.scale.set(0.009, 0.009, 1); s.renderOrder = 10;
+  return s;
+}
+function portKit(T) {
+  const M = (color, metal = 0.3, rough = 0.55, extra = {}) => new T.MeshStandardMaterial({ color, metalness: metal, roughness: rough, ...extra });
+  return { black: M(0x17181b, 0.35, 0.45), chip: M(0x0c0d0f), metal: M(0xc8ccd2, 0.9, 0.3), white: M(0xe8e6df, 0.1, 0.6),
+    term: M(0x1e63c9, 0.1, 0.5) };
+}
+// STM32 ROS robot controller, realistic: the PCB is the manual's top-down photo (p. 33; callouts removed, board cut out)
+// on a 1.6 mm board, with the tall connectors in 3D at their photo positions. Photo crop 980 x 740 px; scale estimated
+// from the board width (about 85 mm between the edge connectors) -> 0.097 mm/px. Board top at z 0, x right, y up.
+const RRC_PX = 0.000097, RRC_W = 980, RRC_H = 740;
+const rrcXY = (px, py) => [(px - RRC_W / 2) * RRC_PX, (RRC_H / 2 - py) * RRC_PX];
+let rrcTexture = null;
+function buildRrcBoard(T, onReady, { labels = true } = {}) {
+  const k = portKit(T), g = new T.Group(), ports = [];
+  if (!rrcTexture) { rrcTexture = new T.TextureLoader().load('/static/hephaestus/rrc_top.png?v=1', () => onReady?.()); rrcTexture.colorSpace = T.SRGBColorSpace; rrcTexture.anisotropy = 4; }
+  else onReady?.();
+  const W = RRC_W * RRC_PX, H = RRC_H * RRC_PX;
+  const top = new T.MeshBasicMaterial({ map: rrcTexture, alphaTest: 0.5, toneMapped: false });      // a photo: shown as photographed
+  const edge = new T.MeshBasicMaterial({ map: rrcTexture, color: 0x111111, alphaTest: 0.5, side: T.DoubleSide });
+  const plane = (mat, z) => { const m = new T.Mesh(new T.PlaneGeometry(W, H), mat); m.position.z = z; return m; };
+  g.add(plane(top, 0));
+  for (let i = 1; i <= 4; i++) g.add(plane(edge, -0.0004 * i));                  // 1.6 mm board edge, layered
+  const hit = new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });   // pick areas over printed parts
+  const add = (i, ...meshes) => { meshes.forEach((m) => { m.userData.port = RRC_PORTS[i]; g.add(m); ports.push(m); }); };
+  const at = (mesh, px, py, z = 0) => { const [x, y] = rrcXY(px, py); mesh.position.x += x; mesh.position.y += y; mesh.position.z += z; return mesh; };
+  const bx = (mat, w, d, h) => { const m = new T.Mesh(new T.BoxGeometry(w, d, h), mat); m.position.z = h / 2; return m; };
+  const label = (i, px, py, z) => { if (!labels) return; const s = portLabelSprite(T, RRC_PORTS[i][0]); const [x, y] = rrcXY(px, py); s.position.set(x, y, z); s.userData.port = RRC_PORTS[i]; g.add(s); ports.push(s); };
+  // ① ② USB-C receptacles on the right edge (opening to +x)
+  const usbc = () => { const m = new T.Mesh(new T.CapsuleGeometry(0.0016, 0.0057, 4, 12), k.metal); m.position.z = 0.0016; return m; };
+  add(0, at(usbc(), 955, 120)); label(0, 1010, 120, 0.006);
+  add(1, at(usbc(), 955, 262)); label(1, 1010, 262, 0.006);
+  // ③ four white 4-pin connectors, 2 x 2
+  for (const [px, py] of [[748, 488], [800, 488], [748, 568], [800, 568]]) {
+    const c = bx(k.white, 0.0046, 0.0072, 0.0058); add(2, at(c, px, py));
+    const slot = bx(k.chip, 0.0030, 0.0060, 0.0004); add(2, at(slot, px, py, 0.0058));
+  }
+  label(2, 860, 528, 0.010);
+  // ④ USB-A receptacle lying flat at the bottom edge (USB-OTG), opening to -y
+  { const c = bx(k.metal, 0.0133, 0.0062, 0.0058); add(3, at(c, 770, 655)); const m = bx(k.chip, 0.0110, 0.0006, 0.0018); add(3, at(m, 770, 688, 0.0020)); label(3, 770, 720, 0.010); }
+  // ⑤ DC barrel jack, opening to -x
+  { const c = bx(k.black, 0.0140, 0.0090, 0.0108); add(4, at(c, 242, 654)); const h = new T.Mesh(new T.CylinderGeometry(0.0032, 0.0032, 0.001, 20), k.chip); h.rotation.z = Math.PI / 2; add(4, at(h, 168, 654, 0.0058)); label(4, 150, 654, 0.016); }
+  // ⑥ blue two-way screw terminal
+  { const c = bx(k.term, 0.0080, 0.0100, 0.0095); add(5, at(c, 262, 546)); for (const py of [522, 570]) { const s = new T.Mesh(new T.CylinderGeometry(0.0018, 0.0018, 0.0006, 16), k.metal); s.rotation.x = Math.PI / 2; add(5, at(s, 262, py, 0.0098)); } label(5, 205, 546, 0.016); }
+  // ⑦ slide power switch on the left edge
+  { const c = bx(k.metal, 0.0110, 0.0170, 0.0075); add(6, at(c, 62, 249)); const knob = bx(k.chip, 0.0040, 0.0035, 0.0040); add(6, at(knob, 0, 249, 0.0018)); label(6, 20, 160, 0.012); }
+  // printed parts: STM32, IMU, buzzer, keys (pick areas only; the photo shows them)
+  const area = (i, px, py, w, d) => { const m = at(bx(hit, w, d, 0.002), px, py); m.userData.hit = true; add(i, m); };
+  area(7, 497, 151, 0.0135, 0.0130);
+  area(8, 607, 346, 0.0040, 0.0040);
+  { const bz = new T.Mesh(new T.CylinderGeometry(0.0046, 0.0046, 0.0040, 24), k.black); bz.rotation.x = Math.PI / 2; bz.position.z = 0.002; add(9, at(bz, 510, 617)); }
+  area(10, 167, 345, 0.0060, 0.0035); area(10, 167, 382, 0.0060, 0.0035);
+  return { group: g, ports, size: [W, H] };
+}
+
+// Jetson Orin Nano dev kit from NVIDIA's own 3D CAD (Jetson_OrinNano_simplified.step, Jetson Download Center, owner
+// download 2026-12-05 15:10), converted locally to /static/hephaestus/orin_devkit.glb (rospider/tools/step2glb.py).
+// The CAD comes in default colours, so finishes are set by its material; the plastic base (Board_Frame) is left out
+// because on the ROSpider the board goes in bare. Ports are located from the CAD (glTF frame: x along the port edge,
+// y up, z toward the port edge; carrier top at y 0.0016). The simplified CAD has no M.2 cards; those are marked areas.
+const ORIN_FINISH = {
+  mat_1: { color: 0x1a1c1f, metalness: 0.55, roughness: 0.45 },     // module, heatsink, fan
+  mat_3: { color: 0x1d2522, metalness: 0.2, roughness: 0.6 },       // carrier PCB and parts
+  mat_2: { color: 0xc5c9cf, metalness: 0.85, roughness: 0.3 },      // USB / DP shells
+  mat_4: { color: 0x111214, metalness: 0.3, roughness: 0.5 },
+  mat_5: { color: 0x8a1a1a, metalness: 0.1, roughness: 0.5 },
+  mat_6: { color: 0xdedede, metalness: 0.1, roughness: 0.5 },
+  mat_7: { color: 0xc9a24a, metalness: 0.9, roughness: 0.35 },      // header pins
+};
+// [port index in ORIN_PORTS, centre x, y, z, size x, y, z, label offset y]  (glTF metres)
+const ORIN_CAD_PORTS = [
+  [0, 0.0020, 0.0071, 0.0114, 0.0094, 0.0110, 0.0145, 0.012],     // ① DC jack
+  [1, 0.0188, 0.0050, 0.0115, 0.0181, 0.0071, 0.0146, 0.010],     // ② DisplayPort
+  [2, 0.0386, 0.0140, 0.0099, 0.0152, 0.0090, 0.0180, 0.010],     // ③ USB upper left
+  [4, 0.0386, 0.0058, 0.0099, 0.0152, 0.0082, 0.0180, -0.010],    // ⑤ USB lower left
+  [3, 0.0556, 0.0140, 0.0099, 0.0152, 0.0090, 0.0180, 0.010],     // ④ USB upper right
+  [5, 0.0556, 0.0058, 0.0099, 0.0152, 0.0082, 0.0180, -0.010],    // ⑥ USB lower right
+  [6, 0.0730, 0.0083, 0.0120, 0.0161, 0.0138, 0.0138, 0.012],     // ⑦ RJ45
+  [7, 0.0880, 0.0033, 0.0133, 0.0094, 0.0037, 0.0106, 0.0],       // USB-C
+  [8, 0.0920, 0.0061, -0.0290, 0.0052, 0.0090, 0.0510, 0.0],      // 40-pin header
+  [9, 0.0000, 0.0025, -0.0165, 0.0090, 0.0030, 0.0180, 0.0],      // CSI connectors (left edge)
+  [12, 0.0700, -0.0025, -0.0120, 0.0220, 0.0030, 0.0300, 0.0],    // M.2 Key E (underside)
+];
+// Realistic connectors for the Orin carrier (owner 15:27): NVIDIA's simplified CAD draws them as blocks, so those blocks
+// are hidden (ORIN_CONN_ZONES) and connectors with real openings are drawn in their place. glTF frame of the CAD:
+// x along the port edge, y up (carrier top 0.0016), openings face +z (front face z 0.0188). Extents from the CAD.
+const ORIN_CONN_ZONES = [                       // [x0, x1, y0, y1, z0, z1]: CAD parts inside these boxes are replaced
+  [-0.0030, 0.0070, 0.0010, 0.0130, 0.0030, 0.0200],     // DC jack
+  [0.0094, 0.0281, 0.0010, 0.0090, 0.0030, 0.0200],      // DisplayPort
+  [0.0305, 0.0636, 0.0010, 0.0190, 0.0000, 0.0200],      // 2 x 2 USB-A
+  [0.0645, 0.0814, 0.0010, 0.0156, 0.0040, 0.0200],      // RJ45
+  [0.0830, 0.0930, 0.0010, 0.0055, 0.0070, 0.0200],      // USB-C
+  [0.0890, 0.0950, 0.0010, 0.0110, -0.0550, -0.0030],    // 40-pin header
+];
+function inZone(b) {
+  const c = b.getCenter(new THREE.Vector3());
+  return ORIN_CONN_ZONES.some(([x0, x1, y0, y1, z0, z1]) => c.x > x0 && c.x < x1 && c.y > y0 && c.y < y1 && c.z > z0 && c.z < z1);
+}
+function buildOrinConnectors(T) {
+  const g = new T.Group();
+  const M = (color, metalness, roughness, extra = {}) => new T.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+  const shell = M(0xcfd3d8, 0.9, 0.28), dark = M(0x070708, 0.1, 0.9), black = M(0x141517, 0.2, 0.6),
+    blue = M(0x1d5fe0, 0.1, 0.45), gold = M(0xd4ae55, 0.95, 0.25), white = M(0xd9d9d6, 0.05, 0.6),
+    green = M(0x29ff5a, 0, 0.4, { emissive: 0x18c040, emissiveIntensity: 0.9 }), amber = M(0xffb020, 0, 0.4, { emissive: 0xc07a00, emissiveIntensity: 0.9 });
+  const bx = (mat, x0, x1, y0, y1, z0, z1) => { const m = new T.Mesh(new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); g.add(m); return m; };
+  // a receptacle: shell walls around an opening that faces +z, dark cavity behind it
+  const receptacle = (x0, x1, y0, y1, zb, zf, ox0, ox1, oy0, oy1, mat = shell, depth = 0.009) => {
+    bx(mat, x0, x1, y0, y1, zb, zf - depth);                                   // body behind the cavity
+    bx(mat, x0, ox0, y0, y1, zf - depth, zf); bx(mat, ox1, x1, y0, y1, zf - depth, zf);   // side walls
+    bx(mat, ox0, ox1, y0, oy0, zf - depth, zf); bx(mat, ox0, ox1, oy1, y1, zf - depth, zf); // floor / roof
+    bx(dark, ox0, ox1, oy0, oy1, zf - depth, zf - depth + 0.0004);             // back of the cavity
+  };
+  const zf = 0.0188;
+  // ① DC barrel jack: black body, round opening with centre pin
+  bx(black, -0.0027, 0.0067, 0.0016, 0.0126, 0.0042, zf - 0.0006);
+  { const ring = new T.Mesh(new T.CylinderGeometry(0.0032, 0.0032, 0.0008, 28), dark); ring.rotation.x = Math.PI / 2; ring.position.set(0.0020, 0.0078, zf - 0.0005); g.add(ring);
+    const pin = new T.Mesh(new T.CylinderGeometry(0.0010, 0.0010, 0.006, 14), shell); pin.rotation.x = Math.PI / 2; pin.position.set(0.0020, 0.0078, zf - 0.003); g.add(pin); }
+  // ② DisplayPort: shell with one chamfered corner, contact blade inside
+  receptacle(0.0097, 0.0278, 0.0016, 0.0085, 0.0042, zf, 0.0108, 0.0267, 0.0026, 0.0075);
+  { const ch = new T.Mesh(new T.BoxGeometry(0.0022, 0.0022, 0.009), shell); ch.rotation.z = Math.PI / 4; ch.position.set(0.0267, 0.0026, zf - 0.0045); g.add(ch); }
+  bx(black, 0.0120, 0.0255, 0.0044, 0.0057, zf - 0.008, zf - 0.0015);
+  // ③-⑥ USB 3.2 Type-A, two stacked pairs: shells, blue tongues (USB 3)
+  for (const x0 of [0.0310, 0.0480]) {
+    const x1 = x0 + 0.0152;
+    bx(shell, x0, x1, 0.0016, 0.0185, 0.0009, zf - 0.0095);
+    for (const [y0, y1] of [[0.0021, 0.0095], [0.0105, 0.0180]]) {
+      receptacle(x0, x1, y0, y1, zf - 0.0095, zf, x0 + 0.0013, x1 - 0.0013, y0 + 0.0011, y1 - 0.0011);
+      bx(blue, x0 + 0.0024, x1 - 0.0024, (y0 + y1) / 2 + 0.0002, (y0 + y1) / 2 + 0.0020, zf - 0.009, zf - 0.0012);
+    }
+    bx(shell, x0, x1, 0.0095, 0.0105, zf - 0.0095, zf);
+  }
+  // ⑦ RJ45: shielded jack, opening with latch notch, green/amber LEDs
+  receptacle(0.0649, 0.0810, 0.0014, 0.0152, 0.0051, zf, 0.0671, 0.0788, 0.0030, 0.0110, shell, 0.012);
+  bx(dark, 0.0712, 0.0747, 0.0110, 0.0128, zf - 0.012, zf - 0.0118); bx(shell, 0.0671, 0.0712, 0.0110, 0.0128, zf - 0.012, zf); bx(shell, 0.0747, 0.0788, 0.0110, 0.0128, zf - 0.012, zf);
+  for (let i = 0; i < 8; i++) bx(gold, 0.0682 + i * 0.00125, 0.0688 + i * 0.00125, 0.0098, 0.0104, zf - 0.011, zf - 0.006);
+  bx(green, 0.0654, 0.0666, 0.0136, 0.0146, zf, zf + 0.0004); bx(amber, 0.0793, 0.0805, 0.0136, 0.0146, zf, zf + 0.0004);
+  // USB-C: stadium shell, dark opening, tongue
+  { const stadium = (w, h, depth, mat, z) => {
+      const r = h / 2, sh = new T.Shape();
+      sh.absarc(-w / 2 + r, 0, r, Math.PI / 2, Math.PI * 1.5); sh.absarc(w / 2 - r, 0, r, -Math.PI / 2, Math.PI / 2);
+      const m = new T.Mesh(new T.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 10 }), mat);
+      m.position.set(0.0880, 0.0033, z); g.add(m); return m; };
+    stadium(0.00894, 0.00326, 0.0070, shell, zf - 0.0070);
+    stadium(0.00834, 0.00256, 0.0002, dark, zf);
+    bx(black, 0.0852, 0.0908, 0.0030, 0.0036, zf - 0.005, zf + 0.0001); }
+  // microSD (owner 15:40): push-push socket on the module's underside at its back edge (module PCB bottom y 0.0067,
+  // back edge z -0.0615), with our 461 GB card in it. Position along the edge approximate.
+  { const sd = [bx(shell, 0.0385, 0.0505, 0.0048, 0.0067, -0.0612, -0.0480),          // socket shell
+      bx(black, 0.0390, 0.0500, 0.0052, 0.0060, -0.0645, -0.0600),                   // card, 3 mm out past the edge
+      bx(white, 0.0393, 0.0497, 0.00515, 0.00525, -0.0644, -0.0622)];               // card label edge
+    const pick = bx(new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }), 0.0360, 0.0530, 0.0030, 0.0085, -0.0670, -0.0590);
+    pick.userData.hit = true; sd.push(pick);
+    sd.forEach((m) => { m.userData.portIndex = 10; }); }
+  // 40-pin header: black base, 2 x 20 gold pins (2.54 mm pitch)
+  bx(black, 0.0894, 0.0946, 0.0016, 0.0041, -0.0545, -0.0035);
+  for (let i = 0; i < 20; i++) for (const px of [0.0907, 0.0933]) bx(gold, px - 0.0003, px + 0.0003, 0.0041, 0.0102, -0.0532 + i * 0.00254 - 0.0003, -0.0532 + i * 0.00254 + 0.0003);
+  return g;
+}
+// Samsung 990 EVO Plus 2 TB (owner 15:39), M.2 2280 NVMe in the Orin's Key M x4 slot on the carrier's underside.
+// Board-local z-up metres (carrier bottom at z 0), label side down. NVIDIA publishes no slot coordinates (carrier spec
+// only names J10/J11/J24), so the slot position is approximate: card along the 100 mm side, in the half away from the port row.
+const SSD_AT = [0.0, 0.0225, -0.0030];                       // card centre under the carrier (x along the port edge)
+function buildSsd(T) {
+  const g = new T.Group(); g.name = 'ssd';
+  const M = (color, metalness, roughness) => new T.MeshStandardMaterial({ color, metalness, roughness });
+  const pcb = M(0x14161a, 0.2, 0.6), black = M(0x0e0f11, 0.2, 0.6), gold = M(0xd4ae55, 0.95, 0.25);
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 280;
+  const x = c.getContext('2d');
+  x.fillStyle = '#121316'; x.fillRect(0, 0, 1024, 280);
+  x.fillStyle = '#e9edf2'; x.font = 'bold 92px system-ui, sans-serif'; x.textBaseline = 'middle'; x.fillText('SAMSUNG', 60, 95);
+  x.font = '600 58px system-ui, sans-serif'; x.fillText('SSD 990 EVO Plus', 60, 190);
+  x.fillStyle = '#4fa3ff'; x.font = 'bold 58px system-ui, sans-serif'; x.fillText('2TB', 860, 190);
+  x.fillStyle = '#9aa3ad'; x.font = '30px system-ui, sans-serif'; x.fillText('NVMe M.2', 760, 95);
+  const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
+  const label = new T.MeshStandardMaterial({ map: tex, metalness: 0.15, roughness: 0.55 });
+  const box = (mat, w, d, h, px, py, pz) => { const m = new T.Mesh(new T.BoxGeometry(w, d, h), mat); m.position.set(px, py, pz); g.add(m); return m; };
+  box(pcb, 0.080, 0.022, 0.0008, 0, 0, 0);                                                    // 22 x 80 mm card
+  const lab = box([black, black, black, black, black, label], 0.070, 0.0205, 0.0013, 0.004, 0, -0.00105);   // chips + label, facing down
+  lab.userData.label = true;
+  for (let i = 0; i < 28; i++) box(gold, 0.0035, 0.00045, 0.00085, -0.03825, -0.0094 + i * 0.0007 + (i > 4 ? 0.0012 : 0), 0);   // edge contacts (M key)
+  return g;
+}
+function buildSsdMount(T) {                                  // socket and standoff on the carrier, same frame as buildSsd
+  const g = new T.Group();
+  const black = new T.MeshStandardMaterial({ color: 0x0e0f11, metalness: 0.2, roughness: 0.6 });
+  const steel = new T.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.9, roughness: 0.3 });
+  const sock = new T.Mesh(new T.BoxGeometry(0.0065, 0.0245, 0.0035), black); sock.position.set(SSD_AT[0] - 0.0425, SSD_AT[1], -0.00175); g.add(sock);
+  const post = new T.Mesh(new T.CylinderGeometry(0.0028, 0.0028, 0.0026, 16), steel); post.rotation.x = Math.PI / 2; post.position.set(SSD_AT[0] + 0.0405, SSD_AT[1], -0.0013); g.add(post);
+  const screw = new T.Mesh(new T.CylinderGeometry(0.0022, 0.0022, 0.0009, 16), steel); screw.rotation.x = Math.PI / 2; screw.position.set(SSD_AT[0] + 0.0405, SSD_AT[1], -0.0039); g.add(screw);
+  return g;
+}
+let orinGltf = null, orinGltfWaiters = [];
+function loadOrinGltf(T, cb) {
+  if (orinGltf) return cb(orinGltf);
+  orinGltfWaiters.push(cb);
+  if (orinGltfWaiters.length > 1) return;
+  new GLTFLoader().load('/static/hephaestus/orin_devkit.glb?v=1', (g) => {
+    const mats = {};
+    g.scene.traverse((o) => {
+      if (/^Board_Frame/.test(o.name)) o.visible = false;
+      if (!o.isMesh) return;
+      const n = o.material?.name;
+      if (ORIN_FINISH[n]) o.material = mats[n] || (mats[n] = new T.MeshStandardMaterial(ORIN_FINISH[n]));
+    });
+    g.scene.updateMatrixWorld(true);                       // CAD connector blocks -> replaced by buildOrinConnectors
+    g.scene.traverse((o) => { if (o.isMesh && /^Main_Board/.test(o.name) && inZone(new T.Box3().setFromObject(o))) o.visible = false; });
+    orinGltf = g.scene; orinGltfWaiters.splice(0).forEach((f) => f(orinGltf));
+  });
+}
+// Returns { group, ports } in board-local z-up metres, port edge toward -y, carrier bottom at z 0.
+function buildOrinCad(T, onReady, { labels = true, ssd = true } = {}) {
+  const g = new T.Group(), inner = new T.Group(), ports = [];
+  g.add(buildSsdMount(T));
+  if (ssd) {                                              // PORTS view: the 990 is the Key M port's pick target
+    const d = buildSsd(T); d.position.set(...SSD_AT); g.add(d);
+    d.traverse((o) => { if (o.isMesh) { o.userData.port = ORIN_PORTS[11]; ports.push(o); } });
+  }
+  inner.rotation.x = Math.PI / 2;                         // glTF y-up -> z-up
+  g.add(inner);
+  const conn = buildOrinConnectors(T); inner.add(conn);
+  conn.traverse((o) => { if (o.userData.portIndex != null) { o.userData.port = ORIN_PORTS[o.userData.portIndex]; ports.push(o); } });
+  if (labels) { const s = portLabelSprite(T, 'SD'); s.position.set(0.0445, 0.0010, -0.0700); s.userData.port = ORIN_PORTS[10]; inner.add(s); ports.push(s); }
+  const hit = new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+  for (const [i, x, y, z, sx, sy, sz, ly] of ORIN_CAD_PORTS) {
+    const m = new T.Mesh(new T.BoxGeometry(sx, sy, sz), hit); m.position.set(x, y, z);
+    m.userData.port = ORIN_PORTS[i]; m.userData.hit = true; inner.add(m); ports.push(m);
+    if (labels && ORIN_PORTS[i][0]) {
+      const s = portLabelSprite(T, ORIN_PORTS[i][0]); s.position.set(x, y + ly, z + sz / 2 + 0.004);
+      s.userData.port = ORIN_PORTS[i]; inner.add(s); ports.push(s);
+    }
+  }
+  loadOrinGltf(T, (scene) => {
+    const cad = scene.clone(true); inner.add(cad);
+    cad.traverse((o) => { if (o.isMesh && /^MODULE/.test(o.name || o.parent?.name || '')) { o.userData.port = ORIN_PORTS[13]; ports.push(o); } });
+    onReady?.();
+  });
+  inner.position.set(-0.046, -0.0225, 0);                  // centre the 100 x 79 carrier on the group origin
+  return { group: g, ports };
+}
+
+// Exploded-view spread, in base_link (m): parts move out along the line from the body centre, scaled, plus a lift
+// for the stacked electronics so each layer separates.
+const EXPLODE_K = 0.75;
+const EXPLODE_CENTRE = [0.01, 0, 0.07];
+const EXPLODE_LIFT = { rrc: 0.06, standoff: 0.1, ssd: 0.1, orin: 0.13, expansion: 0.16, antenna: 0.19, top_plate: 0.22, wonderecho: 0.27, link1: 0.02, link2: 0.03, link3: 0.04,
+  link4: 0.05, link5: 0.06, gripper_link: 0.07, camera_connect_link: 0.06, depth_cam_link: 0.08 };
+const EXPLODE_ZOOM = 1.7, EXPLODE_RAISE = 0.06;    // camera pull-back and target lift (three units, m)
+
+function finishFor(path) {
+  const f = path.split('/').pop().toLowerCase();
+  if (f.startsWith('base_link')) return 'body';
+  if (f.startsWith('coxa_')) return 'servo';
+  if (f.startsWith('femur_') || f.startsWith('tibla_')) return 'alu';
+  if (f.startsWith('end_')) return 'rubber';
+  if (f.startsWith('lidar') || f.startsWith('imu')) return 'black';
+  if (f.startsWith('depth_cam') || f.startsWith('camera_connect')) return 'camera';
+  if (/^link[1-5]\./.test(f)) return 'alu';
+  return 'black';                                   // gripper_link and the gripper fingers
+}
+
+const VIEW_BG = 0x6b7782;          // 3D view background: mid slate, so black servos and boards stand out
+const DRIVE_MS = 100;              // /hep/drive stream while a drive button is held; robot stops 0.4 s after the last one
+const VMAX = { vx: 0.12, vy: 0.10, wz: 0.6 };
+const CAMERA_TOPIC = '/depth_cam/rgb/image_raw';
+
+function identity() {
+  let id = '';
+  try { id = sessionStorage.getItem('hepOperatorId') || ''; } catch (_) { /* private mode */ }
+  if (!id) {
+    id = 'rick-gui-' + Math.random().toString(36).slice(2, 6);
+    try { sessionStorage.setItem('hepOperatorId', id); } catch (_) { /* ignore */ }
+  }
+  return id;
+}
+
+// ---------------- minimal rosbridge v2 client (same-origin relay) ----------------
+class Bridge {
+  constructor(onState) {
+    this.onState = onState; this.ws = null; this.subs = new Map(); this.calls = new Map(); this.n = 0;
+    this.advertised = new Set(); this.closed = false; this.retry = 0;
+  }
+  connect() {
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/hephaestus/bridge`;
+    const ws = new WebSocket(url); this.ws = ws;
+    ws.onopen = () => {
+      this.retry = 0; this.advertised.clear(); this.onState(true);
+      for (const [topic, s] of this.subs) this.raw({ op: 'subscribe', topic, type: s.type, throttle_rate: s.throttle || 0 });
+    };
+    ws.onmessage = (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+      if (m.op === 'publish') this.subs.get(m.topic)?.cb(m.msg);
+      else if (m.op === 'service_response') { const c = this.calls.get(m.id); if (c) { this.calls.delete(m.id); c(m); } }
+    };
+    ws.onclose = () => {
+      this.onState(false);
+      for (const c of this.calls.values()) c({ result: false, values: { accepted: false, reason: 'bridge disconnected' } });
+      this.calls.clear();
+      if (!this.closed) setTimeout(() => this.connect(), Math.min(5000, 500 * 2 ** this.retry++));
+    };
+  }
+  raw(o) { if (this.ws?.readyState === 1) { this.ws.send(JSON.stringify(o)); return true; } return false; }
+  subscribe(topic, type, cb, throttle = 0) { this.subs.set(topic, { type, cb, throttle }); this.raw({ op: 'subscribe', topic, type, throttle_rate: throttle }); }
+  publish(topic, type, msg) {
+    if (!this.advertised.has(topic) && this.raw({ op: 'advertise', topic, type })) this.advertised.add(topic);
+    return this.raw({ op: 'publish', topic, msg });
+  }
+  call(service, type, args, timeoutMs = 3000) {
+    return new Promise((resolve) => {
+      const id = `c${++this.n}`;
+      const t = setTimeout(() => { this.calls.delete(id); resolve({ accepted: false, reason: 'no answer from robot' }); }, timeoutMs);
+      this.calls.set(id, (m) => { clearTimeout(t); resolve(m.result ? m.values : { accepted: false, reason: m.values || 'service failed' }); });
+      if (!this.raw({ op: 'call_service', id, service, type, args })) { clearTimeout(t); this.calls.delete(id); resolve({ accepted: false, reason: 'bridge not connected' }); }
+    });
+  }
+  close() { this.closed = true; try { this.ws?.close(); } catch (_) { /* ignore */ } }
+}
+
+// ---------------- pane ----------------
+let pane = null;
+
+export function openRospiderPane(onClose) {
+  if (pane) return pane.focus();
+  pane = new RospiderPane(() => { pane = null; onClose?.(); });
+}
+export function closeRospiderPane() { return pane?.close(); }
+
+class RospiderPane {
+  constructor(onClosed) {
+    this.onClosed = onClosed; this.me = identity(); this.state = null; this.timers = []; this.walkTimer = 0;
+    this.build();
+    this.bridge = new Bridge((up) => this.onBridge(up));
+    this.bridge.subscribe('/hep/state', 'hephaestus_msgs/msg/HepState', (m) => this.onState(m));
+    this.bridge.subscribe('/hep/telemetry', 'hephaestus_msgs/msg/HepTelemetry', (m) => this.onTelemetry(m), 200);
+    this.bridge.subscribe('/hep/event', 'hephaestus_msgs/msg/HepEvent', (m) => this.onEvent(m));
+    // What actually passed the interlock (not Hiwonder's requested positions). 10 Hz is plenty for a tablet.
+    this.bridge.subscribe('/hep/joint_states', 'sensor_msgs/msg/JointState', (m) => this.onJoints(m), 100);
+    this.bridge.connect();
+    // Heartbeat and STOP go through a worker with its own connection (main-thread stalls on a tablet
+    // rendering the model, or a slow service call, must not delay them).
+    this.hb = new Worker('/static/hephaestus-heartbeat-worker.js?v=20261205b');
+    this.hb.postMessage({ op: 'start', identity: this.me,
+      url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/hephaestus/bridge` });
+    // A hold ends wherever the finger or mouse is lifted, not only over the button.
+    this.onRelease = (e) => {
+      this.jogging = false;
+      this.appStop();
+      if (this.walkTimer && (!e.pointerId || e.pointerId === this.holdPointer || e.type.startsWith('touch'))) this.walkStop(true);
+    };
+    for (const ev of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) document.addEventListener(ev, this.onRelease, true);
+    this.onBlur = () => { this.jogging = false; this.appStop(); this.walkStop(true); };
+    window.addEventListener('blur', this.onBlur);
+    this.timers.push(setInterval(() => this.paintAges(), 250));
+    // Keyboard (Hiwonder teleop_key): W/S forward/back, A/D strafe, Q/E turn, held; Space = STOP.
+    const KEYS = { w: [1, 0, 0], s: [-1, 0, 0], a: [0, 1, 0], d: [0, -1, 0], q: [0, 0, 1], e: [0, 0, -1] };
+    this.onKey = (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); this.close(); return; }
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName || '')) return;
+      if (e.key === ' ') { e.preventDefault(); this.stop(); return; }
+      const k = KEYS[e.key?.toLowerCase()];
+      if (!k || e.repeat) return;
+      e.preventDefault();
+      const pad = this.root?.querySelector('.hep-pad button:not([disabled])');
+      if (!pad) return;
+      this.walkStop();
+      const sp = Number(this.speed.value) / 100;
+      const send = () => this.drive(k[0] * VMAX.vx * sp, k[1] * VMAX.vy * sp, k[2] * VMAX.wz * sp);
+      this.holdKey = e.key.toLowerCase(); send(); this.walkTimer = setInterval(send, DRIVE_MS);
+    };
+    this.onKeyUp = (e) => { if (this.holdKey && e.key?.toLowerCase() === this.holdKey) { this.holdKey = null; this.walkStop(true); } };
+    document.addEventListener('keydown', this.onKey);
+    document.addEventListener('keyup', this.onKeyUp);
+    this.onHide = () => { if (document.hidden) { this.walkStop(); this.appStop(); } };
+    document.addEventListener('visibilitychange', this.onHide);
+    this.initModel();
+  }
+
+  focus() { this.stopBtn?.focus(); }
+
+  el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  btn(label, cls, onClick) {
+    const b = this.el('button', 'biggy-fleet-desktop-close hep-btn' + (cls ? ' ' + cls : ''), label); b.type = 'button';
+    if (onClick) b.addEventListener('click', (e) => { e.preventDefault(); onClick(); });
+    return b;
+  }
+
+  build() {
+    document.querySelectorAll('#biggyFleetDesktop').forEach((n) => n.remove());
+    const p = this.el('section', 'biggy-fleet-desktop hep-robot'); p.id = 'biggyFleetDesktop';
+    p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'ROSpider'); p.setAttribute('data-testid', 'hep-robot-pane');
+    Object.assign(p.style, { top: '0px', bottom: '0px', left: '0px', right: '0px' });
+    // bar: title, status chips, STOP, Close
+    const bar = this.el('div', 'biggy-fleet-desktop-bar');
+    const title = this.el('b', '', 'ROSPIDER');
+    this.chips = {};
+    const chips = this.el('div', 'hep-chips');
+    for (const k of ['BRIDGE', 'LINK', 'MODE', 'TOKEN', 'BATT', 'PAD']) { const c = this.el('span', 'hep-chip', k); chips.append(c); this.chips[k] = c; }
+    this.stopBtn = this.btn('STOP', 'hep-stop', () => this.stop());
+    const close = this.btn('Close', '', () => this.close());
+    bar.append(title, chips, this.stopBtn, close);
+
+    // body: view (model | camera) + control column
+    const body = this.el('div', 'hep-body');
+    const view = this.el('div', 'hep-view');
+    const tabs = this.el('div', 'hep-tabs');
+    this.tabModel = this.btn('MODEL', 'is-active', () => this.showTab('model'));
+    this.tabCam = this.btn('CAMERA', '', () => this.showTab('camera'));
+    this.swBtn = this.btn('SOFTWARE', 'hep-swbtn', () => this.setSoftware(!this.swOn));
+    this.swBtn.title = 'Modules, tuning parameters and an AI dialog per module';
+    this.explodeBtn = this.btn('EXPLODE', 'hep-explode', () => this.setExploded(!this.exploded));
+    this.explodeBtn.title = 'Exploded view with parts list; select a part or a row';
+    this.explodeBtn.disabled = true;
+    this.portsBtn = this.btn('PORTS', 'hep-portsbtn', () => this.setPorts(!this.portsOn));
+    this.portsBtn.title = 'Both controllers on their own; rotate by hand, select a port';
+    tabs.append(this.tabModel, this.tabCam, this.swBtn, this.explodeBtn, this.portsBtn);
+    this.canvasWrap = this.el('div', 'hep-canvas');
+    this.modelNote = this.el('div', 'hep-note', 'Loading model…');
+    this.bomWrap = this.el('div', 'hep-bom'); this.bomWrap.hidden = true;
+    const tbl = this.el('table'), head = this.el('tr');
+    for (const h of ['ITEM', 'PART NO.', 'DESCRIPTION', 'QTY']) head.append(this.el('th', '', h));
+    tbl.append(head); this.bomRows = new Map();
+    for (const b of BOM) {
+      const tr = this.el('tr');
+      tr.append(this.el('td', '', String(b.item)), this.el('td', '', b.pn), this.el('td', '', b.desc), this.el('td', '', String(b.qty)));
+      tr.addEventListener('click', () => this.selectPart(this.selected === b ? null : b));
+      tbl.append(tr); this.bomRows.set(b, tr);
+    }
+    this.bomWrap.append(tbl);
+    this.portsWrap = this.el('div', 'hep-ports'); this.portsWrap.hidden = true; this.portCells = [];
+    for (const t of ['JETSON ORIN NANO DEV KIT', 'STM32 ROBOT CONTROLLER']) {
+      const cell = this.el('div', 'hep-portcell'); cell.append(this.el('span', 'hep-porttitle', t));
+      this.portsWrap.append(cell); this.portCells.push(cell);
+    }
+    this.portPop = this.el('div', 'hep-portpop'); this.portPop.hidden = true; this.portsWrap.append(this.portPop);
+    this.canvasWrap.append(this.modelNote, this.bomWrap, this.portsWrap, this.buildSoftware());
+    this.camWrap = this.el('div', 'hep-camera'); this.camWrap.hidden = true;
+    this.camNote = this.el('div', 'hep-note', 'Camera offline');
+    this.camImg = this.el('img'); this.camImg.alt = 'ROSpider camera'; this.camImg.hidden = true;
+    this.camImg.addEventListener('error', () => { this.camImg.hidden = true; this.camNote.hidden = false; });
+    this.camWrap.append(this.camNote, this.camImg);
+    view.append(tabs, this.canvasWrap, this.camWrap);
+
+    const side = this.el('div', 'hep-side');
+    const row = (...kids) => { const r = this.el('div', 'hep-row'); r.append(...kids); return r; };
+    this.tokenBtn = this.btn('TAKE', '', () => this.toggleToken());
+    this.modeBtns = {};
+    for (const m of ['MONITOR', 'MANUAL', 'SUPERVISED']) this.modeBtns[m] = this.btn(m.slice(0, 3) === 'SUP' ? 'SUPV' : m.slice(0, 3) === 'MAN' ? 'MAN' : 'MON', '', () => this.cmd('SET_MODE', [], m));
+    this.resetBtn = this.btn('RESET', '', () => this.cmd('RESET'));
+    this.standBtn = this.btn('STAND', '', () => { this.resetBody?.(); this.cmd('STAND'); });
+    this.padBtn = this.btn('PAD', '', () => this.cmd('GAMEPAD', [this.state?.gamepad_enabled ? 0 : 1]));
+    this.padBtn.title = 'Gamepad receiver drive (MANUAL). Hold L1 to move, SELECT = STOP';
+    // hold-to-move pad
+    const pad = this.el('div', 'hep-pad');
+    const D = [['↺', 0, 0, 1], ['▲', 1, 0, 0], ['↻', 0, 0, -1], ['◀', 0, 1, 0], ['■', 0, 0, 0], ['▶', 0, -1, 0], ['', 0, 0, 0], ['▼', -1, 0, 0], ['', 0, 0, 0]];
+    for (const [label, x, y, z] of D) {
+      if (!label) { pad.append(this.el('span')); continue; }
+      const b = this.btn(label, label === '■' ? 'hep-hold-stop' : '');
+      if (label === '■') b.addEventListener('click', () => { this.walkStop(); this.drive(0, 0, 0); });
+      else this.bindHold(b, x, y, z);
+      pad.append(b);
+    }
+    this.speed = this.el('input', 'hep-speed'); Object.assign(this.speed, { type: 'range', min: '10', max: '100', step: '10', value: '50' });
+    this.speed.title = 'Speed, % of the supervisor limits';
+    this.speedOut = this.el('span', 'hep-speed-out', '50%');
+    this.speed.addEventListener('input', () => { this.speedOut.textContent = this.speed.value + '%'; });
+    this.beepBtn = this.btn('BEEP', '', () => this.cmd('BEEP'));
+    this.reply = this.el('div', 'hep-reply'); this.reply.setAttribute('role', 'status');
+    this.faults = this.el('div', 'hep-faults');
+    this.log = this.el('ol', 'hep-log');
+
+    // control groups (Hiwonder parity): DRIVE | BODY | ARM | GAIT
+    const ctabs = this.el('div', 'hep-ctabs'); this.panels = {}; this.ctabBtns = {};
+    const panel = (name, ...kids) => {
+      const pnl = this.el('div', 'hep-panel'); pnl.append(...kids); pnl.hidden = name !== 'DRIVE';
+      this.panels[name] = pnl;
+      const b = this.btn(name, name === 'DRIVE' ? 'is-active' : '', () => this.showPanel(name)); this.ctabBtns[name] = b; ctabs.append(b);
+      return pnl;
+    };
+    const drivePanel = panel('DRIVE', pad, row(this.speed, this.speedOut));
+    const bodyPanel = panel('BODY', ...this.buildBody(row));
+    const armPanel = panel('ARM', ...this.buildArm(row));
+    const gaitPanel = panel('GAIT', ...this.buildGait(row));
+    const actPanel = panel('ACT', ...this.buildAct(row));
+    const appPanel = panel('APP', ...this.buildApp(row));
+    side.append(row(this.tokenBtn, ...Object.values(this.modeBtns)), row(this.resetBtn, this.standBtn, this.padBtn, this.beepBtn),
+      ctabs, drivePanel, bodyPanel, armPanel, gaitPanel, actPanel, appPanel, this.reply, this.faults, this.log);
+
+    body.append(view, side);
+    this.servos = this.el('div', 'hep-servos'); this.servoCells = {};
+    for (let i = 1; i <= 24; i++) { const c = this.el('span', 'hep-servo'); c.innerHTML = `<b>${i}</b><i>—</i><small></small>`; this.servos.append(c); this.servoCells[i] = c; }
+    p.append(bar, body, this.servos);
+    document.body.append(p);
+    document.body.classList.add('argus-fleet-desktop-active');
+    this.root = p;
+    this.paint();
+    this.focus();
+  }
+
+  showPanel(name) {
+    for (const [k, p] of Object.entries(this.panels)) { p.hidden = k !== name; this.ctabBtns[k].classList.toggle('is-active', k === name); }
+  }
+
+  // A labelled -/+ row: value shown between; each press calls onStep(sign).
+  stepper(row, label, onStep, hold = false) {
+    const minus = this.btn('−', 'hep-step'), plus = this.btn('+', 'hep-step');
+    const out = this.el('span', 'hep-val', '—');
+    if (hold) { this.bindJog(minus, () => onStep(-1)); this.bindJog(plus, () => onStep(1)); }
+    else { minus.addEventListener('click', () => onStep(-1)); plus.addEventListener('click', () => onStep(1)); }
+    const r = row(this.el('span', 'hep-lbl', label), minus, out, plus);
+    r.classList.add('hep-steprow');
+    return { row: r, out, minus, plus };
+  }
+
+  // BODY: height (squat/raise), pitch, roll, yaw, shift (Hiwonder joystick cross/triangle + pose_transform_euler),
+  // built-in poses (set_pose_1) and REST (START: standing pose + arm stowed). Absolute BODY_POSE each press.
+  buildBody(row) {
+    this.body = { x: 0, y: 0, z: 0, roll: 0, pitch: 0, yaw: 0 };
+    const LIM = { x: 50, y: 50, z: 50, roll: 17, pitch: 17, yaw: 17 };     // mm / deg (supervisor clamps 0.05 m, 0.3 rad)
+    const STEP = { x: 10, y: 10, z: 10, roll: 2, pitch: 2, yaw: 2 };
+    this.bodyRows = {};
+    const send = () => {
+      const b = this.body, r = (d) => d * Math.PI / 180;
+      return this.cmd('BODY_POSE', [b.x / 1000, b.y / 1000, b.z / 1000, r(b.roll), r(b.pitch), r(b.yaw)]);
+    };
+    const rows = [['HEIGHT', 'z', 'mm'], ['PITCH', 'pitch', '°'], ['ROLL', 'roll', '°'], ['YAW', 'yaw', '°'], ['SHIFT X', 'x', 'mm'], ['SHIFT Y', 'y', 'mm']]
+      .map(([label, k, unit]) => {
+        const s = this.stepper(row, label, async (sign) => {
+          this.body[k] = Math.max(-LIM[k], Math.min(LIM[k], this.body[k] + sign * STEP[k]));
+          this.paintBody(); await send();
+        });
+        s.unit = unit; this.bodyRows[k] = s; return s.row;
+      });
+    this.poseSel = this.el('select', 'hep-select');
+    for (const p of ['DEFAULT_POSE', 'DEFAULT_POSE_M', 'NARROW_POSE', 'SLAM_POSE', 'HOLE_POSE', 'SHRINK_POSE', 'SIDE_SHIFT_POSE']) {
+      const o = this.el('option', '', p.replace('_POSE', '').replace(/_/g, ' ')); o.value = p; this.poseSel.append(o);
+    }
+    this.poseBtn = this.btn('POSE', '', () => { this.resetBody(); this.cmd('POSE', [], this.poseSel.value); });
+    this.restBtn = this.btn('REST', '', () => { this.resetBody(); this.cmd('REST'); });
+    this.restBtn.title = 'Standing pose, arm stowed (Hiwonder START)';
+    this.paintBody();
+    return [...rows, row(this.poseSel, this.poseBtn, this.restBtn)];
+  }
+  resetBody() { Object.keys(this.body).forEach((k) => { this.body[k] = 0; }); this.paintBody(); }
+  paintBody() {
+    for (const [k, s] of Object.entries(this.bodyRows || {})) s.out.textContent = `${this.body[k] > 0 ? '+' : ''}${this.body[k]} ${s.unit}`;
+  }
+
+  // ARM: Hiwonder joystick mode 1 jogs (servos 19-24, ±10 per step while held) + ARM REST.
+  buildArm(row) {
+    this.armRows = {};
+    const J = [[19, 'BASE'], [20, 'SHOULDER'], [21, 'ELBOW'], [22, 'WRIST'], [23, 'TWIST'], [24, 'GRIP']];
+    const rows = J.map(([sid, label]) => {
+      const s = this.stepper(row, label, (sign) => this.cmd('ARM', [sid, sign * 10]), true);
+      this.armRows[sid] = s; return s.row;
+    });
+    this.armRestBtn = this.btn('ARM REST', '', () => this.cmd('ARM_REST'));
+    // Cartesian (Hiwonder arm_kinematics): gripper X/Y/Z in mm and pitch; READ syncs from the arm's actual pose
+    this.armXyz = { x: 167, y: 0, z: 300, p: 0 };
+    const go = () => this.cmd('ARM_XYZ', [this.armXyz.x / 1000, this.armXyz.y / 1000, this.armXyz.z / 1000, this.armXyz.p]);
+    this.xyzRows = {};
+    const xyz = [['ARM X', 'x', 10, 'mm'], ['ARM Y', 'y', 10, 'mm'], ['ARM Z', 'z', 10, 'mm'], ['ARM PITCH', 'p', 5, '°']].map(([label, k, step, unit]) => {
+      const s = this.stepper(row, label, async (sign) => {
+        const prev = this.armXyz[k];
+        this.armXyz[k] += sign * step; this.paintXyz();
+        const r = await go();
+        if (!r.accepted) { this.armXyz[k] = prev; this.paintXyz(); }  // out of reach: keep the last good point
+        return r;
+      }, true);
+      s.unit = unit; this.xyzRows[k] = s; return s.row;
+    });
+    this.armReadBtn = this.btn('READ', '', async () => {
+      const r = await this.cmd('ARM_POSE');
+      const m = /arm at (\S+) (\S+) (\S+)/.exec(r.reason || '');
+      if (r.accepted && m) { this.armXyz.x = Math.round(+m[1] * 1000); this.armXyz.y = Math.round(+m[2] * 1000); this.armXyz.z = Math.round(+m[3] * 1000); this.paintXyz(); }
+    });
+    this.paintXyz();
+    return [...rows, row(this.armRestBtn, this.armReadBtn), ...xyz];
+  }
+  paintXyz() { for (const [k, s] of Object.entries(this.xyzRows || {})) s.out.textContent = `${this.armXyz[k]} ${s.unit}`; }
+
+  // ACT: Hiwonder action routines (perform_actions) and board peripherals (LED, OLED).
+  buildAct(row) {
+    this.actBtns = [['DANCE 1', 'dance_1'], ['DANCE 2', 'dance_2'], ['TWIST', 'dance_3']]
+      .map(([label, name]) => this.btn(label, 'hep-act', () => this.cmd('ACTION', [], name)));
+    this.actStop = this.btn('END ACTION', '', () => this.cmd('ACTION', [], 'stop'));
+    this.ledBtn = this.btn('LED', '', () => this.cmd('LED', [0.2, 0.2, 3]));
+    this.oledIn = this.el('input', 'hep-text'); Object.assign(this.oledIn, { type: 'text', maxLength: 20, placeholder: 'OLED text' });
+    this.oledBtn = this.btn('SHOW', '', () => this.cmd('OLED', [1], this.oledIn.value));
+    return [row(...this.actBtns), row(this.actStop), row(this.ledBtn), row(this.oledIn, this.oledBtn)];
+  }
+
+  // APP: Hiwonder app modes, attended (owner 14:08). ENTER an app, then it moves the robot only while RUN is held.
+  buildApp(row) {
+    this.appSel = this.el('select', 'hep-select hep-appsel');
+    for (const [label, v] of [['LINE FOLLOW', 'line_following'], ['OBJECT TRACK', 'object_tracking'], ['KICK', 'intelligent_kick'],
+      ['BALANCE', 'self_balancing'], ['GESTURE', 'hand_gesture'], ['HAND TRAJ', 'hand_trajectory'],
+      ['LIDAR AVOID', 'lidar_controller:avoid'], ['LIDAR FOLLOW', 'lidar_controller:follow'], ['LIDAR GUARD', 'lidar_controller:guard']]) {
+      const o = this.el('option', '', label); o.value = v; this.appSel.append(o);
+    }
+    this.appEnter = this.btn('ENTER', '', () => this.cmd('APP_ENTER', [], this.appSel.value));
+    this.appExit = this.btn('EXIT', '', () => { this.appStop(); this.cmd('APP_EXIT'); });
+    this.colorSel = this.el('select', 'hep-select hep-appsel');
+    for (const c of ['red', 'green', 'blue', 'black']) { const o = this.el('option', '', c.toUpperCase()); o.value = c; this.colorSel.append(o); }
+    this.colorBtn = this.btn('COLOR', '', () => this.cmd('APP_COLOR', [], this.colorSel.value));
+    this.runBtn = this.btn('HOLD TO RUN', 'hep-run');
+    const start = (e, pointerId) => {
+      e.preventDefault();
+      if (this.runBtn.disabled || this.appTimer) return;
+      const send = () => this.bridge.publish('/hep/app_hold', 'hephaestus_msgs/msg/Heartbeat', { identity: this.me });
+      this.appPointer = pointerId; send(); this.appTimer = setInterval(send, DRIVE_MS); this.runBtn.classList.add('is-active');
+    };
+    this.runBtn.addEventListener('touchstart', (e) => start(e, 0), { passive: false });
+    this.runBtn.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') start(e, e.pointerId); });
+    this.runBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+    return [row(this.appSel), row(this.appEnter, this.appExit), row(this.colorSel, this.colorBtn), this.runBtn];
+  }
+  appStop() {
+    if (this.appTimer) { clearInterval(this.appTimer); this.appTimer = 0; }
+    this.runBtn?.classList.remove('is-active');
+  }
+
+  // GAIT: Hiwonder gait type, step period (L1/L2) and step height (R1/R2) for the next walk.
+  buildGait(row) {
+    this.gait = { g: 2, period: 1.0, height: 20 };
+    const send = () => this.cmd('GAIT', [this.gait.g, this.gait.period, this.gait.height]);
+    this.gaitBtns = [1, 2, 3].map((g) => this.btn(`GAIT ${g}`, '', () => { this.gait.g = g; this.paintGait(); send(); }));
+    this.periodRow = this.stepper(row, 'PERIOD', (sign) => {
+      this.gait.period = Math.round(Math.max(0.8, Math.min(3.0, this.gait.period + sign * 0.1)) * 10) / 10; this.paintGait(); send();
+    });
+    this.stepHRow = this.stepper(row, 'STEP H', (sign) => {
+      this.gait.height = Math.max(14, Math.min(80, this.gait.height + sign * 2)); this.paintGait(); send();
+    });
+    this.paintGait();
+    return [row(...this.gaitBtns), this.periodRow.row, this.stepHRow.row];
+  }
+  paintGait() {
+    this.gaitBtns.forEach((b, i) => b.classList.toggle('is-active', this.gait.g === i + 1));
+    this.periodRow.out.textContent = `${this.gait.period.toFixed(1)} s`;
+    this.stepHRow.out.textContent = `${this.gait.height} mm`;
+  }
+
+  // Hold-to-jog for arm servos: one command at a time (awaits each reply), so nothing can queue up.
+  bindJog(b, step) {
+    const start = async (e) => {
+      e.preventDefault();
+      if (b.disabled || this.jogging) return;
+      this.jogging = true; b.classList.add('is-active');
+      while (this.jogging && !b.disabled && this.root) {
+        const r = await step();
+        if (!r || !r.accepted) break;
+        await new Promise((res) => setTimeout(res, 50));
+      }
+      this.jogging = false; b.classList.remove('is-active');
+    };
+    b.addEventListener('touchstart', (e) => start(e), { passive: false });
+    b.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') start(e); });
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  showTab(t) {
+    const cam = t === 'camera';
+    this.tabModel.classList.toggle('is-active', !cam); this.tabCam.classList.toggle('is-active', cam);
+    this.canvasWrap.hidden = cam; this.camWrap.hidden = !cam;
+    this.explodeBtn.hidden = cam; this.portsBtn.hidden = cam; this.swBtn.hidden = cam;
+    if (cam) { this.setPorts(false); this.setSoftware(false); }
+    if (cam) {
+      fetch('/api/hephaestus/status', { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.json()).then((s) => {
+        if (s.camera && !this.camWrap.hidden) { this.camNote.hidden = true; this.camImg.hidden = false; this.camImg.src = `/api/hephaestus/camera?topic=${encodeURIComponent(CAMERA_TOPIC)}&t=${Date.now()}`; }
+        else { this.camNote.textContent = 'Camera offline (no camera stream on the Jetson)'; this.camNote.hidden = false; }
+      }).catch(() => { this.camNote.hidden = false; });
+    } else { this.camImg.removeAttribute('src'); this.camImg.hidden = true; }
+  }
+
+  // ---------------- commands ----------------
+  async cmd(command, args = [], text = '') {
+    const r = await this.bridge.call('/hep/command', 'hephaestus_msgs/srv/HepCommand', { identity: this.me, command, args: args.map(Number), text });
+    this.reply.textContent = `${command}${text ? ' ' + text : ''}: ${r.reason || (r.accepted ? 'ok' : 'refused')}`;
+    this.reply.classList.toggle('is-bad', !r.accepted);
+    return r;
+  }
+  stop() {
+    // Two paths: the topic (no service round trip) and the command door (audited reply).
+    this.walkStop();
+    this.hb.postMessage({ op: 'stop', reason: `STOP by ${this.me} (GUI)` });
+    this.cmd('STOP');
+  }
+  toggleToken() { return this.cmd(this.state?.token_holder === this.me ? 'RELEASE_TOKEN' : 'TAKE_TOKEN'); }
+  drive(vx, vy, wz) {
+    return this.bridge.publish('/hep/drive', 'hephaestus_msgs/msg/Drive', { identity: this.me, vx, vy, wz });
+  }
+  bindHold(b, x, y, z) {
+    // Hold-to-move: /hep/drive at 10 Hz while held (a topic, so nothing queues up behind a slow link).
+    // Starts on touchstart (touch) or pointerdown (mouse/pen); ends on release anywhere in the document,
+    // window blur, tab hidden or a state change that disables the pad. No pointer capture.
+    const start = (e, pointerId) => {
+      e.preventDefault();
+      if (b.disabled || (this.walkTimer && this.holdButton === b)) return;
+      this.walkStop();
+      const k = Number(this.speed.value) / 100;
+      const send = () => this.drive(x * VMAX.vx * k, y * VMAX.vy * k, z * VMAX.wz * k);
+      this.holdPointer = pointerId; this.holdButton = b;
+      send(); this.walkTimer = setInterval(send, DRIVE_MS); b.classList.add('is-active');
+    };
+    b.addEventListener('touchstart', (e) => start(e, 0), { passive: false });
+    b.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') start(e, e.pointerId); });
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  walkStop(sendZero = false) {
+    const was = !!this.walkTimer;
+    if (this.walkTimer) { clearInterval(this.walkTimer); this.walkTimer = 0; }
+    sendZero = sendZero && was;
+    this.root?.querySelectorAll('.hep-pad .is-active').forEach((n) => n.classList.remove('is-active'));
+    this.holdButton = null;
+    if (sendZero) { this.drive(0, 0, 0); setTimeout(() => this.drive(0, 0, 0), 60); }
+  }
+
+  // ---------------- inputs ----------------
+  onBridge(up) { this.bridgeUp = up; if (!up) this.walkStop(); this.paint(); }
+  onState(m) { this.state = m; this.stateT = performance.now(); this.paint(); }
+  onTelemetry(t) {
+    const ids = t.servo_ids || [];
+    ids.forEach((id, i) => {
+      const c = this.servoCells[id]; if (!c) return;
+      const pos = t.servo_pos[i], temp = t.servo_temp[i], age = t.servo_age[i];
+      c.querySelector('i').textContent = pos >= 0 ? pos : '—';
+      c.querySelector('small').textContent = temp >= 0 ? `${temp}°` : '';
+      c.classList.toggle('is-hot', temp >= 70); c.classList.toggle('is-fault', temp >= 85);
+      c.classList.toggle('is-stale', age < 0 || age > 5);
+      if (this.armRows?.[id]) this.armRows[id].out.textContent = pos >= 0 ? String(pos) : '—';
+    });
+  }
+  onEvent(e) {
+    // Hold-to-move repeats WALK every 0.3 s; accepted repeats stay in the robot's audit log, not in the pane.
+    if (e.ok && e.kind === 'COMMAND' && /^(WALK|ARM|ARM_XYZ|ARM_POSE|BODY_POSE|GAIT|BEEP|LED|OLED|SW_NODES|SW_PARAMS|SW_SERVOS) /.test(e.detail)) return;
+    const li = this.el('li', e.ok ? '' : 'is-bad');
+    const t = new Date((e.stamp?.sec || 0) * 1000).toLocaleTimeString([], { hour12: false });
+    li.textContent = `${t} ${e.kind} ${e.identity ? e.identity + ' ' : ''}${e.detail}`;
+    this.log.prepend(li);
+    while (this.log.children.length > 40) this.log.lastChild.remove();
+  }
+  onJoints(m) {
+    if (!this.robot) return;
+    if (this.exploded || this.anim) { this.heldJoints = m; return; }     // exploded view holds still
+    (m.name || []).forEach((n, i) => { if (this.robot.joints[n]) this.robot.setJointValue(n, m.position[i]); });
+    this.dirty = true;
+  }
+
+  // ---------------- painting ----------------
+  chip(k, text, cls) { const c = this.chips[k]; c.textContent = text; c.className = 'hep-chip' + (cls ? ' ' + cls : ''); }
+  paint() {
+    if (!this.root) return;                       // late bridge/state callbacks after close
+    const s = this.state, mine = s && s.token_holder === this.me;
+    this.chip('BRIDGE', this.bridgeUp ? 'BRIDGE' : 'BRIDGE DOWN', this.bridgeUp ? 'is-ok' : 'is-bad');
+    if (!s) { for (const k of ['LINK', 'MODE', 'TOKEN', 'BATT', 'PAD']) this.chip(k, k + ' —', ''); }
+    else {
+      this.chip('LINK', 'LINK ' + s.link_state, s.link_state === 'UP' ? 'is-ok' : 'is-bad');
+      this.chip('MODE', s.stop_latched ? 'STOPPED' : s.mode, s.stop_latched ? 'is-bad' : s.motion_permitted ? 'is-live' : '');
+      this.chip('TOKEN', s.token_holder ? (mine ? 'TOKEN: YOU' : 'TOKEN: ' + s.token_holder) : 'NO TOKEN', mine ? 'is-ok' : '');
+      const v = s.battery_v;
+      this.chip('BATT', v > 0 ? `${v.toFixed(2)} V` : 'BATT —', v > 0 && v < 10.0 ? 'is-bad' : v > 0 && v < 10.5 ? 'is-warn' : v > 0 ? 'is-ok' : '');
+      this.chip('PAD', s.gamepad_enabled ? 'PAD ON' : s.gamepad_age >= 0 && s.gamepad_age < 1 ? 'PAD SEEN' : 'PAD —', s.gamepad_enabled ? 'is-live' : '');
+    }
+    const live = !!(s && this.bridgeUp);
+    this.tokenBtn.textContent = mine ? 'RELEASE' : 'TAKE';
+    this.tokenBtn.disabled = !live;
+    for (const [m, b] of Object.entries(this.modeBtns)) { b.disabled = !mine; b.classList.toggle('is-active', !!s && s.mode === m); }
+    this.resetBtn.disabled = !mine || !(s.stop_latched || s.faults.length);
+    const canMove = !!(mine && s.motion_permitted && (s.mode === 'MANUAL' || s.mode === 'SUPERVISED'));
+    this.standBtn.disabled = !canMove;
+    this.padBtn.disabled = !(mine && (s.gamepad_enabled || (s.mode === 'MANUAL' && s.motion_permitted)));
+    this.padBtn.classList.toggle('is-active', !!s?.gamepad_enabled);
+    this.root.querySelectorAll('.hep-pad button, .hep-panel .hep-step, .hep-panel .hep-select:not(.hep-appsel)').forEach((b) => { b.disabled = !canMove; });
+    for (const b of [this.poseBtn, this.restBtn, this.armRestBtn, ...this.actBtns, this.actStop]) b.disabled = !canMove;
+    for (const b of [this.armReadBtn, this.ledBtn, this.oledBtn]) b.disabled = !live;
+    const mayCommand = !!(mine && (s.mode === 'MANUAL' || s.mode === 'SUPERVISED'));
+    // gait settings move nothing by themselves: token holder in MANUAL/SUPERVISED
+    for (const b of [...this.gaitBtns, this.periodRow.minus, this.periodRow.plus, this.stepHRow.minus, this.stepHRow.plus]) b.disabled = !mayCommand;
+    this.beepBtn.disabled = !live;
+    // app modes: ENTER needs MANUAL + permit; RUN only once an app is entered (supervisor reports it in active_command)
+    const appIn = !!(s && /^APP /.test(s.active_command || ''));
+    this.appEnter.disabled = !(mine && s.mode === 'MANUAL' && s.motion_permitted && !appIn);
+    this.appSel.disabled = appIn || !mine;
+    this.appExit.disabled = !(mine && appIn);
+    this.colorBtn.disabled = this.colorSel.disabled = !(mine && appIn);
+    this.runBtn.disabled = !(mine && appIn && s.mode === 'MANUAL' && !s.stop_latched && !s.faults.length);
+    if (this.runBtn.disabled) this.appStop();
+    if (appIn) this.root.querySelectorAll('.hep-pad button, .hep-panel .hep-step').forEach((b) => { b.disabled = true; });
+    if (!canMove) { this.walkStop(); this.jogging = false; }
+    const f = s ? [...s.faults.map((x) => ['is-bad', x]), ...s.warnings.map((x) => ['is-warn', x])] : [];
+    this.faults.replaceChildren(...f.map(([c, x]) => this.el('span', 'hep-chip ' + c, x)));
+    if (s?.active_command) this.faults.append(this.el('span', 'hep-chip is-live', s.active_command));
+    const canSet = !!(mine && s.mode === 'MANUAL');
+    this.swWrap?.querySelectorAll('.hep-sw-set').forEach((b) => { b.disabled = !canSet; });
+  }
+  paintAges() {
+    // The robot publishes state at 5 Hz; no state for 1.5 s means we are blind even if the socket is open.
+    if (this.state && performance.now() - this.stateT > 1500) { this.state = null; this.paint(); }
+  }
+
+  // ---------------- 3D model ----------------
+  initModel() {
+    const w = this.canvasWrap;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });   // leg meshes have nested shells
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.85;
+    w.append(renderer.domElement);
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(VIEW_BG);       // lighter for contrast (owner 15:13)
+    // soft studio reflections so the aluminium reads as metal (generated locally, no image files)
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.55;
+    const cam = new THREE.PerspectiveCamera(45, 1, 0.03, 20); cam.position.set(0.62, 0.48, 0.62);
+    const controls = new OrbitControls(cam, renderer.domElement); controls.target.set(0, 0.1, 0); controls.update();
+    controls.addEventListener('change', () => { this.dirty = true; });
+    scene.add(new THREE.HemisphereLight(0xdfefff, 0x202530, 0.9));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(1, 2, 1); scene.add(sun);
+    const fill = new THREE.DirectionalLight(0xbfd8ff, 0.8); fill.position.set(-1.2, 0.8, -0.6); scene.add(fill);
+    const grid = new THREE.GridHelper(1, 20, 0xc3d2dc, 0x8d9aa5); scene.add(grid);
+    const manager = new THREE.LoadingManager();
+    const loader = new URDFLoader(manager);
+    loader.workingPath = location.origin;       // mesh paths in the URDF are absolute (/api/hephaestus/model/meshes/...)
+    const mats = Object.fromEntries(Object.entries(FINISH).map(([k, v]) => [k, new THREE.MeshStandardMaterial(v)]));
+    const stl = new STLLoader(manager);
+    loader.loadMeshCb = (path, mgr, _urdfMaterial, done) => {     // urdf-loader 0.13: (path, manager, material, done)
+      stl.load(path, (geom) => {           // STL carries its own face normals
+        const file = path.split('/').pop().toLowerCase();
+        if (file.startsWith('base_link')) { done(splitBody(THREE, geom, mats.body, [mats.black, mats.body])); return; }
+        const mesh = new THREE.Mesh(geom, mats[finishFor(path)]);
+        mesh.name = file.replace(/\.stl$/, ''); mesh.userData.bom = bomFor(file);
+        done(mesh);
+      }, undefined, (err) => done(null, err));
+    };
+    this.three = { scene, cam, controls };
+    this.hiMat = new THREE.MeshStandardMaterial({ color: 0x62dbff, emissive: 0x0b5f7a, emissiveIntensity: 0.9, metalness: 0.3, roughness: 0.4 });
+    // part picking (exploded view): a click, not an orbit drag
+    renderer.domElement.addEventListener('pointerdown', (e) => { this.downXY = [e.clientX, e.clientY]; });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (!this.exploded || !this.downXY || Math.hypot(e.clientX - this.downXY[0], e.clientY - this.downXY[1]) > 5) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
+      let o = ray.intersectObject(this.robot, true)[0]?.object;
+      while (o && !o.userData.bom) o = o.parent;
+      this.selectPart(o ? o.userData.bom : null);
+    });
+    loader.load('/api/hephaestus/model/rospider.urdf', (robot) => {
+      robot.rotation.x = -Math.PI / 2;            // ROS Z-up -> three Y-up
+      (robot.links.base_link || robot).add(buildPayload(THREE, mats, () => { this.dirty = true; }));
+      scene.add(robot); this.robot = robot; this.dirty = true;
+    }, undefined, () => { this.modelNote.textContent = 'Model unavailable'; });
+    manager.onLoad = () => {                      // meshes arrive after the URDF
+      if (!this.modelNote.textContent.startsWith('Mesh missing')) this.modelNote.hidden = true;
+      this.parts = [];
+      this.robot?.traverse((o) => { if (o.userData.bom) this.parts.push(o); });
+      this.explodeBtn.disabled = !this.parts.length;
+      this.dirty = true;
+    };
+    manager.onError = (url) => { this.modelNote.hidden = false; this.modelNote.textContent = 'Mesh missing: ' + url.split('/').pop(); };
+    const fit = () => {
+      const r = w.getBoundingClientRect(); if (!r.width || !r.height) return;
+      renderer.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; this.viewOffset(); this.dirty = true;
+    };
+    this.ro = new ResizeObserver(fit); this.ro.observe(w); fit();
+    const loop = () => {
+      if (!this.root) return;
+      if (this.anim) this.stepExplode();
+      if (this.portsOn && !this.canvasWrap.hidden) this.renderPorts();
+      else if (this.dirty && !this.canvasWrap.hidden && !this.swOn) { this.dirty = false; renderer.render(scene, cam); }
+      this.raf = requestAnimationFrame(loop);
+    };
+    loop();
+    this.renderer = renderer;
+  }
+
+  // ---------------- exploded view + BOM ----------------
+  setExploded(on) {
+    if (!this.parts?.length || !!on === !!this.exploded) return;
+    if (on && this.portsOn) this.setPorts(false);
+    if (on && this.swOn) this.setSoftware(false);
+    const base = this.robot.links.base_link || this.robot;
+    this.robot.updateMatrixWorld(true);
+    if (on) {
+      const C = new THREE.Vector3(...EXPLODE_CENTRE), box = new THREE.Box3();
+      for (const p of this.parts) {
+        p.userData.home = p.userData.home || p.position.clone();
+        if (p.userData.bom.pn === 'HEP-RSP-001') { p.userData.out = p.userData.home.clone(); continue; }
+        const cw = box.setFromObject(p).getCenter(new THREE.Vector3());          // part centre, world
+        const cb = base.worldToLocal(cw.clone());                                 // ... in base_link
+        const off = cb.clone().sub(C).multiplyScalar(EXPLODE_K);
+        off.z += EXPLODE_LIFT[p.name] ?? (p.name.startsWith('end_') ? -0.06 : 0);   // lower legs overlap the knee section
+        if (p.name === 'antenna') off.x -= 0.04;
+        const tw = base.localToWorld(cb.clone().add(off));                        // target centre, world
+        const a = p.parent.worldToLocal(cw.clone()), b = p.parent.worldToLocal(tw);
+        p.userData.out = p.userData.home.clone().add(b.sub(a));
+      }
+    }
+    this.exploded = !!on;
+    this.anim = { t0: performance.now(), from: this.parts.map((p) => p.position.clone()) };
+    this.explodeBtn.classList.toggle('is-active', this.exploded);
+    this.bomWrap.hidden = !this.exploded;
+    this.viewOffset();
+    const { cam, controls } = this.three;                       // pull back so the spread fits, and back again
+    cam.position.sub(controls.target).multiplyScalar(this.exploded ? EXPLODE_ZOOM : 1 / EXPLODE_ZOOM).add(controls.target);
+    const lift = this.exploded ? EXPLODE_RAISE : -EXPLODE_RAISE;
+    controls.target.y += lift; cam.position.y += lift; controls.update();
+    if (!this.exploded) this.selectPart(null);
+  }
+  // With the parts list open, centre the robot in the part of the view the list does not cover.
+  viewOffset() {
+    const { cam } = this.three || {}; if (!cam) return;
+    const r = this.canvasWrap.getBoundingClientRect();
+    const bw = this.exploded ? this.bomWrap.getBoundingClientRect().width + 6 : 0;
+    if (bw && r.width) cam.setViewOffset(r.width, r.height, bw / 2, 0, r.width, r.height); else cam.clearViewOffset();
+    cam.updateProjectionMatrix(); this.dirty = true;
+  }
+  stepExplode() {
+    const k = Math.min(1, (performance.now() - this.anim.t0) / 450), e = k * k * (3 - 2 * k);
+    this.parts.forEach((p, i) => p.position.lerpVectors(this.anim.from[i], this.exploded ? p.userData.out : p.userData.home, e));
+    this.dirty = true;
+    if (k >= 1) {
+      this.anim = null;
+      if (!this.exploded && this.heldJoints) { const m = this.heldJoints; this.heldJoints = null; this.onJoints(m); }
+    }
+  }
+  selectPart(b) {
+    this.selected = b || null;
+    for (const p of this.parts || []) {
+      const on = !!b && p.userData.bom === b;
+      p.traverse((o) => {
+        if (!o.isMesh || o.userData.hit) return;          // pick areas stay invisible
+        if (on) { if (!o.userData.mat0) o.userData.mat0 = o.material; o.material = this.hiMat; }
+        else if (o.userData.mat0) { o.material = o.userData.mat0; o.userData.mat0 = null; }
+      });
+    }
+    for (const [row, tr] of this.bomRows) tr.classList.toggle('is-sel', row === this.selected);
+    if (b) this.bomRows.get(b).scrollIntoView({ block: 'nearest' });
+    this.dirty = true;
+  }
+
+
+
+  // ---------------- SOFTWARE view (owner 15:48): modules, live parameters, tuning, AI dialog ----------------
+  // Reads and changes go through the robot supervisor (SW_NODES / SW_PARAMS / SW_SET / SW_SERVOS). The dialog talks to
+  // the local model on Smedley (/api/hephaestus/ai); it advises only.
+  buildSoftware() {
+    const w = this.el('div', 'hep-sw'); w.hidden = true;
+    const list = this.el('div', 'hep-sw-list');
+    const head = this.el('div', 'hep-sw-listhead');
+    head.append(this.el('span', 'hep-sw-title', 'MODULES'), this.btn('REFRESH', 'hep-sw-refresh', () => this.swLoadNodes()));
+    this.swNodes = this.el('div', 'hep-sw-nodes');
+    list.append(head, this.swNodes);
+    const main = this.el('div', 'hep-sw-main');
+    this.swHead = this.el('div', 'hep-sw-head');
+    this.swBody = this.el('div', 'hep-sw-body');
+    const chat = this.el('div', 'hep-sw-chat');
+    this.swLog = this.el('div', 'hep-sw-log');
+    this.swIn = this.el('textarea', 'hep-text hep-sw-in'); this.swIn.rows = 2; this.swIn.placeholder = 'Ask about this module…';
+    this.swIn.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.swAsk(); } });
+    this.swSend = this.btn('SEND', 'hep-sw-send', () => this.swAsk());
+    const row = this.el('div', 'hep-row'); row.append(this.swIn, this.swSend);
+    chat.append(this.swLog, row);
+    main.append(this.swHead, this.swBody, chat);
+    w.append(list, main);
+    this.swWrap = w; this.swChats = {};
+    return w;
+  }
+  setSoftware(on) {
+    if (!!on === !!this.swOn) return;
+    if (on) { if (this.exploded) this.setExploded(false); if (this.portsOn) this.setPorts(false); }
+    this.swOn = !!on;
+    this.swBtn.classList.toggle('is-active', this.swOn);
+    this.swWrap.hidden = !this.swOn;
+    if (this.swOn && !this.swModules) this.swLoadNodes();
+    this.dirty = true;
+  }
+  swCall(command, text = '', timeout = 6000) {
+    return this.bridge.call('/hep/command', 'hephaestus_msgs/srv/HepCommand', { identity: this.me, command, args: [], text }, timeout);
+  }
+  async swLoadNodes() {
+    this.swNodes.replaceChildren(this.el('div', 'hep-sw-note', 'Reading modules…'));
+    const r = await this.swCall('SW_NODES');
+    if (!r.accepted) { this.swNodes.replaceChildren(this.el('div', 'hep-sw-note is-bad', r.reason || 'no answer from robot')); return; }
+    const nodes = JSON.parse(r.reason).nodes;
+    this.swModules = [{ name: 'stm32_board', label: 'STM32 BOARD', protected: true }, ...nodes.map((n) => ({ ...n, label: n.name }))];
+    this.swNodes.replaceChildren(...this.swModules.map((m) => {
+      const b = this.btn(m.label, 'hep-sw-node' + (m.protected ? ' is-ro' : ''), () => this.swOpen(m));
+      b.title = m.protected ? 'Read-only here' : 'Parameters can be changed (token, MANUAL, robot idle)';
+      m.btn = b; return b;
+    }));
+    // open the last module, else the first tunable one (the STM32 servo read takes ~8 s and holds the link: on demand only)
+    this.swOpen((this.swSel && this.swModules.find((m) => m.name === this.swSel.name)) || this.swModules.find((m) => !m.protected) || this.swModules[0]);
+  }
+  async swOpen(m) {
+    this.swSel = m; m.loading = true; this.swSend.disabled = true;
+    for (const x of this.swModules || []) x.btn?.classList.toggle('is-active', x === m);
+    this.swHead.replaceChildren(this.el('b', '', m.label), this.el('span', 'hep-sw-sub', m.protected ? 'read-only' : 'tunable'));
+    this.swBody.replaceChildren(this.el('div', 'hep-sw-note', m.name === 'stm32_board' ? 'Reading 24 bus servos (about 8 s)…' : 'Reading parameters…'));
+    this.swPaintChat();
+    const mine = () => !!(this.state && this.state.token_holder === this.me && this.state.mode === 'MANUAL');
+    if (m.name === 'stm32_board') {
+      const r = await this.swCall('SW_SERVOS', '', 40000);
+      if (this.swSel !== m) return;
+      if (!r.accepted) { this.swBody.replaceChildren(this.el('div', 'hep-sw-note is-bad', r.reason)); this.swLoaded(m); return; }
+      const rows = JSON.parse(r.reason).servos; m.data = rows;
+      const t = this.el('table', 'hep-sw-table'), h = this.el('tr');
+      for (const c of ['SERVO', 'OFFSET', 'ANGLE LIMIT', 'VOLT LIMIT (V)', 'MAX TEMP', 'TEMP', 'SUPPLY (V)']) h.append(this.el('th', '', c));
+      t.append(h);
+      const f = (a, k = 1) => (a ? a.map((v) => (k === 1 ? v : (v / k).toFixed(1))).join(' – ') : '—');
+      for (const s of rows) {
+        const tr = this.el('tr');
+        for (const v of [s.id, f(s.offset), f(s.position_limit), f(s.voltage_limit_mv, 1000), s.max_temp_c ? s.max_temp_c[0] + ' °C' : '—', s.temp_c ? s.temp_c[0] + ' °C' : '—', f(s.voltage_mv, 1000)]) tr.append(this.el('td', '', String(v)));
+        t.append(tr);
+      }
+      this.swBody.replaceChildren(this.el('div', 'hep-sw-note', 'Servo EEPROM settings: read-only in this build.'), t);
+      this.swLoaded(m); return;
+    }
+    const r = await this.swCall('SW_PARAMS', m.name, 8000);
+    if (this.swSel !== m) return;
+    if (!r.accepted) { this.swBody.replaceChildren(this.el('div', 'hep-sw-note is-bad', r.reason)); this.swLoaded(m); return; }
+    const d = JSON.parse(r.reason); m.data = d.params;
+    if (!d.params.length) { this.swBody.replaceChildren(this.el('div', 'hep-sw-note', 'This module exposes no ROS parameters.')); this.swLoaded(m); return; }
+    const t = this.el('table', 'hep-sw-table'), h = this.el('tr');
+    for (const c of ['PARAMETER', 'TYPE', 'VALUE', 'NEW VALUE', '']) h.append(this.el('th', '', c));
+    t.append(h);
+    for (const p of d.params) {
+      const tr = this.el('tr');
+      const name = this.el('td', 'hep-sw-pname', p.name); if (p.description) name.title = p.description;
+      const fmt = (v) => (p.type === 'double' && Number.isInteger(v) ? v.toFixed(1) : p.type === 'double[]' && Array.isArray(v) ? '[' + v.map((x) => (Number.isInteger(x) ? x.toFixed(1) : x)).join(', ') + ']' : JSON.stringify(v));
+      const val = this.el('td', 'hep-sw-val', fmt(p.value));
+      const edit = this.el('td'), act = this.el('td');
+      const locked = d.protected || p.read_only || p.type === 'unset' || p.type === 'bytes';
+      if (!locked) {
+        let input;
+        if (p.type === 'bool') { input = this.el('select', 'hep-select'); for (const v of ['true', 'false']) { const o = this.el('option', '', v); o.value = v; input.append(o); } input.value = String(p.value); }
+        else { input = this.el('input', 'hep-text'); input.value = typeof p.value === 'string' ? p.value : fmt(p.value); }
+        if (p.range) input.title = `range ${p.range[0]} to ${p.range[1]}`;
+        const set = this.btn('SET', 'hep-sw-set', async () => {
+          let v = input.value;
+          if (p.type !== 'string') { try { v = JSON.parse(v); } catch (_) { this.reply.textContent = `${p.name}: not a valid ${p.type}`; this.reply.classList.add('is-bad'); return; } }
+          const res = await this.swCall('SW_SET', JSON.stringify({ node: m.name, name: p.name, value: v }), 8000);
+          this.reply.textContent = `SET ${m.name}.${p.name}: ` + (res.accepted ? `${JSON.stringify(JSON.parse(res.reason).old)} → ${JSON.stringify(v)}` : res.reason);
+          this.reply.classList.toggle('is-bad', !res.accepted);
+          if (res.accepted) this.swOpen(m);
+        });
+        set.disabled = !mine(); set.title = 'Needs the token and MANUAL; the robot must be idle';
+        edit.append(input); act.append(set);
+      } else edit.append(this.el('span', 'hep-sw-sub', d.protected ? 'safety layer' : 'read-only'));
+      tr.append(name, this.el('td', 'hep-sw-type', p.type), val, edit, act);
+      t.append(tr);
+    }
+    this.swBody.replaceChildren(t);
+    this.swLoaded(m);
+  }
+  swLoaded(m) { m.loading = false; if (this.swSel === m && !this.swBusy) this.swSend.disabled = false; }
+  swPaintChat() {
+    const m = this.swSel; const msgs = (m && this.swChats[m.name]) || [];
+    this.swLog.replaceChildren(...msgs.map((x) => {
+      const d = this.el('div', 'hep-sw-msg ' + (x.role === 'user' ? 'is-you' : 'is-ai') + (x.pending ? ' is-pending' : ''), x.content);
+      if (x.via) d.append(this.el('span', 'hep-sw-via', x.via));
+      return d;
+    }));
+    this.swLog.scrollTop = this.swLog.scrollHeight;
+  }
+  async swAsk() {
+    const m = this.swSel, q = this.swIn.value.trim();
+    if (!m || !q || this.swBusy || m.loading) return;
+    const msgs = (this.swChats[m.name] = this.swChats[m.name] || []);
+    msgs.push({ role: 'user', content: q }); this.swIn.value = '';
+    const wait = { role: 'assistant', content: 'Thinking (Strata)…', pending: true }; msgs.push(wait);
+    this.swBusy = true; this.swSend.disabled = true; this.swPaintChat();
+    let reply, via;
+    try {
+      const r = await fetch('/api/hephaestus/ai', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ module: m.name, params: m.data || [], messages: msgs.filter((x) => !x.pending).map(({ role, content }) => ({ role, content })) }) });
+      const j = await r.json().catch(() => ({}));
+      reply = j.ok ? j.reply.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,4}\s+/gm, '') : `(${j.error || 'model unavailable'})`; via = j.ok ? j.model : '';
+    } catch (_) { reply = '(model unavailable)'; }
+    msgs.splice(msgs.indexOf(wait), 1, { role: 'assistant', content: reply, via });
+    this.swBusy = false; this.swSend.disabled = !!this.swSel?.loading;
+    if (this.swSel === m) this.swPaintChat();
+  }
+
+  // ---------------- PORTS view ----------------
+  setPorts(on) {
+    if (!!on === !!this.portsOn) return;
+    if (on && this.exploded) this.setExploded(false);
+    if (on && this.swOn) this.setSoftware(false);
+    this.portsOn = !!on;
+    this.portsBtn.classList.toggle('is-active', this.portsOn);
+    this.portsWrap.hidden = !this.portsOn;
+    if (this.portsOn && !this.portViews) {
+      this.portViews = [this.portView(this.portCells[0], (T, ready) => buildOrinCad(T, ready)),
+        this.portView(this.portCells[1], (T, ready) => buildRrcBoard(T, ready))];
+    }
+    this.hidePortPop();
+    this.portViews?.forEach((v) => { v.dirty = true; });
+    this.dirty = true;
+  }
+  portView(cell, make) {
+    const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
+    cell.append(renderer.domElement);
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(VIEW_BG);
+    scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.6;
+    scene.add(new THREE.HemisphereLight(0xdfefff, 0x202530, 0.8));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.0); sun.position.set(1, 2, 1.5); scene.add(sun);
+    let v = null;
+    const board = make(THREE, () => v?.refit());                  // model parts (CAD, photo) arrive later: re-fit then
+    const root = new THREE.Group(); root.rotation.x = -Math.PI / 2; root.add(board.group); scene.add(root);
+    let c = new THREE.Vector3(), r = 0.1;
+    const measure = () => {
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(board.group); box.getCenter(c); r = box.getSize(new THREE.Vector3()).length();
+    };
+    measure();
+    const cam = new THREE.PerspectiveCamera(32, 1, 0.0005, 5);
+    cam.position.copy(c).add(new THREE.Vector3(0.75, 0.85, 1).normalize());               // iso, port edge toward the viewer
+    const controls = new OrbitControls(cam, renderer.domElement); controls.target.copy(c); controls.update();
+    // whole board in view whatever the pane's shape (keeps the user's rotation, resets the distance)
+    const frame = () => {
+      const d = (r * 0.62) / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / Math.min(1, cam.aspect);
+      cam.position.sub(controls.target).setLength(d).add(controls.target); controls.update();
+    };
+    v = { renderer, scene, cam, controls, board, cell, dirty: true, sel: [] };
+    v.refit = () => { measure(); controls.target.copy(c); frame(); v.dirty = true; };
+    v.hi = new THREE.MeshStandardMaterial({ color: 0x62dbff, emissive: 0x0b5f7a, emissiveIntensity: 1.0, metalness: 0.3, roughness: 0.4 });
+    v.hiHit = new THREE.MeshBasicMaterial({ color: 0x62dbff, transparent: true, opacity: 0.45, depthWrite: false });
+    controls.addEventListener('change', () => { v.dirty = true; this.hidePortPop(); });
+    const fit = () => {
+      const b = cell.getBoundingClientRect(); if (!b.width || !b.height) return;
+      renderer.setSize(b.width, b.height, false); cam.aspect = b.width / b.height; cam.updateProjectionMatrix(); frame(); v.dirty = true;
+    };
+    v.ro = new ResizeObserver(fit); v.ro.observe(cell); fit();
+    let down = null;
+    renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+      const b = renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), cam);
+      const hit = ray.intersectObjects(board.ports, false)[0];
+      this.selectPort(v, hit ? hit.object.userData.port : null, e.clientX, e.clientY);
+    });
+    return v;
+  }
+  selectPort(v, port, cx, cy) {
+    for (const m of v.sel) { m.material = m.userData.mat0; m.userData.mat0 = null; }
+    v.sel = [];
+    if (port) for (const m of v.board.ports) {
+      if (m.userData.port !== port || !m.isMesh) continue;
+      m.userData.mat0 = m.material; m.material = m.material.opacity === 0 ? v.hiHit : v.hi; v.sel.push(m);
+    }
+    for (const o of this.portViews || []) if (o !== v && o.sel.length) this.selectPort(o, null);
+    v.dirty = true;
+    if (!port) { this.hidePortPop(); return; }
+    const [num, name, specs] = port;
+    const pop = this.portPop; pop.replaceChildren();
+    const head = this.el('div', 'hep-portpop-head'); head.append(this.el('b', '', `${num ? num + ' ' : ''}${name}`));
+    const x = this.btn('×', 'hep-portpop-x', () => this.selectPort(v, null)); head.append(x);
+    pop.append(head);
+    for (const s of specs) pop.append(this.el('div', /VERIFY/.test(s) ? 'is-warn' : '', s));
+    pop.hidden = false;
+    const wrap = this.portsWrap.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+    pop.style.left = Math.max(6, Math.min(wrap.width - pw - 6, cx - wrap.left + 14)) + 'px';
+    pop.style.top = Math.max(6, Math.min(wrap.height - ph - 6, cy - wrap.top + 14)) + 'px';
+  }
+  hidePortPop() { if (this.portPop) this.portPop.hidden = true; }
+  renderPorts() {
+    for (const v of this.portViews || []) if (v.dirty) { v.dirty = false; v.renderer.render(v.scene, v.cam); }
+  }
+  disposePorts() {
+    for (const v of this.portViews || []) { v.ro.disconnect(); try { v.renderer.dispose(); } catch (_) { /* ignore */ } }
+    this.portViews = null;
+  }
+
+  // ---------------- close ----------------
+  async close() {
+    if (!this.root) return;
+    this.walkStop();
+    // Leaving with the token: hand it back first (halts motion, MONITOR) so heartbeat loss is not a fault.
+    if (this.state && this.state.token_holder === this.me) { try { await this.cmd('RELEASE_TOKEN'); } catch (_) { /* ignore */ } }
+    this.timers.forEach(clearInterval); this.timers = [];
+    try { this.hb.postMessage({ op: 'end' }); } catch (_) { /* ignore */ }
+    for (const ev of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) document.removeEventListener(ev, this.onRelease, true);
+    window.removeEventListener('blur', this.onBlur);
+    document.removeEventListener('keydown', this.onKey);
+    document.removeEventListener('keyup', this.onKeyUp);
+    document.removeEventListener('visibilitychange', this.onHide);
+    cancelAnimationFrame(this.raf); this.ro?.disconnect();
+    this.bridge.close();
+    this.camImg.removeAttribute('src');
+    try { this.renderer.dispose(); } catch (_) { /* ignore */ }
+    this.disposePorts();
+    this.root.remove(); this.root = null;
+    document.body.classList.remove('argus-fleet-desktop-active');
+    this.onClosed();
+  }
+}

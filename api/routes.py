@@ -12940,6 +12940,9 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path == '/api/biggy/lab/status':           # TOOLS > LAB: scope on TD, Ender printer (2026-12-01)
         from api.biggy_lab import handle as _lab
         return _lab(handler, parsed, j)
+    if parsed.path.startswith('/api/hephaestus/'):       # TOOLS > HEPHAESTUS > ROSPIDER pane (2026-12-05)
+        from api.hephaestus_bridge import handle as _heph
+        return _heph(handler, parsed, j)
     if parsed.path.startswith('/api/reolink/'):        # Reolink cameras via local go2rtc relay (2026-11-23)
         from api.reolink_relay import handle as _reolink
         return _reolink(handler, parsed, 'GET')
@@ -15656,6 +15659,9 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path.startswith('/api/biggy/projects/'):   # Project Reviews store (2026-11-24)
         from api.biggy_projects import handle as _projects
         return _projects(handler, parsed, 'POST')
+    if parsed.path == '/api/hephaestus/ai':             # ROSPIDER SOFTWARE pane dialog -> Strata via the model gateway (2026-12-05)
+        from api.hephaestus_ai import handle as _heph_ai
+        return _heph_ai(handler, read_body(handler), j)
     if parsed.path.startswith('/api/biggy/dialogue/'):
         from api.biggy_dialogue import handle_http
         return handle_http(handler,parsed,'POST',read_body(handler),get_session=get_session,visible=_session_visible_to_active_profile,respond=j)
