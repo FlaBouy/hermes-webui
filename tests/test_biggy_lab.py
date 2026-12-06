@@ -90,7 +90,8 @@ def test_pi5_button_wired():
     import pathlib; src = (pathlib.Path(__file__).resolve().parents[1] / "static/biggy-brand.js").read_text()
     assert "make('PI5')" in src and "paint(pi5, data.pi5)" in src
     assert "openLabDevPane('machine-pi5', 'PI5')" in src
-    assert "group.append(heading, scope, jetson, pi5, printer, status)" in src
+    # 2026-12-06: the microscope moved to INSTRUMENTS and ROSPIDER joined LAB after PRINTER
+    assert "group.append(heading, jetson, pi5, printer, robot, status)" in src
 
 
 def test_pi5_states():
