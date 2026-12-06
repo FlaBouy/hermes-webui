@@ -71,6 +71,9 @@ def test_jetson_states():
         def __init__(self, out): self.stdout = out
     on = biggy_lab._probe_jetson(run=lambda *a, **k: R("L4T=36.5.0 CUDA=12.6 UP=7200 LOAD=0.10\n"))
     assert on["state"] == "online" and "L4T R36.5.0" in on["detail"] and "CUDA 12.6" in on["detail"] and "up 2h" in on["detail"]
+    wifi = biggy_lab._probe_jetson(run=lambda *a, **k: R("L4T=36.5.0 CUDA=12.6 UP=7200 LOAD=0.10 VIA=192.168.0.77\n"))
+    assert wifi["state"] == "online" and wifi["detail"].startswith("192.168.0.77 · ")
+    assert biggy_lab.JETSON_SSH == "jetson"
     off = biggy_lab._probe_jetson(run=lambda *a, **k: R(""))
     assert off["state"] == "offline"
     def boom(*a, **k): raise OSError("no route")

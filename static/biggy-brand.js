@@ -1206,8 +1206,11 @@
   }
 
   function closeBiggyFleetDesktop() {
-    window.__biggyBreadboardClose?.();
     try { window.__hepRobotClose?.(); } catch (_err) { /* robot pane closes itself */ }
+    window.__biggyBreadboardClose?.();
+    try { window.__biggyScopeClose?.(); } catch (_err) { /* oscilloscope pane closes itself */ }
+    try { window.__biggySigGenClose?.(); } catch (_err) { /* signal generator pane closes itself */ }
+    try { window.__biggyBenchClose?.(); } catch (_err) { /* bench controller pane closes itself */ }
     if (biggyFleetDesktopFrame) {
       try { biggyFleetDesktopFrame.src = 'about:blank'; } catch (_err) { /* ignore */ }
       biggyFleetDesktopFrame.remove();
@@ -4720,20 +4723,24 @@
       await pane.__refresh();
     });
     projects.appendChild(projectButton);
+    body.appendChild(projects);
+  }
+
+  // PHASEWORKS and UGLY'S: buttons 4 and 5 under ENGINEERING TOOLS (owner 2026-12-06; moved from PROJECTS).
+  function appendBiggyEngReferenceButtons(group) {
     const calculatorStatus = document.createElement('p');
     calculatorStatus.setAttribute('role','status');calculatorStatus.hidden = true;
     const calculatorButton = el('button','biggy-fleet-machine biggy-tool-launch');
-    calculatorButton.type = 'button';calculatorButton.textContent = 'OPEN PHASEWORKS';
+    calculatorButton.type = 'button';calculatorButton.textContent = 'PHASEWORKS';
     calculatorButton.onclick = () => openBiggyCalc(calculatorButton).catch(error => { calculatorStatus.hidden = false;calculatorStatus.textContent = 'PhaseWorks could not open. Try again.';calculatorStatus.title = String(error.message || error); });
     const referenceStatus = document.createElement('p');
     referenceStatus.setAttribute('role','status');referenceStatus.hidden = true;
-    const referenceButton = el('button','biggy-fleet-machine biggy-tool-launch');referenceButton.type = 'button';referenceButton.textContent = 'OPEN UGLY’S';
+    const referenceButton = el('button','biggy-fleet-machine biggy-tool-launch');referenceButton.type = 'button';referenceButton.textContent = 'UGLY’S';
     referenceButton.onclick = async () => {try {
       openBiggyUglys(referenceButton);
       referenceStatus.hidden = true;referenceStatus.textContent = '';
     } catch (_) {referenceStatus.hidden = false;referenceStatus.textContent = 'References could not open. Try again.';}};
-    projects.append(calculatorButton,referenceButton,calculatorStatus,referenceStatus);
-    body.appendChild(projects);
+    group.append(calculatorButton,referenceButton,calculatorStatus,referenceStatus);
   }
 
   function currentOriginalToolsSessionId() {
@@ -5189,32 +5196,98 @@
       button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${label}</span>`;
       return button;
     };
-    const scope = make('SCOPE'), jetson = make('JETSON'), pi5 = make('PI5'), printer = make('PRINTER');
+    const jetson = make('JETSON'), pi5 = make('PI5'), printer = make('PRINTER'), robot = make('ROSPIDER');
+    // TOOLS > INSTRUMENTS (owner 2026-12-06): microscope moved here from LAB;
+    // OSCILLOSCOPE (Siglent SDS814X HD) opens static/biggy-scope.js; SIGNAL GENERATOR (UNI-T UTG962E) opens static/biggy-siggen.js;
+    // POWER SUPPLY (EvenTek KPS305D via the Pi 5 Bench Controller) opens static/biggy-bench.js.
+    const instruments = el('section', 'biggy-tools-group biggy-lab-tools biggy-instrument-tools');
+    const instrumentsHeading = document.createElement('h3'); instrumentsHeading.textContent = 'INSTRUMENTS';
+    const instrumentStatus = el('p', 'biggy-lab-status'); instrumentStatus.setAttribute('role', 'status'); instrumentStatus.hidden = true;
+    const scope = make('MICROSCOPE'), oscilloscope = make('OSCILLOSCOPE'), siggen = make('SIGNAL GENERATOR'), psu = make('POWER SUPPLY');
     const LAMP = { ready: 'is-online', online: 'is-online', app_off: 'is-busy', not_seen: 'is-offline', offline: 'is-offline', td_unreachable: 'is-error' };
     const paint = (button, state) => {
       button.classList.remove('is-online', 'is-busy', 'is-offline', 'is-error');
       if (LAMP[state?.state]) button.classList.add(LAMP[state.state]);
       button.title = state?.detail || '';
     };
-    async function refresh(show) {
+    async function refresh(show, out = status) {
       try {
         const response = await fetch('/api/biggy/lab/status', { credentials: 'same-origin', cache: 'no-store' });
         if (!response.ok) throw new Error(`Lab status unavailable (${response.status})`);
         const data = await response.json();
         paint(scope, data.scope); paint(jetson, data.jetson); paint(pi5, data.pi5); paint(printer, data.printer);
-        if (show) { const s = data[show]; status.textContent = `${show.toUpperCase()} · ${s.label}`; status.title = s.detail || ''; status.hidden = false; }
+        if (show) { const s = data[show]; out.textContent = `${show === 'scope' ? 'MICROSCOPE' : show.toUpperCase()} · ${s.label}`; out.title = s.detail || ''; out.hidden = false; }
       } catch (error) {
-        if (show) { status.textContent = String(error.message || 'Lab status unavailable'); status.hidden = false; }
+        if (show) { out.textContent = String(error.message || 'Lab status unavailable'); out.hidden = false; }
       }
     }
-    scope.addEventListener('click', () => refresh('scope'));
+    scope.addEventListener('click', () => refresh('scope', instrumentStatus));
+    // Oscilloscope pane (SDS814X HD face; simulated until the instrument is on the LAN)
+    oscilloscope.addEventListener('click', async () => {
+      instrumentStatus.hidden = true;
+      try {
+        await loadBiggySharedAsset('link', '/static/biggy-scope.css?v=20261206e');
+        const mod = await import('/static/biggy-scope.js?v=20261206e');
+        closeBiggyFleetDesktop();
+        window.__biggyScopeClose = () => { window.__biggyScopeClose = null; mod.closeScopePane(); };
+        mod.openScopePane(() => { window.__biggyScopeClose = null; });
+      } catch (error) {
+        instrumentStatus.textContent = String(error.message || 'Oscilloscope pane could not open.'); instrumentStatus.hidden = false;
+      }
+    });
+    // Signal generator pane (UTG962E face; simulated until the instrument is connected). Shares the pane and Help styles in biggy-scope.css.
+    siggen.addEventListener('click', async () => {
+      instrumentStatus.hidden = true;
+      try {
+        await loadBiggySharedAsset('link', '/static/biggy-scope.css?v=20261206e');
+        await loadBiggySharedAsset('link', '/static/biggy-siggen.css?v=20261206e');
+        const mod = await import('/static/biggy-siggen.js?v=20261206e');
+        closeBiggyFleetDesktop();
+        window.__biggySigGenClose = () => { window.__biggySigGenClose = null; mod.closeSigGenPane(); };
+        mod.openSigGenPane(() => { window.__biggySigGenClose = null; });
+      } catch (error) {
+        instrumentStatus.textContent = String(error.message || 'Signal generator pane could not open.'); instrumentStatus.hidden = false;
+      }
+    });
+    // Bench Controller pane (KPS305D supply read through the Pi 5; supply readings simulated until sensors are on it)
+    psu.addEventListener('click', async () => {
+      instrumentStatus.hidden = true;
+      try {
+        await loadBiggySharedAsset('link', '/static/biggy-scope.css?v=20261206e');
+        await loadBiggySharedAsset('link', '/static/biggy-bench.css?v=20261206g');
+        const mod = await import('/static/biggy-bench.js?v=20261206h');
+        closeBiggyFleetDesktop();
+        window.__biggyBenchClose = () => { window.__biggyBenchClose = null; mod.closeBenchPane(); };
+        mod.openBenchPane(() => { window.__biggyBenchClose = null; });
+      } catch (error) {
+        instrumentStatus.textContent = String(error.message || 'Bench controller pane could not open.'); instrumentStatus.hidden = false;
+      }
+    });
     jetson.addEventListener('click', () => openLabDevPane('machine-jetson', 'JETSON'));
     pi5.addEventListener('click', () => openLabDevPane('machine-pi5', 'PI5'));
     printer.addEventListener('click', () => refresh('printer'));
-    group.append(heading, scope, jetson, pi5, printer, status); body.append(group);
-    const instruments = el('section', 'biggy-tools-group biggy-lab-tools biggy-instrument-tools');
-    const instrumentsHeading = document.createElement('h3'); instrumentsHeading.textContent = 'INSTRUMENTS';
-    const instrumentStatus = el('p', 'biggy-lab-status'); instrumentStatus.setAttribute('role', 'status'); instrumentStatus.hidden = true;
+    // ROSpider operator pane (HEPHAESTUS robot; owner 2026-12-06: under LAB after PRINTER)
+    robot.addEventListener('click', async () => {
+      status.hidden = true;
+      try {
+        await loadBiggySharedAsset('link', '/static/hephaestus-robot.css?v=20261206g');
+        const mod = await import('/static/hephaestus-robot.js?v=20261206f');
+        closeBiggyFleetDesktop();
+        window.__hepRobotClose = () => { window.__hepRobotClose = null; mod.closeRospiderPane(); };
+        mod.openRospiderPane(() => { window.__hepRobotClose = null; });
+      } catch (error) {
+        status.textContent = String(error.message || 'ROSpider pane could not open.'); status.hidden = false;
+      }
+    });
+    (async () => {
+      try {
+        const r = await fetch('/api/hephaestus/status', { credentials: 'same-origin', cache: 'no-store' });
+        const st = await r.json();
+        robot.classList.add(st.bridge ? 'is-online' : 'is-offline');
+        robot.title = st.bridge ? `ROSpider bridge via ${st.via} (${st.addr})` : 'ROSpider bridge not reachable';
+      } catch (_) { robot.classList.add('is-offline'); }
+    })();
+    group.append(heading, jetson, pi5, printer, robot, status); body.append(group);
     const breadboard = make('ARDUINO BREADBOARD STATION');
     breadboard.addEventListener('click', async () => {
       breadboard.disabled = true;
@@ -5232,46 +5305,8 @@
         breadboard.disabled = false;
       }
     });
-    instruments.append(instrumentsHeading, breadboard, instrumentStatus); body.append(instruments);
+    instruments.append(instrumentsHeading, scope, oscilloscope, siggen, psu, breadboard, instrumentStatus); body.append(instruments);
     refresh(null);
-  }
-
-  // TOOLS > HEPHAESTUS (2026-12-05, owner Option 1 + P1-P4): the HEPHAESTUS VM desktop and the ROSpider operator pane.
-  function appendBiggyHephaestusTools(body) {
-    if (!body || body.querySelector('.biggy-hephaestus-tools')) return;
-    const group = el('section', 'biggy-tools-group biggy-hephaestus-tools');
-    const heading = document.createElement('h3'); heading.textContent = 'HEPHAESTUS';
-    const status = el('p', 'biggy-lab-status'); status.setAttribute('role', 'status'); status.hidden = true;
-    const make = (label) => {
-      const button = el('button', 'biggy-fleet-machine biggy-tool-launch'); button.type = 'button';
-      button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${label}</span>`;
-      return button;
-    };
-    const vm = make('VM'), robot = make('ROSPIDER');
-    vm.querySelector('.biggy-fleet-state').remove();
-    vm.addEventListener('click', () => openPrismDesktopSession({ label: 'HEPHAESTUS', prism_host: 'machine-hephaestus',
-      launch_url: prismDesktopSessionUrl('machine-hephaestus') }));
-    robot.addEventListener('click', async () => {
-      status.hidden = true;
-      try {
-        await loadBiggySharedAsset('link', '/static/hephaestus-robot.css?v=20261205n');
-        const mod = await import('/static/hephaestus-robot.js?v=20261205n');
-        closeBiggyFleetDesktop();
-        window.__hepRobotClose = () => { window.__hepRobotClose = null; mod.closeRospiderPane(); };
-        mod.openRospiderPane(() => { window.__hepRobotClose = null; });
-      } catch (error) {
-        status.textContent = String(error.message || 'ROSpider pane could not open.'); status.hidden = false;
-      }
-    });
-    (async () => {
-      try {
-        const r = await fetch('/api/hephaestus/status', { credentials: 'same-origin', cache: 'no-store' });
-        const s = await r.json();
-        robot.classList.add(s.bridge ? 'is-online' : 'is-offline');
-        robot.title = s.bridge ? `ROSpider bridge via ${s.via} (${s.addr})` : 'ROSpider bridge not reachable';
-      } catch (_) { robot.classList.add('is-offline'); }
-    })();
-    group.append(heading, vm, robot, status); body.append(group);
   }
 
   function appendBiggyPhotometricsTools(body) {
@@ -5407,32 +5442,40 @@
 
   async function populateBiggyToolsRail(rail) {
     const body = rail.querySelector('.biggy-tools-rail-body');
-    try {
-      const runtime = await ensureSharedSmedleyTools();
-      if (!rail.isConnected) return;
-      body.replaceChildren();
-      const groups = [['standard', 'GENERIC CIRCUIT TOOLS'], ['motor', 'MOTOR & STARTER TOOLS']];
-      groups.forEach(([key, label]) => {
-        const group = el('section', 'biggy-tools-group');
-        runtime.tools.filter((tool) => tool.group === key).forEach((tool) => {
-          const button = el('button', 'biggy-fleet-machine biggy-tool-launch is-online');
-          button.type = 'button';
-          button.textContent = tool.label;
-          button.addEventListener('click', () => runtime.open(tool.id));
-          group.appendChild(button);
-        });
-        body.appendChild(group);
+    let runtime = null, runtimeError = null;
+    try { runtime = await ensureSharedSmedleyTools(); } catch (error) { runtimeError = error; }
+    if (!rail.isConnected) return;
+    body.replaceChildren();
+    // ENGINEERING TOOLS (owner 2026-12-06): POWER, MOTORS and LIGHTING open their tools beneath them, one at a time; then PHASEWORKS and UGLY'S.
+    const eng = el('section', 'biggy-tools-group biggy-eng-tools'), subs = {};
+    for (const [key, label] of [['standard', 'POWER'], ['motor', 'MOTORS'], ['lighting', 'LIGHTING']]) {
+      const toggle = el('button', 'biggy-fleet-machine biggy-tool-launch biggy-eng-toggle'), list = el('div', 'biggy-eng-sub');
+      toggle.type = 'button'; toggle.textContent = label; toggle.setAttribute('aria-expanded', 'false');
+      list.id = `biggyEngSub-${key}`; list.hidden = true; toggle.setAttribute('aria-controls', list.id);
+      toggle.addEventListener('click', () => {
+        const open = list.hidden;
+        for (const sub of Object.values(subs)) { sub.list.hidden = true; sub.toggle.setAttribute('aria-expanded', 'false'); }
+        list.hidden = !open; toggle.setAttribute('aria-expanded', String(open));
       });
-    } catch (error) {
-      body.textContent = `Tools unavailable: ${error.message}`;
-    } finally {
-      appendBiggyPhotometricsTools(body);
-      appendBiggyLabTools(body);
-      appendBiggyHephaestusTools(body);
-      appendBiggyProjectsLauncher(body);
-      appendBiggyReaTools(body);
-      appendBiggyToolArmory(body);
+      subs[key] = { toggle, list }; eng.append(toggle, list);
     }
+    for (const key of ['standard', 'motor']) {
+      if (!runtime) { subs[key].list.textContent = `Tools unavailable: ${runtimeError?.message || 'not loaded'}`; continue; }
+      runtime.tools.filter((tool) => tool.group === key).forEach((tool) => {
+        const button = el('button', 'biggy-fleet-machine biggy-tool-launch is-online');
+        button.type = 'button';
+        button.textContent = tool.label;
+        button.addEventListener('click', () => runtime.open(tool.id));
+        subs[key].list.appendChild(button);
+      });
+    }
+    appendBiggyPhotometricsTools(subs.lighting.list);
+    appendBiggyEngReferenceButtons(eng);
+    body.appendChild(eng);
+    appendBiggyLabTools(body);
+    appendBiggyProjectsLauncher(body);
+    appendBiggyReaTools(body);
+    appendBiggyToolArmory(body);
   }
 
   function installConversationSearchEntry(controls) {

@@ -601,12 +601,14 @@ class RospiderPane {
     this.tabCam = this.btn('CAMERA', '', () => this.showTab('camera'));
     this.swBtn = this.btn('SOFTWARE', 'hep-swbtn', () => this.setSoftware(!this.swOn));
     this.swBtn.title = 'Modules, tuning parameters and an AI dialog per module';
+    this.simBtn = this.btn('SIMULATIONS', 'hep-simbtn', () => this.setSim(!this.simOn));
+    this.simBtn.title = 'Simulated ROSpider on the HEPHAESTUS VM (Gazebo); never the real robot';
     this.explodeBtn = this.btn('EXPLODE', 'hep-explode', () => this.setExploded(!this.exploded));
     this.explodeBtn.title = 'Exploded view with parts list; select a part or a row';
     this.explodeBtn.disabled = true;
     this.portsBtn = this.btn('PORTS', 'hep-portsbtn', () => this.setPorts(!this.portsOn));
     this.portsBtn.title = 'Both controllers on their own; rotate by hand, select a port';
-    tabs.append(this.tabModel, this.tabCam, this.swBtn, this.explodeBtn, this.portsBtn);
+    tabs.append(this.tabModel, this.tabCam, this.swBtn, this.simBtn, this.explodeBtn, this.portsBtn);
     this.canvasWrap = this.el('div', 'hep-canvas');
     this.modelNote = this.el('div', 'hep-note', 'Loading model…');
     this.bomWrap = this.el('div', 'hep-bom'); this.bomWrap.hidden = true;
@@ -626,7 +628,10 @@ class RospiderPane {
       this.portsWrap.append(cell); this.portCells.push(cell);
     }
     this.portPop = this.el('div', 'hep-portpop'); this.portPop.hidden = true; this.portsWrap.append(this.portPop);
-    this.canvasWrap.append(this.modelNote, this.bomWrap, this.portsWrap, this.buildSoftware());
+    // Hiwonder's exploded-view animation (github.com/Hiwonder/ROSpider sources/03.gif): plays in the upper left while EXPLODE is on; fixed, not part of the 3D scene.
+    this.explodeGif = this.el('img', 'hep-explode-gif'); this.explodeGif.alt = 'Hiwonder ROSpider exploded-view animation'; this.explodeGif.hidden = true;
+    this.explodeGif.setAttribute('data-testid', 'hep-explode-gif'); this.explodeGif.draggable = false;
+    this.canvasWrap.append(this.modelNote, this.explodeGif, this.bomWrap, this.portsWrap, this.buildSoftware(), this.buildSim());
     this.camWrap = this.el('div', 'hep-camera'); this.camWrap.hidden = true;
     this.camNote = this.el('div', 'hep-note', 'Camera offline');
     this.camImg = this.el('img'); this.camImg.alt = 'ROSpider camera'; this.camImg.hidden = true;
@@ -855,8 +860,8 @@ class RospiderPane {
     const cam = t === 'camera';
     this.tabModel.classList.toggle('is-active', !cam); this.tabCam.classList.toggle('is-active', cam);
     this.canvasWrap.hidden = cam; this.camWrap.hidden = !cam;
-    this.explodeBtn.hidden = cam; this.portsBtn.hidden = cam; this.swBtn.hidden = cam;
-    if (cam) { this.setPorts(false); this.setSoftware(false); }
+    this.explodeBtn.hidden = cam; this.portsBtn.hidden = cam; this.swBtn.hidden = cam; this.simBtn.hidden = cam;
+    if (cam) { this.setPorts(false); this.setSoftware(false); this.setSim(false); }
     if (cam) {
       fetch('/api/hephaestus/status', { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.json()).then((s) => {
         if (s.camera && !this.camWrap.hidden) { this.camNote.hidden = true; this.camImg.hidden = false; this.camImg.src = `/api/hephaestus/camera?topic=${encodeURIComponent(CAMERA_TOPIC)}&t=${Date.now()}`; }
@@ -1060,7 +1065,7 @@ class RospiderPane {
       if (!this.root) return;
       if (this.anim) this.stepExplode();
       if (this.portsOn && !this.canvasWrap.hidden) this.renderPorts();
-      else if (this.dirty && !this.canvasWrap.hidden && !this.swOn) { this.dirty = false; renderer.render(scene, cam); }
+      else if (this.dirty && !this.canvasWrap.hidden && !this.swOn && !this.simOn) { this.dirty = false; renderer.render(scene, cam); }
       this.raf = requestAnimationFrame(loop);
     };
     loop();
@@ -1072,6 +1077,7 @@ class RospiderPane {
     if (!this.parts?.length || !!on === !!this.exploded) return;
     if (on && this.portsOn) this.setPorts(false);
     if (on && this.swOn) this.setSoftware(false);
+    if (on && this.simOn) this.setSim(false);
     const base = this.robot.links.base_link || this.robot;
     this.robot.updateMatrixWorld(true);
     if (on) {
@@ -1093,6 +1099,8 @@ class RospiderPane {
     this.anim = { t0: performance.now(), from: this.parts.map((p) => p.position.clone()) };
     this.explodeBtn.classList.toggle('is-active', this.exploded);
     this.bomWrap.hidden = !this.exploded;
+    if (this.exploded) this.explodeGif.src = '/static/hephaestus-rospider-explode.gif'; else this.explodeGif.removeAttribute('src');   // restarts from frame 1 each time
+    this.explodeGif.hidden = !this.exploded;
     this.viewOffset();
     const { cam, controls } = this.three;                       // pull back so the spread fits, and back again
     cam.position.sub(controls.target).multiplyScalar(this.exploded ? EXPLODE_ZOOM : 1 / EXPLODE_ZOOM).add(controls.target);
@@ -1100,12 +1108,17 @@ class RospiderPane {
     controls.target.y += lift; cam.position.y += lift; controls.update();
     if (!this.exploded) this.selectPart(null);
   }
-  // With the parts list open, centre the robot in the part of the view the list does not cover.
+  // With the parts list and the animation open, place the robot in the part of the view they do not cover.
   viewOffset() {
     const { cam } = this.three || {}; if (!cam) return;
     const r = this.canvasWrap.getBoundingClientRect();
     const bw = this.exploded ? this.bomWrap.getBoundingClientRect().width + 6 : 0;
-    if (bw && r.width) cam.setViewOffset(r.width, r.height, bw / 2, 0, r.width, r.height); else cam.clearViewOffset();
+    // The animation sits in the upper left: move the robot right just far enough that its raised parts clear it (owner 2026-12-06 07:36),
+    // but never past the middle of the gap between the animation and the list.
+    const gw = this.exploded ? this.explodeGif.getBoundingClientRect().width + 6 : 0;
+    let cx = (r.width - bw) / 2;
+    if (gw) cx = Math.max(cx, Math.min(gw + 0.13 * r.height, (gw + r.width - bw) / 2));
+    if ((bw || gw) && r.width) cam.setViewOffset(r.width, r.height, r.width / 2 - cx, 0, r.width, r.height); else cam.clearViewOffset();
     cam.updateProjectionMatrix(); this.dirty = true;
   }
   stepExplode() {
@@ -1161,7 +1174,7 @@ class RospiderPane {
   }
   setSoftware(on) {
     if (!!on === !!this.swOn) return;
-    if (on) { if (this.exploded) this.setExploded(false); if (this.portsOn) this.setPorts(false); }
+    if (on) { if (this.exploded) this.setExploded(false); if (this.portsOn) this.setPorts(false); if (this.simOn) this.setSim(false); }
     this.swOn = !!on;
     this.swBtn.classList.toggle('is-active', this.swOn);
     this.swWrap.hidden = !this.swOn;
@@ -1275,11 +1288,147 @@ class RospiderPane {
     if (this.swSel === m) this.swPaintChat();
   }
 
+  // ---------------- SIMULATIONS view ----------------
+  // Simulated ROSpider on the HEPHAESTUS VM (WSL2, ROS 2 Jazzy, Gazebo Harmonic, ENTECH's rospider_gazebo). It goes through
+  // /api/hephaestus/sim/* only and never touches the robot bridge, the token or the supervisor.
+  buildSim() {
+    const w = this.el('div', 'hep-sim'); w.hidden = true; w.setAttribute('data-testid', 'hep-sim');
+    const list = this.el('div', 'hep-sw-list'), head = this.el('div', 'hep-sw-listhead');
+    this.simPower = this.btn('START HOST', 'hep-sw-refresh', () => this.simSetPower()); this.simPower.setAttribute('data-testid', 'hep-sim-power');
+    head.append(this.el('span', 'hep-sw-title', 'SIMULATIONS'), this.simPower);
+    this.simList = this.el('div', 'hep-sw-nodes');
+    list.append(head, this.simList);
+    const main = this.el('div', 'hep-sim-main'), body = this.el('div', 'hep-sim-body');
+    this.simHead = this.el('div', 'hep-sw-head');
+    this.simView = this.el('div', 'hep-sim-view');
+    this.simImg = this.el('img', 'hep-sim-img'); this.simImg.alt = 'Simulated camera'; this.simImg.hidden = true; this.simImg.draggable = false;
+    this.simImg.setAttribute('data-testid', 'hep-sim-img');
+    this.simNote = this.el('div', 'hep-sw-note', 'Checking the simulation host…');
+    this.simView.append(this.simImg, this.simNote);
+    const side = this.el('div', 'hep-sim-side'), run = this.el('div', 'hep-row');
+    this.simStart = this.btn('START', '', () => this.simRun(true)); this.simStart.setAttribute('data-testid', 'hep-sim-start');
+    this.simStop = this.btn('STOP', '', () => this.simRun(false)); this.simStop.setAttribute('data-testid', 'hep-sim-stop');
+    run.append(this.simStart, this.simStop);
+    const pad = this.el('div', 'hep-pad'); this.simPadBtns = [];
+    for (const [label, v] of [['↺', [0, 0, 1]], ['▲', [1, 0, 0]], ['↻', [0, 0, -1]], ['◀', [0, 1, 0]], ['■', null], ['▶', [0, -1, 0]], ['', null], ['▼', [-1, 0, 0]], ['', null]]) {
+      if (!label) { pad.append(this.el('span')); continue; }
+      const b = this.btn(label, label === '■' ? 'hep-hold-stop' : ''); b.setAttribute('data-testid', `hep-sim-pad-${v ? v.join('') : 'stop'}`);
+      if (v) {
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); this.simDrive(v, b); });
+        for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => this.simDrive(null));
+      } else b.addEventListener('click', () => this.simDrive(null));
+      pad.append(b); this.simPadBtns.push(b);
+    }
+    this.simStats = this.el('div', 'hep-sim-stats'); this.simStats.setAttribute('data-testid', 'hep-sim-stats');
+    this.simLog = this.el('pre', 'hep-sim-log');
+    side.append(run, pad, this.simStats, this.simLog);
+    body.append(this.simView, side); main.append(this.simHead, body); w.append(list, main);
+    this.simWrap = w; this.simSel = null; this.simState = null;
+    return w;
+  }
+  setSim(on) {
+    if (!!on === !!this.simOn) return;
+    if (on) { if (this.exploded) this.setExploded(false); if (this.portsOn) this.setPorts(false); if (this.swOn) this.setSoftware(false); }
+    this.simOn = !!on;
+    this.simBtn.classList.toggle('is-active', this.simOn);
+    this.simWrap.hidden = !this.simOn;
+    if (this.simOn) { this.simPoll(); this.simTimer = setInterval(() => this.simPoll(), 2000); }
+    else { clearInterval(this.simTimer); this.simTimer = 0; this.simDrive(null); this.simImg.removeAttribute('src'); this.simImg.hidden = true; this.simFrameBusy = false; }
+    this.dirty = true;
+  }
+  async simApi(path, body) {
+    try {
+      const r = await fetch(`/api/hephaestus/sim/${path}`, body === undefined ? { credentials: 'same-origin', cache: 'no-store' }
+        : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return await r.json();
+    } catch (e) { return { ok: false, reason: 'Biggy did not answer' }; }
+  }
+  async simPoll() {
+    const s = await this.simApi('status');
+    if (!this.simOn) return;
+    this.simState = s; this.simPaint();
+  }
+  simPaint() {
+    const s = this.simState || {}, cat = s.catalog || [];
+    this.simPower.disabled = !!s.starting || this.simBusy === 'power';
+    this.simPower.textContent = s.manager ? 'STOP HOST' : s.starting ? 'STARTING…' : 'START HOST';
+    if (!s.manager) {
+      this.simList.replaceChildren(this.el('div', 'hep-sw-note', s.vm === false ? 'HEPHAESTUS VM is not answering.' : s.starting ? 'Simulation host is starting (about 30 s)…' : s.ok ? 'Simulation host is off.' : (s.reason || 'No answer.')));
+      this.simHead.replaceChildren(this.el('b', '', 'SIMULATION HOST'), this.el('span', 'hep-sw-sub', s.vm === false ? 'VM down' : s.starting ? 'starting' : 'off'));
+      this.simNote.textContent = 'Simulated robot only. START HOST brings up the simulator on the HEPHAESTUS VM.'; this.simNote.hidden = false; this.simImg.hidden = true;
+      this.simStart.disabled = this.simStop.disabled = true; this.simPadBtns.forEach((b) => { b.disabled = true; });
+      this.simStats.replaceChildren(); this.simLog.textContent = '';
+      return;
+    }
+    if (!this.simSel || !cat.some((c) => c.id === this.simSel)) this.simSel = s.running || cat[0]?.id || null;
+    const key = `${cat.map((c) => c.id).join()}|${this.simSel}|${s.running}`;
+    if (key !== this.simListKey) {
+      this.simListKey = key; const kids = []; let group = '';
+      for (const c of cat) {
+        if (c.group !== group) { group = c.group; kids.push(this.el('div', 'hep-sim-group', group.toUpperCase())); }
+        const b = this.btn(c.label, 'hep-sw-node' + (c.id === this.simSel ? ' is-sel' : '') + (c.id === s.running ? ' is-run' : ''), () => { this.simSel = c.id; this.simPaint(); });
+        b.setAttribute('data-testid', `hep-sim-item-${c.id}`); kids.push(b);
+      }
+      this.simList.replaceChildren(...kids);
+    }
+    const sel = cat.find((c) => c.id === this.simSel) || {}, running = s.running && cat.find((c) => c.id === s.running);
+    this.simHead.replaceChildren(this.el('b', '', sel.label || ''), this.el('span', 'hep-sw-sub', running ? `running: ${running.label}` : s.exited ? `ended: ${s.exited}` : 'stopped'));
+    const busy = !!this.simBusy;
+    this.simStart.disabled = busy || !this.simSel || this.simSel === s.running;
+    this.simStop.disabled = busy || !s.running;
+    this.simPadBtns.forEach((b) => { b.disabled = !s.running; });
+    const rows = [['SIM TIME', s.sim_time != null ? `${s.sim_time} s` : '—'], ['SPEED', s.rtf != null ? `${s.rtf} x real time` : '—'],
+      ['POSITION', s.pose ? `${s.pose[0]}, ${s.pose[1]} m  ${s.pose[2]}°` : '—'], ['CAMERA', s.camera ? 'live' : 'none']];
+    this.simStats.replaceChildren(...rows.flatMap(([k, v]) => [this.el('span', 'hep-sim-k', k), this.el('span', '', v)]));
+    this.simLog.textContent = (s.log || []).slice(-4).join('\n');
+    const showCam = !!s.running && s.camera && this.simSel === s.running;
+    this.simNote.textContent = this.simBusy === 'start' ? 'Starting… Gazebo takes up to a minute to come up.' : showCam ? '' : (sel.note || '') + (s.running && this.simSel === s.running && !s.camera ? '  (No camera image yet.)' : '');
+    this.simNote.hidden = showCam;
+    if (showCam) this.simFrame(); else { this.simImg.hidden = true; }
+  }
+  simFrame() {
+    if (this.simFrameBusy) return;
+    this.simFrameBusy = true;
+    const im = new Image();
+    const done = (ok) => {
+      if (ok && this.simOn) { this.simImg.src = im.src; this.simImg.hidden = false; }
+      setTimeout(() => { this.simFrameBusy = false; const s = this.simState || {}; if (this.simOn && s.running && s.camera && this.simSel === s.running) this.simFrame(); }, ok ? 250 : 1500);
+    };
+    im.onload = () => done(true); im.onerror = () => done(false);
+    im.src = `/api/hephaestus/sim/snapshot?t=${Date.now()}`;
+  }
+  async simSetPower() {
+    const on = !(this.simState && this.simState.manager);
+    this.simBusy = 'power'; this.simPaint();
+    const r = await this.simApi('power', { on });
+    this.simBusy = null;
+    if (on && r.ok) this.simState = { ...(this.simState || {}), ok: true, manager: false, starting: true };
+    await this.simPoll();
+  }
+  async simRun(start) {
+    if (start && !this.simSel) return;
+    this.simBusy = start ? 'start' : 'stop'; this.simPaint();
+    const r = await this.simApi(start ? 'start' : 'stop', start ? { id: this.simSel } : {});
+    this.simBusy = null;
+    if (!r.ok) { this.simNote.textContent = r.reason || 'The simulation host refused.'; this.simNote.hidden = false; }
+    await this.simPoll();
+  }
+  simDrive(v, b) {
+    clearInterval(this.simDriveTimer); this.simDriveTimer = 0;
+    this.simPadBtns?.forEach((x) => x.classList.remove('is-active'));
+    if (!v) { if (this.simDriving) { this.simDriving = false; this.simApi('drive', { vx: 0, vy: 0, wz: 0 }); } return; }
+    const lim = (this.simState && this.simState.limits) || { vx: 0.1, vy: 0.08, wz: 0.6 };
+    const body = { vx: v[0] * lim.vx, vy: v[1] * lim.vy, wz: v[2] * lim.wz };
+    this.simDriving = true; b?.classList.add('is-active');
+    this.simApi('drive', body); this.simDriveTimer = setInterval(() => this.simApi('drive', body), 250);
+  }
+
   // ---------------- PORTS view ----------------
   setPorts(on) {
     if (!!on === !!this.portsOn) return;
     if (on && this.exploded) this.setExploded(false);
     if (on && this.swOn) this.setSoftware(false);
+    if (on && this.simOn) this.setSim(false);
     this.portsOn = !!on;
     this.portsBtn.classList.toggle('is-active', this.portsOn);
     this.portsWrap.hidden = !this.portsOn;
@@ -1375,6 +1524,7 @@ class RospiderPane {
     this.walkStop();
     // Leaving with the token: hand it back first (halts motion, MONITOR) so heartbeat loss is not a fault.
     if (this.state && this.state.token_holder === this.me) { try { await this.cmd('RELEASE_TOKEN'); } catch (_) { /* ignore */ } }
+    clearInterval(this.simTimer); clearInterval(this.simDriveTimer); this.simOn = false;      // the simulation itself keeps running on the VM until STOP
     this.timers.forEach(clearInterval); this.timers = [];
     try { this.hb.postMessage({ op: 'end' }); } catch (_) { /* ignore */ }
     for (const ev of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) document.removeEventListener(ev, this.onRelease, true);

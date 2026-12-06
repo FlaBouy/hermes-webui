@@ -1,0 +1,43 @@
+/* TOOLS > INSTRUMENTS > POWER SUPPLY: Bench Controller pane (2026-12-06). KPS305D face + Pi 5 controller readings. Bar and stage rules are shared from biggy-scope.css (.bsc). */
+#biggyFleetDesktop.bbc .bbc-stage{display:flex;gap:10px;padding:8px 10px}
+#biggyFleetDesktop.bbc .bbc-facewrap{position:relative;flex:none;width:min(34%,440px);min-height:0;overflow:hidden}
+#biggyFleetDesktop.bbc .bbc-face{position:absolute;left:0;top:0;width:380px;height:720px;transform-origin:0 0;background:linear-gradient(#f4f5f6,#d4d7db);border-radius:14px;box-shadow:inset 0 0 0 2px #8f949b,0 8px 20px rgba(0,0,0,.5);user-select:none;-webkit-user-select:none;font-family:Helvetica,Arial,sans-serif;color:#17181a;display:flex;flex-direction:column;align-items:center;padding:18px 22px;box-sizing:border-box;gap:12px}
+#biggyFleetDesktop.bbc .bbc-model{font:700 24px Helvetica,Arial,sans-serif;letter-spacing:.04em}
+#biggyFleetDesktop.bbc .bbc-sub{font:700 11px Helvetica,Arial,sans-serif;letter-spacing:.12em;color:#4a4e55;margin-top:-8px}
+#biggyFleetDesktop.bbc .bbc-disp{display:flex;align-items:center;gap:10px;width:100%;background:#17181a;border-radius:8px;padding:10px 12px;box-sizing:border-box}
+#biggyFleetDesktop.bbc .bbc-led{flex:1;height:70px;background:#060606;border-radius:4px;color:#ff3a2a;font:700 58px/70px ui-monospace,Menlo,Consolas,monospace;text-align:right;padding-right:10px;letter-spacing:.06em;text-shadow:0 0 12px rgba(255,58,42,.8);white-space:pre}
+#biggyFleetDesktop.bbc .bbc-disp b{color:#f1f3f5;font:700 26px Helvetica,Arial,sans-serif;width:22px}
+#biggyFleetDesktop.bbc .bbc-lamp{width:40px;text-align:center;font:700 12px Helvetica,Arial,sans-serif;color:#6a6f76;border:2px solid #3a3d42;border-radius:6px;padding:4px 0}
+#biggyFleetDesktop.bbc .bbc-lamp.is-lit{color:#111;background:#4dff7a;border-color:#4dff7a;box-shadow:0 0 12px #4dff7a}
+#biggyFleetDesktop.bbc .bbc-lamp.is-cc.is-lit{background:#ff5a4a;border-color:#ff5a4a;box-shadow:0 0 12px #ff5a4a}
+#biggyFleetDesktop.bbc .bbc-knobs{display:flex;gap:18px;width:100%;justify-content:space-between;margin-top:6px}
+#biggyFleetDesktop.bbc .bbc-kgroup{flex:1;display:grid;grid-template-columns:1fr;gap:10px 8px;justify-items:center;border:2px solid #8f949b;border-radius:10px;padding:8px 6px 10px}
+#biggyFleetDesktop.bbc .bbc-kgroup h4{white-space:pre;margin:0;font:700 12px Helvetica,Arial,sans-serif;letter-spacing:.12em}
+#biggyFleetDesktop.bbc .bbc-kwrap{display:flex;flex-direction:column;align-items:center;gap:6px;font:700 10px Helvetica,Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+#biggyFleetDesktop.bbc .bbc-knob{position:relative;width:62px;height:62px;border-radius:50%;border:0;padding:0;cursor:grab;touch-action:none;background:radial-gradient(circle at 36% 30%,#6f747b,#3d4046 58%,#232528);box-shadow:0 0 0 4px #c3c6ca,0 0 0 5px #8f949b,0 5px 8px rgba(0,0,0,.45)}
+#biggyFleetDesktop.bbc .bbc-knob:focus-visible,#biggyFleetDesktop.bbc .bbc-power:focus-visible{outline:2px solid #1f7fd6;outline-offset:3px}
+#biggyFleetDesktop.bbc .bbc-knob i{position:absolute;left:50%;top:50%;width:4px;height:44%;margin-left:-2px;background:#f1f3f5;border-radius:2px;transform-origin:50% 0;transform:rotate(calc(var(--a,0deg) + 180deg));pointer-events:none}
+#biggyFleetDesktop.bbc .bbc-helpkey{position:absolute;right:14px;top:14px;width:56px;height:28px;background:linear-gradient(#fdfdfd,#dfe2e5);color:#17181a;border:1px solid #8d9197;border-radius:8px;font:700 12px Helvetica,Arial,sans-serif;cursor:pointer;padding:0;box-shadow:0 3px 0 #9ea2a8,0 5px 6px rgba(0,0,0,.35)}
+#biggyFleetDesktop.bbc .bbc-helpkey.is-lit{background:linear-gradient(#fff,#bfe3ff);box-shadow:0 0 10px #4aa8ff,0 3px 0 #9ea2a8}
+#biggyFleetDesktop.bbc .bbc-helpkey:focus-visible{outline:2px solid #1f7fd6;outline-offset:2px}
+#biggyFleetDesktop.bbc .bbc-foot{display:flex;align-items:flex-end;justify-content:space-between;width:100%;margin-top:auto}
+#biggyFleetDesktop.bbc .bbc-power{width:92px;height:54px;border-radius:8px;border:2px solid #17181a;background:linear-gradient(#3a3d42,#17181a);color:#9aa0a7;font:700 12px Helvetica,Arial,sans-serif;letter-spacing:.12em;cursor:pointer}
+#biggyFleetDesktop.bbc .bbc-power.is-on{color:#fff;background:linear-gradient(#ff6a4a,#c8281a);box-shadow:0 0 14px rgba(255,90,60,.7)}
+#biggyFleetDesktop.bbc .bbc-post{display:flex;flex-direction:column;align-items:center;gap:4px;font:700 22px Helvetica,Arial,sans-serif}
+#biggyFleetDesktop.bbc .bbc-post i{display:block;width:54px;height:54px;border-radius:50%;box-shadow:inset 0 0 0 6px rgba(0,0,0,.25),0 4px 6px rgba(0,0,0,.4)}
+#biggyFleetDesktop.bbc .bbc-post.is-neg i{background:radial-gradient(circle,#d8dbde 0 22%,#17181a 23%)}
+#biggyFleetDesktop.bbc .bbc-post.is-pos i{background:radial-gradient(circle,#d8dbde 0 22%,#d02a1c 23%)}
+#biggyFleetDesktop.bbc .bbc-side{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:#d7e4ec}
+#biggyFleetDesktop.bbc .bbc-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;flex:none}
+#biggyFleetDesktop.bbc .bbc-tile{border:1px solid rgba(98,219,255,.22);border-radius:5px;padding:6px 8px;display:flex;flex-direction:column;gap:3px;min-width:0}
+#biggyFleetDesktop.bbc .bbc-tile span{color:#9fb3bf;font-size:10px;letter-spacing:.1em}
+#biggyFleetDesktop.bbc .bbc-tile b{font:600 17px ui-monospace,Menlo,monospace;color:#eef4f8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#biggyFleetDesktop.bbc .bbc-tile b.is-warn{color:#ffcc66}
+#biggyFleetDesktop.bbc .bbc-tile b.is-bad{color:#ff7a7a}
+#biggyFleetDesktop.bbc .bbc-chart{flex:1;min-height:120px;width:100%;border:1px solid rgba(98,219,255,.22);border-radius:5px;background:#060a0f}
+#biggyFleetDesktop.bbc .bbc-row{display:flex;gap:10px;align-items:center;flex:none;flex-wrap:wrap}
+#biggyFleetDesktop.bbc .bbc-lab{display:flex;gap:6px;align-items:center;color:#9fb3bf;letter-spacing:.08em;font-size:10px}
+#biggyFleetDesktop.bbc .bbc-load{max-width:260px;min-height:28px;font-size:11px}
+#biggyFleetDesktop.bbc .bbc-lim{flex:none;width:72px;text-align:center}
+#biggyFleetDesktop.bbc .bbc-set{color:#9fb3bf;margin-left:auto}
+#biggyFleetDesktop.bbc .bbc-pi5{flex:none;color:#9fb3bf;border-top:1px solid rgba(98,219,255,.2);padding-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -15662,6 +15662,9 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path == '/api/hephaestus/ai':             # ROSPIDER SOFTWARE pane dialog -> Strata via the model gateway (2026-12-05)
         from api.hephaestus_ai import handle as _heph_ai
         return _heph_ai(handler, read_body(handler), j)
+    if parsed.path.startswith('/api/hephaestus/sim/'):   # ROSPIDER SIMULATIONS view -> simulator on the HEPHAESTUS VM (2026-12-06)
+        from api.hephaestus_sim import handle_post as _heph_sim
+        return _heph_sim(handler, parsed, read_body(handler), j)
     if parsed.path.startswith('/api/biggy/dialogue/'):
         from api.biggy_dialogue import handle_http
         return handle_http(handler,parsed,'POST',read_body(handler),get_session=get_session,visible=_session_visible_to_active_profile,respond=j)

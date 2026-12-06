@@ -6,7 +6,8 @@ Scope: the TOMLOV coin scope is wired to TD (ThunderDome) and run by SharpCap th
 SSH (host alias "td" in ~/.ssh/config) whether the scope's USB device is present and SharpCap is running.
 The answer is cached for 30 s so repeated clicks do not open repeated SSH sessions.
 
-Jetson: Orin Nano at 192.168.0.39 (static). Asked over SSH (flabouy, key login) for L4T/CUDA and load; cached 30 s.
+Jetson: Orin Nano on Ethernet 192.168.0.39 (static) or Wi-Fi 192.168.0.90, via Smedley's ssh alias "jetson". Asked over SSH (flabouy,
+key login) for L4T/CUDA, load and the address it was reached on; cached 30 s.
 
 Pi 5: the robotics-lab Raspberry Pi 5 (hostname pi5, 192.168.0.126, 2026-12-02). Asked over SSH (flabouy, key
 login) for OS release, uptime and load; cached 30 s.
@@ -64,11 +65,14 @@ def scope_status(now=None, probe=_probe_scope):
     return dict(value, checked_at=now)
 
 
-JETSON_SSH = "flabouy@192.168.0.39"
-_JETSON_CMD = ("printf 'L4T=%s CUDA=%s UP=%s LOAD=%s\\n' "
+# 2026-12-05: "jetson" is Smedley's ~/.ssh/config alias; its ProxyCommand (~/bin/jetson-route) reaches the Jetson over
+# Ethernet (192.168.0.39) or Wi-Fi, whichever answers. VIA reports the address the Jetson was reached on.
+JETSON_SSH = "jetson"
+_JETSON_CMD = ("printf 'L4T=%s CUDA=%s UP=%s LOAD=%s VIA=%s\\n' "
                "\"$(head -1 /etc/nv_tegra_release | sed -n 's/.*R\\([0-9]*\\).*REVISION: \\([0-9.]*\\).*/\\1.\\2/p')\" "
                "\"$(/usr/local/cuda/bin/nvcc --version 2>/dev/null | sed -n 's/.*release \\([0-9.]*\\).*/\\1/p')\" "
-               "\"$(cut -d. -f1 /proc/uptime)\" \"$(cut -d' ' -f1 /proc/loadavg)\"")
+               "\"$(cut -d. -f1 /proc/uptime)\" \"$(cut -d' ' -f1 /proc/loadavg)\" "
+               "\"$(echo $SSH_CONNECTION | cut -d' ' -f3)\"")
 _jcache = {"at": 0.0, "value": None}
 
 
@@ -76,15 +80,15 @@ def _probe_jetson(run=subprocess.run):
     try:
         r = run(["/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR",
                  JETSON_SSH, _JETSON_CMD], capture_output=True, text=True, timeout=15)
-        m = re.search(r"L4T=(\S*) CUDA=(\S*) UP=(\d+) LOAD=(\S+)", r.stdout or "")
+        m = re.search(r"L4T=(\S*) CUDA=(\S*) UP=(\d+) LOAD=(\S+)(?: VIA=(\S*))?", r.stdout or "")
     except Exception:
         m = None
     if not m:
-        return {"state": "offline", "label": "OFFLINE", "detail": "Jetson 192.168.0.39 did not answer"}
-    l4t, cuda, up, load = m.groups()
+        return {"state": "offline", "label": "OFFLINE", "detail": "Jetson did not answer on Ethernet or Wi-Fi"}
+    l4t, cuda, up, load, via = m.groups()
     hours = int(up) // 3600
     return {"state": "online", "label": "ONLINE",
-            "detail": "192.168.0.39 · L4T R%s · CUDA %s · up %dh · load %s" % (l4t or "?", cuda or "?", hours, load)}
+            "detail": "%s · L4T R%s · CUDA %s · up %dh · load %s" % (via or "jetson", l4t or "?", cuda or "?", hours, load)}
 
 
 def jetson_status(now=None, probe=_probe_jetson):

@@ -1,0 +1,60 @@
+{
+ "manuals": [
+  {
+   "slug": "sds800x-hd-usermanual-en01a",
+   "title": "SDS800X HD User Manual EN01A",
+   "short": "User Manual",
+   "count": 243,
+   "file": "SDS800X-HD_UserManual_EN01A.pdf"
+  },
+  {
+   "slug": "sds800x-hd-quickstart-en01b",
+   "title": "SDS800X HD Quick Start EN01B",
+   "short": "Quick Start",
+   "count": 40,
+   "file": "SDS800X-HD_QuickStart_EN01B.pdf"
+  },
+  {
+   "slug": "sds-series-programmingguide-en11g",
+   "title": "SDS Series Programming Guide EN11G",
+   "short": "SDS Series Programming Guide",
+   "count": 855,
+   "file": "SDS-Series_ProgrammingGuide_EN11G.pdf"
+  },
+  {
+   "slug": "sds800x-hd-servicemanual-en01a",
+   "title": "SDS800X HD Service Manual EN01A",
+   "short": "Service Manual",
+   "count": 69,
+   "file": "SDS800X-HD_ServiceManual_EN01A.pdf"
+  },
+  {
+   "slug": "high-resolution-oscilloscope-guide",
+   "title": "High Resolution Oscilloscope Guide",
+   "short": "High Resolution Oscilloscope Guide",
+   "count": 27,
+   "file": "High-Resolution-Oscilloscope-Guide.pdf"
+  },
+  {
+   "slug": "oscilloscopes-standard-probes-and-other-accessories-20260320",
+   "title": "Oscilloscopes standard probes and other accessories 20260320",
+   "short": "Oscilloscopes standard probes and other accessories",
+   "count": 5,
+   "file": "Oscilloscopes-standard-probes-and-other-accessories-20260320.pdf"
+  },
+  {
+   "slug": "sigscopelab-datasheet-en04a",
+   "title": "SigScopeLab Data Sheet EN04A",
+   "short": "SigScopeLab Data Sheet",
+   "count": 11,
+   "file": "SigScopeLab_Datasheet_EN04A.pdf"
+  },
+  {
+   "slug": "sigscopelab-usermanual-en03a",
+   "title": "SigScopeLab User Manual EN03A",
+   "short": "SigScopeLab User Manual",
+   "count": 19,
+   "file": "SigScopeLab_UserManual_EN03A.pdf"
+  }
+ ]
+}

@@ -45,8 +45,8 @@ except ImportError:  # pragma: no cover - run from api/
     import biggy_gen_review as review
 
 CLAUDE = os.environ.get('C3D_CLAUDE', '/Users/rick/.local/bin/claude')
-LM_URL = os.environ.get('C3D_LM_URL', 'http://127.0.0.1:1234/v1/chat/completions')
-LOCAL_MODEL = os.environ.get('C3D_LOCAL_MODEL', 'qwen/qwen3.5-35b-a3b')
+LM_URL = os.environ.get('C3D_LM_URL', 'http://127.0.0.1:8097/v1/chat/completions')   # Biggy model gateway
+LOCAL_MODEL = os.environ.get('C3D_LOCAL_MODEL', 'td-heavy')   # Strata on TD (2026-12-03 cutover)
 MODELS = [{'id': 'claude', 'label': 'CLAUDE'}, {'id': 'local', 'label': 'LOCAL'}]
 DEFAULT_MODEL = 'claude'          # plan: Create 3D opens on Claude until a second job is proven, then Local
 GEN_KINDS = ('single-line', 'elevation')          # these panes open on Local

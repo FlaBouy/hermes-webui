@@ -1,0 +1,25 @@
+{
+ "manuals": [
+  {
+   "slug": "utg900e-series-usermanual-v1-0",
+   "title": "UTG900E Series User Manual V1.0",
+   "short": "User Manual",
+   "count": 44,
+   "file": "UTG900E-Series_UserManual_V1.0.pdf"
+  },
+  {
+   "slug": "utg900e-series-programmingmanual-v1-0",
+   "title": "UTG900E Series Programming Manual V1.0",
+   "short": "Programming Manual",
+   "count": 41,
+   "file": "UTG900E-Series_ProgrammingManual_V1.0.pdf"
+  },
+  {
+   "slug": "utg900e-series-datasheet-v1-0",
+   "title": "UTG900E Series Data Sheet V1.0",
+   "short": "Data Sheet",
+   "count": 4,
+   "file": "UTG900E-Series_Datasheet_V1.0.pdf"
+  }
+ ]
+}

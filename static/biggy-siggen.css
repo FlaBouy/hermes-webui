@@ -1,0 +1,31 @@
+/* TOOLS > INSTRUMENTS > SIGNAL GENERATOR pane (2026-12-06). Face of the UTG962E. Bar, stage and Help rules are shared from biggy-scope.css (.bsc). */
+#biggyFleetDesktop.bsg .bsc-scpi{margin-left:8px}
+#biggyFleetDesktop.bsg .bsg-face{position:absolute;left:0;top:0;width:1240px;height:600px;transform-origin:0 0;background:linear-gradient(#eceef0,#c5c8cc);border-radius:30px;box-shadow:inset 0 0 0 2px #9a9ea4,inset 0 3px 0 4px rgba(255,255,255,.55),0 10px 24px rgba(0,0,0,.55);user-select:none;-webkit-user-select:none;font-family:Helvetica,Arial,sans-serif}
+#biggyFleetDesktop.bsg .bsg-dark{position:absolute;left:44px;top:44px;width:756px;height:512px;background:linear-gradient(#34363a,#232528);border-radius:10px;box-shadow:inset 0 0 0 2px #111214}
+#biggyFleetDesktop.bsg .bsg-plate{position:absolute;left:26px;top:12px;right:26px;height:36px;display:flex;align-items:center;gap:12px;color:#f1f3f5}
+#biggyFleetDesktop.bsg .bsg-plate b{font:italic 700 20px Helvetica,Arial,sans-serif;letter-spacing:.02em}
+#biggyFleetDesktop.bsg .bsg-plate i{font:italic 600 16px Helvetica,Arial,sans-serif;margin-right:auto}
+#biggyFleetDesktop.bsg .bsg-plate span{font:700 11px/12px Helvetica,Arial,sans-serif;white-space:pre;letter-spacing:.06em}
+#biggyFleetDesktop.bsg .bsg-screen{position:absolute;left:42px;top:54px;width:672px;height:381px;background:#000;box-shadow:0 0 0 5px #0d0e10,0 0 0 7px #4b4e54;border-radius:2px;display:block}
+#biggyFleetDesktop.bsg .bsg-softs{position:absolute;left:42px;top:454px;width:672px;display:grid;grid-template-columns:repeat(6,1fr);justify-items:center}
+#biggyFleetDesktop.bsg .bsg-key{background:linear-gradient(#fdfdfd,#dfe2e5);color:#17181a;border:1px solid #8d9197;border-radius:9px;font:700 14px Helvetica,Arial,sans-serif;cursor:pointer;padding:0;box-shadow:0 3px 0 #9ea2a8,0 5px 6px rgba(0,0,0,.35)}
+#biggyFleetDesktop.bsg .bsg-key:active{transform:translateY(2px);box-shadow:0 1px 0 #9ea2a8}
+#biggyFleetDesktop.bsg .bsg-key:focus-visible,#biggyFleetDesktop.bsg .bsg-knob:focus-visible{outline:2px solid #1f7fd6;outline-offset:2px}
+#biggyFleetDesktop.bsg .bsg-soft{width:84px;height:34px;background:linear-gradient(#5a5d63,#3d4045);border-color:#17181a;box-shadow:0 3px 0 #17181a,0 5px 6px rgba(0,0,0,.5)}
+#biggyFleetDesktop.bsg .bsg-light{position:absolute;left:822px;top:44px;width:376px;height:512px;background:linear-gradient(#f6f7f8,#e3e5e8);border:1px solid #b3b7bc;border-radius:12px;box-shadow:inset 0 2px 0 rgba(255,255,255,.8)}
+#biggyFleetDesktop.bsg .bsg-fn{position:absolute;left:22px;top:24px;display:flex;flex-direction:column;gap:22px}
+#biggyFleetDesktop.bsg .bsg-fn .bsg-key{width:80px;height:46px}
+#biggyFleetDesktop.bsg .bsg-fn .bsg-key.is-lit{background:linear-gradient(#fff,#ffe9a8);box-shadow:0 0 10px #ffc83a,0 3px 0 #9ea2a8}
+#biggyFleetDesktop.bsg .bsg-ring{position:absolute;left:176px;top:14px;width:156px;height:156px;border-radius:50%;background:radial-gradient(circle,#f2f3f5 0 58%,#cfd2d6 59% 100%);box-shadow:inset 0 0 0 1px #a8acb2,0 2px 5px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center}
+#biggyFleetDesktop.bsg .bsg-knob{position:relative;width:104px;height:104px;border-radius:50%;border:0;padding:0;cursor:grab;touch-action:none;background:radial-gradient(circle at 36% 30%,#7b8087,#474a50 58%,#2b2d31);box-shadow:0 0 0 8px #e9ebed,0 0 0 9px #a8acb2,0 6px 10px rgba(0,0,0,.45)}
+#biggyFleetDesktop.bsg .bsg-knob i{position:absolute;left:50%;top:50%;width:5px;height:42%;margin-left:-2.5px;background:#f1f3f5;border-radius:3px;transform-origin:50% 0;transform:rotate(calc(var(--a,0deg) + 180deg));pointer-events:none}
+#biggyFleetDesktop.bsg .bsg-arrows{position:absolute;left:184px;top:182px;display:flex;gap:16px}
+#biggyFleetDesktop.bsg .bsg-arrows .bsg-key{width:64px;height:38px;font-size:22px;line-height:30px}
+#biggyFleetDesktop.bsg .bsg-pad{position:absolute;left:22px;top:252px;display:grid;grid-template-columns:repeat(3,66px);gap:14px 12px}
+#biggyFleetDesktop.bsg .bsg-pad .bsg-key{height:44px;font-size:18px}
+#biggyFleetDesktop.bsg .bsg-chs{position:absolute;left:284px;top:252px;display:flex;flex-direction:column;gap:22px}
+#biggyFleetDesktop.bsg .bsg-ch{width:68px;height:88px;font-size:16px;border-radius:12px}
+#biggyFleetDesktop.bsg .bsg-ch.is-current{border:2px solid #17181a}
+#biggyFleetDesktop.bsg .bsg-ch.is-lit{background:var(--c);box-shadow:0 0 14px var(--c),0 3px 0 #9ea2a8}
+#biggyFleetDesktop.bsg .bsg-help{position:absolute;left:284px;top:470px;width:68px;height:30px;font-size:12px}
+#biggyFleetDesktop.bsg .bsg-help.is-lit{background:linear-gradient(#fff,#bfe3ff);box-shadow:0 0 10px #4aa8ff,0 3px 0 #9ea2a8}

@@ -8,6 +8,7 @@ HEPHAESTUS > ROSPIDER pane server side (2026-12-05).
                                          rospider_description xacro, stored in ~/.hephaestus/model/rospider)
   GET /api/hephaestus/camera?topic=...   MJPEG relay from web_video_server on the Jetson (:8080)
   GET /api/hephaestus/status             which Jetson address answers and whether the bridge port is open
+  GET /api/hephaestus/sim/...            SIMULATIONS view, handled in hephaestus_sim.py (HEPHAESTUS VM, not the robot)
 
 The Jetson is tried on Ethernet first, then Wi-Fi (same order as the Lab SSH route).
 Commands are not interpreted here: authority, limits and STOP live in hep_supervisor on the robot.
@@ -187,6 +188,9 @@ def _status(handler, respond):
 
 def handle(handler, parsed, respond):
     p = parsed.path
+    if p.startswith('/api/hephaestus/sim/'):             # SIMULATIONS view: simulator on the HEPHAESTUS VM (2026-12-06)
+        from api.hephaestus_sim import handle_get as _sim
+        return _sim(handler, parsed, respond) or True
     if p == '/api/hephaestus/bridge':
         return _bridge(handler) or True
     if p.startswith('/api/hephaestus/model/'):
