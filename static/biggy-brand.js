@@ -5294,7 +5294,7 @@
       instrumentStatus.hidden = true;
       try {
         await loadBiggyCalcAsset('link', '/static/biggy-breadboard.css?v=5');
-        const station = await import('/static/biggy-breadboard.js?v=6');
+        const station = await import('/static/biggy-breadboard.js?v=7');
         if (!breadboard.isConnected) return;
         closeBiggyFleetDesktop();
         station.openBreadboard(breadboard);

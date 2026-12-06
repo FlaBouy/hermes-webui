@@ -1,13 +1,17 @@
 import articleIndex from "./biggy-breadboard-doc-index.js";
 import { showSchematic } from "./biggy-breadboard-schematic.js?v=4";
 import { openBreadboard as openFixture } from "./biggy-breadboard-fixture.js";
-const engine = "http://127.0.0.1:19437";
+// A remote browser's loopback belongs to the client. Use the private station
+// origin when Biggy itself is reached through its HTTPS tailnet name.
+const engine = location.protocol === "https:" && location.hostname === "smedley.tail061f03.ts.net"
+  ? "https://smedley.tail061f03.ts.net:19443"
+  : "http://127.0.0.1:19437";
 const channel = "hephaestus-breadboard-v1";
 export function openBreadboard(trigger) {
   const d = document.createElement("dialog");
   d.className = "bbx-station";
   d.setAttribute("aria-labelledby", "bbx-title");
-  d.innerHTML = `<header><h2 id="bbx-title">Arduino Breadboard Station</h2><nav aria-label="Station views"><button data-mode="bench" aria-pressed="true">Workbench</button><button data-mode="drawing" aria-pressed="false">Schematic</button><button data-mode="help" aria-pressed="false">Help</button></nav><div class="bbx-actions"><button data-fixture>LED fixture</button><a href="http://127.0.0.1:19437/corresponding-source.tar.gz" download>Engine source</a><button data-close>Close</button></div></header><div class="bbx-message" role="status" hidden></div><div class="bbx-viewport"><iframe title="Interactive circuit and Arduino sketch" allow="serial 'none'; usb 'none'; microphone 'none'; camera 'none'" sandbox="allow-scripts allow-same-origin allow-downloads allow-forms allow-modals"></iframe><div class="bbx-drawing" hidden></div><section class="bbx-help" aria-label="Station help" hidden><nav aria-label="Documentation shortcuts"><strong>Offline manual</strong><button data-doc="circuit-editor/wiring/">Wiring</button><button data-doc="parts/gallery/">Parts</button><button data-doc="getting-started/plans/">Pro features</button><select aria-label="Help for a circuit part"><option value="">Help for a circuit part…</option></select></nav><iframe title="Velxio documentation" sandbox="allow-scripts allow-same-origin"></iframe></section></div>`;
+  d.innerHTML = `<header><h2 id="bbx-title">Arduino Breadboard Station</h2><nav aria-label="Station views"><button data-mode="bench" aria-pressed="true">Workbench</button><button data-mode="drawing" aria-pressed="false">Schematic</button><button data-mode="help" aria-pressed="false">Help</button></nav><div class="bbx-actions"><button data-fixture>LED fixture</button><a href="${engine}/corresponding-source.tar.gz" download>Engine source</a><button data-close>Close</button></div></header><div class="bbx-message" role="status" hidden></div><div class="bbx-viewport"><iframe title="Interactive circuit and Arduino sketch" allow="serial 'none'; usb 'none'; microphone 'none'; camera 'none'" sandbox="allow-scripts allow-same-origin allow-downloads allow-forms allow-modals"></iframe><div class="bbx-drawing" hidden></div><section class="bbx-help" aria-label="Station help" hidden><nav aria-label="Documentation shortcuts"><strong>Offline manual</strong><button data-doc="circuit-editor/wiring/">Wiring</button><button data-doc="parts/gallery/">Parts</button><button data-doc="getting-started/plans/">Pro features</button><select aria-label="Help for a circuit part"><option value="">Help for a circuit part…</option></select></nav><iframe title="Velxio documentation" sandbox="allow-scripts allow-same-origin"></iframe></section></div>`;
   const q = (s) => d.querySelector(s),
     frame = q("iframe"),
     sheet = q(".bbx-drawing"),
