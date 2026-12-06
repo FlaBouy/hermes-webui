@@ -1206,6 +1206,7 @@
   }
 
   function closeBiggyFleetDesktop() {
+    window.__biggyBreadboardClose?.();
     try { window.__hepRobotClose?.(); } catch (_err) { /* robot pane closes itself */ }
     if (biggyFleetDesktopFrame) {
       try { biggyFleetDesktopFrame.src = 'about:blank'; } catch (_err) { /* ignore */ }
@@ -5211,6 +5212,27 @@
     pi5.addEventListener('click', () => openLabDevPane('machine-pi5', 'PI5'));
     printer.addEventListener('click', () => refresh('printer'));
     group.append(heading, scope, jetson, pi5, printer, status); body.append(group);
+    const instruments = el('section', 'biggy-tools-group biggy-lab-tools biggy-instrument-tools');
+    const instrumentsHeading = document.createElement('h3'); instrumentsHeading.textContent = 'INSTRUMENTS';
+    const instrumentStatus = el('p', 'biggy-lab-status'); instrumentStatus.setAttribute('role', 'status'); instrumentStatus.hidden = true;
+    const breadboard = make('ARDUINO BREADBOARD STATION');
+    breadboard.addEventListener('click', async () => {
+      breadboard.disabled = true;
+      instrumentStatus.hidden = true;
+      try {
+        await loadBiggyCalcAsset('link', '/static/biggy-breadboard.css?v=5');
+        const station = await import('/static/biggy-breadboard.js?v=6');
+        if (!breadboard.isConnected) return;
+        closeBiggyFleetDesktop();
+        station.openBreadboard(breadboard);
+      } catch (error) {
+        instrumentStatus.textContent = String(error.message || 'Breadboard station could not open.');
+        instrumentStatus.hidden = false;
+      } finally {
+        breadboard.disabled = false;
+      }
+    });
+    instruments.append(instrumentsHeading, breadboard, instrumentStatus); body.append(instruments);
     refresh(null);
   }
 

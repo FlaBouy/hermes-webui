@@ -1,0 +1,3 @@
+Eclipse Layout Kernel, elkjs 0.11.0. EPL-2.0.
+Worker is the upstream elk-worker.min.js. Browser API is the upstream elk-api.js packaged as an ES module.
+Source: https://github.com/kieler/elkjs/tree/v0.11.0
