@@ -1283,6 +1283,33 @@
 
 
   // Tools > LAB > JETSON / PI5: development pane with a Desktop (VNC) and a Terminal (ssh) tab, both through Prism.
+  // ROSpider operator pane: one opener for the LAB button and for Biggy (window.BiggyLab).
+  async function openBiggyRospider() {
+    await loadBiggySharedAsset('link', '/static/hephaestus-robot.css?v=20261206g');
+    const mod = await import('/static/hephaestus-robot.js?v=20261206h');
+    if (window.BiggyRospider) return;
+    closeBiggyFleetDesktop();
+    window.__hepRobotClose = () => { window.__hepRobotClose = null; mod.closeRospiderPane(); };
+    mod.openRospiderPane(() => { window.__hepRobotClose = null; });
+  }
+  // Biggy's door to the Lab Equipment panes (owner 2026-12-06 09:22). The same openers the LAB buttons use.
+  window.BiggyLab = {
+    devices: ['jetson', 'pi5', 'rospider'],
+    async open(device) {
+      if (device === 'rospider') return openBiggyRospider();
+      if (device === 'jetson') return openLabDevPane('machine-jetson', 'JETSON');
+      if (device === 'pi5') return openLabDevPane('machine-pi5', 'PI5');
+      throw new Error('unknown lab device');
+    },
+    which() {
+      const p = document.getElementById('biggyFleetDesktop');
+      if (!p) return null;
+      if (p.classList.contains('hep-robot')) return 'rospider';
+      if (p.classList.contains('biggy-lab-dev')) return /^JETSON/.test(p.getAttribute('aria-label') || '') ? 'jetson' : /^PI5/.test(p.getAttribute('aria-label') || '') ? 'pi5' : null;
+      return null;
+    },
+    close() { if (this.which()) closeBiggyFleetDesktop(); },
+  };
   function openLabDevPane(hostId, name) {
     closeBiggyFleetDesktop();
     const panel = document.createElement('section');
@@ -5270,11 +5297,7 @@
     robot.addEventListener('click', async () => {
       status.hidden = true;
       try {
-        await loadBiggySharedAsset('link', '/static/hephaestus-robot.css?v=20261206g');
-        const mod = await import('/static/hephaestus-robot.js?v=20261206f');
-        closeBiggyFleetDesktop();
-        window.__hepRobotClose = () => { window.__hepRobotClose = null; mod.closeRospiderPane(); };
-        mod.openRospiderPane(() => { window.__hepRobotClose = null; });
+        await openBiggyRospider();
       } catch (error) {
         status.textContent = String(error.message || 'ROSpider pane could not open.'); status.hidden = false;
       }

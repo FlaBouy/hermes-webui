@@ -435,6 +435,7 @@
     if (shown($('biggyPhantomDialog')) || shown($('argus-phone-screen'))) out.add('phone');
     if (shown($('biggySettingsSessionControls'))) out.add('settings');
     if (upNow($('biggyHephLive'))) out.add('hephaestus_live');   // 2026-12-02: the live HEPHAESTUS view
+    try { const d = window.BiggyLab?.which?.(); if (d) out.add(d); } catch (_) {}   // 2026-12-06: Tools > LAB panes (jetson, pi5, rospider)
     // Create 3D dialog with its VOICE button lit (Rick 2026-11-25): pedal, PTT and Biggy Voice go to that dialog.
     try { if (window.__biggyCreate3d?.armed() === true) out.add('create3d_dialog'); } catch (_) {}
     // Chief dialog pane with its PTT button lit (Rick 2026-11-26): pedal, PTT and Biggy Voice go to Chief (Duet).
@@ -864,6 +865,34 @@
         window.dispatchEvent(new CustomEvent('biggy:heph-live', {detail: {open: want}}));
         const ok = await until(() => { const n = document.getElementById('biggyHephLive'); return want ? !!n && seen(n) : !n || !seen(n); }, 2500);
         return ok ? {ok: true, detail: ''} : {ok: false, detail: 'the HEPHAESTUS screen did not ' + (want ? 'open' : 'close')};
+      }
+      if (t === 'lab_pane') {
+        // 2026-12-06 (Rick: train Biggy on the Lab Equipment): Tools > LAB panes (Jetson, Pi 5, ROSpider) and the ROSpider
+        // pane's own views. The page uses the LAB buttons' own openers (window.BiggyLab) and answers with what is showing.
+        // Views and read-outs only: no robot control is reachable from here.
+        const lab = window.BiggyLab, dev = String(spec.device || '');
+        if (!lab || !lab.devices.includes(dev)) return {ok: false, detail: 'the Lab panes are not on this page'};
+        const report = () => JSON.stringify({device: lab.which(), rospider: window.BiggyRospider?.state?.() || null});
+        if (spec.read === true) return {ok: true, detail: report()};
+        if (spec.open === false) {
+          if (lab.which() !== dev) return {ok: true, detail: report()};
+          lab.close();
+          return (await until(() => lab.which() !== dev, 2500)) ? {ok: true, detail: report()} : {ok: false, detail: 'the ' + dev + ' pane did not close'};
+        }
+        if (lab.which() !== dev) {
+          try { await lab.open(dev); } catch (e) { return {ok: false, detail: String(e && e.message || 'the pane did not open').slice(0, 120)}; }
+          if (!(await until(() => lab.which() === dev && (dev !== 'rospider' || !!window.BiggyRospider), 8000))) return {ok: false, detail: 'the ' + dev + ' pane did not open'};
+        }
+        const pane = document.getElementById('biggyFleetDesktop');
+        if (!pane || !seen(pane)) return {ok: false, detail: 'the ' + dev + ' pane is not showing'};
+        if (dev === 'rospider' && spec.view) {
+          const r = window.BiggyRospider;
+          if (!r.views.includes(String(spec.view))) return {ok: false, detail: 'that is not one of the ROSpider views'};
+          // A pane that has only just opened is still loading its model; the exploded view cannot be set until it has.
+          if (!(await until(() => { r.view(String(spec.view)); return r.state()?.view === spec.view; }, 10000))) return {ok: false, detail: 'the ' + spec.view + ' view did not show'};
+          if (spec.view === 'simulations' && spec.simulation) { r.simSelect(String(spec.simulation)); await until(() => r.state()?.sim?.selected === spec.simulation, 3000); }
+        }
+        return {ok: true, detail: report()};
       }
       const plan = t === 'health' ? ['#biggyPlannerWorkspace', 'Health'] : t === 'watch' ? ['#biggyPhantomDialog', 'Watch']
         : t === 'dialogue_close' ? ['#biggyLiveDialog,#biggyDialoguePane', 'Close']

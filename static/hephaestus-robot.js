@@ -515,7 +515,30 @@ let pane = null;
 
 export function openRospiderPane(onClose) {
   if (pane) return pane.focus();
-  pane = new RospiderPane(() => { pane = null; onClose?.(); });
+  pane = new RospiderPane(() => { pane = null; delete window.BiggyRospider; onClose?.(); });
+  // Biggy's door to this pane (owner 2026-12-06 09:22: train Biggy on the Lab Equipment). Views and read-outs only:
+  // nothing here drives, stands, takes control of, or stops the real robot. Those stay with the owner's hands.
+  const VIEWS = ['model', 'camera', 'software', 'simulations', 'explode', 'ports'];
+  window.BiggyRospider = {
+    views: VIEWS,
+    view(name) {
+      const p = pane; if (!p || !VIEWS.includes(name)) return false;
+      if (name === 'camera') { p.showTab('camera'); return true; }
+      p.showTab('model');
+      p.setSoftware(name === 'software'); p.setSim(name === 'simulations'); p.setExploded(name === 'explode'); p.setPorts(name === 'ports');
+      return true;
+    },
+    state() {
+      const p = pane; if (!p) return null;
+      const cam = !p.camWrap.hidden;
+      const view = cam ? 'camera' : p.swOn ? 'software' : p.simOn ? 'simulations' : p.exploded ? 'explode' : p.portsOn ? 'ports' : 'model';
+      const chips = [...document.querySelectorAll('#biggyFleetDesktop.hep-robot .hep-chip, #biggyFleetDesktop.hep-robot .bsc-chip')].map((c) => c.textContent.trim()).filter(Boolean).slice(0, 8);
+      const s = p.simState || null;
+      return { open: true, view, chips, sim: s && { host: !!s.manager, starting: !!s.starting, running: s.running || null, selected: p.simSel || null,
+        speed: s.rtf ?? null, camera: !!s.camera, room_camera: !!s.room_camera } };
+    },
+    simSelect(id) { const p = pane; if (!p || !p.simOn) return false; p.simSel = id; p.simListKey = ''; p.simPoll(); return true; },
+  };
 }
 export function closeRospiderPane() { return pane?.close(); }
 
