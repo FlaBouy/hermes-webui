@@ -436,6 +436,7 @@
     if (shown($('biggySettingsSessionControls'))) out.add('settings');
     if (upNow($('biggyHephLive'))) out.add('hephaestus_live');   // 2026-12-02: the live HEPHAESTUS view
     try { const d = window.BiggyLab?.which?.(); if (d) out.add(d); } catch (_) {}   // 2026-12-06: Tools > LAB panes (jetson, pi5, rospider)
+    try { const d = window.BiggyInstruments?.which?.(); if (d) out.add(d); } catch (_) {}   // 2026-12-07: Tools > INSTRUMENTS panes
     // Create 3D dialog with its VOICE button lit (Rick 2026-11-25): pedal, PTT and Biggy Voice go to that dialog.
     try { if (window.__biggyCreate3d?.armed() === true) out.add('create3d_dialog'); } catch (_) {}
     // Chief dialog pane with its PTT button lit (Rick 2026-11-26): pedal, PTT and Biggy Voice go to Chief (Duet).
@@ -866,14 +867,51 @@
         const ok = await until(() => { const n = document.getElementById('biggyHephLive'); return want ? !!n && seen(n) : !n || !seen(n); }, 2500);
         return ok ? {ok: true, detail: ''} : {ok: false, detail: 'the HEPHAESTUS screen did not ' + (want ? 'open' : 'close')};
       }
+      if (t === 'instrument_pane') {
+        // 2026-12-07 (Rick 13:55: tighten Biggy's Lab Instruments training): Tools > INSTRUMENTS panes (oscilloscope, signal
+        // generator, bench controller). The page opens the pane with the button's own opener and works the instrument
+        // through the hook the pane publishes: SCPI for the scope and the generator, the bench controller's own calls.
+        const ins = window.BiggyInstruments, dev = String(spec.instrument || '');
+        if (!ins || !ins.devices.includes(dev)) return {ok: false, detail: 'the instrument panes are not on this page'};
+        const report = (extra) => { const w = ins.which(); return JSON.stringify(Object.assign({instrument: w, state: w ? (ins.hook(w)?.state?.() || null) : null}, extra || {})); };
+        if (spec.read === true) return {ok: true, detail: report()};
+        if (spec.open === false) {
+          if (ins.which() !== dev) return {ok: true, detail: report()};
+          ins.close();
+          return (await until(() => ins.which() !== dev, 2500)) ? {ok: true, detail: report()} : {ok: false, detail: 'the pane did not close'};
+        }
+        if (ins.which() !== dev) {
+          try { await ins.open(dev); } catch (e) { return {ok: false, detail: String(e && e.message || 'the pane did not open').slice(0, 120)}; }
+          if (!(await until(() => ins.which() === dev, 8000))) return {ok: false, detail: 'the pane did not open'};
+        }
+        const pane = document.getElementById('biggyFleetDesktop');
+        if (!pane || !seen(pane)) return {ok: false, detail: 'the pane is not showing'};
+        const replies = [];
+        for (const op of Array.isArray(spec.ops) ? spec.ops : []) {
+          const hook = ins.hook(dev), fn = String(op && op.fn || '');
+          if (op.wait) await new Promise((done) => setTimeout(done, Math.min(1500, Number(op.wait) || 0)));
+          if (fn === 'scpi_none') continue;                         // a wait and nothing else
+          if (!hook || !['scpi', 'press', 'limit', 'load', 'clear', 'help'].includes(fn) || typeof hook[fn] !== 'function') return {ok: false, detail: 'that control is not on this instrument'};
+          const r = await hook[fn](...(Array.isArray(op.args) ? op.args : []));
+          replies.push({reply: r == null || typeof r === 'object' ? '' : String(r), error: String(hook.state?.().error || '')});
+        }
+        return {ok: true, detail: report({replies})};
+      }
       if (t === 'lab_pane') {
         // 2026-12-06 (Rick: train Biggy on the Lab Equipment): Tools > LAB panes (Jetson, Pi 5, ROSpider) and the ROSpider
         // pane's own views. The page uses the LAB buttons' own openers (window.BiggyLab) and answers with what is showing.
-        // Views and read-outs only: no robot control is reachable from here.
+        // 2026-12-07 (Rick 11:15: robot control on his voice or typed command): spec.command sends one command through
+        // the open ROSpider pane as Biggy; the robot's supervisor accepts it only in SUPERVISED, set by Rick in the pane.
         const lab = window.BiggyLab, dev = String(spec.device || '');
         if (!lab || !lab.devices.includes(dev)) return {ok: false, detail: 'the Lab panes are not on this page'};
         const report = () => JSON.stringify({device: lab.which(), rospider: window.BiggyRospider?.state?.() || null});
         if (spec.read === true) return {ok: true, detail: report()};
+        if (dev === 'rospider' && spec.command) {
+          const r = window.BiggyRospider;
+          if (!r || lab.which() !== 'rospider') return {ok: true, detail: JSON.stringify({device: lab.which(), closed: true})};
+          const res = await r.command(String(spec.command), Array.isArray(spec.args) ? spec.args : [], String(spec.text || ''));
+          return {ok: true, detail: JSON.stringify({device: 'rospider', command: res, robot: r.robot()})};
+        }
         if (spec.open === false) {
           if (lab.which() !== dev) return {ok: true, detail: report()};
           lab.close();
@@ -887,7 +925,7 @@
         if (!pane || !seen(pane)) return {ok: false, detail: 'the ' + dev + ' pane is not showing'};
         if (dev === 'rospider' && spec.view) {
           const r = window.BiggyRospider;
-          if (!r.views.includes(String(spec.view))) return {ok: false, detail: 'that is not one of the ROSpider views'};
+          if (!r.views.includes(String(spec.view))) return {ok: false, detail: 'that is not one of the Talos views'};
           // A pane that has only just opened is still loading its model; the exploded view cannot be set until it has.
           if (!(await until(() => { r.view(String(spec.view)); return r.state()?.view === spec.view; }, 10000))) return {ok: false, detail: 'the ' + spec.view + ' view did not show'};
           if (spec.view === 'simulations' && spec.simulation) { r.simSelect(String(spec.simulation)); await until(() => r.state()?.sim?.selected === spec.simulation, 3000); }

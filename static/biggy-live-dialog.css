@@ -57,3 +57,10 @@
 :is(#biggyLiveDialog,#biggyDialoguePane)[data-biggy-conversation-overlay].is-collapsed{width:min(230px,var(--biggy-overlay-width))!important;height:auto!important}
 :is(#biggyLiveDialog,#biggyDialoguePane)[data-biggy-conversation-overlay]::backdrop{background:transparent;pointer-events:none}
 #biggyLiveDialog #chief-live-dialog-ptt.is-on{background:#1d5a45;border-color:#7feacb;color:#eafff7}
+#biggyLiveDialog[data-biggy-conversation-docked]{border-radius:6px!important;box-shadow:none!important}
+#biggyLiveDialog[data-biggy-conversation-docked].is-collapsed{width:var(--biggy-overlay-width)!important}
+#biggyLiveDialog[data-biggy-conversation-docked] .live-dialog-heading{padding:6px 8px}
+#biggyLiveDialog[data-biggy-conversation-docked] .live-dialog-scroll{padding:0 8px}
+#biggyLiveDialog[data-biggy-conversation-docked] footer{flex-wrap:nowrap;padding:3px 8px;gap:6px}
+#biggyLiveDialog[data-biggy-conversation-docked] footer .live-dialog-status{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#biggyLiveDialog[data-biggy-conversation-docked] footer button{flex:none;padding:2px 6px;font-size:10px}

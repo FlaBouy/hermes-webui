@@ -1285,8 +1285,8 @@
   // Tools > LAB > JETSON / PI5: development pane with a Desktop (VNC) and a Terminal (ssh) tab, both through Prism.
   // ROSpider operator pane: one opener for the LAB button and for Biggy (window.BiggyLab).
   async function openBiggyRospider() {
-    await loadBiggySharedAsset('link', '/static/hephaestus-robot.css?v=20261206g');
-    const mod = await import('/static/hephaestus-robot.js?v=20261206h');
+    await loadBiggySharedAsset('link', '/static/hephaestus-robot.css?v=20261207r');
+    const mod = await import('/static/hephaestus-robot.js?v=20261207r');
     if (window.BiggyRospider) return;
     closeBiggyFleetDesktop();
     window.__hepRobotClose = () => { window.__hepRobotClose = null; mod.closeRospiderPane(); };
@@ -1309,6 +1309,29 @@
       return null;
     },
     close() { if (this.which()) closeBiggyFleetDesktop(); },
+  };
+  // Biggy's door to the instrument panes (owner 2026-12-07 13:55: tighten Biggy's Lab Instruments training). The same
+  // opener the INSTRUMENTS buttons use; each pane publishes its own hook (BiggyScope, BiggySigGen, BiggyBench) while open.
+  const BIGGY_INSTRUMENTS = {
+    oscilloscope: { css: ['/static/biggy-scope.css?v=20261207b'], js: '/static/biggy-scope.js?v=20261207b', open: 'openScopePane', close: 'closeScopePane', closer: '__biggyScopeClose', hook: 'BiggyScope' },
+    signal_generator: { css: ['/static/biggy-scope.css?v=20261207b', '/static/biggy-siggen.css?v=20261206e'], js: '/static/biggy-siggen.js?v=20261206e', open: 'openSigGenPane', close: 'closeSigGenPane', closer: '__biggySigGenClose', hook: 'BiggySigGen' },
+    power_supply: { css: ['/static/biggy-scope.css?v=20261207b', '/static/biggy-bench.css?v=20261206g'], js: '/static/biggy-bench.js?v=20261206h', open: 'openBenchPane', close: 'closeBenchPane', closer: '__biggyBenchClose', hook: 'BiggyBench' },
+  };
+  async function openBiggyInstrument(key) {
+    const d = BIGGY_INSTRUMENTS[key];
+    if (!d) throw new Error('unknown instrument');
+    for (const css of d.css) await loadBiggySharedAsset('link', css);
+    const mod = await import(d.js);
+    closeBiggyFleetDesktop();
+    window[d.closer] = () => { window[d.closer] = null; mod[d.close](); };
+    mod[d.open](() => { window[d.closer] = null; });
+  }
+  window.BiggyInstruments = {
+    devices: Object.keys(BIGGY_INSTRUMENTS),
+    open: openBiggyInstrument,
+    which() { return this.devices.find((key) => !!window[BIGGY_INSTRUMENTS[key].hook]) || null; },
+    hook(key) { return window[BIGGY_INSTRUMENTS[key]?.hook] || null; },
+    close() { const key = this.which(); if (key) window[BIGGY_INSTRUMENTS[key].closer]?.(); },
   };
   function openLabDevPane(hostId, name) {
     closeBiggyFleetDesktop();
@@ -5223,7 +5246,7 @@
       button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${label}</span>`;
       return button;
     };
-    const jetson = make('JETSON'), pi5 = make('PI5'), printer = make('PRINTER'), robot = make('ROSPIDER');
+    const jetson = make('JETSON'), pi5 = make('PI5'), printer = make('PRINTER'), robot = make('TALOS-01');
     // TOOLS > INSTRUMENTS (owner 2026-12-06): microscope moved here from LAB;
     // OSCILLOSCOPE (Siglent SDS814X HD) opens static/biggy-scope.js; SIGNAL GENERATOR (UNI-T UTG962E) opens static/biggy-siggen.js;
     // POWER SUPPLY (EvenTek KPS305D via the Pi 5 Bench Controller) opens static/biggy-bench.js.
@@ -5249,47 +5272,14 @@
       }
     }
     scope.addEventListener('click', () => refresh('scope', instrumentStatus));
-    // Oscilloscope pane (SDS814X HD face; simulated until the instrument is on the LAN)
-    oscilloscope.addEventListener('click', async () => {
-      instrumentStatus.hidden = true;
-      try {
-        await loadBiggySharedAsset('link', '/static/biggy-scope.css?v=20261206e');
-        const mod = await import('/static/biggy-scope.js?v=20261206e');
-        closeBiggyFleetDesktop();
-        window.__biggyScopeClose = () => { window.__biggyScopeClose = null; mod.closeScopePane(); };
-        mod.openScopePane(() => { window.__biggyScopeClose = null; });
-      } catch (error) {
-        instrumentStatus.textContent = String(error.message || 'Oscilloscope pane could not open.'); instrumentStatus.hidden = false;
-      }
-    });
-    // Signal generator pane (UTG962E face; simulated until the instrument is connected). Shares the pane and Help styles in biggy-scope.css.
-    siggen.addEventListener('click', async () => {
-      instrumentStatus.hidden = true;
-      try {
-        await loadBiggySharedAsset('link', '/static/biggy-scope.css?v=20261206e');
-        await loadBiggySharedAsset('link', '/static/biggy-siggen.css?v=20261206e');
-        const mod = await import('/static/biggy-siggen.js?v=20261206e');
-        closeBiggyFleetDesktop();
-        window.__biggySigGenClose = () => { window.__biggySigGenClose = null; mod.closeSigGenPane(); };
-        mod.openSigGenPane(() => { window.__biggySigGenClose = null; });
-      } catch (error) {
-        instrumentStatus.textContent = String(error.message || 'Signal generator pane could not open.'); instrumentStatus.hidden = false;
-      }
-    });
-    // Bench Controller pane (KPS305D supply read through the Pi 5; supply readings simulated until sensors are on it)
-    psu.addEventListener('click', async () => {
-      instrumentStatus.hidden = true;
-      try {
-        await loadBiggySharedAsset('link', '/static/biggy-scope.css?v=20261206e');
-        await loadBiggySharedAsset('link', '/static/biggy-bench.css?v=20261206g');
-        const mod = await import('/static/biggy-bench.js?v=20261206h');
-        closeBiggyFleetDesktop();
-        window.__biggyBenchClose = () => { window.__biggyBenchClose = null; mod.closeBenchPane(); };
-        mod.openBenchPane(() => { window.__biggyBenchClose = null; });
-      } catch (error) {
-        instrumentStatus.textContent = String(error.message || 'Bench controller pane could not open.'); instrumentStatus.hidden = false;
-      }
-    });
+    // Instrument panes: oscilloscope (SDS814X HD face), signal generator (UTG962E face) and the Bench Controller (KPS305D read
+    // through the Pi 5). Simulated until each instrument is connected. One opener, shared with Biggy (window.BiggyInstruments).
+    for (const [button, key, name] of [[oscilloscope, 'oscilloscope', 'Oscilloscope'], [siggen, 'signal_generator', 'Signal generator'], [psu, 'power_supply', 'Bench controller']]) {
+      button.addEventListener('click', () => {
+        instrumentStatus.hidden = true;
+        openBiggyInstrument(key).catch((error) => { instrumentStatus.textContent = String(error.message || `${name} pane could not open.`); instrumentStatus.hidden = false; });
+      });
+    }
     jetson.addEventListener('click', () => openLabDevPane('machine-jetson', 'JETSON'));
     pi5.addEventListener('click', () => openLabDevPane('machine-pi5', 'PI5'));
     printer.addEventListener('click', () => refresh('printer'));
@@ -5299,7 +5289,7 @@
       try {
         await openBiggyRospider();
       } catch (error) {
-        status.textContent = String(error.message || 'ROSpider pane could not open.'); status.hidden = false;
+        status.textContent = String(error.message || 'TALOS-01 pane could not open.'); status.hidden = false;
       }
     });
     (async () => {
@@ -5307,7 +5297,7 @@
         const r = await fetch('/api/hephaestus/status', { credentials: 'same-origin', cache: 'no-store' });
         const st = await r.json();
         robot.classList.add(st.bridge ? 'is-online' : 'is-offline');
-        robot.title = st.bridge ? `ROSpider bridge via ${st.via} (${st.addr})` : 'ROSpider bridge not reachable';
+        robot.title = st.bridge ? `TALOS-01 bridge via ${st.via} (${st.addr})` : 'TALOS-01 bridge not reachable';
       } catch (_) { robot.classList.add('is-offline'); }
     })();
     group.append(heading, jetson, pi5, printer, robot, status); body.append(group);
@@ -5317,7 +5307,7 @@
       instrumentStatus.hidden = true;
       try {
         await loadBiggyCalcAsset('link', '/static/biggy-breadboard.css?v=5');
-        const station = await import('/static/biggy-breadboard.js?v=7');
+        const station = await import('/static/biggy-breadboard.js?v=8');
         if (!breadboard.isConnected) return;
         closeBiggyFleetDesktop();
         station.openBreadboard(breadboard);
@@ -14288,7 +14278,7 @@ document.addEventListener('click',event=>{
   if (document.getElementById('biggyLiveDialogLoader')) return;
   const script = document.createElement('script');
   script.id = 'biggyLiveDialogLoader';
-  script.src = '/static/biggy-live-dialog.js?v=d9cedeacd5ae25d5';
+  script.src = '/static/biggy-live-dialog.js?v=b5176f4a7a0f8ba2';
   script.addEventListener('load', () => {
     const adapter = document.createElement('script');
     adapter.id = 'chiefLiveDialogAdapter';

@@ -1,5 +1,6 @@
 // TOOLS > INSTRUMENTS > OSCILLOSCOPE (2026-12-06).
-// Face of the Siglent SDS814X HD, laid out from the SDS800X HD Quick Start EN01B (pages 13 and 21).
+// Face of the Siglent SDS814X HD, drawn from the front photo in the SDS800X HD Quick Start EN01B ("Front of Oscilloscope").
+// Face styles: static/biggy-scope-face.css (loaded here). Pane bar, stage and Help styles: static/biggy-scope.css.
 // Until the instrument is on the LAN the screen is fed by ScopeSim, which takes the SDS Series SCPI
 // command names (Programming Guide EN11G). Every front-panel control goes through scpi(), so what
 // Biggy learns here is the command set the real instrument takes. ":BENCh" commands are simulator-only.
@@ -256,10 +257,16 @@ export function openScopePane(onClose) {
 export function closeScopePane() { return pane?.close(); }
 
 const KEYS = [   // id, label, extra class — top block, in the order printed on the panel
-  ['cursors', 'Cursors'], ['acquire', 'Acquire'], ['save', 'Save'], ['clear', 'Clear\nSweeps'], ['run', 'Run\nStop', 'is-right'],
-  ['measure', 'Measure'], ['display', 'Display\nPersist'], ['quick', 'Quick\nAction'], ['decode', 'Decode'], ['autoset', 'Auto\nSetup', 'is-right is-blue'],
-  ['navigate', 'Navigate'], ['prev', '◀', 'is-narrow'], ['stopnav', '■', 'is-narrow'], ['next', '▶', 'is-narrow'], ['touch', 'Touch'], ['default', 'Default', 'is-right is-teal'],
+  ['cursors', 'Cursors'], ['acquire', 'Acquire'], ['save', 'Save'], ['clear', 'Clear\nSweeps'], ['run', 'Run\nStop'],
+  ['measure', 'Measure'], ['display', 'Display\nPersist'], ['quick', 'Quick\nAction'], ['decode', 'Decode'], ['autoset', 'Auto\nSetup'],
+  ['navigate', 'Navigate', 'is-pill'], ['prev', '◀', 'is-pill'], ['stopnav', '■', 'is-pill'], ['next', '▶', 'is-pill'], ['touch', 'Touch'], ['default', 'Default'],
 ];
+const RING = new Set(['cursors', 'measure', 'decode', 'touch', 'run', 'math', 'ref', 'roll', 'zoom', 'trigsetup', 'auto', 'normal', 'single', 'digital', 'help']);   // keys with a light ring
+const FACE_CSS = '/static/biggy-scope-face.css?v=20261207b';
+const ARC = '<svg class="osc-arc" viewBox="0 0 38 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5Q19 -2 34 9.5"/><path d="M2.5 4.5L4 9.5 9 8"/><path d="M35.5 4.5L34 9.5 29 8"/></svg>';
+const PUSH = '<svg class="osc-push" viewBox="0 0 8 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 .8v5M1.6 3.8L4 6.2 6.4 3.8M.8 9h6.4"/></svg>';
+const POWER = '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 2v6"/><path d="M5 4.6a6 6 0 1 0 8 0"/></svg>';
+const WARN = '<svg viewBox="0 0 15 13" aria-hidden="true"><path d="M7.5 .8L14.3 12.2H.7Z" fill="#f2c230" stroke="#111" stroke-width=".8"/><path d="M7.5 4.6v3.6M7.5 10v.4" stroke="#111" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const MANUALS = '/static/biggy-instruments/oscilloscope/manuals';   // built by static/biggy-instruments/build_manuals.py from the PDFs in Build Docs
 const NOT_BUILT = { save: 'Save', quick: 'Quick Action', decode: 'Decode', digital: 'Digital' };
 const SLOPE = { RISing: 'Rising', FALLing: 'Falling', ALTernate: 'Alternating' };
@@ -284,12 +291,12 @@ export class ScopePane {
   focus() { this.keys.run?.focus(); }
   el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   key(id, label, cls) {
-    const b = this.el('button', 'bsc-key' + (cls ? ' ' + cls : ''), label); b.type = 'button';
+    const b = this.el('button', `osc-key osc-k-${id}` + (RING.has(id) ? ' is-ring' : '') + (cls ? ' ' + cls : ''), label); b.type = 'button';
     b.setAttribute('data-testid', `scope-${id}`); b.setAttribute('aria-label', label.replace('\n', ' '));
     b.addEventListener('click', () => this.press(id)); this.keys[id] = b; return b;
   }
-  knob(id, label, small, top, bottom) {
-    const wrap = this.el('div', 'bsc-kwrap'), k = this.el('button', 'bsc-knob' + (small ? ' is-small' : '')); k.type = 'button';
+  knob(id, label, small, top, bottom, cls) {                    // top and bottom are label markup fixed in this file
+    const wrap = this.el('div', 'osc-kwrap' + (cls ? ' ' + cls : '')), k = this.el('button', 'osc-knob' + (small ? ' is-small' : '')); k.type = 'button';
     k.setAttribute('data-testid', `scope-knob-${id}`); k.setAttribute('aria-label', label); k.title = `${label}: wheel or drag to turn, click to push`;
     k.append(this.el('i')); this.keys['knob-' + id] = k;
     k.addEventListener('wheel', (e) => { e.preventDefault(); this.turn(id, e.deltaY < 0 ? 1 : -1); }, { passive: false });
@@ -303,7 +310,16 @@ export class ScopePane {
       else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); this.turn(id, -1); }
       else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.push(id); }
     });
-    wrap.append(this.el('span', '', top || ''), k, this.el('span', '', bottom || '')); return wrap;
+    const t = this.el('span'), u = this.el('span'); t.innerHTML = top || ''; u.innerHTML = bottom || '';
+    wrap.append(t, k, u); return wrap;
+  }
+  faceCss(face) {                                                 // the face is shown once its stylesheet is in
+    let link = document.querySelector('link[data-osc-face]');
+    if (!link) { link = document.createElement('link'); link.rel = 'stylesheet'; link.href = FACE_CSS; link.setAttribute('data-osc-face', ''); document.head.append(link); }
+    if (link.sheet) return;
+    face.style.visibility = 'hidden';
+    link.addEventListener('load', () => { face.style.visibility = ''; }, { once: true });
+    link.addEventListener('error', () => { link.remove(); face.style.visibility = ''; }, { once: true });
   }
 
   build() {
@@ -324,54 +340,60 @@ export class ScopePane {
     const close = this.el('button', 'biggy-fleet-desktop-close', 'Close'); close.type = 'button'; close.addEventListener('click', () => this.close());
     bar.append(this.el('b', '', 'OSCILLOSCOPE'), chips, bench, this.scpiChip, close);
 
-    const stage = this.el('div', 'bsc-stage'), face = this.el('div', 'bsc-face'); this.face = face;
-    this.canvas = this.el('canvas', 'bsc-screen'); this.canvas.width = 1024; this.canvas.height = 600; this.canvas.setAttribute('data-testid', 'scope-screen');
+    const stage = this.el('div', 'bsc-stage'), face = this.el('div', 'osc-face'); this.face = face; this.faceCss(face);
+    const glass = this.el('div', 'osc-glass');
+    this.canvas = this.el('canvas', 'osc-screen'); this.canvas.width = 1024; this.canvas.height = 600; this.canvas.setAttribute('data-testid', 'scope-screen');
     this.ctx = this.canvas.getContext('2d');
     this.canvas.addEventListener('pointerdown', (e) => this.screenDown(e));
     this.canvas.addEventListener('pointermove', (e) => this.screenMove(e));
     for (const ev of ['pointerup', 'pointercancel']) this.canvas.addEventListener(ev, () => { this.drag = null; });
+    glass.append(this.canvas);
 
-    const under = this.el('div', 'bsc-under');
-    under.append(this.el('div', 'bsc-model', 'SDS814X HD'));
-    const sp = this.el('div', 'bsc-spec'); sp.innerHTML = '100 MHz&nbsp;&nbsp;2 GSa/s&nbsp;&nbsp;12-bit<br>Digital Storage Oscilloscope'; under.append(sp);
-    this.powerBtn = this.el('button', 'bsc-power is-on', '⏻'); this.powerBtn.type = 'button';
+    const strip = this.el('div', 'osc-strip'), sp = this.el('span', 'osc-spec');
+    sp.innerHTML = '100 MHz&nbsp;&nbsp;2 GSa/s&nbsp;&nbsp;12-bit<br>Digital Storage Oscilloscope'; strip.append(this.el('b', 'osc-model', 'SDS814X HD'), sp);
+    const ports = this.el('div', 'osc-ports');
+    this.powerBtn = this.el('button', 'osc-power is-on'); this.powerBtn.type = 'button'; this.powerBtn.innerHTML = POWER;
     this.powerBtn.setAttribute('data-testid', 'scope-power'); this.powerBtn.setAttribute('aria-label', 'Power'); this.powerBtn.addEventListener('click', () => this.press('power'));
-    under.append(this.powerBtn);
-    for (const [x, w] of [[110, 54], [190, 70], [470, 56]]) { const port = this.el('div', 'bsc-port'); port.style.left = `${x}px`; port.style.width = `${w}px`; port.append(this.el('i')); under.append(port); }
-    const comp = this.el('div', 'bsc-comp'); comp.append(this.el('i'), this.el('i')); under.append(comp);
+    const port = (kind, n) => { const d = this.el('div', `osc-port is-${kind}`); for (let i = 0; i < n; i++) d.append(this.el('i')); return d; };
+    ports.append(this.powerBtn, port('usb', 1), port('sbus', 1), port('comp', 2), this.key('help', 'Help', 'osc-helpkey'));   // Help: on the face, left of the signal inputs (owner 2026-12-06)
 
-    const panel = this.el('div', 'bsc-panel');
-    const top = this.el('div', 'bsc-top'), uni = this.el('div', 'bsc-box bsc-uni');
-    uni.append(this.knob('universal', 'Universal knob', true, 'Intensity Adjust', 'Select'));
-    const keys = this.el('div', 'bsc-box bsc-keys'); for (const [id, label, cls] of KEYS) keys.append(this.key(id, label, cls));
+    const panel = this.el('div', 'osc-panel');
+    const top = this.el('div', 'osc-top'), uni = this.el('div', 'osc-well osc-uni');
+    uni.append(this.knob('universal', 'Universal knob', true, '<i class="osc-int"></i><u>Intensity</u>Adjust', PUSH + 'Select'));
+    const keys = this.el('div', 'osc-keys'); keys.append(this.el('div', 'osc-well osc-keywell'));
+    for (const [id, label, cls] of KEYS) keys.append(this.key(id, label, cls));
     top.append(uni, keys);
 
-    const mid = this.el('div', 'bsc-box bsc-mid');
-    const chans = this.el('div', 'bsc-col bsc-chans');
+    const mid = this.el('div', 'osc-mid'), pair = (...k) => { const d = this.el('div', 'osc-pair'); d.append(...k); return d; };
+    const vert = this.el('div', 'osc-well osc-vert'), chans = this.el('div', 'osc-chans'), vcol = this.el('div', 'osc-col');
     for (const n of [1, 2, 3, 4]) {
-      const b = this.el('button', 'bsc-chan', String(n)); b.type = 'button'; b.style.setProperty('--c', COLORS[n]);
+      const b = this.el('button', 'osc-chan', String(n)); b.type = 'button'; b.style.setProperty('--c', COLORS[n]);
       b.setAttribute('data-testid', `scope-ch${n}`); b.setAttribute('aria-label', `Channel ${n}`); b.addEventListener('click', () => this.press(`ch${n}`));
       this.keys[`ch${n}`] = b; chans.append(b);
     }
     chans.append(this.key('digital', 'Digital'));
-    const pair = (...k) => { const d = this.el('div', 'bsc-pair'); d.append(...k); return d; };
-    const vert = this.el('div', 'bsc-col bsc-vert');
-    vert.append(this.el('h4', '', 'Vertical'), this.knob('vscale', 'Vertical scale', false, 'V ↔ mV', 'Variable'), pair(this.key('math', 'Math'), this.key('ref', 'Ref')), this.knob('vpos', 'Vertical position', true, '▲ Position ▼', 'Zero'));
-    const horiz = this.el('div', 'bsc-col bsc-horiz');
-    horiz.append(this.el('h4', '', 'Horizontal'), this.knob('hscale', 'Horizontal scale', false, 's ↔ ns', 'Zoom'), pair(this.key('roll', 'Roll'), this.key('zoom', 'Zoom')), this.knob('hpos', 'Horizontal position', true, '◀ Position ▶', 'Zero'));
+    vcol.append(this.el('h4', '', 'Vertical'), this.knob('vscale', 'Vertical scale', false, 'V' + ARC + 'mV', PUSH + 'Variable'), pair(this.key('math', 'Math'), this.key('ref', 'Ref')), this.knob('vpos', 'Vertical position', true, 'Position', PUSH + 'Zero', 'is-ud'));
+    vert.append(chans, vcol);
+    const horiz = this.el('div', 'osc-well osc-horiz'), hcol = this.el('div', 'osc-col');
+    hcol.append(this.el('h4', '', 'Horizontal'), this.knob('hscale', 'Horizontal scale', false, 's' + ARC + 'ns', PUSH + 'Zoom'), pair(this.key('roll', 'Roll'), this.key('zoom', 'Zoom')), this.knob('hpos', 'Horizontal position', true, '◀ Position ▶', PUSH + 'Zero'));
     this.keys.zoom.setAttribute('aria-label', 'Zoom');
     this.keys.zoom.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l4.5 4.5"/></svg>';
-    const trig = this.el('div', 'bsc-col bsc-trig');
-    trig.append(this.el('h4', '', 'Trigger'), this.key('trigsetup', 'Setup'), this.key('auto', 'Auto'), this.key('normal', 'Normal'), this.key('single', 'Single'), this.knob('level', 'Trigger level', true, 'Level', '50%'));
-    mid.append(chans, vert, horiz, trig);
+    horiz.append(hcol);
+    const trig = this.el('div', 'osc-well osc-trig'), tcol = this.el('div', 'osc-col');
+    tcol.append(this.el('h4', '', 'Trigger'), this.key('trigsetup', 'Setup'), this.key('auto', 'Auto'), this.key('normal', 'Normal'), this.key('single', 'Single'), this.knob('level', 'Trigger level', true, 'Level', PUSH + '50%', 'is-ud'));
+    trig.append(tcol); mid.append(vert, horiz, trig);
 
-    const bnc = this.el('div', 'bsc-box bsc-bnc');
-    under.append(this.key('help', 'Help', 'bsc-helpkey'));        // on the face, left of the signal input box (owner 2026-12-06)
-    for (const n of [1, 2, 3, 4]) { const j = this.el('div', 'bsc-jack'); j.style.setProperty('--c', COLORS[n]); j.append(this.el('i'), this.el('span', '', String(n))); bnc.append(j); }
+    const bnc = this.el('div', 'osc-bnc');
+    for (const n of [1, 2, 3, 4]) {
+      const j = this.el('div', 'osc-jack'); j.style.setProperty('--c', COLORS[n]); j.append(this.el('s'), this.el('i'), this.el('b', '', String(n)));
+      if (n < 3) j.append(this.el('em', '', n === 1 ? 'X' : 'Y'));
+      bnc.append(j);
+    }
+    const warn = this.el('div', 'osc-warn'); warn.innerHTML = WARN + 'All inputs : 1MΩ // 17pF&nbsp;&nbsp;400Vpk'; bnc.append(warn);
     panel.append(top, mid, bnc);
-    face.append(this.canvas, under, panel); stage.append(face); p.append(bar, stage); this.stage = stage;
+    face.append(glass, strip, ports, panel, this.el('div', 'osc-foot is-l'), this.el('div', 'osc-foot is-r')); stage.append(face); p.append(bar, stage); this.stage = stage;
     (this.mount || document.body).append(p); if (!this.mount) document.body.classList.add('argus-fleet-desktop-active'); this.root = p;
-    const fit = () => { const w = stage.clientWidth, h = stage.clientHeight, k = Math.min(w / 1516, h / 806); face.style.transform = `translate(${(w - 1500 * k) / 2}px, ${(h - 790 * k) / 2}px) scale(${k})`; };
+    const fit = () => { const w = stage.clientWidth, h = stage.clientHeight, k = Math.min(w / 1516, h / 832); face.style.transform = `translate(${(w - 1500 * k) / 2}px, ${(h - 816 * k) / 2}px) scale(${k})`; };
     this.ro = new ResizeObserver(fit); this.ro.observe(stage); fit();
   }
 

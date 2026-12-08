@@ -37,7 +37,7 @@
   if (typeof document === 'undefined' || window.__biggyLiveDialog) return;
   window.__biggyLiveDialog = true;
   const DIALOGUE_KEY = 'biggy:live-dialogue:v1';
-  const version = '822e3133a92bdb47';
+  const version = '95deb59ffa19ab36';
   const css = document.createElement('link');
   css.rel = 'stylesheet'; css.href = `/static/biggy-live-dialog.css?v=${version}`;
   document.head.append(css);
@@ -524,6 +524,7 @@
     if (node.matches(':popover-open')) node.hidePopover();
     if (state?.popoverAdded) node.removeAttribute('popover');
     node.removeAttribute('data-biggy-conversation-overlay');
+    node.removeAttribute('data-biggy-conversation-docked');
     for (const key of ['left','top','width','height']) node.style.removeProperty('--biggy-overlay-' + key);
     if (state?.home && node.parentNode !== state.home.parent) {
       const {parent, next} = state.home;
@@ -594,6 +595,13 @@
         }
       }
       width = Math.max(160, Math.min(width, innerWidth - 24));
+      // A pane may give the live dialog its own place: an element marked data-biggy-conversation-dock inside it.
+      // Rick 2026-12-07 11:00, the Robot window only: over the pane the box covered the model and a camera view.
+      const dock = node.id === 'biggyLiveDialog' ? surface.querySelector('[data-biggy-conversation-dock]') : null;
+      const dockRect = dock && shown(dock) ? dock.getBoundingClientRect() : null;
+      const docked = !!dockRect && dockRect.height >= 30;
+      if (docked) { left = dockRect.left; top = dockRect.top; width = dockRect.width; height = dockRect.height; }
+      node.toggleAttribute('data-biggy-conversation-docked', docked);
       node.setAttribute('data-biggy-conversation-overlay','');
       for (const [key,value] of Object.entries({left,top,width,height})) {
         const css = Math.round(value) + 'px';

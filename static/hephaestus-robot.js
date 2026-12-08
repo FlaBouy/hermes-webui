@@ -155,16 +155,16 @@ function splitBody(THREE_, geom, bodyMat, partMats) {
 // (Build Docs .../07/STM32-RRC-REVIEW-20261205.md). Items marked VERIFY are not yet checked on our unit (delivery 12-08).
 // Boards: Orin from NVIDIA's CAD (buildOrinCad); STM32 from the manual photo (buildRrcBoard). Units m.
 const ORIN_PORTS = [
-  ['①', 'DC power jack', ['5.5 x 2.5 mm barrel', '19 V supply with the dev kit; 20 V max', 'ROSpider: fed from STM32 port ③ (VERIFY voltage first)']],
-  ['②', 'DisplayPort', ['DisplayPort 1.2 (+MST); the only display output', 'ROSpider: virtual display emulator (dummy plug) for remote desktop']],
-  ['③', 'USB-A, upper left', ['USB 3.2 Gen2, 10 Gb/s', 'ROSpider: depth camera (Aurora 930, USB 2.0, 5 V 1.5 A)']],
-  ['④', 'USB-A, upper right', ['USB 3.2 Gen2, 10 Gb/s', 'ROSpider: STM32 controller link (/dev/rrc, 1,000,000 baud)']],
-  ['⑤', 'USB-A, lower left', ['USB 3.2 Gen2, 10 Gb/s', 'ROSpider: custom expansion port (free)']],
-  ['⑥', 'USB-A, lower right', ['USB 3.2 Gen2, 10 Gb/s', 'ROSpider: microphone array / WonderEcho Pro (USB audio)']],
+  ['①', 'DC power jack', ['5.5 x 2.5 mm barrel', '19 V supply with the dev kit; 20 V max', 'TALOS-01: fed from STM32 port ③ (VERIFY voltage first)']],
+  ['②', 'DisplayPort', ['DisplayPort 1.2 (+MST); the only display output', 'TALOS-01: virtual display emulator (dummy plug) for remote desktop']],
+  ['③', 'USB-A, upper left', ['USB 3.2 Gen2, 10 Gb/s', 'TALOS-01: depth camera (Aurora 930, USB 2.0, 5 V 1.5 A)']],
+  ['④', 'USB-A, upper right', ['USB 3.2 Gen2, 10 Gb/s', 'TALOS-01: STM32 controller link (/dev/rrc, 1,000,000 baud)']],
+  ['⑤', 'USB-A, lower left', ['USB 3.2 Gen2, 10 Gb/s', 'TALOS-01: custom expansion port (free)']],
+  ['⑥', 'USB-A, lower right', ['USB 3.2 Gen2, 10 Gb/s', 'TALOS-01: microphone array / WonderEcho Pro (USB audio)']],
   ['⑦', 'Ethernet', ['Gigabit Ethernet, RJ45', 'Lab: 192.168.0.39 (enP8p1s0, reserved)']],
   ['', 'USB-C', ['USB 3.2 Type-C: host, device and recovery mode', 'No display output']],
-  ['', '40-pin expansion header', ['UART, SPI, I2S, I2C, GPIO (3.3 V logic)', 'ROSpider: Hiwonder expansion board (LED1, keys, LiDAR/I2C breakout)']],
-  ['', 'MIPI CSI camera connectors (x2)', ['22-pin, 0.5 mm pitch, MIPI CSI-2', 'Not used on the ROSpider']],
+  ['', '40-pin expansion header', ['UART, SPI, I2S, I2C, GPIO (3.3 V logic)', 'TALOS-01: Hiwonder expansion board (LED1, keys, LiDAR/I2C breakout)']],
+  ['', 'MIPI CSI camera connectors (x2)', ['22-pin, 0.5 mm pitch, MIPI CSI-2', 'Not used on TALOS-01']],
   ['', 'microSD slot (module underside, back edge)', ['UHS-I, push-push', 'Ours: 461 GB exFAT card, label SDCARD (data, not boot)', 'Position along the edge approximate']],
   ['', 'M.2 Key M 2280: Samsung 990 EVO Plus 2 TB', ['PCIe 3.0 x4 NVMe slot on the underside (990 is PCIe 4.0, runs at 3.0 x4 here)', 'Boot and root (L4T R36.5)', 'Slot position approximate: NVIDIA publishes no coordinates']],
   ['', 'M.2 Key E 2230 (underside)', ['Wi-Fi/Bluetooth card (populated)', 'Ours: RTL8822CE; antennas needed off the bench']],
@@ -182,6 +182,7 @@ const RRC_PORTS = [
   ['', 'QMI8658 IMU', ['6-axis accelerometer + gyroscope', 'Published as ~/imu_raw at about 50 Hz']],
   ['', 'Buzzer', ['RRC FUNC 2', 'Pane: BEEP']],
   ['', 'Keys K1 / K2', ['Programmable buttons', 'Reported as FUNC 6 key events']],
+  ['', 'OLED display (I2C header)', ['The display is on the front frame under the lidar; its cable plugs in here', 'Two lines of 20 characters, RRC FUNC 10; pane: ACT > OLED text', 'VERIFY which of the two headers it is fitted to (12-08)']],
 ];
 
 function portLabelSprite(T, text) {
@@ -206,6 +207,37 @@ function portKit(T) {
 const RRC_PX = 0.000097, RRC_W = 980, RRC_H = 740;
 const rrcXY = (px, py) => [(px - RRC_W / 2) * RRC_PX, (RRC_H / 2 - py) * RRC_PX];
 let rrcTexture = null;
+// The OLED's picture: one canvas, repainted from /hep/state, shown on the robot's front frame (buildOled).
+let oledCanvas = null, oledTexture = null, oledShown = null;
+function paintOled(T, lines) {
+  if (!oledCanvas) { oledCanvas = document.createElement('canvas'); oledCanvas.width = 256; oledCanvas.height = 64; }
+  const key = lines ? lines.join('\n') : null;
+  if (oledTexture && key === oledShown) return false;
+  oledShown = key;
+  const x = oledCanvas.getContext('2d');
+  x.fillStyle = '#020405'; x.fillRect(0, 0, 256, 64);
+  if (lines) {                                   // lit: white characters like the SSD1306; dark when there is no state
+    x.fillStyle = '#e8f6ff'; x.font = '600 19px ui-monospace, Menlo, monospace'; x.textBaseline = 'middle';
+    x.fillText((lines[0] || '').slice(0, 20), 6, 18); x.fillText((lines[1] || '').slice(0, 20), 6, 46);
+  }
+  if (!oledTexture && T) { oledTexture = new T.CanvasTexture(oledCanvas); oledTexture.colorSpace = T.SRGBColorSpace; oledTexture.anisotropy = 4; }
+  if (oledTexture) oledTexture.needsUpdate = true;
+  return true;
+}
+// The OLED in its window in the front frame, under the lidar (owner 2026-12-07 13:02). The window is the 34 x 11 mm
+// recess in the body mesh's front plate, above its two holes: floor at x 0.11923 (the plate face is at 0.1207),
+// y -0.017..0.017, z 0.0155..0.0265, measured from base_link.STL (its visual origin is the link's). Screen forward.
+function buildOled(T) {
+  paintOled(T, null);
+  const o = new T.Group(); o.name = 'hep_oled';
+  const face = new T.Matrix4().makeBasis(new T.Vector3(0, 1, 0), new T.Vector3(0, 0, 1), new T.Vector3(1, 0, 0));   // text runs left to right seen from the front
+  const bezel = new T.Mesh(new T.PlaneGeometry(0.0336, 0.0106), new T.MeshStandardMaterial({ color: 0x05080b, metalness: 0.1, roughness: 0.35 }));
+  const glass = new T.Mesh(new T.PlaneGeometry(0.032, 0.008), new T.MeshBasicMaterial({ map: oledTexture, toneMapped: false }));
+  bezel.quaternion.setFromRotationMatrix(face); glass.quaternion.setFromRotationMatrix(face); glass.position.x = 0.0002;
+  o.add(bezel, glass); o.position.set(0.11923 + 0.0003, 0, 0.021);
+  return o;
+}
+
 function buildRrcBoard(T, onReady, { labels = true } = {}) {
   const k = portKit(T), g = new T.Group(), ports = [];
   if (!rrcTexture) { rrcTexture = new T.TextureLoader().load('/static/hephaestus/rrc_top.png?v=1', () => onReady?.()); rrcTexture.colorSpace = T.SRGBColorSpace; rrcTexture.anisotropy = 4; }
@@ -245,6 +277,10 @@ function buildRrcBoard(T, onReady, { labels = true } = {}) {
   area(8, 607, 346, 0.0040, 0.0040);
   { const bz = new T.Mesh(new T.CylinderGeometry(0.0046, 0.0046, 0.0040, 24), k.black); bz.rotation.x = Math.PI / 2; bz.position.z = 0.002; add(9, at(bz, 510, 617)); }
   area(10, 167, 345, 0.0060, 0.0035); area(10, 167, 382, 0.0060, 0.0035);
+  // The OLED's I2C header (first SCL/SDA/GND/5V header at the top edge). The display itself is on the front frame
+  // under the lidar (buildOled), on a cable from here.
+  { const pins = new T.Mesh(new T.BoxGeometry(0.0102, 0.0025, 0.0025), k.black); pins.position.z = 0.00125;
+    pins.userData.port = RRC_PORTS[11]; ports.push(pins); g.add(at(pins, 437, 15)); }
   return { group: g, ports, size: [W, H] };
 }
 
@@ -516,8 +552,10 @@ let pane = null;
 export function openRospiderPane(onClose) {
   if (pane) return pane.focus();
   pane = new RospiderPane(() => { pane = null; delete window.BiggyRospider; onClose?.(); });
-  // Biggy's door to this pane (owner 2026-12-06 09:22: train Biggy on the Lab Equipment). Views and read-outs only:
-  // nothing here drives, stands, takes control of, or stops the real robot. Those stay with the owner's hands.
+  // Biggy's door to this pane (owner 2026-12-06 09:22: train Biggy on the Lab Equipment): views and read-outs, and
+  // since 2026-12-07 11:15 ("give Biggy robot control based on my voice or text command") command(): one command
+  // through the supervisor's door as identity "biggy". The supervisor accepts it only in SUPERVISED, which the owner
+  // sets with TAKE and SUPV here; token, mode, RESET and torque stay refused for Biggy there.
   const VIEWS = ['model', 'camera', 'software', 'simulations', 'explode', 'ports'];
   window.BiggyRospider = {
     views: VIEWS,
@@ -534,10 +572,25 @@ export function openRospiderPane(onClose) {
       const view = cam ? 'camera' : p.swOn ? 'software' : p.simOn ? 'simulations' : p.exploded ? 'explode' : p.portsOn ? 'ports' : 'model';
       const chips = [...document.querySelectorAll('#biggyFleetDesktop.hep-robot .hep-chip, #biggyFleetDesktop.hep-robot .bsc-chip')].map((c) => c.textContent.trim()).filter(Boolean).slice(0, 8);
       const s = p.simState || null;
-      return { open: true, view, chips, sim: s && { host: !!s.manager, starting: !!s.starting, running: s.running || null, selected: p.simSel || null,
+      return { open: true, view, chips, robot: this.robot(), sim: s && { host: !!s.manager, starting: !!s.starting, running: s.running || null, selected: p.simSel || null,
         speed: s.rtf ?? null, camera: !!s.camera, room_camera: !!s.room_camera } };
     },
     simSelect(id) { const p = pane; if (!p || !p.simOn) return false; p.simSel = id; p.simListKey = ''; p.simPoll(); return true; },
+    robot() {
+      const s = pane?.state; if (!s) return null;
+      return { mode: s.mode, token: s.token_holder ? (s.token_holder === pane.me ? 'this screen' : s.token_holder) : '', stop: !!s.stop_latched,
+        permitted: !!s.motion_permitted, faults: s.faults || [], link: s.link_state, active: s.active_command || '' };
+    },
+    async command(command, args = [], text = '') {
+      const p = pane; if (!p) return { accepted: false, reason: 'the Talos pane is not open' };
+      p.biggyPresence();
+      try {
+        const r = await p.bridge.call('/hep/command', 'hephaestus_msgs/srv/HepCommand', { identity: 'biggy', command, args: args.map(Number), text }, 8000);
+        p.reply.textContent = `BIGGY ${command}${text ? ' ' + text : ''}: ${r.reason || (r.accepted ? 'ok' : 'refused')}`;
+        p.reply.classList.toggle('is-bad', !r.accepted);
+        return { accepted: !!r.accepted, reason: String(r.reason || '') };
+      } catch (e) { return { accepted: false, reason: 'the robot did not answer' }; }
+    },
   };
 }
 export function closeRospiderPane() { return pane?.close(); }
@@ -558,6 +611,7 @@ class RospiderPane {
     this.hb = new Worker('/static/hephaestus-heartbeat-worker.js?v=20261205b');
     this.hb.postMessage({ op: 'start', identity: this.me,
       url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/hephaestus/bridge` });
+    this.biggyPresence();
     // A hold ends wherever the finger or mouse is lifted, not only over the button.
     this.onRelease = (e) => {
       this.jogging = false;
@@ -577,11 +631,9 @@ class RospiderPane {
       const k = KEYS[e.key?.toLowerCase()];
       if (!k || e.repeat) return;
       e.preventDefault();
-      const pad = this.root?.querySelector('.hep-pad button:not([disabled])');
-      if (!pad) return;
+      if (!this.stick || this.stick.classList.contains('is-off')) return;
       this.walkStop();
-      const sp = Number(this.speed.value) / 100;
-      const send = () => this.drive(k[0] * VMAX.vx * sp, k[1] * VMAX.vy * sp, k[2] * VMAX.wz * sp);
+      const send = () => { const v = this.velocity(); return this.drive(k[0] * v, k[1] * Math.min(VMAX.vy, v), k[2] * this.turnRate()); };
       this.holdKey = e.key.toLowerCase(); send(); this.walkTimer = setInterval(send, DRIVE_MS);
     };
     this.onKeyUp = (e) => { if (this.holdKey && e.key?.toLowerCase() === this.holdKey) { this.holdKey = null; this.walkStop(true); } };
@@ -604,17 +656,18 @@ class RospiderPane {
   build() {
     document.querySelectorAll('#biggyFleetDesktop').forEach((n) => n.remove());
     const p = this.el('section', 'biggy-fleet-desktop hep-robot'); p.id = 'biggyFleetDesktop';
-    p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'ROSpider'); p.setAttribute('data-testid', 'hep-robot-pane');
+    p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'TALOS-01'); p.setAttribute('data-testid', 'hep-robot-pane');
     Object.assign(p.style, { top: '0px', bottom: '0px', left: '0px', right: '0px' });
     // bar: title, status chips, STOP, Close
     const bar = this.el('div', 'biggy-fleet-desktop-bar');
-    const title = this.el('b', '', 'ROSPIDER');
+    const title = this.el('b', '', 'TALOS-01');
+    const full = this.el('span', 'hep-name', 'Tactical Autonomous Locomotion and Observation System'); full.setAttribute('data-testid', 'hep-name');
     this.chips = {};
     const chips = this.el('div', 'hep-chips');
     for (const k of ['BRIDGE', 'LINK', 'MODE', 'TOKEN', 'BATT', 'PAD']) { const c = this.el('span', 'hep-chip', k); chips.append(c); this.chips[k] = c; }
     this.stopBtn = this.btn('STOP', 'hep-stop', () => this.stop());
     const close = this.btn('Close', '', () => this.close());
-    bar.append(title, chips, this.stopBtn, close);
+    bar.append(title, full, chips, this.stopBtn, close);
 
     // body: view (model | camera) + control column
     const body = this.el('div', 'hep-body');
@@ -625,7 +678,7 @@ class RospiderPane {
     this.swBtn = this.btn('SOFTWARE', 'hep-swbtn', () => this.setSoftware(!this.swOn));
     this.swBtn.title = 'Modules, tuning parameters and an AI dialog per module';
     this.simBtn = this.btn('SIMULATIONS', 'hep-simbtn', () => this.setSim(!this.simOn));
-    this.simBtn.title = 'Simulated ROSpider on the HEPHAESTUS VM (Gazebo); never the real robot';
+    this.simBtn.title = 'Simulated TALOS-01 on the HEPHAESTUS VM (Gazebo); never the real robot';
     this.explodeBtn = this.btn('EXPLODE', 'hep-explode', () => this.setExploded(!this.exploded));
     this.explodeBtn.title = 'Exploded view with parts list; select a part or a row';
     this.explodeBtn.disabled = true;
@@ -654,10 +707,12 @@ class RospiderPane {
     // Hiwonder's exploded-view animation (github.com/Hiwonder/ROSpider sources/03.gif): plays in the upper left while EXPLODE is on; fixed, not part of the 3D scene.
     this.explodeGif = this.el('img', 'hep-explode-gif'); this.explodeGif.alt = 'Hiwonder ROSpider exploded-view animation'; this.explodeGif.hidden = true;
     this.explodeGif.setAttribute('data-testid', 'hep-explode-gif'); this.explodeGif.draggable = false;
-    this.canvasWrap.append(this.modelNote, this.explodeGif, this.bomWrap, this.portsWrap, this.buildSoftware(), this.buildSim());
+    this.oledInset = this.el('div', 'hep-oled'); this.oledInset.setAttribute('data-testid', 'hep-oled'); this.oledInset.title = 'The robot\'s OLED display, as last written';
+    this.oledInset.append(this.el('span'), this.el('span'));
+    this.canvasWrap.append(this.modelNote, this.oledInset, this.explodeGif, this.bomWrap, this.portsWrap, this.buildSoftware(), this.buildSim());
     this.camWrap = this.el('div', 'hep-camera'); this.camWrap.hidden = true;
     this.camNote = this.el('div', 'hep-note', 'Camera offline');
-    this.camImg = this.el('img'); this.camImg.alt = 'ROSpider camera'; this.camImg.hidden = true;
+    this.camImg = this.el('img'); this.camImg.alt = 'TALOS-01 camera'; this.camImg.hidden = true;
     this.camImg.addEventListener('error', () => { this.camImg.hidden = true; this.camNote.hidden = false; });
     this.camWrap.append(this.camNote, this.camImg);
     view.append(tabs, this.canvasWrap, this.camWrap);
@@ -668,44 +723,55 @@ class RospiderPane {
     this.modeBtns = {};
     for (const m of ['MONITOR', 'MANUAL', 'SUPERVISED']) this.modeBtns[m] = this.btn(m.slice(0, 3) === 'SUP' ? 'SUPV' : m.slice(0, 3) === 'MAN' ? 'MAN' : 'MON', '', () => this.cmd('SET_MODE', [], m));
     this.resetBtn = this.btn('RESET', '', () => this.cmd('RESET'));
-    this.standBtn = this.btn('STAND', '', () => { this.resetBody?.(); this.cmd('STAND'); });
     this.padBtn = this.btn('PAD', '', () => this.cmd('GAMEPAD', [this.state?.gamepad_enabled ? 0 : 1]));
     this.padBtn.title = 'Gamepad receiver drive (MANUAL). Hold L1 to move, SELECT = STOP';
-    // hold-to-move pad
-    const pad = this.el('div', 'hep-pad');
-    const D = [['↺', 0, 0, 1], ['▲', 1, 0, 0], ['↻', 0, 0, -1], ['◀', 0, 1, 0], ['■', 0, 0, 0], ['▶', 0, -1, 0], ['', 0, 0, 0], ['▼', -1, 0, 0], ['', 0, 0, 0]];
-    for (const [label, x, y, z] of D) {
-      if (!label) { pad.append(this.el('span')); continue; }
-      const b = this.btn(label, label === '■' ? 'hep-hold-stop' : '');
-      if (label === '■') b.addEventListener('click', () => { this.walkStop(); this.drive(0, 0, 0); });
-      else this.bindHold(b, x, y, z);
-      pad.append(b);
-    }
-    this.speed = this.el('input', 'hep-speed'); Object.assign(this.speed, { type: 'range', min: '10', max: '100', step: '10', value: '50' });
-    this.speed.title = 'Speed, % of the supervisor limits';
-    this.speedOut = this.el('span', 'hep-speed-out', '50%');
-    this.speed.addEventListener('input', () => { this.speedOut.textContent = this.speed.value + '%'; });
+    this.phoneBtn = this.btn('PHONE', '', () => this.cmd('PHONE', [this.state?.phone_enabled ? 0 : 1]));
+    this.phoneBtn.title = 'Hiwonder phone app drive (MANUAL). Off again on STOP, fault, mode change or token release';
     this.beepBtn = this.btn('BEEP', '', () => this.cmd('BEEP'));
     this.reply = this.el('div', 'hep-reply'); this.reply.setAttribute('role', 'status');
     this.faults = this.el('div', 'hep-faults');
     this.log = this.el('ol', 'hep-log');
+    this.pttBtn = this.btn('PTT', 'hep-ptt'); this.pttBtn.setAttribute('data-testid', 'hep-ptt');
+    this.pttBtn.title = 'Talk to Biggy: hold and talk, or tap, talk and tap again';
+    { let downAt = 0, held = false, latched = false;
+      const vm = () => window.__voicemodule;
+      const down = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (!vm()) return;
+        if (latched) { latched = false; vm().pttUp(); return; }           // second tap: send
+        held = true; downAt = Date.now(); vm().pttDown();
+      };
+      const up = (e) => {
+        if (!held) return;
+        held = false;
+        if (e.type === 'pointerup' && Date.now() - downAt < 400) { latched = true; return; }   // a tap: keep listening
+        vm()?.pttUp();
+      };
+      this.pttBtn.addEventListener('pointerdown', down);
+      this.pttUp = up;
+      for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, up, true);
+      this.pttBtn.addEventListener('contextmenu', (e) => e.preventDefault()); }
+    const pttRow = row(this.pttBtn); pttRow.classList.add('hep-pttrow');
+    // Biggy's voice dialog docks here in this window (owner 2026-12-07 11:00), not over the model: the conversation
+    // overlay (biggy-live-dialog.js) fills an element marked data-biggy-conversation-dock. Open only while it shows.
+    this.voiceDock = this.el('div', 'hep-voice'); this.voiceDock.setAttribute('data-biggy-conversation-dock', ''); this.voiceDock.setAttribute('data-testid', 'hep-voice-dock');
+    this.voiceWatch = new MutationObserver(() => this.syncVoiceDock());
+    this.voiceWatch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
 
-    // control groups (Hiwonder parity): DRIVE | BODY | ARM | GAIT
+    // control deck (drive, gait, body) always in view; below it the groups ARM | ACT | APP
+    const deck = this.buildDeck(row);
     const ctabs = this.el('div', 'hep-ctabs'); this.panels = {}; this.ctabBtns = {};
     const panel = (name, ...kids) => {
-      const pnl = this.el('div', 'hep-panel'); pnl.append(...kids); pnl.hidden = name !== 'DRIVE';
+      const pnl = this.el('div', 'hep-panel'); pnl.append(...kids); pnl.hidden = name !== 'ACT';
       this.panels[name] = pnl;
-      const b = this.btn(name, name === 'DRIVE' ? 'is-active' : '', () => this.showPanel(name)); this.ctabBtns[name] = b; ctabs.append(b);
+      const b = this.btn(name, name === 'ACT' ? 'is-active' : '', () => this.showPanel(name)); this.ctabBtns[name] = b; ctabs.append(b);
       return pnl;
     };
-    const drivePanel = panel('DRIVE', pad, row(this.speed, this.speedOut));
-    const bodyPanel = panel('BODY', ...this.buildBody(row));
-    const armPanel = panel('ARM', ...this.buildArm(row));
-    const gaitPanel = panel('GAIT', ...this.buildGait(row));
     const actPanel = panel('ACT', ...this.buildAct(row));
     const appPanel = panel('APP', ...this.buildApp(row));
-    side.append(row(this.tokenBtn, ...Object.values(this.modeBtns)), row(this.resetBtn, this.standBtn, this.padBtn, this.beepBtn),
-      ctabs, drivePanel, bodyPanel, armPanel, gaitPanel, actPanel, appPanel, this.reply, this.faults, this.log);
+    const armPanel = panel('ARM', ...this.buildArm(row));
+    side.append(row(this.tokenBtn, ...Object.values(this.modeBtns)), row(this.resetBtn, this.padBtn, this.phoneBtn, this.beepBtn),
+      deck, ctabs, actPanel, appPanel, armPanel, this.reply, this.faults, this.log, this.voiceDock, pttRow);
 
     body.append(view, side);
     this.servos = this.el('div', 'hep-servos'); this.servoCells = {};
@@ -733,39 +799,99 @@ class RospiderPane {
     return { row: r, out, minus, plus };
   }
 
-  // BODY: height (squat/raise), pitch, roll, yaw, shift (Hiwonder joystick cross/triangle + pose_transform_euler),
-  // built-in poses (set_pose_1) and REST (START: standing pose + arm stowed). Absolute BODY_POSE each press.
-  buildBody(row) {
+  // CONTROL DECK (2026-12-07): our version of the Hiwonder phone app's Robot Control page, always in view at the
+  // top of the control column. It replaces the DRIVE, BODY and GAIT tabs. The stick and the turn keys stream
+  // /hep/drive while held (speed = stride / step period, as the app); everything else is one /hep/command.
+  buildDeck(row) {
+    this.gait = { g: 2, stride: 30, speed: 80, height: 20 };       // the phone app's own defaults
     this.body = { x: 0, y: 0, z: 0, roll: 0, pitch: 0, yaw: 0 };
     const LIM = { x: 50, y: 50, z: 50, roll: 17, pitch: 17, yaw: 17 };     // mm / deg (supervisor clamps 0.05 m, 0.3 rad)
     const STEP = { x: 10, y: 10, z: 10, roll: 2, pitch: 2, yaw: 2 };
-    this.bodyRows = {};
+    const deck = this.el('div', 'hep-deck'); deck.setAttribute('data-testid', 'hep-deck');
+    const tid = (e, id) => { e.setAttribute('data-testid', id); return e; };
+    const move = (label, cls, fn) => this.btn(label, 'hep-move' + (cls ? ' ' + cls : ''), fn);
+
+    // turn left | ATTENTION | turn right
+    this.turnL = tid(move('↺', 'hep-turn'), 'hep-turn-left'); this.turnL.title = 'Turn left while held (Q)';
+    this.turnR = tid(move('↻', 'hep-turn'), 'hep-turn-right'); this.turnR.title = 'Turn right while held (E)';
+    this.bindHold(this.turnL, () => [0, 0, this.turnRate()]);
+    this.bindHold(this.turnR, () => [0, 0, -this.turnRate()]);
+    this.standBtn = tid(move('ATTENTION', 'hep-attn', () => { this.resetBody(); this.cmd('STAND'); }), 'hep-attention');
+    this.standBtn.title = 'Stand level at the standing height';
+
+    // stick | height | tilt / shift pad
+    this.stick = tid(this.el('div', 'hep-stick'), 'hep-stick'); this.stick.title = 'Drive while held: forward/back, strafe (W A S D)';
+    this.knob = this.el('span', 'hep-knob'); this.stick.append(this.knob);
+    this.bindStick(this.stick, this.knob);
     const send = () => {
       const b = this.body, r = (d) => d * Math.PI / 180;
       return this.cmd('BODY_POSE', [b.x / 1000, b.y / 1000, b.z / 1000, r(b.roll), r(b.pitch), r(b.yaw)]);
     };
-    const rows = [['HEIGHT', 'z', 'mm'], ['PITCH', 'pitch', '°'], ['ROLL', 'roll', '°'], ['YAW', 'yaw', '°'], ['SHIFT X', 'x', 'mm'], ['SHIFT Y', 'y', 'mm']]
-      .map(([label, k, unit]) => {
-        const s = this.stepper(row, label, async (sign) => {
-          this.body[k] = Math.max(-LIM[k], Math.min(LIM[k], this.body[k] + sign * STEP[k]));
-          this.paintBody(); await send();
-        });
-        s.unit = unit; this.bodyRows[k] = s; return s.row;
-      });
-    this.poseSel = this.el('select', 'hep-select');
+    const bump = (k, sign) => { this.body[k] = Math.max(-LIM[k], Math.min(LIM[k], this.body[k] + sign * STEP[k])); this.paintBody(); return send(); };
+    const lift = this.el('div', 'hep-lift');
+    this.heightOut = this.el('span', 'hep-liftval', '0');
+    lift.append(tid(move('▲', '', () => bump('z', 1)), 'hep-height-up'), this.heightOut, tid(move('▼', '', () => bump('z', -1)), 'hep-height-down'));
+    lift.title = 'Body height, mm from standing';
+    // Directions follow the phone app (Y+ up, X- left, Z- yaw left); to be confirmed on the robot.
+    this.padMode = 'TILT';
+    const P = { TILT: { up: ['pitch', -1], down: ['pitch', 1], left: ['roll', 1], right: ['roll', -1] },
+      SHIFT: { up: ['x', 1], down: ['x', -1], left: ['y', 1], right: ['y', -1] } };
+    const dir = (label, d) => tid(move(label, '', () => bump(...P[this.padMode][d])), 'hep-body-' + d);
+    this.padModeBtn = tid(this.btn('TILT', 'hep-padmode', () => {
+      this.padMode = this.padMode === 'TILT' ? 'SHIFT' : 'TILT'; this.padModeBtn.textContent = this.padMode;
+    }), 'hep-body-mode');
+    this.padModeBtn.title = 'Arrows tilt the body (pitch, roll) or shift it (forward, sideways)';
+    const yawL = tid(move('⟲', '', () => bump('yaw', 1)), 'hep-yaw-left'), yawR = tid(move('⟳', '', () => bump('yaw', -1)), 'hep-yaw-right');
+    yawL.title = 'Body yaw left'; yawR.title = 'Body yaw right';
+    const bpad = this.el('div', 'hep-bpad');
+    bpad.append(yawL, dir('▲', 'up'), yawR, dir('◀', 'left'), this.padModeBtn, dir('▶', 'right'), this.el('span'), dir('▼', 'down'), this.el('span'));
+    const mid = this.el('div', 'hep-deckmid'); mid.append(this.stick, lift, bpad);
+    this.bodyOut = tid(this.el('div', 'hep-bodyout'), 'hep-body-out');
+
+    // stride | speed | step height, then the gait
+    this.gaitSliders = [];
+    const slider = (label, key, min, max, step, unit, onDone) => {
+      const input = this.el('input', 'hep-slider'); Object.assign(input, { type: 'range', min: String(min), max: String(max), step: String(step), value: String(this.gait[key]) });
+      tid(input, 'hep-' + key);
+      const out = this.el('span', 'hep-val', '');
+      const show = () => { out.textContent = `${input.value} ${unit}`; };
+      input.addEventListener('input', () => { this.gait[key] = Number(input.value); show(); });
+      if (onDone) input.addEventListener('change', onDone);
+      show(); this.gaitSliders.push(input);
+      const r = row(this.el('span', 'hep-lbl', label), input, out); r.classList.add('hep-sliderow');
+      return r;
+    };
+    const sendGait = () => this.cmd('GAIT', [this.gait.g, this.period(), this.gait.height]);
+    this.gaitBtns = [['TRIPOD', 2], ['RIPPLE', 1], ['GAIT 3', 3]].map(([label, g]) => {
+      const b = tid(this.btn(label, '', () => { this.gait.g = g; this.paintGait(); sendGait(); }), 'hep-gait-' + g); b.dataset.gait = String(g); return b;
+    });
+
+    // built-in poses and REST
+    this.poseSel = this.el('select', 'hep-select hep-move');
     for (const p of ['DEFAULT_POSE', 'DEFAULT_POSE_M', 'NARROW_POSE', 'SLAM_POSE', 'HOLE_POSE', 'SHRINK_POSE', 'SIDE_SHIFT_POSE']) {
       const o = this.el('option', '', p.replace('_POSE', '').replace(/_/g, ' ')); o.value = p; this.poseSel.append(o);
     }
     this.poseBtn = this.btn('POSE', '', () => { this.resetBody(); this.cmd('POSE', [], this.poseSel.value); });
     this.restBtn = this.btn('REST', '', () => { this.resetBody(); this.cmd('REST'); });
     this.restBtn.title = 'Standing pose, arm stowed (Hiwonder START)';
-    this.paintBody();
-    return [...rows, row(this.poseSel, this.poseBtn, this.restBtn)];
+
+    deck.append(row(this.turnL, this.standBtn, this.turnR), mid, this.bodyOut,
+      slider('STRIDE', 'stride', 10, 60, 1, 'mm'), slider('SPEED', 'speed', 10, 100, 5, '%', sendGait), slider('STEP H', 'height', 14, 60, 1, 'mm', sendGait),
+      row(...this.gaitBtns), row(this.poseSel, this.poseBtn, this.restBtn));
+    this.paintBody(); this.paintGait();
+    return deck;
   }
+  // SPEED 10..100 % = step period 3.0..0.8 s (the range the supervisor accepts); drive speed = stride / period.
+  period() { return Math.round((3.0 - (this.gait.speed - 10) / 90 * 2.2) * 100) / 100; }
+  velocity() { return Math.min(VMAX.vx, this.gait.stride / 1000 / this.period()); }
+  turnRate() { return Math.min(VMAX.wz, 0.1884 / this.period()); }       // the app turns 0.1884 rad per step
   resetBody() { Object.keys(this.body).forEach((k) => { this.body[k] = 0; }); this.paintBody(); }
   paintBody() {
-    for (const [k, s] of Object.entries(this.bodyRows || {})) s.out.textContent = `${this.body[k] > 0 ? '+' : ''}${this.body[k]} ${s.unit}`;
+    const b = this.body, sg = (v) => (v > 0 ? '+' : '') + v;
+    this.heightOut.textContent = sg(b.z);
+    this.bodyOut.textContent = `PITCH ${sg(b.pitch)}°  ROLL ${sg(b.roll)}°  YAW ${sg(b.yaw)}°  SHIFT ${sg(b.x)} ${sg(b.y)}`;
   }
+  paintGait() { this.gaitBtns.forEach((b) => b.classList.toggle('is-active', Number(b.dataset.gait) === this.gait.g)); }
 
   // ARM: Hiwonder joystick mode 1 jogs (servos 19-24, ±10 per step while held) + ARM REST.
   buildArm(row) {
@@ -802,13 +928,16 @@ class RospiderPane {
 
   // ACT: Hiwonder action routines (perform_actions) and board peripherals (LED, OLED).
   buildAct(row) {
-    this.actBtns = [['DANCE 1', 'dance_1'], ['DANCE 2', 'dance_2'], ['TWIST', 'dance_3']]
+    this.actBtns = [['DANCE 1', 'dance_1'], ['DANCE 2', 'dance_2'], ['DANCE 3', 'dance_3']]
       .map(([label, name]) => this.btn(label, 'hep-act', () => this.cmd('ACTION', [], name)));
-    this.actStop = this.btn('END ACTION', '', () => this.cmd('ACTION', [], 'stop'));
+    // Hiwonder action sets: the phone app's Robot Performance page
+    this.setBtns = [['STRETCH', '0'], ['FIGHT', 'attack'], ['KICK', 'kick'], ['MARK TIME', 'stepping'], ['ATK FWD', 'forward_flutter'], ['ATK BACK', 'back_flutter'], ['TWIST', 'twist'], ['WAVE', 'wave']]
+      .map(([label, name]) => { const b = this.btn(label, 'hep-act', () => this.cmd('ACTIONSET', [], name)); b.setAttribute('data-testid', 'hep-set-' + name); return b; });
+    this.actStop = this.btn('END ACTION', '', () => (/^ACTIONSET/.test(this.state?.active_command || '') ? this.cmd('ACTIONSET', [], 'stop') : this.cmd('ACTION', [], 'stop')));
     this.ledBtn = this.btn('LED', '', () => this.cmd('LED', [0.2, 0.2, 3]));
     this.oledIn = this.el('input', 'hep-text'); Object.assign(this.oledIn, { type: 'text', maxLength: 20, placeholder: 'OLED text' });
     this.oledBtn = this.btn('SHOW', '', () => this.cmd('OLED', [1], this.oledIn.value));
-    return [row(...this.actBtns), row(this.actStop), row(this.ledBtn), row(this.oledIn, this.oledBtn)];
+    return [row(...this.actBtns), row(...this.setBtns.slice(0, 4)), row(...this.setBtns.slice(4)), row(this.actStop), row(this.ledBtn, this.oledIn, this.oledBtn)];
   }
 
   // APP: Hiwonder app modes, attended (owner 14:08). ENTER an app, then it moves the robot only while RUN is held.
@@ -839,26 +968,6 @@ class RospiderPane {
   appStop() {
     if (this.appTimer) { clearInterval(this.appTimer); this.appTimer = 0; }
     this.runBtn?.classList.remove('is-active');
-  }
-
-  // GAIT: Hiwonder gait type, step period (L1/L2) and step height (R1/R2) for the next walk.
-  buildGait(row) {
-    this.gait = { g: 2, period: 1.0, height: 20 };
-    const send = () => this.cmd('GAIT', [this.gait.g, this.gait.period, this.gait.height]);
-    this.gaitBtns = [1, 2, 3].map((g) => this.btn(`GAIT ${g}`, '', () => { this.gait.g = g; this.paintGait(); send(); }));
-    this.periodRow = this.stepper(row, 'PERIOD', (sign) => {
-      this.gait.period = Math.round(Math.max(0.8, Math.min(3.0, this.gait.period + sign * 0.1)) * 10) / 10; this.paintGait(); send();
-    });
-    this.stepHRow = this.stepper(row, 'STEP H', (sign) => {
-      this.gait.height = Math.max(14, Math.min(80, this.gait.height + sign * 2)); this.paintGait(); send();
-    });
-    this.paintGait();
-    return [row(...this.gaitBtns), this.periodRow.row, this.stepHRow.row];
-  }
-  paintGait() {
-    this.gaitBtns.forEach((b, i) => b.classList.toggle('is-active', this.gait.g === i + 1));
-    this.periodRow.out.textContent = `${this.gait.period.toFixed(1)} s`;
-    this.stepHRow.out.textContent = `${this.gait.height} mm`;
   }
 
   // Hold-to-jog for arm servos: one command at a time (awaits each reply), so nothing can queue up.
@@ -893,6 +1002,15 @@ class RospiderPane {
     } else { this.camImg.removeAttribute('src'); this.camImg.hidden = true; }
   }
 
+  // Biggy's heartbeat for SUPERVISED (the supervisor drops to MANUAL without it). This pane is his command path
+  // (window.BiggyRospider.command), so it carries his presence while the page has his voice service.
+  biggyPresence() {
+    if (this.hbBiggy || !window.__voicemodule) return;
+    this.hbBiggy = new Worker('/static/hephaestus-heartbeat-worker.js?v=20261205b');
+    this.hbBiggy.postMessage({ op: 'start', identity: 'biggy',
+      url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/hephaestus/bridge` });
+  }
+
   // ---------------- commands ----------------
   async cmd(command, args = [], text = '') {
     const r = await this.bridge.call('/hep/command', 'hephaestus_msgs/srv/HepCommand', { identity: this.me, command, args: args.map(Number), text });
@@ -910,16 +1028,15 @@ class RospiderPane {
   drive(vx, vy, wz) {
     return this.bridge.publish('/hep/drive', 'hephaestus_msgs/msg/Drive', { identity: this.me, vx, vy, wz });
   }
-  bindHold(b, x, y, z) {
+  bindHold(b, vec) {
     // Hold-to-move: /hep/drive at 10 Hz while held (a topic, so nothing queues up behind a slow link).
     // Starts on touchstart (touch) or pointerdown (mouse/pen); ends on release anywhere in the document,
-    // window blur, tab hidden or a state change that disables the pad. No pointer capture.
+    // window blur, tab hidden or a state change that disables the deck. No pointer capture.
     const start = (e, pointerId) => {
       e.preventDefault();
       if (b.disabled || (this.walkTimer && this.holdButton === b)) return;
       this.walkStop();
-      const k = Number(this.speed.value) / 100;
-      const send = () => this.drive(x * VMAX.vx * k, y * VMAX.vy * k, z * VMAX.wz * k);
+      const send = () => this.drive(...vec());
       this.holdPointer = pointerId; this.holdButton = b;
       send(); this.walkTimer = setInterval(send, DRIVE_MS); b.classList.add('is-active');
     };
@@ -927,10 +1044,44 @@ class RospiderPane {
     b.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') start(e, e.pointerId); });
     b.addEventListener('contextmenu', (e) => e.preventDefault());
   }
+  bindStick(el, knob) {
+    // The stick: direction and deflection set vx/vy, streamed like a held button. Up = forward, left = strafe left.
+    const set = (pt) => {
+      const r = el.getBoundingClientRect(), reach = r.width / 2 - knob.offsetWidth / 2;
+      let dx = pt.clientX - (r.left + r.width / 2), dy = pt.clientY - (r.top + r.height / 2);
+      const m = Math.hypot(dx, dy);
+      if (m > reach) { dx *= reach / m; dy *= reach / m; }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      const k = Math.min(1, m / reach);
+      this.stickVec = k < 0.2 ? [0, 0] : [-dy / reach, -dx / reach];
+    };
+    const start = (e, pt, pointerId) => {
+      e.preventDefault();
+      if (el.classList.contains('is-off') || (this.walkTimer && this.holdButton === el)) return;
+      this.walkStop();
+      set(pt);
+      const send = () => { const v = this.velocity(); return this.drive(this.stickVec[0] * v, Math.max(-VMAX.vy, Math.min(VMAX.vy, this.stickVec[1] * v)), 0); };
+      this.stickMove = (ev) => { const p = ev.touches ? ev.touches[0] : ev; if (p) set(p); };
+      document.addEventListener('pointermove', this.stickMove, true);
+      document.addEventListener('touchmove', this.stickMove, { capture: true, passive: true });
+      this.holdPointer = pointerId; this.holdButton = el;
+      send(); this.walkTimer = setInterval(send, DRIVE_MS); el.classList.add('is-active');
+    };
+    el.addEventListener('touchstart', (e) => start(e, e.touches[0], 0), { passive: false });
+    el.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') start(e, e, e.pointerId); });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
   walkStop(sendZero = false) {
     const was = !!this.walkTimer;
     if (this.walkTimer) { clearInterval(this.walkTimer); this.walkTimer = 0; }
     sendZero = sendZero && was;
+    if (this.stickMove) {
+      document.removeEventListener('pointermove', this.stickMove, true);
+      document.removeEventListener('touchmove', this.stickMove, { capture: true });
+      this.stickMove = null;
+    }
+    if (this.knob) this.knob.style.transform = '';
+    this.holdButton?.classList.remove('is-active');
     this.root?.querySelectorAll('.hep-pad .is-active').forEach((n) => n.classList.remove('is-active'));
     this.holdButton = null;
     if (sendZero) { this.drive(0, 0, 0); setTimeout(() => this.drive(0, 0, 0), 60); }
@@ -938,7 +1089,12 @@ class RospiderPane {
 
   // ---------------- inputs ----------------
   onBridge(up) { this.bridgeUp = up; if (!up) this.walkStop(); this.paint(); }
-  onState(m) { this.state = m; this.stateT = performance.now(); this.paint(); }
+  onState(m) { this.state = m; this.stateT = performance.now(); if (paintOled(null, m.oled_lines || ['', ''])) this.dirty = true; this.paint(); }
+  paintOledInset() {
+    const l = this.state?.oled_lines, [a, b] = this.oledInset.children;
+    this.oledInset.classList.toggle('is-off', !l);
+    a.textContent = l ? (l[0] || '') : ''; b.textContent = l ? (l[1] || '') : '';
+  }
   onTelemetry(t) {
     const ids = t.servo_ids || [];
     ids.forEach((id, i) => {
@@ -953,7 +1109,7 @@ class RospiderPane {
   }
   onEvent(e) {
     // Hold-to-move repeats WALK every 0.3 s; accepted repeats stay in the robot's audit log, not in the pane.
-    if (e.ok && e.kind === 'COMMAND' && /^(WALK|ARM|ARM_XYZ|ARM_POSE|BODY_POSE|GAIT|BEEP|LED|OLED|SW_NODES|SW_PARAMS|SW_SERVOS) /.test(e.detail)) return;
+    if (e.ok && e.kind === 'COMMAND' && /^(WALK|ARM|ARM_XYZ|ARM_POSE|BODY_POSE|GAIT|BEEP|LED|OLED|APP_PARAM|SW_NODES|SW_PARAMS|SW_SERVOS) /.test(e.detail)) return;
     const li = this.el('li', e.ok ? '' : 'is-bad');
     const t = new Date((e.stamp?.sec || 0) * 1000).toLocaleTimeString([], { hour12: false });
     li.textContent = `${t} ${e.kind} ${e.identity ? e.identity + ' ' : ''}${e.detail}`;
@@ -971,6 +1127,7 @@ class RospiderPane {
   chip(k, text, cls) { const c = this.chips[k]; c.textContent = text; c.className = 'hep-chip' + (cls ? ' ' + cls : ''); }
   paint() {
     if (!this.root) return;                       // late bridge/state callbacks after close
+    this.paintOledInset();
     const s = this.state, mine = s && s.token_holder === this.me;
     this.chip('BRIDGE', this.bridgeUp ? 'BRIDGE' : 'BRIDGE DOWN', this.bridgeUp ? 'is-ok' : 'is-bad');
     if (!s) { for (const k of ['LINK', 'MODE', 'TOKEN', 'BATT', 'PAD']) this.chip(k, k + ' —', ''); }
@@ -988,15 +1145,17 @@ class RospiderPane {
     for (const [m, b] of Object.entries(this.modeBtns)) { b.disabled = !mine; b.classList.toggle('is-active', !!s && s.mode === m); }
     this.resetBtn.disabled = !mine || !(s.stop_latched || s.faults.length);
     const canMove = !!(mine && s.motion_permitted && (s.mode === 'MANUAL' || s.mode === 'SUPERVISED'));
-    this.standBtn.disabled = !canMove;
     this.padBtn.disabled = !(mine && (s.gamepad_enabled || (s.mode === 'MANUAL' && s.motion_permitted)));
     this.padBtn.classList.toggle('is-active', !!s?.gamepad_enabled);
-    this.root.querySelectorAll('.hep-pad button, .hep-panel .hep-step, .hep-panel .hep-select:not(.hep-appsel)').forEach((b) => { b.disabled = !canMove; });
-    for (const b of [this.poseBtn, this.restBtn, this.armRestBtn, ...this.actBtns, this.actStop]) b.disabled = !canMove;
+    this.phoneBtn.disabled = !(mine && (s.phone_enabled || (s.mode === 'MANUAL' && s.motion_permitted)));
+    this.phoneBtn.classList.toggle('is-active', !!s?.phone_enabled);
+    this.root.querySelectorAll('.hep-deck .hep-move, .hep-panel .hep-step').forEach((b) => { b.disabled = !canMove; });
+    this.stick.classList.toggle('is-off', !canMove);
+    for (const b of [this.poseBtn, this.restBtn, this.armRestBtn, ...this.actBtns, ...this.setBtns, this.actStop]) b.disabled = !canMove;
     for (const b of [this.armReadBtn, this.ledBtn, this.oledBtn]) b.disabled = !live;
     const mayCommand = !!(mine && (s.mode === 'MANUAL' || s.mode === 'SUPERVISED'));
     // gait settings move nothing by themselves: token holder in MANUAL/SUPERVISED
-    for (const b of [...this.gaitBtns, this.periodRow.minus, this.periodRow.plus, this.stepHRow.minus, this.stepHRow.plus]) b.disabled = !mayCommand;
+    for (const b of [...this.gaitBtns, ...this.gaitSliders]) b.disabled = !mayCommand;
     this.beepBtn.disabled = !live;
     // app modes: ENTER needs MANUAL + permit; RUN only once an app is entered (supervisor reports it in active_command)
     const appIn = !!(s && /^APP /.test(s.active_command || ''));
@@ -1006,7 +1165,7 @@ class RospiderPane {
     this.colorBtn.disabled = this.colorSel.disabled = !(mine && appIn);
     this.runBtn.disabled = !(mine && appIn && s.mode === 'MANUAL' && !s.stop_latched && !s.faults.length);
     if (this.runBtn.disabled) this.appStop();
-    if (appIn) this.root.querySelectorAll('.hep-pad button, .hep-panel .hep-step').forEach((b) => { b.disabled = true; });
+    if (appIn) { this.root.querySelectorAll('.hep-deck .hep-move, .hep-panel .hep-step').forEach((b) => { b.disabled = true; }); this.stick.classList.add('is-off'); }
     if (!canMove) { this.walkStop(); this.jogging = false; }
     const f = s ? [...s.faults.map((x) => ['is-bad', x]), ...s.warnings.map((x) => ['is-warn', x])] : [];
     this.faults.replaceChildren(...f.map(([c, x]) => this.el('span', 'hep-chip ' + c, x)));
@@ -1014,9 +1173,34 @@ class RospiderPane {
     const canSet = !!(mine && s.mode === 'MANUAL');
     this.swWrap?.querySelectorAll('.hep-sw-set').forEach((b) => { b.disabled = !canSet; });
   }
+  syncVoiceDock() {
+    const d = document.getElementById('biggyLiveDialog'), dock = this.voiceDock;
+    if (!dock) return;
+    const open = !!d && d.isConnected && !d.hidden && getComputedStyle(d).display !== 'none' && getComputedStyle(d).visibility !== 'hidden';
+    const min = open && d.classList.contains('is-collapsed'), full = open && !min;
+    if (dock.classList.contains('is-open') !== full) dock.classList.toggle('is-open', full);
+    if (dock.classList.contains('is-min') !== min) dock.classList.toggle('is-min', min);
+    // Short column: the dialog takes the event log's room while it is open (the log comes back when it closes).
+    const room = this.log.hidden ? dock.clientHeight : this.log.clientHeight + dock.clientHeight;
+    const yields = full && room < 260;
+    if (this.log.hidden !== yields) this.log.hidden = yields;
+    if (open) {                                       // the overlay places the dialog; nudge it if it is not on the dock yet
+      const a = d.getBoundingClientRect(), b = dock.getBoundingClientRect(), now = performance.now();
+      const off = Math.abs(a.top - b.top) > 1 || Math.abs(a.left - b.left) > 1 || (full && Math.abs(a.height - b.height) > 1);
+      if (off && now - (this.voiceNudgeT || 0) > 150) { this.voiceNudgeT = now; window.dispatchEvent(new Event('resize')); }
+    }
+  }
+  paintPtt() {
+    const vm = window.__voicemodule, st = vm?.state?.() || {};
+    const talking = st.mode === 'ptt' && st.state === 'listening';
+    this.pttBtn.disabled = !vm;
+    this.pttBtn.classList.toggle('is-talking', talking);
+    this.pttBtn.setAttribute('aria-pressed', String(talking));
+  }
   paintAges() {
     // The robot publishes state at 5 Hz; no state for 1.5 s means we are blind even if the socket is open.
-    if (this.state && performance.now() - this.stateT > 1500) { this.state = null; this.paint(); }
+    if (this.state && performance.now() - this.stateT > 1500) { this.state = null; if (paintOled(null, null)) this.dirty = true; this.paint(); }
+    this.paintPtt(); this.syncVoiceDock();
   }
 
   // ---------------- 3D model ----------------
@@ -1068,7 +1252,7 @@ class RospiderPane {
     });
     loader.load('/api/hephaestus/model/rospider.urdf', (robot) => {
       robot.rotation.x = -Math.PI / 2;            // ROS Z-up -> three Y-up
-      (robot.links.base_link || robot).add(buildPayload(THREE, mats, () => { this.dirty = true; }));
+      (robot.links.base_link || robot).add(buildPayload(THREE, mats, () => { this.dirty = true; }), buildOled(THREE));
       scene.add(robot); this.robot = robot; this.dirty = true;
     }, undefined, () => { this.modelNote.textContent = 'Model unavailable'; });
     manager.onLoad = () => {                      // meshes arrive after the URDF
@@ -1549,8 +1733,10 @@ class RospiderPane {
     if (this.state && this.state.token_holder === this.me) { try { await this.cmd('RELEASE_TOKEN'); } catch (_) { /* ignore */ } }
     clearInterval(this.simTimer); clearInterval(this.simDriveTimer); this.simOn = false;      // the simulation itself keeps running on the VM until STOP
     this.timers.forEach(clearInterval); this.timers = [];
-    try { this.hb.postMessage({ op: 'end' }); } catch (_) { /* ignore */ }
+    try { this.hb.postMessage({ op: 'end' }); this.hbBiggy?.postMessage({ op: 'end' }); } catch (_) { /* ignore */ }
     for (const ev of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) document.removeEventListener(ev, this.onRelease, true);
+    for (const ev of ['pointerup', 'pointercancel']) document.removeEventListener(ev, this.pttUp, true);
+    this.voiceWatch?.disconnect(); this.voiceDock = null;
     window.removeEventListener('blur', this.onBlur);
     document.removeEventListener('keydown', this.onKey);
     document.removeEventListener('keyup', this.onKeyUp);

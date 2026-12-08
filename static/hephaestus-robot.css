@@ -94,7 +94,6 @@
 #biggyFleetDesktop.hep-robot .hep-row .hep-btn{flex:1;padding:3px 4px}
 #biggyFleetDesktop.hep-robot .hep-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 #biggyFleetDesktop.hep-robot .hep-pad .hep-btn{min-height:40px;font-size:15px;touch-action:none;user-select:none}
-#biggyFleetDesktop.hep-robot .hep-speed{flex:1}
 #biggyFleetDesktop.hep-robot .hep-ctabs{display:flex;gap:4px;margin-top:2px}
 #biggyFleetDesktop.hep-robot .hep-ctabs .hep-btn{flex:1;padding:3px 2px}
 #biggyFleetDesktop.hep-robot .hep-panel{display:flex;flex-direction:column;gap:5px}
@@ -108,7 +107,6 @@
 #biggyFleetDesktop.hep-robot .hep-ctabs .hep-btn{font-size:10px}
 #biggyFleetDesktop.hep-robot .hep-run{min-height:52px;font-size:13px;letter-spacing:.1em;touch-action:none;user-select:none}
 #biggyFleetDesktop.hep-robot .hep-run.is-active{background:#0c3a26;border-color:#7ee0a0;color:#fff}
-#biggyFleetDesktop.hep-robot .hep-speed-out{color:#9fb3bf;font:11px ui-monospace,Menlo,monospace;width:34px;text-align:right}
 #biggyFleetDesktop.hep-robot .hep-reply{color:#9fb3bf;font:11px ui-monospace,Menlo,monospace;min-height:14px}
 #biggyFleetDesktop.hep-robot .hep-reply.is-bad{color:#ffcc66}
 #biggyFleetDesktop.hep-robot .hep-faults{display:flex;flex-wrap:wrap;gap:4px}
@@ -122,3 +120,42 @@
 #biggyFleetDesktop.hep-robot .hep-servo.is-stale{opacity:.45}
 #biggyFleetDesktop.hep-robot .hep-servo.is-hot{border-color:#ffcc66}
 #biggyFleetDesktop.hep-robot .hep-servo.is-fault{border-color:#ff5a5a;color:#ff9a7a}
+/* control deck (2026-12-07): stick, turn, attention, body height / tilt / shift, stride / speed / step height, gait */
+#biggyFleetDesktop.hep-robot .hep-deck{display:flex;flex-direction:column;gap:5px;padding:6px;border:1px solid rgba(98,219,255,.22);border-radius:6px;background:rgba(9,22,31,.55)}
+#biggyFleetDesktop.hep-robot .hep-deck .hep-turn{flex:none;width:46px;font-size:17px;min-height:32px;touch-action:none;user-select:none;-webkit-user-select:none}
+#biggyFleetDesktop.hep-robot .hep-deck .hep-attn{min-height:32px;letter-spacing:.12em;font-size:11px}
+#biggyFleetDesktop.hep-robot .hep-deckmid{display:grid;grid-template-columns:120px 32px 1fr;gap:6px;align-items:center}
+#biggyFleetDesktop.hep-robot .hep-stick{position:relative;width:120px;height:120px;border-radius:50%;border:1px solid rgba(98,219,255,.45);background:radial-gradient(circle at 50% 50%,rgba(98,219,255,.10) 0,rgba(98,219,255,.03) 58%,rgba(4,8,14,.6) 100%);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+#biggyFleetDesktop.hep-robot .hep-stick::before{content:'';position:absolute;inset:14px;border-radius:50%;border:1px dashed rgba(98,219,255,.18)}
+#biggyFleetDesktop.hep-robot .hep-stick::after{content:'\25B2';position:absolute;left:50%;top:3px;transform:translateX(-50%);font-size:8px;color:#9fb3bf}
+#biggyFleetDesktop.hep-robot .hep-stick.is-active{border-color:#62dbff;cursor:grabbing}
+#biggyFleetDesktop.hep-robot .hep-stick.is-off{opacity:.38;cursor:default}
+#biggyFleetDesktop.hep-robot .hep-knob{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;border:1px solid rgba(98,219,255,.7);background:#0c3346;box-shadow:0 0 0 3px rgba(98,219,255,.10);pointer-events:none}
+#biggyFleetDesktop.hep-robot .hep-stick.is-active .hep-knob{background:#125273;border-color:#fff}
+#biggyFleetDesktop.hep-robot .hep-lift{display:flex;flex-direction:column;align-items:stretch;gap:4px}
+#biggyFleetDesktop.hep-robot .hep-lift .hep-btn{min-height:36px;padding:0;font-size:12px}
+#biggyFleetDesktop.hep-robot .hep-liftval{text-align:center;color:#d7e4ec;font:10px ui-monospace,Menlo,monospace}
+#biggyFleetDesktop.hep-robot .hep-bpad{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+#biggyFleetDesktop.hep-robot .hep-bpad .hep-btn{min-height:36px;padding:0;font-size:13px}
+#biggyFleetDesktop.hep-robot .hep-bpad .hep-padmode{font-size:9px;letter-spacing:.06em;color:#9fb3bf}
+#biggyFleetDesktop.hep-robot .hep-bodyout{color:#9fb3bf;font:9px ui-monospace,Menlo,monospace;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#biggyFleetDesktop.hep-robot .hep-sliderow .hep-lbl{width:50px;flex:none;color:#9fb3bf;font:10px ui-monospace,Menlo,monospace;letter-spacing:.06em}
+#biggyFleetDesktop.hep-robot .hep-sliderow .hep-slider{flex:1;min-width:0;accent-color:#62dbff}
+#biggyFleetDesktop.hep-robot .hep-sliderow .hep-slider:disabled{opacity:.38}
+#biggyFleetDesktop.hep-robot .hep-sliderow .hep-val{width:50px;flex:none;text-align:right;color:#d7e4ec;font:10px ui-monospace,Menlo,monospace}
+#biggyFleetDesktop.hep-robot .hep-deck .hep-select{min-width:0}
+#biggyFleetDesktop.hep-robot .hep-side{overflow-y:auto}
+#biggyFleetDesktop.hep-robot .hep-pttrow{justify-content:flex-end;flex:none}
+#biggyFleetDesktop.hep-robot .hep-row .hep-ptt{flex:none;width:96px;min-height:30px;letter-spacing:.14em;touch-action:none;user-select:none;-webkit-user-select:none}
+#biggyFleetDesktop.hep-robot .hep-ptt.is-talking{background:#5a0d12;border-color:#ff5a5a;color:#fff}
+#biggyFleetDesktop.hep-robot .hep-panel .hep-act{font-size:10px;padding:3px 2px;white-space:nowrap}
+#biggyFleetDesktop.hep-robot .hep-oled{position:absolute;left:10px;bottom:10px;z-index:2;width:178px;height:44px;box-sizing:border-box;padding:4px 7px;display:flex;flex-direction:column;justify-content:space-between;background:#020405;border:2px solid #10202c;border-radius:3px;color:#e8f6ff;font:600 12px/1.25 ui-monospace,Menlo,monospace;white-space:pre;overflow:hidden;pointer-events:none;text-shadow:0 0 4px rgba(160,220,255,.55)}
+#biggyFleetDesktop.hep-robot .hep-oled.is-off{color:transparent;text-shadow:none}
+#biggyFleetDesktop.hep-robot .hep-oled span{display:block;height:15px}
+#biggyFleetDesktop.hep-robot .hep-voice{flex:none;height:0}
+#biggyFleetDesktop.hep-robot .hep-voice.is-open{flex:3 1 0;min-height:120px}
+#biggyFleetDesktop.hep-robot .hep-voice.is-min{height:34px}
+#biggyFleetDesktop.hep-robot .hep-log[hidden]{display:none}
+#biggyFleetDesktop.hep-robot .hep-side .hep-panel{flex:0 1 auto;min-height:0;overflow-y:auto}
+#biggyFleetDesktop.hep-robot .hep-side .hep-deck,#biggyFleetDesktop.hep-robot .hep-side .hep-ctabs,#biggyFleetDesktop.hep-robot .hep-side > .hep-row{flex:none}
+#biggyFleetDesktop.hep-robot .hep-name{flex:0 1 auto;min-width:0;margin-left:10px;font:10px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:#9fb3bf;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
