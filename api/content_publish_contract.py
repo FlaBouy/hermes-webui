@@ -188,6 +188,13 @@ def publication_feed(page, contract):
     if page.locator('input[type=file]').evaluate_all('es=>es.some(e=>e.files.length>0)'):
         raise core.Conflict('Selected upload preserved; no navigation')
     if page.locator(contract.published_post).count()!=1:
-        raise core.Conflict('Dedicated page is not an observed read-only group post; preserved')
+        # The group About page holds nothing of the owner (every check above passed), and it is where Skool
+        # sends a signed-out visitor. Try the feed; landing anywhere else means the sign-in has lapsed.
+        if value.path.rstrip('/')!='/aiworkshop/about':
+            raise core.Conflict('Dedicated page is not an observed read-only group post; preserved')
+        page.goto(Publication.TARGET['group_url'],wait_until='domcontentloaded',timeout=contract.timeout_ms)
+        if urlsplit(page.url).path.rstrip('/')!='/aiworkshop':
+            raise core.Conflict('The publishing browser is signed out of Skool. Sign in to Skool in the publishing window, then press Publish again. Nothing was posted')
+        return True
     page.goto(Publication.TARGET['group_url'],wait_until='domcontentloaded',timeout=contract.timeout_ms)
     return True

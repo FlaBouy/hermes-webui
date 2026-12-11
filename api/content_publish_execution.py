@@ -110,6 +110,10 @@ def contract_for(root, mode=None):
     return Contract(**values)
 
 
+class ActorRefusal(Exception):
+    """The publisher actor replied with an error instead of a result."""
+
+
 def view(value, binding):
     plan = value["package"]["plan"]
     messages = {"prepared": "Prepared; nothing dispatched.", "checking": "Checking the dedicated account and destination.",
@@ -124,6 +128,9 @@ def view(value, binding):
     failure=(value.get('events') or [{}])[-1].get('result',{})
     failure_phase=failure.get('phase') if value['state']!='published' else None
     reason=failure.get('reason') if failure.get('error_type') in {'Conflict','Unavailable'} else None
+    from api.content_publish_jobs import no_effect_block
+    again=no_effect_block(value)
+    if not reason and value['state']=='blocked':reason=value.get('reason')
     if reason:
         reason=__import__('re').sub(r'https?://\S+','[resource]',str(reason))[:180]
     post_url = observations[-1].get("post_url") if value["state"] == "published" and observations else None
@@ -141,7 +148,8 @@ def view(value, binding):
         "field_checks":failure.get('observation',{}).get('field_checks',{}),
         "browser_selection":value.get('browser_selection'),
         "stage_checks":value.get('stages',[]),
-        "dedicated_execution": True, "submission_fenced": value.get("post_fenced_at") is not None}
+        "dedicated_execution": True, "submission_fenced": value.get("post_fenced_at") is not None,
+        "can_publish_again": again}
 
 
 class Publisher:
@@ -254,10 +262,14 @@ class Publisher:
         if dispatch is not None:
             try:
                 receipt = self.transport("execute_job", operation, dispatch["dispatch_id"])
+                if isinstance(receipt, dict) and "result" not in receipt and receipt.get("error_type"):
+                    raise ActorRefusal(receipt.get("reason") or receipt["error_type"])
                 observed = receipt["result"]
                 if (observed.get("operation_id") != operation or observed.get("dispatch_id") != dispatch["dispatch_id"]
                         or observed.get("package_sha256") != self.jobs.read(operation)["package"]["package_sha256"]):
                     raise core.Conflict("Uncorrelated actor acknowledgement")
+            except ActorRefusal as refusal:
+                self.jobs.record_actor_refusal(operation, str(refusal))
             except Exception:
                 self.jobs.record_transport_loss(operation)
         # Actor writes to the same durable store. Never trust an echoed result
@@ -379,6 +391,7 @@ class Publisher:
             'Continue the saved draft under its current consent.' if result['can_resume'] else
             'Renew exact-package consent before continuing the saved draft.' if result['needs_new_authority'] else
             'Check the existing published result without resubmitting.' if result['can_reconcile'] else
+            'Nothing was posted. Fix what is reported above, then approve and press Publish again.' if result.get('can_publish_again') else
             'Resolve the reported publishing stage; the saved package is preserved.')
         result['ready_to_fire']=False
         result['readiness_stage']='published' if value['state']=='published' else 'requires_fresh_live_verification'
@@ -578,7 +591,7 @@ class ActorRuntime:
                 if (current["state"]!="prepared" or current.get("dispatch_id")!=dispatch_id
                         or current.get("post_fenced_at") is not None):raise
                 current.update(state="blocked",external_write=False,external_verified=False,
-                    reason=str(error)[:300] if isinstance(error,(core.Conflict,core.Unavailable,RuntimeError)) else "Dedicated account/destination check could not finish",
+                    reason=str(error)[:300] if isinstance(error,(core.Conflict,core.Unavailable,RuntimeError)) else ("Dedicated account/destination check could not finish: "+type(error).__name__+": "+str(error))[:300],
                     stopped_phase="preflight",remote_draft_possible=True)
                 Jobs._save(db,current)
             return {"operation_id":operation,"dispatch_id":dispatch_id,

@@ -21,6 +21,11 @@ def identity(path):
     s=private(path)
     return {k:getattr(s,k) for k in ('st_dev','st_ino','st_size','st_mtime_ns')}
 
+def durable(value):
+    # macOS assigns st_dev when a volume mounts, so it can change at a restart.
+    # Anything compared against an identity saved on disk leaves it out.
+    return {k:v for k,v in value.items() if k!='st_dev'}
+
 def sync_directory(root):
     fd=os.open(root,os.O_RDONLY)
     try:os.fsync(fd)
@@ -103,9 +108,9 @@ class Receipts:
         db=None
         try:
             authority=json.loads(self.marker.read_text());info=private(self.path)
-            if authority['schema']!=SCHEMA or info.st_dev!=authority['device'] or info.st_ino!=authority['inode']:
+            if authority['schema']!=SCHEMA or info.st_ino!=authority['inode']:
                 raise core.Unavailable('Receipt index identity changed')
-            if identity(self.legacy)!=authority['legacy_identity']:raise core.Unavailable('Frozen receipt archive changed; old writer must be stopped')
+            if durable(identity(self.legacy))!=durable(authority['legacy_identity']):raise core.Unavailable('Frozen receipt archive changed; old writer must be stopped')
             db=sqlite3.connect('file:'+quote(str(self.path))+'?mode='+('rw' if write else 'ro'),uri=True,timeout=2)
             db.execute('PRAGMA trusted_schema=OFF')
             meta=dict(db.execute('SELECT key,value FROM meta'))
@@ -231,7 +236,7 @@ def publish_marker(store,meta):
     if meta.get('schema')!=str(SCHEMA):raise core.Unavailable('Receipt index schema is unsupported')
     try:
         uuid.UUID(meta['generation']);before=json.loads(meta['legacy_identity'])
-        if identity(store.legacy)!=before or _hash_file(store.legacy)!=meta['legacy_sha256']:
+        if durable(identity(store.legacy))!=durable(before) or _hash_file(store.legacy)!=meta['legacy_sha256']:
             raise core.Unavailable('Receipt archive changed before authority publication')
     except (ValueError,KeyError,TypeError):raise core.Unavailable('Receipt index migration metadata is invalid') from None
     info=private(store.path);authority={'schema':SCHEMA,'generation':meta['generation'],'device':info.st_dev,'inode':info.st_ino,'legacy_identity':before,'entries':int(meta['count'])}

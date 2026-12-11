@@ -44,6 +44,7 @@ function publicationIdentity(job){return job&&typeof job.record_id==='string'&&N
 try{const saved=JSON.parse(localStorage.getItem(key+':publications:v2')||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))publicationHistory=saved;const legacy=JSON.parse(localStorage.getItem(key+':publication')||'null');const identity=publicationIdentity(legacy);if(identity&&!publicationHistory[identity])publicationHistory[identity]=legacy;}catch{}
 function acceptedPublicationIdentity(){return accepted&&preview&&acceptedJob&&$('headline').value===preview.headline&&$('copy').value===preview.copy&&$('stage').textContent!=='Changes need a fresh preview'?publicationIdentity({record_id:preview.id,record_version:preview.version,accepted_job_id:acceptedJob}):null;}
 function currentPublication(){const identity=acceptedPublicationIdentity();const job=identity?publicationHistory[identity]:null;return identity&&job&&publicationIdentity(job)===identity&&!job.queue_archived&&(!acceptedGraphicSha||!job.graphic_sha256||job.graphic_sha256===acceptedGraphicSha)?job:null;}
+function retryable(job){return !!job&&job.can_publish_again===true;}
 function terminalPublication(job){return ['blocked','blocked_before_post','upload_failed','owner_reported','published','cancelled','expired'].includes(job?.state);}
 const writesEnabled=document.querySelector('meta[name=content-writes]')?.content!=='0';
 function syncCreation(){
@@ -66,7 +67,7 @@ function target(){return {destination:$('destination').value,account_id:$('accou
 // Shared server state is authoritative. Browser leftovers are never auto-imported.
 let editorRevision=0,editorPackage=null,editorFresh=false,editorDirty=false;
 let editorToken=null;
-let editorReady=false,editorConflict=false,editorSave=null,editorTimer=null,editorSerial=0;
+let editorReady=false,editorConflict=false,editorSave=null,editorTimer=null,editorSerial=0,editorRetries=0,seenToken=null;
 function draftValues(){return {headline:$('headline').value,context:$('context').value,mood:$('mood').value,mode:$('style-mode').value,description:$('style-description').value,copy:$('copy').value,comment:$('comment').value,comments,record_id:editorFresh?null:(draftRecordId||preview?.id||savedPreview?.id||null),selection:target(),reference_png:reference};}
 function retain(){
  editorDirty=true;editorSerial++;
@@ -75,6 +76,7 @@ function retain(){
 }
 async function flushEditor(){
  clearTimeout(editorTimer);
+ if(activeRequest){editorTimer=setTimeout(()=>void flushEditor().catch(error=>status(error.message)),1000);return;}
  if(editorSave){await editorSave;if(editorDirty)return flushEditor();return;}
  if(editorConflict)throw Error('Shared draft conflict. Copy your edits, then reload to review the other window’s draft.');
  if(!editorReady)throw Error('Wait for the shared draft to load.');
@@ -84,11 +86,11 @@ async function flushEditor(){
   const operation=operationId();
   const response=await fetch(nativeBase+'/tool',{signal:AbortSignal.timeout(20000),method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Hermes-CSRF-Token':document.querySelector('meta[name=csrf-token]').content},body:JSON.stringify({tool:'content.simple.editor_save',operation_id:operation,binding_id:nativeBinding,values})});
   const result=await response.json();
-  if(!response.ok)throw Error(result.error||'Shared draft save could not be confirmed. Copy your edits before reloading.');
-  if(result.binding_id!==nativeBinding||result.operation_id!==operation)throw Error('Shared draft save identity is unconfirmed. Nothing was resent.');
-  editorRevision=result.revision;editorDirty=editorSerial!==serial;
+  if(!response.ok){const failed=Error(result.error||'Shared draft save could not be confirmed. Copy your edits before reloading.');failed.conflict=response.status===409;throw failed;}
+  if(result.binding_id!==nativeBinding||result.operation_id!==operation){const failed=Error('Shared draft save identity is unconfirmed. Nothing was resent.');failed.conflict=true;throw failed;}
+  editorRevision=result.revision;editorDirty=editorSerial!==serial;editorRetries=0;
  })();
- try{await editorSave;}catch(error){editorConflict=true;throw error;}finally{editorSave=null;syncCreation();}
+ try{await editorSave;}catch(error){if(error.conflict||++editorRetries>5){editorConflict=true;throw error;}clearTimeout(editorTimer);editorTimer=setTimeout(()=>void flushEditor().catch(later=>status(later.message)),3000);throw Error('Draft save did not go through; trying again. Your text is kept here.');}finally{editorSave=null;syncCreation();}
  if(editorDirty)return flushEditor();
 }
 function applyAccepted(seed){
@@ -131,7 +133,7 @@ function applySharedSeed(seed){
 }
 async function refreshShared(){
  if(!loaded||busy||editorSave||initializationBusy)return;
- const current=await readNative('editor_status');if(current.state_token===editorToken)return;
+ const current=await readNative('editor_status');if(current.state_token===editorToken)return;if((editorDirty||editorConflict)&&current.state_token===seenToken)return;seenToken=current.state_token;
  const seed=await readNative('seed');
  if(editorDirty||editorConflict){if(seed.editor.revision!==editorRevision||JSON.stringify(seed.editor.package)!==JSON.stringify(editorPackage)){editorConflict=true;status('Shared draft changed in another window. Your edits are kept here; copy them before reloading.');syncCreation();}return;}
  if(pending){await restoreCompletedPending(seed,true);return;}
@@ -203,9 +205,10 @@ async function guard(action){if(busy)return;busy=true;$('generate').textContent=
 async function generate(imageRevision=true){
  const brief=fields();if(imageRevision&&$('style-mode').value==='reference'&&!reference)throw Error('Choose your PNG reference first.');if(!brief.style)throw Error('Describe the graphical style.');
  const base=preview||savedPreview;const comment=brief.comment;retain();status(imageRevision?'Creating your preview…':'Saving copy with your exact image…');
- const result=await request('preview',{brief,base:base?{id:base.id,version:base.version}:null,selection:target(),image_revision:imageRevision});
+ const newPost=imageRevision&&base&&brief.copy===base.copy&&brief.headline!==base.headline;
+ const result=await request('preview',{brief:newPost?{...brief,copy:brief.context}:brief,base:base?{id:base.id,version:base.version}:null,selection:target(),image_revision:imageRevision});
  editorPackage={id:result.id,version:result.version,preview_hash:result.preview_hash};editorFresh=false;
- if(JSON.stringify(fields())!==JSON.stringify(brief)){savedPreview=result;$('restore-preview').hidden=false;status('Your earlier preview finished. Current edits are kept; review the saved preview separately.');return;}
+ if(JSON.stringify(fields())!==JSON.stringify(brief)){const kept=$('copy').value,copyEdited=kept!==brief.copy;savedPreview=result;showPreview(result);if(copyEdited)$('copy').value=kept;$('restore-preview').hidden=true;$('stage').textContent='Changes need a fresh preview';$('accept').disabled=true;retain();status('Your new image is shown. Text was edited while it was being made, so generate again or Save copy before accepting.');return;}
  if(comment)comments.push(comment);showPreview(result);$('comment').value='';retain();status('Your image and draft copy are ready. Review and Accept. Revise image creates new pixels; Save copy keeps this image.');
 }
 function clearBlocked(){
@@ -281,8 +284,8 @@ function dedicatedReadinessText(selected,readyText){return selected?.browser_sta
 function syncPublishing(){
  publicationAttempt=currentPublication();
  const readonlyMode=publicationCapabilities?.dedicated_readonly===true;
- if($('publication-approval'))$('publication-approval').hidden=!!publicationAttempt&&!publicationAttempt.needs_new_authority;
- $('publish-button').hidden=!!publicationAttempt;
+ if($('publication-approval'))$('publication-approval').hidden=!!publicationAttempt&&!publicationAttempt.needs_new_authority&&!retryable(publicationAttempt);
+ $('publish-button').hidden=!!publicationAttempt&&!retryable(publicationAttempt);
  const selected=publicationCapabilities?.destinations?.find(row=>row.id===$('destination').value);
  const accounts=(selected?.accounts||[]).filter(account=>account.verified===true||account.inspected===true),priorAccount=$('account').value;
  $('account').replaceChildren(...(accounts.length?accounts:[{id:'',label:'No verified publishing account'}]).map(account=>{const option=document.createElement('option');option.value=account.id;option.textContent=account.label;return option;}));
@@ -292,7 +295,7 @@ function syncPublishing(){
  if($('schedule-choice'))$('schedule-choice').hidden=dedicated||guided;
  if($('publication-timing'))$('publication-timing').hidden=dedicated||guided;
  const destinationNote=$('destination-status');if(destinationNote)destinationNote.textContent=guided?'Approve this post, then verify your Skool account.':dedicated&&selected?.available?dedicatedReadinessText(selected,'Ready for your approval.'):selected?.reason||'Publishing availability is being checked.';
- $('publish-button').disabled=!$('publication-consent').checked||!writesEnabled||!!pending||busy||!accepted||!(selected?.available||guided)||!accounts.some(a=>a.verified===true||(guided||dedicated)&&a.inspected===true)||!!publicationAttempt;
+ $('publish-button').disabled=!$('publication-consent').checked||!writesEnabled||!!pending||busy||!accepted||!(selected?.available||guided)||!accounts.some(a=>a.verified===true||(guided||dedicated)&&a.inspected===true)||(!!publicationAttempt&&!retryable(publicationAttempt));
  $('schedule').disabled=guided||dedicated||busy||!writesEnabled;if(dedicated&&$('schedule').checked)$('publish-button').disabled=true;if(guided||dedicated){$('schedule').checked=false;$('post-now').checked=true;}
  $('publish-status').textContent=guided?'Approve this post, then sign in on Skool.':dedicated&&selected?.available?dedicatedReadinessText(selected,'Ready to publish this saved package.'):selected?.reason||(!selected?'Publishing availability could not be checked.':'Review the account and timing before publishing.');
  $('schedule-fields').hidden=!$('schedule').checked;
@@ -309,7 +312,7 @@ for(const id of ['destination','post-now','schedule'])$(id).addEventListener('ch
 $('publication-consent').addEventListener('change',syncPublishing);
 function keepPublication(){try{const identity=publicationIdentity(publicationAttempt);if(identity)publicationHistory[identity]=publicationAttempt;localStorage.setItem(key+':publications:v2',JSON.stringify(publicationHistory));}catch{throw Error('Could not keep this publication request safely. Nothing else was started.');}}
 function syncOwnerPublication(){
- const job=currentPublication(),flow=$('dedicated-publish-flow');if(flow)flow.hidden=!job?.dedicated_execution;
+ const job=currentPublication(),flow=$('dedicated-publish-flow');if(flow)flow.hidden=!job?.dedicated_execution||retryable(job);
  if(job?.state==='owner_reported'){
   $('owner-publish-flow').hidden=true;if(flow)flow.hidden=true;
   $('publish-status').textContent=job.message||'You reported publishing this exact item manually. Automatic publishing is stopped for this item.';
@@ -357,7 +360,7 @@ function showPublication(job){
 }
 $('publish-button').onclick=()=>void guard(async()=>{if(publicationCapabilities?.dedicated_readonly===true)throw Error('Upload and posting are disabled; use the read-only connection check.');if(publicationCapabilities?.dedicated_publication===true){
  if(!accepted||!acceptedJob||pending)throw Error('Accept this exact package before publication.');
- if(currentPublication()){syncOwnerPublication();return;}
+ if(currentPublication()&&!retryable(currentPublication())){syncOwnerPublication();return;}
  if($('schedule').checked||!$('post-now').checked)throw Error('Scheduling is unavailable. Choose Post now explicitly.');
  if(!$('publication-consent').checked)throw Error('Approve this exact package and dedicated browser use before publishing.');
  const identity=acceptedPublicationIdentity(),selection={job_id:acceptedJob,...target(),timing:'now',when:null,timezone:'America/Chicago'};

@@ -153,5 +153,8 @@ def handle_owner(handler,parsed,*,post=False):
         return j(handler,payload,status=status)
     except PermissionError as exc:return j(handler,{'error':str(exc)},status=403)
     except core.Conflict as exc:return j(handler,{'error':str(exc)},status=409)
-    except (core.Unavailable,OSError,sqlite3.Error):return j(handler,{'error':'Content or selected Notes source unavailable; saved records remain preserved.'},status=503)
+    except (core.Unavailable,OSError,sqlite3.Error) as exc:
+        import logging
+        logging.getLogger(__name__).warning('Content request refused (503): %s: %s',type(exc).__name__,exc)
+        return j(handler,{'error':'Content or selected Notes source unavailable; saved records remain preserved.'},status=503)
     except (ValueError,TypeError,KeyError):return j(handler,{'error':'Invalid content request'},status=400)

@@ -54,6 +54,13 @@ def same_item(a, b):
                     for k in ("job_id", *Publication.TARGET)))
 
 
+def no_effect_block(value):
+    """A stop before any browser write: same proof the preflight continuation uses."""
+    return (value.get("state") == "blocked" and value.get("stopped_phase") in {"preflight", "browser_start"}
+            and value.get("external_write") is False
+            and not any(value.get(k) for k in ("execution_id", "post_fenced_at", "check", "events")))
+
+
 class Jobs:
     """Use the existing artifact-store jobs table; BEGIN IMMEDIATE fences writers.
 
@@ -195,7 +202,8 @@ class Jobs:
                 if (old.get("kind") in {KIND, "publication", "owner_publication"}
                         and old.get("profile_binding", item["profile_binding"]) == item["profile_binding"]
                         and same_item(old.get("package", {}).get("plan", old.get("plan", {})), item["plan"])
-                        and old.get("state") not in {"cancelled", "expired"}):
+                        and old.get("state") not in {"cancelled", "expired"}
+                        and not no_effect_block(old)):
                     raise core.Conflict("Retained attempt requires observation; never replay it")
             value = {"id": attempt, "kind": KIND, "profile_binding": item["profile_binding"],
                      "package": deepcopy(item), "approval": approval,
@@ -317,6 +325,21 @@ class Jobs:
             value["events"].append({"at": self.clock(), "result": deepcopy(result)})
             self._save(db, value)
             return value
+
+    def record_actor_refusal(self, attempt, reason):
+        """The actor answered with an error and no result. If the journal still shows the job
+        prepared and untouched, the command never ran: a definite no-effect stop, not a lost delivery."""
+        with self.store.db() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            value = self._get(db, attempt)
+            if (value["state"] == "prepared" and value.get("dispatch_id")
+                    and not any(value.get(k) for k in ("execution_id", "post_fenced_at", "check", "events", "stages"))):
+                value.update(state="blocked", external_write=False, external_verified=False,
+                             reason=("Publisher refused to start: " + str(reason))[:300],
+                             stopped_phase="preflight", remote_draft_possible=False)
+                self._save(db, value)
+                return value
+        return self.record_transport_loss(attempt)
 
     def record_transport_loss(self, attempt):
         with self.store.db() as db, db:
