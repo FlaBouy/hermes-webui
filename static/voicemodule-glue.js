@@ -743,6 +743,10 @@
       const within = sel => { const out = []; for (const h of [...document.querySelectorAll(sel)].filter(seen)) { out.push(h); for (const f of (h.tagName === 'IFRAME' ? [h] : h.querySelectorAll('iframe'))) { try { out.push(...docs(f.contentDocument)); } catch (_) {} } } return out; };
       const find = (roots, label) => { const want = label.toLowerCase(); for (const r of roots) for (const e of r.querySelectorAll('button,[role=tab],[role=button],a')) { if ((e.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase() === want && seen(e)) return e; } return null; };
       const until = async (fn, ms) => { const end = Date.now() + ms; for (;;) { const v = fn(); if (v) return v; if (Date.now() > end) return null; await new Promise(r => setTimeout(r, 120)); } };
+      // review 99/100: is this delivered command's turn still standing? (Rick's Stop ends it.) Asked before hardware acts.
+      const liveTurn = async () => { try { const r = await fetch('/api/voicemodule/v1/gui/ack', {method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: {'Content-Type': 'application/json', 'X-Hermes-CSRF-Token': window.__HERMES_CONFIG__?.csrfToken || ''}, signal: AbortSignal.timeout(3000),
+        body: JSON.stringify({client_id: vm.clientId, command_id: command.id, command_live: true})}); return r.ok && (await r.json()).live === true; } catch (_) { return false; } };
       const TABS = ['Overview', 'Dashboard', 'Entrance', 'Photo Rack', 'Main Office', 'Media Rack', 'Bedroom', 'Monitor Wall'];
       const t = String(spec.target || '');
       if (t === 'document_close') {
@@ -867,6 +871,20 @@
         const ok = await until(() => { const n = document.getElementById('biggyHephLive'); return want ? !!n && seen(n) : !n || !seen(n); }, 2500);
         return ok ? {ok: true, detail: ''} : {ok: false, detail: 'the HEPHAESTUS screen did not ' + (want ? 'open' : 'close')};
       }
+      if (t === 'microscope_pane') {
+        // Rick 2026-12-16: the microscope is on TESLA, viewed in SharpCap. Open is the INSTRUMENTS > MICROSCOPE button's own
+        // opener (SharpCap on the USB camera, TESLA's desktop in the pane); close closes the pane, SharpCap keeps running.
+        const m = window.BiggyMicroscope;
+        if (!m) return {ok: false, detail: 'the microscope button is not on this page'};
+        if (spec.open === false) {
+          if (m.showing()) m.close();
+          return (await until(() => !m.showing(), 2500)) ? {ok: true, detail: 'closed'} : {ok: false, detail: 'the pane did not close'};
+        }
+        if (!(await liveTurn())) return {ok: false, detail: 'the turn was stopped; nothing was opened'};   // review 101
+        const r = await m.open();
+        if (r && r.ok === false) return {ok: false, detail: String(r.detail || 'Tesla did not start SharpCap').slice(0, 120)};
+        return (await until(() => m.showing(), 8000)) ? {ok: true, detail: 'open'} : {ok: false, detail: 'the pane did not open'};
+      }
       if (t === 'instrument_pane') {
         // 2026-12-07 (Rick 13:55: tighten Biggy's Lab Instruments training): Tools > INSTRUMENTS panes (oscilloscope, signal
         // generator, bench controller). The page opens the pane with the button's own opener and works the instrument
@@ -880,22 +898,115 @@
           ins.close();
           return (await until(() => ins.which() !== dev, 2500)) ? {ok: true, detail: report()} : {ok: false, detail: 'the pane did not close'};
         }
+        let fresh = false;
         if (ins.which() !== dev) {
           try { await ins.open(dev); } catch (e) { return {ok: false, detail: String(e && e.message || 'the pane did not open').slice(0, 120)}; }
           if (!(await until(() => ins.which() === dev, 8000))) return {ok: false, detail: 'the pane did not open'};
+          fresh = true;
         }
         const pane = document.getElementById('biggyFleetDesktop');
         if (!pane || !seen(pane)) return {ok: false, detail: 'the pane is not showing'};
+        // 2026-12-15: a pane that has only just opened is still finding its instrument (live or simulated); wait for it.
+        let settled = false;
+        try { await Promise.race([Promise.resolve(ins.hook(dev)?.ready?.()).then(() => { settled = true; }), new Promise((done) => setTimeout(done, 8000))]); } catch (_) { settled = true; }
+        if (!settled) return {ok: false, detail: 'the instrument is still connecting; nothing was sent'};   // never the simulator by default (review 79)
+        if (fresh && dev !== 'power_supply' && ins.hook(dev)?.state?.()?.live) await new Promise((done) => setTimeout(done, 2200));   // its first read-back
         const replies = [];
+        // review 99: a batch already on the page stops at the next step once Rick stops its turn (asked before every send)
+        const live = liveTurn;
         for (const op of Array.isArray(spec.ops) ? spec.ops : []) {
           const hook = ins.hook(dev), fn = String(op && op.fn || '');
           if (op.wait) await new Promise((done) => setTimeout(done, Math.min(1500, Number(op.wait) || 0)));
+          if (fn !== 'scpi_none' && !(await live())) return {ok: false, detail: report({replies, stopped: true})};
           if (fn === 'scpi_none') continue;                         // a wait and nothing else
           if (!hook || !['scpi', 'press', 'limit', 'load', 'clear', 'help'].includes(fn) || typeof hook[fn] !== 'function') return {ok: false, detail: 'that control is not on this instrument'};
-          const r = await hook[fn](...(Array.isArray(op.args) ? op.args : []));
-          replies.push({reply: r == null || typeof r === 'object' ? '' : String(r), error: String(hook.state?.().error || '')});
+          window.__biggyBatchLive = live;                          // review 100: each line of a ";" entry asks too
+          let r; try { r = await hook[fn](...(Array.isArray(op.args) ? op.args : [])); } finally { window.__biggyBatchLive = null; }
+          const err = String(hook.state?.().error || '');
+          replies.push({reply: r == null || typeof r === 'object' ? '' : String(r), error: err});
+          if (err) break;                                           // a refused line stops the rest (review 79)
         }
         return {ok: true, detail: report({replies})};
+      }
+      if (t === 'purple_rain_pane') {
+        // 2026-12-17 (Rick 12:06: train Biggy on Purple Rain): read and propose only. Opens with the Tools button's own
+        // opener; an ask goes to the same /assist route as the workspace's ASK BIGGY (evidence-checked drafts only).
+        const pr = () => window.PurpleRain;
+        const st = () => { try { return pr()?.state?.() || null; } catch (_) { return null; } };
+        const out = (extra) => ({ok: true, detail: JSON.stringify(Object.assign({state: st()}, extra || {})).slice(0, 1950)});
+        if (spec.op === 'open' || ((spec.op === 'ask' || spec.op === 'search') && !pr()?.isOpen?.())) {
+          if (!pr()?.isOpen?.()) {
+            if (!pr()) {
+              // the module the Tools button loads (pr-entry names it), so there is one Purple Rain, one store
+              try {
+                const src = await (await fetch('/static/purple-rain/pr-entry.js', {cache: 'no-store'})).text();
+                const main = (src.match(/const MAIN = '([^']+)'/) || [])[1];
+                if (main && main.startsWith('/static/purple-rain/')) await import(main);
+              } catch (_) {}
+            }
+            if (!pr()) return {ok: false, detail: 'Purple Rain is not loaded on this page'};
+            window.dispatchEvent(new CustomEvent('purple-rain:open', {detail: {}}));
+            if (!(await until(() => pr()?.isOpen?.(), 10000))) return {ok: false, detail: 'Purple Rain did not open'};
+          }
+          if (spec.op === 'open') return out();
+        }
+        if (spec.op === 'status') return out();
+        const s = st();
+        if (!s || !s.rev) return out();
+        const q = String(spec.q || '').slice(0, 200);
+        try {
+          if (spec.op === 'search') {
+            const r = await fetch('/api/purple-rain/search?q=' + encodeURIComponent(q) + '&rev=' + encodeURIComponent(s.rev), {credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000)});
+            const v = await r.json().catch(() => ({}));
+            if (!r.ok) return out({error: v.error || ('HTTP ' + r.status)});
+            return out({hits: (v.hits || []).slice(0, 30).map(h => ({page: h.page}))});
+          }
+          if (spec.op === 'ask') {
+            const r = await fetch('/api/purple-rain/assist', {method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(40000),
+              headers: {'Content-Type': 'application/json', 'X-Hermes-CSRF-Token': window.__HERMES_CONFIG__?.csrfToken || ''},
+              body: JSON.stringify({rev: s.rev, page: s.page || 0, question: q, model: 'local'})});
+            const v = await r.json().catch(() => ({}));
+            if (!r.ok) return out({error: v.detail || v.error || ('HTTP ' + r.status)});
+            return out({assist: {answer: String(v.answer || '').slice(0, 1200), proposals: (v.proposals || []).map(p => p.kind)}});
+          }
+        } catch (e) { return out({error: String(e && e.message || 'the request failed').slice(0, 120)}); }
+        return {ok: false, detail: 'that is not a Purple Rain request'};
+      }
+      if (t === 'vulcan_pane') {
+        // 2026-12-15 (Rick 05:29: train Biggy on VULCAN): the VULCAN page under Tools > LAB. Opened with the LAB button's
+        // own opener; actions go through the page's own request (window.BiggyVulcan.act), so the server's gates decide.
+        const lab = window.BiggyLab;
+        if (!lab || !lab.devices.includes('vulcan')) return {ok: false, detail: 'the VULCAN page is not on this page'};
+        const report = (extra) => {
+          const base = Object.assign({open: lab.which() === 'vulcan', state: window.BiggyVulcan?.state?.() || null}, extra || {});
+          if (spec.want !== 'files') return JSON.stringify(base);
+          // review 101: the file names get only the room left under 1,950 characters, measured as sent
+          let room = Math.max(0, 1950 - JSON.stringify(base).length - 40), out = '';
+          for (let i = 0; i < 8; i++) { out = JSON.stringify(Object.assign({}, base, {files: window.BiggyVulcan?.files?.(room) || null})); if (out.length <= 1950 || room <= 0) break; room = Math.floor(room * 0.75); }
+          return out;
+        };
+        if (spec.read === true) return {ok: true, detail: report()};
+        if (spec.open === false) {
+          if (lab.which() !== 'vulcan') return {ok: true, detail: report()};
+          lab.close();
+          return (await until(() => lab.which() !== 'vulcan', 2500)) ? {ok: true, detail: report()} : {ok: false, detail: 'the VULCAN page did not close'};
+        }
+        if (lab.which() !== 'vulcan') {
+          try { await lab.open('vulcan'); } catch (e) { return {ok: false, detail: String(e && e.message || 'the VULCAN page did not open').slice(0, 120)}; }
+          if (!(await until(() => lab.which() === 'vulcan' && !!window.BiggyVulcan, 10000))) return {ok: false, detail: 'the VULCAN page did not open'};
+        }
+        // Lockout needs nothing from the printer (it works with the K8 offline); everything else waits for the page's
+        // first reads, at most 10 s (review 79).
+        // review 84: heaters off (Cool down, or one heater to 0) never waits on the first reads either
+        const cut = spec.act && ((spec.act.op === 'temps' && spec.act.tool === 0 && spec.act.bed === 0) || (spec.act.op === 'temp' && spec.act.value === 0));
+        if (!(spec.act && (spec.act.op === 'lockout' || cut))) { try { await window.BiggyVulcan.ready(); } catch (_) {} }
+        if (spec.act && typeof spec.act === 'object') {
+          const v = window.BiggyVulcan;
+          if (!v?.act) return {ok: false, detail: 'the VULCAN page is not ready'};
+          if (!cut && spec.act.op !== 'lockout' && !(await liveTurn())) return {ok: false, detail: report({stopped: true})};   // review 100: a cutoff or a Lockout always goes
+          return {ok: true, detail: report({result: await v.act(spec.act)})};
+        }
+        return {ok: true, detail: report()};
       }
       if (t === 'lab_pane') {
         // 2026-12-06 (Rick: train Biggy on the Lab Equipment): Tools > LAB panes (Jetson, Pi 5, ROSpider) and the ROSpider

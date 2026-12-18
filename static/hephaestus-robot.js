@@ -493,6 +493,7 @@ const VIEW_BG = 0x6b7782;          // 3D view background: mid slate, so black se
 const DRIVE_MS = 100;              // /hep/drive stream while a drive button is held; robot stops 0.4 s after the last one
 const VMAX = { vx: 0.12, vy: 0.10, wz: 0.6 };
 const CAMERA_TOPIC = '/depth_cam/rgb/image_raw';
+const SCAN_TOPIC = '/scan';         // LD19 through the laser filters (sensors.launch.py), 10 a second
 
 function identity() {
   let id = '';
@@ -530,6 +531,7 @@ class Bridge {
     };
   }
   raw(o) { if (this.ws?.readyState === 1) { this.ws.send(JSON.stringify(o)); return true; } return false; }
+  unsubscribe(topic) { if (this.subs.delete(topic)) this.raw({ op: 'unsubscribe', topic }); }
   subscribe(topic, type, cb, throttle = 0) { this.subs.set(topic, { type, cb, throttle }); this.raw({ op: 'subscribe', topic, type, throttle_rate: throttle }); }
   publish(topic, type, msg) {
     if (!this.advertised.has(topic) && this.raw({ op: 'advertise', topic, type })) this.advertised.add(topic);
@@ -546,6 +548,233 @@ class Bridge {
   close() { this.closed = true; try { this.ws?.close(); } catch (_) { /* ignore */ } }
 }
 
+// ---------------- DEMO (Rick 2026-12-15 11:25: "add a demo mode so we can demonstrate the GUI interface") ----------------
+// With the robot's bridge down, the operator panel can still be shown. This stands in for the bridge: the supervisor's
+// token, modes, STOP/RESET and permit, and the 3D model walking, posing and acting. Nothing here reaches Talos: it opens
+// no connection and sends nothing. It ends by itself the moment the real bridge comes up.
+const LEGS = ['LF', 'LM', 'LR', 'RF', 'RM', 'RR'];
+const TRIPOD_A = new Set(['LF', 'RM', 'LR']);
+class DemoBridge {
+  constructor(me, real) {
+    this.me = me; this.real = real; this.subs = new Map(); this.phase = 0; this.drv = [0, 0, 0]; this.drvAt = 0;
+    this.pose = 'stand'; this.ticks = 0; this.arm = [0, 0, 0, 0, 0, 0]; this.body = [0, 0, 0, 0, 0, 0]; this.gait = [2, 1.0, 20]; this.flash = ''; this.flashUntil = 0; this.appHoldAt = 0; this.px = -0.5; this.py = 0; this.ph = 0; this.scanAt = 0;
+    this.params = DemoBridge.demoParams(); this.armXyz = [0.167, 0, 0.3, 0]; this.action = ''; this.actionUntil = 0; this.crouch = 0;
+    this.st = { mode: 'MONITOR', token_holder: '', stop_latched: false, motion_permitted: false, faults: [], warnings: [],
+      link_state: 'UP', board_data_age: 0.05, operator_hb_age: 0.2, biggy_hb_age: -1, battery_v: 11.8, active_command: '',
+      gamepad_enabled: false, gamepad_age: -1, phone_enabled: false, oled_lines: ['TALOS-01', 'DEMO'] };
+    this.timer = setInterval(() => this.tick(), 100);
+    setTimeout(() => this.emit(), 0);
+  }
+  connect() {}
+  raw() { return false; }                       // never a frame on any wire
+  subscribe(topic, type, cb, throttle) { this.subs.set(topic, { type, cb }); this.real?.subscribe(topic, type, cb, throttle); }
+  unsubscribe(topic) { this.subs.delete(topic); this.real?.unsubscribe(topic); }
+  publish(topic, type, msg) {
+    if (topic === '/hep/app_hold' && msg?.identity === this.me && /^APP /.test(this.st.active_command)) { this.appHoldAt = performance.now(); return true; }
+    if (topic === '/hep/drive' && msg?.identity === this.me && this.canMove()) { this.drv = [msg.vx || 0, msg.vy || 0, msg.wz || 0]; this.drvAt = performance.now(); }
+    return true;
+  }
+  static act(name, leg, side, fore, order, now) {
+    // A distinct look per action so each button shows something different on the model (not the robot's own motion).
+    const t = now / 1000, w = (hz) => Math.sin(2 * Math.PI * hz * t);
+    const front = fore === 1, rear = fore === -1;
+    if (/wave/.test(name)) return leg === 'RF' ? [0.3 * w(1.5), -0.9, 0.3] : [0, 0.05, 0];
+    if (/dance_1|^1$/.test(name)) return [0.15 * w(1) * side, 0.25 * w(2), -0.15 * w(2)];
+    if (/dance_2|^2$/.test(name)) return [0.25 * w(0.8), 0.2 * w(1.6) * side, 0];
+    if (/dance_3|^3$/.test(name)) return [0, 0.3 * Math.sin(2 * Math.PI * 1.5 * t + order), -0.2 * Math.sin(2 * Math.PI * 1.5 * t + order)];
+    if (/^0$|stretch/.test(name)) return [0, -0.35 * (0.5 + 0.5 * w(0.5)), -0.4 * (0.5 + 0.5 * w(0.5))];
+    if (/attack|fight/.test(name)) return front ? [0.2 * w(2) * side, -0.8 - 0.2 * w(3), 0.4] : [0, 0.25, -0.1];
+    if (/kick/.test(name)) return leg === 'LF' ? [0.2, -0.5 + 0.5 * w(1.5), 0.6 * Math.max(0, w(1.5))] : [0, 0.1, 0];
+    if (/step|mark/.test(name)) { const up = Math.max(0, Math.sin(2 * Math.PI * 1.2 * t + (TRIPOD_A.has(leg) ? 0 : Math.PI))); return [0, -0.4 * up, 0.3 * up]; }
+    if (/twist/.test(name)) return [0.35 * w(0.7), 0.05, 0];
+    if (/forward/.test(name)) return [0, (front ? 0.35 : rear ? -0.25 : 0.05) * (0.5 + 0.5 * w(1.5)), 0];
+    if (/back/.test(name)) return [0, (front ? -0.25 : rear ? 0.35 : 0.05) * (0.5 + 0.5 * w(1.5)), 0];
+    return [0.1 * w(1) * side, 0.15 * w(2), 0];
+  }
+  static room() {
+    if (DemoBridge._segs) return DemoBridge._segs;
+    const segs = [], box = (x0, y0, x1, y1, col) => {
+      const p = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+      for (let i = 0; i < 4; i++) segs.push([...p[i], ...p[(i + 1) % 4], col]);
+    };
+    box(-2.5, -2, 3.5, 2, 0);                                     // the room, 6 x 4 m
+    box(1.0, 0.5, 1.6, 0.9, 1); box(-1.4, -1.5, -0.7, -1.1, 2);  // a bench and a crate
+    box(2.3, -1.2, 2.7, -0.8, 3); box(-0.2, 1.3, 0.4, 1.7, 1);   // a bin and a cabinet
+    return (DemoBridge._segs = segs);
+  }
+  static ray(x, y, a) {
+    const dx = Math.cos(a), dy = Math.sin(a); let best = { d: 12, col: -1 };
+    for (const [x1, y1, x2, y2, col] of DemoBridge.room()) {
+      const ex = x2 - x1, ey = y2 - y1, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((x1 - x) * ey - (y1 - y) * ex) / den, u = ((x1 - x) * dy - (y1 - y) * dx) / den;
+      if (t > 0 && u >= 0 && u <= 1 && t < best.d) best = { d: t, col };
+    }
+    return best;
+  }
+  static demoParams() {
+    return {
+      hep_supervisor: [{ name: 'operator_timeout_s', type: 'double', value: 1.0, description: 'Stop when the operator heartbeat is older' },
+        { name: 'battery_stop_v', type: 'double', value: 10.0 }, { name: 'link_watchdog', type: 'bool', value: true }],
+      hep_gait: [{ name: 'stride_mm', type: 'double', value: 30.0 }, { name: 'step_height_mm', type: 'double', value: 20.0 },
+        { name: 'period_s', type: 'double', value: 1.0 }, { name: 'gait', type: 'string', value: 'tripod' }],
+      hep_arm: [{ name: 'speed_pct', type: 'integer', value: 50 }, { name: 'rest_pose', type: 'double[]', value: [0.0, 0.0, 0.0, 0.0, 0.0] }],
+      hep_camera: [{ name: 'fps', type: 'integer', value: 15 }, { name: 'width', type: 'integer', value: 640 }] };
+  }
+  software(a) {
+    const s = this.st, mine = s.token_holder === a.identity, txt = a.text || '';
+    const ok = (o) => ({ accepted: true, reason: JSON.stringify(o) });
+    if (a.command === 'SW_NODES') return ok({ nodes: Object.keys(this.params).map((name) => ({ name })) });
+    if (a.command === 'SW_SERVOS') {
+      return ok({ servos: Array.from({ length: 24 }, (_, i) => ({ id: i + 1, offset: [0], position_limit: [0, 1000], voltage_limit_mv: [6500, 12600],
+        max_temp_c: [85], temp_c: [31 + (i % 5)], voltage_mv: [Math.round(s.battery_v * 1000)] })) });
+    }
+    if (a.command === 'SW_PARAMS') return ok({ params: this.params[txt] || [], protected: false });
+    if (a.command === 'SW_SET') {
+      if (!(mine && s.mode === 'MANUAL')) return { accepted: false, reason: 'DEMO: needs the token and MANUAL' };
+      let q; try { q = JSON.parse(txt); } catch (_) { return { accepted: false, reason: 'DEMO: bad request' }; }
+      const p = (this.params[q.node] || []).find((x) => x.name === q.name);
+      if (!p) return { accepted: false, reason: 'DEMO: no such parameter' };
+      const old = p.value; p.value = q.value; this.event(true, a.identity, `SW_SET ${q.node}.${q.name}`);
+      return ok({ old });
+    }
+    return { accepted: false, reason: 'DEMO: not available without the robot' };
+  }
+  static armIk(x, y, z, pDeg) {
+    // Demo only: a planar 3-link reach (shoulder, elbow, wrist) about a base yaw, link lengths roughly the arm's.
+    const L1 = 0.13, L2 = 0.13, L3 = 0.12, H = 0.10, p = (pDeg || 0) * Math.PI / 180;
+    const r = Math.hypot(x, y), wr = r - L3 * Math.cos(p), wz = z - H - L3 * Math.sin(p), d = Math.hypot(wr, wz);
+    if (![x, y, z].every(Number.isFinite) || d > L1 + L2 - 1e-3 || d < 0.02) return null;
+    const c = Math.acos((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)), e = Math.acos((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2));
+    const sh = Math.atan2(wr, wz) - c, el = Math.PI - e, wrist = Math.PI / 2 - p - sh - el;
+    const q = [Math.atan2(y, x), sh, el, wrist];
+    return q.map((v, i) => (i ? Math.max(-2.09, Math.min(2.09, v)) : v));   // model joint limits
+  }
+  canMove() { const s = this.st; return s.motion_permitted && !s.stop_latched && (s.mode === 'MANUAL' || s.mode === 'SUPERVISED'); }
+  emit() { this.subs.get('/hep/state')?.cb({ ...this.st, faults: [...this.st.faults], warnings: [...this.st.warnings] }); }
+  event(ok, identity, detail) {
+    const now = Date.now() / 1000;
+    this.subs.get('/hep/event')?.cb({ ok, kind: 'COMMAND', identity, detail: detail + ' · DEMO', stamp: { sec: Math.floor(now) } });
+  }
+  async call(service, type, a) {
+    if (service !== '/hep/command') return { accepted: false, reason: 'DEMO: not available without the robot' };
+    if (/^SW_/.test(a.command)) return this.software(a);
+    const s = this.st, who = a.identity, c = a.command, txt = a.text || '';
+    const mine = s.token_holder === who, ok = (reason) => { this.event(true, who, `${c} ${txt}`.trim()); this.emit(); return { accepted: true, reason: 'DEMO: ' + reason }; };
+    const no = (reason) => { this.event(false, who, `${c} refused: ${reason}`); return { accepted: false, reason: 'DEMO: ' + reason }; };
+    const permit = () => { s.motion_permitted = !s.stop_latched && !s.faults.length && (s.mode === 'MANUAL' || s.mode === 'SUPERVISED'); };
+    if (c === 'STOP') { s.stop_latched = true; s.motion_permitted = false; s.active_command = ''; this.drv = [0, 0, 0]; this.action = ''; return ok('STOP latched'); }
+    if (c === 'TAKE_TOKEN') { if (s.token_holder && !mine) return no('token held by ' + s.token_holder); s.token_holder = who; return ok('token taken'); }
+    if (c === 'RELEASE_TOKEN') { if (!mine) return no('not the token holder'); s.token_holder = ''; s.mode = 'MONITOR'; permit(); return ok('token released'); }
+    if (who === 'biggy' && !(s.mode === 'SUPERVISED' && s.token_holder)) return no('Biggy commands only in SUPERVISED');
+    if (who !== 'biggy' && !mine) return no('take the token first');
+    if (c === 'SET_MODE') { if (!['MONITOR', 'MANUAL', 'SUPERVISED'].includes(txt)) return no('unknown mode'); s.mode = txt; permit(); return ok('mode ' + txt); }
+    if (c === 'RESET') { s.stop_latched = false; s.faults = []; permit(); return ok('reset'); }
+    const moves = ['STAND', 'POSE', 'REST', 'ACTION', 'ACTIONSET', 'BODY_POSE', 'WALK', 'ARM', 'ARM_XYZ', 'ARM_POSE', 'ARM_REST', 'APP_ENTER', 'APP_EXIT', 'APP_COLOR'];
+    if (moves.includes(c) && !this.canMove()) return no(s.stop_latched ? 'STOP latched: RESET first' : 'motion not permitted in ' + s.mode);
+    if (c === 'BODY_POSE') { this.body = (a.args || []).map((v) => Number(v) || 0).concat([0, 0, 0, 0, 0, 0]).slice(0, 6); this.pose = 'stand'; return ok('body pose'); }
+    if (c === 'GAIT') { const [g, per, h] = a.args || []; this.gait = [g || 2, Math.max(0.3, per || 1), h || 20]; return ok('gait ' + ({ 1: 'ripple', 2: 'tripod', 3: 'wave' }[g] || g)); }
+    if (c === 'LED' || c === 'BEEP') { this.flash = c; this.flashUntil = performance.now() + 1500; return ok(c === 'LED' ? 'LED flash (shown on the display)' : 'beep (shown on the display)'); }
+    if (c === 'ARM') {             // servo 19-24 jog, ±10 units per step (Hiwonder 0-1000 over 240°)
+      const [sid, d] = a.args || [], i = sid - 19;
+      if (!(i >= 0 && i < 6)) return no('unknown arm servo');
+      const lim = i === 0 ? 3.1 : i === 5 ? 0.66 : 2.0, k = i >= 4 ? 0.02 : 0.0084;   // twist and grip larger so they show
+      this.arm[i] = Math.max(-lim, Math.min(lim, this.arm[i] + (d || 0) * k));
+      return ok(`arm servo ${sid}`);
+    }
+    if (c === 'ARM_REST') { this.arm = [0, 0, 0, 0, 0, 0]; this.armXyz = [0.167, 0, 0.3, 0]; return ok('arm at rest'); }
+    if (c === 'ARM_POSE') { const [x, y, z] = this.armXyz; return ok(`arm at ${x.toFixed(3)} ${y.toFixed(3)} ${z.toFixed(3)}`); }
+    if (c === 'ARM_XYZ') {
+      const [x, y, z, p] = (a.args || []).map(Number), q = DemoBridge.armIk(x, y, z, p);
+      if (!q) return no('out of reach');
+      this.arm = [q[0], q[1], q[2], q[3], this.arm[4], this.arm[5]]; this.armXyz = [x, y, z, p];
+      return ok(`arm to ${x.toFixed(3)} ${y.toFixed(3)} ${z.toFixed(3)}`);
+    }
+    if (c === 'STAND') { this.pose = 'stand'; this.crouch = 0; this.action = ''; s.active_command = ''; return ok('standing'); }
+    if (c === 'REST') { this.pose = 'rest'; this.action = ''; s.active_command = ''; return ok('resting'); }
+    if (c === 'POSE') { this.pose = 'pose:' + txt; s.active_command = ''; return ok('pose ' + txt); }
+    if (c === 'ACTION' || c === 'ACTIONSET') {
+      if (txt === 'stop') { this.action = ''; s.active_command = ''; return ok('action stopped'); }
+      this.action = txt || 'act'; this.actionUntil = performance.now() + 4000; s.active_command = `${c} ${this.action}`; return ok('action ' + this.action);
+    }
+    if (c === 'APP_ENTER') { s.active_command = 'APP ' + (txt || 'app'); return ok('app entered'); }
+    if (c === 'APP_EXIT') { s.active_command = ''; return ok('app exited'); }
+    if (c === 'GAMEPAD') { s.gamepad_enabled = !s.gamepad_enabled; return ok('gamepad ' + (s.gamepad_enabled ? 'on' : 'off')); }
+    if (c === 'PHONE') { s.phone_enabled = !s.phone_enabled; return ok('phone ' + (s.phone_enabled ? 'on' : 'off')); }
+    if (c === 'OLED') { s.oled_lines = [String(txt).slice(0, 16), 'DEMO']; return ok('display text'); }
+    return ok(c.toLowerCase().replace(/_/g, ' '));     // gait, LED, beep, body pose, arm and app settings: shown, nothing moves
+  }
+  tick() {
+    const now = performance.now(), s = this.st;
+    const dt = Math.min(0.5, (now - (this.tickAt || now)) / 1000); this.tickAt = now;
+    if (now - this.drvAt > 1200) this.drv = [0, 0, 0];            // stops soon after the last drive (slack for a slowed background tab)
+    if (this.action && now > this.actionUntil) { this.action = ''; s.active_command = ''; this.emit(); }
+    if (now - this.appHoldAt < 1200 && this.canMove()) { this.drv = [0.06, 0, 0]; this.drvAt = now; }
+    const fl = now < this.flashUntil ? this.flash : '';
+    if (fl !== this.flashShown) { this.flashShown = fl; this.st.oled_lines = [this.st.oled_lines[0], fl || 'DEMO']; this.emitAt = 0; }
+    const [vx, vy, wz] = this.drv, speed = Math.hypot(vx, vy) + Math.abs(wz) * 0.15;
+    const walking = speed > 1e-3 && this.canMove();
+    if (walking) this.phase += (2 * Math.PI / this.gait[1]) * (0.6 + Math.min(1.4, speed * 10)) * dt;
+    if (walking) {   // where the model would be in the demo room, for the LIDAR and CAMERA tabs
+      const c = Math.cos(this.ph), sn = Math.sin(this.ph), k = 2.5;   // display speed-up so a short hold shows travel
+      const dx = (vx * c - vy * sn) * dt * k, dy = (vx * sn + vy * c) * dt * k, mv = Math.hypot(dx, dy);
+      if (mv < 1e-6 || DemoBridge.ray(this.px, this.py, Math.atan2(dy, dx)).d > mv + 0.3) { this.px += dx; this.py += dy; }
+      this.ph += wz * dt * 1.5;
+    }
+    const scanSub = this.subs.get('/scan');
+    if (scanSub && now - this.scanAt >= 100) {
+      this.scanAt = now; const n = 360, ranges = [];
+      for (let i = 0; i < n; i++) { const a = -Math.PI + i * 2 * Math.PI / n; const d = DemoBridge.ray(this.px, this.py, this.ph + a).d; ranges.push(d < 11.9 ? d + (Math.random() - 0.5) * 0.02 : null); }
+      scanSub.cb({ angle_min: -Math.PI, angle_increment: 2 * Math.PI / n, range_min: 0.05, range_max: 12, ranges });
+    }
+    if (walking) s.active_command = `WALK ${vx.toFixed(2)} ${vy.toFixed(2)} ${wz.toFixed(2)}`;
+    else if (/^WALK /.test(s.active_command)) { s.active_command = ''; this.emit(); }
+    const target = this.pose === 'rest' ? 1 : 0;
+    this.crouch += (target - this.crouch) * 0.2;
+    const name = [], position = [];
+    for (const leg of LEGS) {
+      const order = ['LF', 'RM', 'LR', 'RF', 'LM', 'RR'].indexOf(leg);
+      const ph = this.gait[0] === 2 ? this.phase + (TRIPOD_A.has(leg) ? 0 : Math.PI) : this.phase + order * Math.PI / 3;
+      const side = leg[0] === 'L' ? 1 : -1, fore = leg[1] === 'F' ? 1 : leg[1] === 'R' ? -1 : 0;
+      const [bx, by, bz, roll, pitch, yaw] = this.body;
+      let coxa = yaw + (bx * 3 + by * 3 * side) * (fore === 0 ? 1 : 0.6),
+        femur = -0.15 * this.crouch + bz * 6 + pitch * fore + roll * side,
+        tibia = 0.6 * this.crouch - bz * 4;
+      if (walking) {
+        const swing = Math.sin(ph), lift = Math.max(0, Math.cos(ph));
+        coxa = 0.28 * swing * (Math.sign(vx || vy) || 1) * (Math.abs(wz) > Math.hypot(vx, vy) * 4 ? side * Math.sign(wz) : 1);
+        const lh = this.gait[2] / 20, duty = this.gait[0] === 2 ? 1 : 0.6;
+        femur += -0.35 * lh * Math.max(0, (lift - (1 - duty)) / duty); tibia += 0.25 * lh * Math.max(0, (lift - (1 - duty)) / duty);
+      } else if (this.action) {
+        const [cx, fe, ti] = DemoBridge.act(this.action, leg, side, fore, order, now);
+        coxa += cx; femur += fe; tibia += ti;
+      } else if (this.pose.startsWith('pose:')) {
+        femur += this.pose.includes('SHRINK') ? 0.35 : this.pose.includes('SLAM') ? -0.2 : 0.1;
+        coxa = this.pose.includes('SIDE') ? 0.2 * side : 0;
+      }
+      name.push(`coxa_${leg}_joint`, `femur_${leg}_joint`, `tibla_${leg}_joint`); position.push(coxa, femur, tibia);
+    }
+    const g = this.arm[5];
+    name.push('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'r_joint', 'l_joint', 'r_in_joint', 'l_in_joint', 'r_out_joint', 'l_out_joint');
+    position.push(this.arm[0], DemoBridge.ARM_SIGN * this.arm[1], DemoBridge.ARM_SIGN * this.arm[2], DemoBridge.ARM_SIGN * this.arm[3], this.arm[4], g, -g, g, -g, -g, g);
+    this.subs.get('/hep/joint_states')?.cb({ name, position });
+    s.board_data_age = 0.05; s.operator_hb_age = 0.2;
+    if (walking || this.action) s.battery_v = Math.max(10.9, s.battery_v - 0.0002);
+    if (now - (this.emitAt || 0) >= 300) {
+      this.emitAt = now; this.emit();
+      // servo read-outs (1-18 legs in LF LM LR RF RM RR order, 19-24 arm): Hiwonder units, 500 centre, ~239 per radian
+      const u = (r) => Math.round(500 + r * 238.7), pos = [];
+      for (let i = 0; i < name.length && i < 18; i++) pos.push(u(position[i]));
+      pos.push(...this.arm.map(u));
+      const ids = pos.map((_, i) => i + 1);
+      this.subs.get('/hep/telemetry')?.cb({ servo_ids: ids, servo_pos: pos, servo_temp: ids.map((i) => 31 + (i % 5)), servo_age: ids.map(() => 0.1) });
+    }   // by the clock: timers slow down in a background tab, the pane goes stale at 1.5 s
+  }
+  close() { clearInterval(this.timer); this.subs.clear(); }
+}
+
+DemoBridge.ARM_SIGN = 1;
+
 // ---------------- pane ----------------
 let pane = null;
 
@@ -556,12 +785,12 @@ export function openRospiderPane(onClose) {
   // since 2026-12-07 11:15 ("give Biggy robot control based on my voice or text command") command(): one command
   // through the supervisor's door as identity "biggy". The supervisor accepts it only in SUPERVISED, which the owner
   // sets with TAKE and SUPV here; token, mode, RESET and torque stay refused for Biggy there.
-  const VIEWS = ['model', 'camera', 'software', 'simulations', 'explode', 'ports'];
+  const VIEWS = ['model', 'camera', 'lidar', 'software', 'simulations', 'explode', 'ports'];
   window.BiggyRospider = {
     views: VIEWS,
     view(name) {
       const p = pane; if (!p || !VIEWS.includes(name)) return false;
-      if (name === 'camera') { p.showTab('camera'); return true; }
+      if (name === 'camera' || name === 'lidar') { p.showTab(name); return true; }
       p.showTab('model');
       p.setSoftware(name === 'software'); p.setSim(name === 'simulations'); p.setExploded(name === 'explode'); p.setPorts(name === 'ports');
       return true;
@@ -569,7 +798,7 @@ export function openRospiderPane(onClose) {
     state() {
       const p = pane; if (!p) return null;
       const cam = !p.camWrap.hidden;
-      const view = cam ? 'camera' : p.swOn ? 'software' : p.simOn ? 'simulations' : p.exploded ? 'explode' : p.portsOn ? 'ports' : 'model';
+      const view = cam ? 'camera' : !p.lidarWrap.hidden ? 'lidar' : p.swOn ? 'software' : p.simOn ? 'simulations' : p.exploded ? 'explode' : p.portsOn ? 'ports' : 'model';
       const chips = [...document.querySelectorAll('#biggyFleetDesktop.hep-robot .hep-chip, #biggyFleetDesktop.hep-robot .bsc-chip')].map((c) => c.textContent.trim()).filter(Boolean).slice(0, 8);
       const s = p.simState || null;
       return { open: true, view, chips, robot: this.robot(), sim: s && { host: !!s.manager, starting: !!s.starting, running: s.running || null, selected: p.simSel || null,
@@ -666,8 +895,13 @@ class RospiderPane {
     const chips = this.el('div', 'hep-chips');
     for (const k of ['BRIDGE', 'LINK', 'MODE', 'TOKEN', 'BATT', 'PAD']) { const c = this.el('span', 'hep-chip', k); chips.append(c); this.chips[k] = c; }
     this.stopBtn = this.btn('STOP', 'hep-stop', () => this.stop());
+    // DEMO (Rick 2026-12-15 11:25): only while the robot's bridge is down; nothing is sent to Talos
+    this.demoBtn = this.btn('DEMO', 'hep-demo', () => this.setDemo(!this.demoOn));
+    this.demoBtn.title = 'Show the controls on the 3D model while Talos is off. Nothing is sent to the robot.';
     const close = this.btn('Close', '', () => this.close());
-    bar.append(title, full, chips, this.stopBtn, close);
+    bar.append(title, full, chips, this.demoBtn, this.stopBtn, close);
+    this.demoBanner = this.el('div', 'hep-demo-banner', 'DEMO · NOT CONNECTED TO TALOS · NOTHING IS SENT TO THE ROBOT');
+    this.demoBanner.hidden = true;
 
     // body: view (model | camera) + control column
     const body = this.el('div', 'hep-body');
@@ -675,6 +909,7 @@ class RospiderPane {
     const tabs = this.el('div', 'hep-tabs');
     this.tabModel = this.btn('MODEL', 'is-active', () => this.showTab('model'));
     this.tabCam = this.btn('CAMERA', '', () => this.showTab('camera'));
+    this.tabLidar = this.btn('LIDAR', '', () => this.showTab('lidar'));
     this.swBtn = this.btn('SOFTWARE', 'hep-swbtn', () => this.setSoftware(!this.swOn));
     this.swBtn.title = 'Modules, tuning parameters and an AI dialog per module';
     this.simBtn = this.btn('SIMULATIONS', 'hep-simbtn', () => this.setSim(!this.simOn));
@@ -684,7 +919,7 @@ class RospiderPane {
     this.explodeBtn.disabled = true;
     this.portsBtn = this.btn('PORTS', 'hep-portsbtn', () => this.setPorts(!this.portsOn));
     this.portsBtn.title = 'Both controllers on their own; rotate by hand, select a port';
-    tabs.append(this.tabModel, this.tabCam, this.swBtn, this.simBtn, this.explodeBtn, this.portsBtn);
+    tabs.append(this.tabModel, this.tabCam, this.tabLidar, this.swBtn, this.simBtn, this.explodeBtn, this.portsBtn);
     this.canvasWrap = this.el('div', 'hep-canvas');
     this.modelNote = this.el('div', 'hep-note', 'Loading model…');
     this.bomWrap = this.el('div', 'hep-bom'); this.bomWrap.hidden = true;
@@ -715,7 +950,18 @@ class RospiderPane {
     this.camImg = this.el('img'); this.camImg.alt = 'TALOS-01 camera'; this.camImg.hidden = true;
     this.camImg.addEventListener('error', () => { this.camImg.hidden = true; this.camNote.hidden = false; });
     this.camWrap.append(this.camNote, this.camImg);
-    view.append(tabs, this.canvasWrap, this.camWrap);
+    this.lidarWrap = this.el('div', 'hep-lidar'); this.lidarWrap.hidden = true; this.lidarWrap.setAttribute('data-testid', 'hep-lidar');
+    this.lidarNote = this.el('div', 'hep-note', 'Lidar offline');
+    this.lidarCanvas = document.createElement('canvas');
+    // Mapping (2026-12-11): start/stop/save the map being built on the Jetson; the map replaces the scan rings while it runs.
+    this.mapBar = this.el('div', 'hep-mapbar');
+    this.mapStartBtn = this.btn('MAP START', '', () => this.mapCmd('start'));
+    this.mapStopBtn = this.btn('MAP STOP', '', () => this.mapCmd('stop')); this.mapStopBtn.hidden = true;
+    this.mapSaveBtn = this.btn('SAVE MAP', '', () => this.mapCmd('save')); this.mapSaveBtn.hidden = true;
+    this.mapMsg = this.el('span', 'hep-mapmsg');
+    this.mapBar.append(this.mapStartBtn, this.mapStopBtn, this.mapSaveBtn, this.mapMsg);
+    this.lidarWrap.append(this.lidarCanvas, this.mapBar, this.lidarNote);
+    view.append(tabs, this.canvasWrap, this.camWrap, this.lidarWrap);
 
     const side = this.el('div', 'hep-side');
     const row = (...kids) => { const r = this.el('div', 'hep-row'); r.append(...kids); return r; };
@@ -776,7 +1022,7 @@ class RospiderPane {
     body.append(view, side);
     this.servos = this.el('div', 'hep-servos'); this.servoCells = {};
     for (let i = 1; i <= 24; i++) { const c = this.el('span', 'hep-servo'); c.innerHTML = `<b>${i}</b><i>—</i><small></small>`; this.servos.append(c); this.servoCells[i] = c; }
-    p.append(bar, body, this.servos);
+    p.append(bar, this.demoBanner, body, this.servos);
     document.body.append(p);
     document.body.classList.add('argus-fleet-desktop-active');
     this.root = p;
@@ -989,17 +1235,161 @@ class RospiderPane {
   }
 
   showTab(t) {
-    const cam = t === 'camera';
-    this.tabModel.classList.toggle('is-active', !cam); this.tabCam.classList.toggle('is-active', cam);
-    this.canvasWrap.hidden = cam; this.camWrap.hidden = !cam;
-    this.explodeBtn.hidden = cam; this.portsBtn.hidden = cam; this.swBtn.hidden = cam; this.simBtn.hidden = cam;
-    if (cam) { this.setPorts(false); this.setSoftware(false); this.setSim(false); }
-    if (cam) {
+    const cam = t === 'camera', lid = t === 'lidar', alt = cam || lid;
+    this.tabModel.classList.toggle('is-active', !alt); this.tabCam.classList.toggle('is-active', cam); this.tabLidar.classList.toggle('is-active', lid);
+    this.canvasWrap.hidden = alt; this.camWrap.hidden = !cam; this.lidarWrap.hidden = !lid;
+    this.explodeBtn.hidden = alt; this.portsBtn.hidden = alt; this.swBtn.hidden = alt; this.simBtn.hidden = alt;
+    if (alt) { this.setPorts(false); this.setSoftware(false); this.setSim(false); }
+    this.setLidar(lid);
+    this.demoCam(cam && this.demoOn);
+    if (cam && this.demoOn) { this.camNote.hidden = true; this.camImg.hidden = true; }
+    else if (cam) {
       fetch('/api/hephaestus/status', { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.json()).then((s) => {
         if (s.camera && !this.camWrap.hidden) { this.camNote.hidden = true; this.camImg.hidden = false; this.camImg.src = `/api/hephaestus/camera?topic=${encodeURIComponent(CAMERA_TOPIC)}&t=${Date.now()}`; }
         else { this.camNote.textContent = 'Camera offline (no camera stream on the Jetson)'; this.camNote.hidden = false; }
       }).catch(() => { this.camNote.hidden = false; });
     } else { this.camImg.removeAttribute('src'); this.camImg.hidden = true; }
+  }
+
+  // DEMO camera: a view drawn from the demo room (the same room the demo LIDAR scans); never the robot's camera.
+  demoCam(on) {
+    if (!on) { clearInterval(this.demoCamTimer); this.demoCamTimer = 0; if (this.demoCamCv) this.demoCamCv.hidden = true; return; }
+    if (!this.demoCamCv) { this.demoCamCv = document.createElement('canvas'); this.demoCamCv.className = 'hep-demo-cam'; this.camWrap.append(this.demoCamCv); }
+    this.demoCamCv.hidden = false;
+    if (!this.demoCamTimer) this.demoCamTimer = setInterval(() => this.drawDemoCam(), 100);
+    this.drawDemoCam();
+  }
+  drawDemoCam() {
+    const cv = this.demoCamCv, d = this.bridge; if (!cv || cv.hidden || !this.demoOn || d.ph === undefined) return;
+    const dpr = window.devicePixelRatio || 1, w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    if (!w || !h) return;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const g = cv.getContext('2d'), fov = 1.2, bob = /^WALK /.test(d.st.active_command) ? Math.sin(d.phase * 2) * 4 * dpr : 0, hz = h / 2 + bob;
+    const sky = g.createLinearGradient(0, 0, 0, hz); sky.addColorStop(0, '#0b1018'); sky.addColorStop(1, '#1b2633');
+    g.fillStyle = sky; g.fillRect(0, 0, w, hz);
+    const fl = g.createLinearGradient(0, hz, 0, h); fl.addColorStop(0, '#2a2f36'); fl.addColorStop(1, '#4b525b');
+    g.fillStyle = fl; g.fillRect(0, hz, w, h - hz);
+    const cols = [[150, 160, 170], [176, 120, 64], [70, 120, 170], [90, 150, 90]], step = Math.max(1, Math.round(2 * dpr));
+    for (let x = 0; x < w; x += step) {
+      const off = (0.5 - x / w) * fov, r = DemoBridge.ray(d.px, d.py, d.ph + off), z = Math.max(0.05, r.d * Math.cos(off));
+      const wallH = (r.col === 0 ? 1.0 : 0.45) * h * 0.9 / z, top = hz - (r.col === 0 ? wallH * 0.6 : wallH * 0.2), bot = hz + wallH * (r.col === 0 ? 0.4 : 0.8) * (r.col === 0 ? 1 : 1);
+      const c = cols[Math.max(0, r.col)], f = Math.max(0.25, Math.min(1, 1.6 / (z + 0.6)));
+      g.fillStyle = `rgb(${c[0] * f | 0},${c[1] * f | 0},${c[2] * f | 0})`; g.fillRect(x, top, step, bot - top);
+    }
+    g.font = `${12 * dpr}px ui-monospace,SFMono-Regular,Menlo,monospace`; g.fillStyle = '#ffd166';
+    g.fillText('DEMO CAMERA · SIMULATED VIEW · NOT FROM TALOS', 12 * dpr, 20 * dpr);
+    g.fillStyle = '#9fb3bf'; g.fillText(new Date().toLocaleTimeString([], { hour12: false }) + `   x ${d.px.toFixed(2)} m  y ${d.py.toFixed(2)} m  heading ${Math.round(d.ph * 180 / Math.PI)}°`, 12 * dpr, h - 12 * dpr);
+    g.strokeStyle = 'rgba(98,219,255,.5)'; g.lineWidth = dpr; g.beginPath(); g.moveTo(w / 2 - 10 * dpr, h / 2); g.lineTo(w / 2 + 10 * dpr, h / 2); g.moveTo(w / 2, h / 2 - 10 * dpr); g.lineTo(w / 2, h / 2 + 10 * dpr); g.stroke();
+  }
+
+  // LIDAR tab: the scan seen from above, robot at the centre, forward up. Subscribed only while the tab is open.
+  setLidar(on) {
+    if (on === !!this.lidarOn) return;
+    this.lidarOn = on;
+    if (on) {
+      this.scanT = Date.now(); this.lidarNote.textContent = 'Waiting for the lidar scan'; this.lidarNote.hidden = false;
+      this.bridge.subscribe(SCAN_TOPIC, 'sensor_msgs/msg/LaserScan', (m) => this.onScan(m), 200);
+      this.mapPose = null;
+      this.bridge.subscribe('/hep/map', 'nav_msgs/msg/OccupancyGrid', (m) => this.onMap(m));
+      this.bridge.subscribe('/hep/map_pose', 'geometry_msgs/msg/Pose2D', (m) => { this.mapPose = m; }, 200);
+      this.mapPoll(); this.mapWatch = setInterval(() => this.mapPoll(), 5000);
+      this.scanWatch = setInterval(() => {
+        if (Date.now() - this.scanT > 3000) { this.lidarNote.textContent = 'Lidar offline (no scan from the Jetson)'; this.lidarNote.hidden = false; }
+      }, 1000);
+    } else { this.bridge.unsubscribe(SCAN_TOPIC); this.bridge.unsubscribe('/hep/map'); this.bridge.unsubscribe('/hep/map_pose'); clearInterval(this.scanWatch); clearInterval(this.mapWatch); }
+  }
+  onScan(m) {
+    if (!this.lidarOn || !this.root) return;
+    this.scanT = Date.now(); this.lidarNote.hidden = true;
+    if (this.mapRunning && this.map && Date.now() - this.mapT < 10000) return this.drawMap(m);
+    const cv = this.lidarCanvas, dpr = window.devicePixelRatio || 1;
+    const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    if (!w || !h) return;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const g = cv.getContext('2d'), cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 26 * dpr;
+    const pts = [];
+    (m.ranges || []).forEach((r, i) => { if (r != null && r >= m.range_min && r <= m.range_max) pts.push([r, m.angle_min + i * m.angle_increment]); });
+    const sorted = pts.map((p) => p[0]).sort((a, b) => a - b), far = sorted.length ? sorted[Math.floor(sorted.length * 0.9)] : 1;
+    const span = [1, 2, 4, 6, 8, 12].find((v) => v >= far) || 12, k = R / span, step = span <= 2 ? 0.5 : span <= 6 ? 1 : 2;
+    g.fillStyle = '#04050a'; g.fillRect(0, 0, w, h);
+    g.font = `${10 * dpr}px ui-monospace,SFMono-Regular,Menlo,monospace`; g.lineWidth = dpr;
+    for (let r = step; r <= span + 1e-6; r += step) {
+      g.strokeStyle = 'rgba(98,219,255,.18)'; g.beginPath(); g.arc(cx, cy, r * k, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#9fb3bf'; g.fillText(`${r} m`, cx + 4 * dpr, cy - r * k - 3 * dpr);
+    }
+    g.strokeStyle = 'rgba(98,219,255,.12)'; g.beginPath(); g.moveTo(cx - R, cy); g.lineTo(cx + R, cy); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.stroke();
+    g.fillStyle = '#62dbff';
+    for (const [r, a] of pts) { if (r > span) continue; g.fillRect(cx - Math.sin(a) * r * k - dpr, cy - Math.cos(a) * r * k - dpr, 2 * dpr, 2 * dpr); }
+    g.fillStyle = '#7ee0a0'; g.beginPath(); g.moveTo(cx, cy - 9 * dpr); g.lineTo(cx - 6 * dpr, cy + 6 * dpr); g.lineTo(cx + 6 * dpr, cy + 6 * dpr); g.closePath(); g.fill();
+    g.fillStyle = '#9fb3bf';
+    g.fillText(sorted.length ? `${pts.length} points   nearest ${sorted[0].toFixed(2)} m   ring ${step} m` : 'no returns in range', 12 * dpr, h - 10 * dpr);
+  }
+  // ----- mapping: /hep/map and /hep/map_pose from map_view.py on the Jetson (slam_toolbox behind it) -----
+  async mapApi(what, post) {
+    try {
+      const r = await fetch(`/api/hephaestus/map/${what}`, post ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+        : { credentials: 'same-origin', cache: 'no-store' });
+      return await r.json();
+    } catch (e) { return { ok: false, reason: 'Biggy did not answer' }; }
+  }
+  mapShow(s) {
+    if (!s || !s.ok) { this.mapMsg.textContent = (s && s.reason) || ''; return; }
+    this.mapRunning = !!s.running;
+    this.mapStartBtn.hidden = this.mapRunning; this.mapStopBtn.hidden = !this.mapRunning; this.mapSaveBtn.hidden = !this.mapRunning;
+    if (!this.mapRunning) this.map = null;
+  }
+  async mapPoll() { if (this.demoOn) { this.mapMsg.textContent = 'DEMO: mapping needs Talos'; return; } if (!this.mapBusy) this.mapShow(await this.mapApi('status')); }
+  async mapCmd(what) {
+    if (this.demoOn) { this.mapMsg.textContent = 'DEMO: mapping needs Talos'; return; }
+    if (this.mapBusy) return;
+    this.mapBusy = true; this.mapMsg.textContent = what === 'save' ? 'Saving' : what === 'start' ? 'Starting' : 'Stopping';
+    const s = await this.mapApi(what, true);
+    this.mapBusy = false; this.mapMsg.textContent = s.ok ? (s.saved ? `Saved ${s.saved}` : '') : (s.reason || 'failed');
+    if (s.ok) this.mapShow(s);
+  }
+  onMap(m) {
+    const n = m.info.width * m.info.height;
+    if (!n || !m.data || m.data.length < n) return;
+    const img = document.createElement('canvas'); img.width = m.info.width; img.height = m.info.height;
+    const g = img.getContext('2d'), px = g.createImageData(m.info.width, m.info.height);
+    for (let r = 0; r < m.info.height; r++) for (let c = 0; c < m.info.width; c++) {
+      const v = m.data[r * m.info.width + c], o = ((m.info.height - 1 - r) * m.info.width + c) * 4;   // row 0 is the south edge
+      const rgb = v < 0 ? [10, 13, 20] : v >= 50 ? [215, 243, 255] : [30, 46, 60];
+      px.data[o] = rgb[0]; px.data[o + 1] = rgb[1]; px.data[o + 2] = rgb[2]; px.data[o + 3] = 255;
+    }
+    g.putImageData(px, 0, 0);
+    this.map = { info: m.info, img }; this.mapT = Date.now();
+  }
+  drawMap(scan) {
+    const cv = this.lidarCanvas, dpr = window.devicePixelRatio || 1;
+    const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    if (!w || !h) return;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const g = cv.getContext('2d'), inf = this.map.info, res = inf.resolution, ox = inf.origin.position.x, oy = inf.origin.position.y;
+    const mw = inf.width * res, mh = inf.height * res, pad = 34 * dpr;
+    const k = Math.min((w - 2 * pad) / Math.max(mw, 4), (h - 2 * pad) / Math.max(mh, 4));    // whole map in view, never closer than 4 m across
+    const X = (x) => w / 2 + (x - ox - mw / 2) * k, Y = (y) => h / 2 - (y - oy - mh / 2) * k;
+    g.fillStyle = '#04050a'; g.fillRect(0, 0, w, h);
+    g.imageSmoothingEnabled = false; g.drawImage(this.map.img, X(ox), Y(oy + mh), mw * k, mh * k);
+    g.font = `${10 * dpr}px ui-monospace,SFMono-Regular,Menlo,monospace`; g.lineWidth = dpr;
+    const b = this.mapPose;
+    let where = 'robot position not known yet';
+    if (b) {
+      const yaw = b.theta, x = b.x, y = b.y;
+      const lx = x + Math.cos(yaw) * 0.10, ly = y + Math.sin(yaw) * 0.10;      // the lidar sits 0.10 m ahead of the body centre
+      g.fillStyle = '#62dbff';
+      (scan.ranges || []).forEach((r, i) => {
+        if (r == null || r < scan.range_min || r > scan.range_max) return;
+        const t = yaw + scan.angle_min + i * scan.angle_increment;
+        g.fillRect(X(lx + Math.cos(t) * r) - dpr, Y(ly + Math.sin(t) * r) - dpr, 2 * dpr, 2 * dpr);
+      });
+      const P = (d, t) => [X(x + Math.cos(yaw + t) * d), Y(y + Math.sin(yaw + t) * d)], s = Math.max(0.18, 9 * dpr / k);
+      g.fillStyle = '#7ee0a0'; g.beginPath(); g.moveTo(...P(s, 0)); g.lineTo(...P(s * 0.8, 2.5)); g.lineTo(...P(s * 0.8, -2.5)); g.closePath(); g.fill();
+      where = `robot ${x.toFixed(2)}, ${y.toFixed(2)} m  heading ${Math.round(((yaw * 180 / Math.PI) % 360 + 360) % 360)} deg`;
+    }
+    g.strokeStyle = '#9fb3bf'; g.beginPath(); g.moveTo(12 * dpr, h - 26 * dpr); g.lineTo(12 * dpr + k, h - 26 * dpr); g.stroke();
+    g.fillStyle = '#9fb3bf'; g.fillText('1 m', 16 * dpr + k, h - 23 * dpr);
+    g.fillText(`map ${mw.toFixed(1)} x ${mh.toFixed(1)} m   ${where}`, 12 * dpr, h - 10 * dpr);
   }
 
   // Biggy's heartbeat for SUPERVISED (the supervisor drops to MANUAL without it). This pane is his command path
@@ -1088,7 +1478,39 @@ class RospiderPane {
   }
 
   // ---------------- inputs ----------------
-  onBridge(up) { this.bridgeUp = up; if (!up) this.walkStop(); this.paint(); }
+  onBridge(up) {
+    this.bridgeUp = up;
+    if (up && this.demoOn) { this.setDemo(false); this.reply.textContent = 'Talos bridge is up: DEMO ended.'; this.reply.classList.remove('is-bad'); }
+    if (!up && !this.demoOn) this.walkStop();
+    this.paint();
+  }
+  setDemo(on) {
+    if (on === !!this.demoOn || (on && this.bridgeUp)) return;
+    this.walkStop(); this.jogging = false;
+    if (on) {
+      this.realBridge = this.bridge;
+      this.bridge = new DemoBridge(this.me, null);
+      for (const [topic, sub] of this.realBridge.subs) this.bridge.subs.set(topic, { type: sub.type, cb: sub.cb });
+      this.bridge.real = this.realBridge;       // later subscriptions are kept for the real bridge too
+      this.demoOn = true;
+      this.reply.textContent = 'DEMO on: TAKE, then MAN or SUPV, to show the controls on the model.'; this.reply.classList.remove('is-bad');
+    } else {
+      this.bridge.close();
+      this.bridge = this.realBridge; this.realBridge = null;
+      this.demoOn = false; this.state = null;
+      // wipe what the demo drew so nothing simulated is left looking real
+      const cv = this.lidarCanvas; cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); this.mapMsg.textContent = '';
+      if (this.lidarOn) { this.scanT = 0; this.lidarNote.textContent = 'Lidar offline (no scan from the Jetson)'; this.lidarNote.hidden = false; }
+      const ids = Array.from({ length: 24 }, (_, i) => i + 1);
+      this.onTelemetry({ servo_ids: ids, servo_pos: ids.map(() => 0), servo_temp: ids.map(() => -1), servo_age: ids.map(() => -1) });
+      if (this.robot) { for (const n of Object.keys(this.robot.joints)) { if (/^(coxa|femur|tibla)_/.test(n)) this.robot.setJointValue(n, 0); } this.dirty = true; }
+    }
+    this.root?.classList.toggle('is-demo', this.demoOn);
+    this.demoBanner.hidden = !this.demoOn;
+    if (!this.camWrap.hidden) this.showTab('camera'); else this.demoCam(false);
+    if (this.lidarOn) this.mapPoll();
+    this.paint();
+  }
   onState(m) { this.state = m; this.stateT = performance.now(); if (paintOled(null, m.oled_lines || ['', ''])) this.dirty = true; this.paint(); }
   paintOledInset() {
     const l = this.state?.oled_lines, [a, b] = this.oledInset.children;
@@ -1100,11 +1522,11 @@ class RospiderPane {
     ids.forEach((id, i) => {
       const c = this.servoCells[id]; if (!c) return;
       const pos = t.servo_pos[i], temp = t.servo_temp[i], age = t.servo_age[i];
-      c.querySelector('i').textContent = pos >= 0 ? pos : '—';
+      c.querySelector('i').textContent = age >= 0 ? pos : '—';   // a servo at its end stop can read a little below 0
       c.querySelector('small').textContent = temp >= 0 ? `${temp}°` : '';
       c.classList.toggle('is-hot', temp >= 70); c.classList.toggle('is-fault', temp >= 85);
       c.classList.toggle('is-stale', age < 0 || age > 5);
-      if (this.armRows?.[id]) this.armRows[id].out.textContent = pos >= 0 ? String(pos) : '—';
+      if (this.armRows?.[id]) this.armRows[id].out.textContent = age >= 0 ? String(pos) : '—';
     });
   }
   onEvent(e) {
@@ -1129,7 +1551,8 @@ class RospiderPane {
     if (!this.root) return;                       // late bridge/state callbacks after close
     this.paintOledInset();
     const s = this.state, mine = s && s.token_holder === this.me;
-    this.chip('BRIDGE', this.bridgeUp ? 'BRIDGE' : 'BRIDGE DOWN', this.bridgeUp ? 'is-ok' : 'is-bad');
+    this.chip('BRIDGE', this.demoOn ? 'DEMO' : this.bridgeUp ? 'BRIDGE' : 'BRIDGE DOWN', this.demoOn ? 'is-warn' : this.bridgeUp ? 'is-ok' : 'is-bad');
+    if (this.demoBtn) { this.demoBtn.hidden = !!this.bridgeUp && !this.demoOn; this.demoBtn.classList.toggle('is-active', !!this.demoOn); }
     if (!s) { for (const k of ['LINK', 'MODE', 'TOKEN', 'BATT', 'PAD']) this.chip(k, k + ' —', ''); }
     else {
       this.chip('LINK', 'LINK ' + s.link_state, s.link_state === 'UP' ? 'is-ok' : 'is-bad');
@@ -1139,7 +1562,7 @@ class RospiderPane {
       this.chip('BATT', v > 0 ? `${v.toFixed(2)} V` : 'BATT —', v > 0 && v < 10.0 ? 'is-bad' : v > 0 && v < 10.5 ? 'is-warn' : v > 0 ? 'is-ok' : '');
       this.chip('PAD', s.gamepad_enabled ? 'PAD ON' : s.gamepad_age >= 0 && s.gamepad_age < 1 ? 'PAD SEEN' : 'PAD —', s.gamepad_enabled ? 'is-live' : '');
     }
-    const live = !!(s && this.bridgeUp);
+    const live = !!(s && (this.bridgeUp || this.demoOn));
     this.tokenBtn.textContent = mine ? 'RELEASE' : 'TAKE';
     this.tokenBtn.disabled = !live;
     for (const [m, b] of Object.entries(this.modeBtns)) { b.disabled = !mine; b.classList.toggle('is-active', !!s && s.mode === m); }
@@ -1727,6 +2150,7 @@ class RospiderPane {
 
   // ---------------- close ----------------
   async close() {
+    clearInterval(this.demoCamTimer);
     if (!this.root) return;
     this.walkStop();
     // Leaving with the token: hand it back first (halts motion, MONITOR) so heartbeat loss is not a fault.
@@ -1742,7 +2166,8 @@ class RospiderPane {
     document.removeEventListener('keyup', this.onKeyUp);
     document.removeEventListener('visibilitychange', this.onHide);
     cancelAnimationFrame(this.raf); this.ro?.disconnect();
-    this.bridge.close();
+    clearInterval(this.scanWatch); clearInterval(this.mapWatch);
+    this.bridge.close(); this.realBridge?.close();
     this.camImg.removeAttribute('src');
     try { this.renderer.dispose(); } catch (_) { /* ignore */ }
     this.disposePorts();

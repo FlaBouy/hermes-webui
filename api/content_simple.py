@@ -147,7 +147,14 @@ def dispatch(store,tool,values,operation_id,capability):
         if values['action'] not in {'preview','accept'}:raise ValueError('Unknown saved action')
         if not isinstance(values['operation_id'],str) or len(values['operation_id'])>200:raise ValueError('Invalid saved request')
         receipt=Receipts(root).get(values['operation_id'])
-        if receipt is None:return {'state':'unknown','binding_id':store.content.binding_id}
+        if receipt is None:
+            # 2026-12-16 (Rick: the routine stuck every morning): a request the server refused before it started (a
+            # 409/400 answered before any receipt) left the page's retained request 'unknown' forever, which locked
+            # Generate, Revise and Accept. With no receipt and no operation holding the workflow, nothing was started.
+            if _workflow_idle(root):
+                return {'state':'failed','not_started':True,'operation_id':values['operation_id'],'action':values['action'],
+                        'binding_id':store.content.binding_id}
+            return {'state':'unknown','binding_id':store.content.binding_id}
         if receipt['hash']!=core.digest({'action':values['action'],'values':values['values']}):raise core.Conflict('Saved request does not match this draft')
         return {'state':retained_outcome(root,receipt,values['operation_id']),'result':receipt.get('result'),'operation_id':values['operation_id'],'action':values['action'],'binding_id':store.content.binding_id}
     if tool=='content.simple.publication_status':
@@ -232,3 +239,20 @@ def dispatch(store,tool,values,operation_id,capability):
         core.exact(values,'selection review_hash confirmed')
         return publication.publish({'operation_id':operation_id,'values':values['selection'],'review_hash':values['review_hash'],'confirmed':values['confirmed']})
     raise ValueError('Unsupported simple Content action')
+
+
+def _workflow_idle(root):
+    """True when no Content operation holds the workflow lock (nothing can be starting or running)."""
+    import fcntl,os
+    from pathlib import Path
+    root=Path(root)
+    if (root/'active-operation.json').exists():return False
+    path=root/'workflow.lock'
+    if not path.exists():return True
+    try:fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+    except OSError:return False
+    try:
+        try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return False
+        fcntl.flock(fd,fcntl.LOCK_UN);return True
+    finally:os.close(fd)

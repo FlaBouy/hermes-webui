@@ -1205,7 +1205,9 @@
     positionBiggyWorkshop();
   }
 
+  // Returns false when VULCAN stays open (Rick kept an unsaved design): the caller must not go on (review 78).
   function closeBiggyFleetDesktop() {
+    try { if (window.__vulcanClose && window.__vulcanClose() === false) return false; } catch (_err) { /* VULCAN page closes itself */ }
     try { window.__hepRobotClose?.(); } catch (_err) { /* robot pane closes itself */ }
     window.__biggyBreadboardClose?.();
     try { window.__biggyScopeClose?.(); } catch (_err) { /* oscilloscope pane closes itself */ }
@@ -1233,10 +1235,10 @@
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !biggyFleetDesktopPanel) return;
       event.preventDefault();
-      closeBiggyFleetDesktop();
+      if (closeBiggyFleetDesktop() === false) return;
     });
     window.addEventListener('pagehide', () => {
-      closeBiggyFleetDesktop();
+      if (closeBiggyFleetDesktop() === false) return;
     }, { once: true });
   }
 
@@ -1244,7 +1246,7 @@
     const hostId = String(machine?.prism_host || '');
     const src = acceptedPrismDesktopUrl(machine?.launch_url, hostId);
     if (!src) return;
-    closeBiggyFleetDesktop();
+    if (closeBiggyFleetDesktop() === false) return;
     const panel = document.createElement('section');
     panel.id = 'biggyFleetDesktop';
     panel.className = 'biggy-fleet-desktop';
@@ -1263,13 +1265,14 @@
     exit.textContent = 'Close';
     exit.addEventListener('click', (event) => {
       event.preventDefault();
-      closeBiggyFleetDesktop();
+      if (closeBiggyFleetDesktop() === false) return;
     });
     bar.append(title, exit);
     const frame = document.createElement('iframe');
     frame.title = `${machine.label || 'Fleet'} desktop`;
     frame.setAttribute('data-fleet-desktop-frame', '1');
     frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.setAttribute('allow', 'clipboard-read; clipboard-write');   // Prism desktop paste (Rick 2026-12-16)
     frame.src = src;
     panel.append(bar, frame);
     document.body.append(panel);
@@ -1285,44 +1288,54 @@
   // Tools > LAB > JETSON / PI5: development pane with a Desktop (VNC) and a Terminal (ssh) tab, both through Prism.
   // ROSpider operator pane: one opener for the LAB button and for Biggy (window.BiggyLab).
   async function openBiggyRospider() {
-    await loadBiggySharedAsset('link', '/static/hephaestus-robot.css?v=20261207r');
-    const mod = await import('/static/hephaestus-robot.js?v=20261207r');
+    await loadBiggySharedAsset('link', '/static/hephaestus-robot.css?v=20261215demo10');
+    const mod = await import('/static/hephaestus-robot.js?v=20261215demo10');
     if (window.BiggyRospider) return;
-    closeBiggyFleetDesktop();
+    if (closeBiggyFleetDesktop() === false) return;
     window.__hepRobotClose = () => { window.__hepRobotClose = null; mod.closeRospiderPane(); };
     mod.openRospiderPane(() => { window.__hepRobotClose = null; });
   }
+  // VULCAN full page (Rick 2026-12-14 11:13). One opener for the LAB button and for Biggy (window.BiggyLab).
+  async function openBiggyVulcan(trigger) {
+    const tool = await import('/static/biggy-printer.js?v=20261217-forge9');
+    if (document.getElementById('biggyFleetDesktop')?.classList.contains('vulcan')) return;
+    if (closeBiggyFleetDesktop() === false) return;
+    tool.openPrinter(trigger || null);
+  }
   // Biggy's door to the Lab Equipment panes (owner 2026-12-06 09:22). The same openers the LAB buttons use.
+  // 2026-12-14: JETSON left LAB (Rick 10:06); VULCAN joined.
   window.BiggyLab = {
-    devices: ['jetson', 'pi5', 'rospider'],
+    devices: ['pi5', 'tesla', 'vulcan', 'rospider'],
     async open(device) {
       if (device === 'rospider') return openBiggyRospider();
-      if (device === 'jetson') return openLabDevPane('machine-jetson', 'JETSON');
+      if (device === 'vulcan') return openBiggyVulcan(null);
       if (device === 'pi5') return openLabDevPane('machine-pi5', 'PI5');
+      if (device === 'tesla') return openLabDevPane('machine-tesla', 'TESLA');
       throw new Error('unknown lab device');
     },
     which() {
       const p = document.getElementById('biggyFleetDesktop');
       if (!p) return null;
       if (p.classList.contains('hep-robot')) return 'rospider';
-      if (p.classList.contains('biggy-lab-dev')) return /^JETSON/.test(p.getAttribute('aria-label') || '') ? 'jetson' : /^PI5/.test(p.getAttribute('aria-label') || '') ? 'pi5' : null;
+      if (p.classList.contains('vulcan')) return 'vulcan';
+      if (p.classList.contains('biggy-lab-dev')) { const a = p.getAttribute('aria-label') || ''; return /^PI5/.test(a) ? 'pi5' : /^TESLA/.test(a) ? 'tesla' : null; }
       return null;
     },
-    close() { if (this.which()) closeBiggyFleetDesktop(); },
+    close() { if (this.which()) return closeBiggyFleetDesktop() !== false; return true; },
   };
   // Biggy's door to the instrument panes (owner 2026-12-07 13:55: tighten Biggy's Lab Instruments training). The same
   // opener the INSTRUMENTS buttons use; each pane publishes its own hook (BiggyScope, BiggySigGen, BiggyBench) while open.
   const BIGGY_INSTRUMENTS = {
-    oscilloscope: { css: ['/static/biggy-scope.css?v=20261207b'], js: '/static/biggy-scope.js?v=20261207b', open: 'openScopePane', close: 'closeScopePane', closer: '__biggyScopeClose', hook: 'BiggyScope' },
-    signal_generator: { css: ['/static/biggy-scope.css?v=20261207b', '/static/biggy-siggen.css?v=20261206e'], js: '/static/biggy-siggen.js?v=20261206e', open: 'openSigGenPane', close: 'closeSigGenPane', closer: '__biggySigGenClose', hook: 'BiggySigGen' },
-    power_supply: { css: ['/static/biggy-scope.css?v=20261207b', '/static/biggy-bench.css?v=20261206g'], js: '/static/biggy-bench.js?v=20261206h', open: 'openBenchPane', close: 'closeBenchPane', closer: '__biggyBenchClose', hook: 'BiggyBench' },
+    oscilloscope: { css: ['/static/biggy-scope.css?v=20261215d'], js: '/static/biggy-scope.js?v=20261216r110', open: 'openScopePane', close: 'closeScopePane', closer: '__biggyScopeClose', hook: 'BiggyScope' },
+    signal_generator: { css: ['/static/biggy-scope.css?v=20261215d', '/static/biggy-siggen.css?v=20261206e'], js: '/static/biggy-siggen.js?v=20261216r100', open: 'openSigGenPane', close: 'closeSigGenPane', closer: '__biggySigGenClose', hook: 'BiggySigGen' },
+    power_supply: { css: ['/static/biggy-scope.css?v=20261215d', '/static/biggy-bench.css?v=20261206g'], js: '/static/biggy-bench.js?v=20261206h', open: 'openBenchPane', close: 'closeBenchPane', closer: '__biggyBenchClose', hook: 'BiggyBench' },
   };
   async function openBiggyInstrument(key) {
     const d = BIGGY_INSTRUMENTS[key];
     if (!d) throw new Error('unknown instrument');
     for (const css of d.css) await loadBiggySharedAsset('link', css);
     const mod = await import(d.js);
-    closeBiggyFleetDesktop();
+    if (closeBiggyFleetDesktop() === false) return;
     window[d.closer] = () => { window[d.closer] = null; mod[d.close](); };
     mod[d.open](() => { window[d.closer] = null; });
   }
@@ -1333,8 +1346,26 @@
     hook(key) { return window[BIGGY_INSTRUMENTS[key]?.hook] || null; },
     close() { const key = this.which(); if (key) window[BIGGY_INSTRUMENTS[key].closer]?.(); },
   };
-  function openLabDevPane(hostId, name) {
-    closeBiggyFleetDesktop();
+  // INSTRUMENTS > MICROSCOPE (Rick 2026-12-16): SharpCap on TESLA's USB camera, TESLA's desktop in the pane.
+  // One opener for the button and for Biggy (window.BiggyMicroscope).
+  async function openBiggyMicroscope() {
+    // review 102: an unsaved VULCAN design Rick keeps open means nothing is started on Tesla
+    if (closeBiggyFleetDesktop() === false) return { ok: false, detail: 'the open pane was kept; nothing was started' };
+    let out = { ok: true, detail: 'SharpCap starting on Tesla' };
+    try {
+      const r = await window.api('/api/biggy/lab/microscope/open', { method: 'POST', body: '{}' });
+      if (!r || !r.ok) out = { ok: false, detail: r?.detail || 'Tesla did not start SharpCap' };
+    } catch (error) { out = { ok: false, detail: error.message || 'Tesla unavailable' }; }
+    openLabDevPane('machine-tesla', 'MICROSCOPE', 'desktop');
+    return out;
+  }
+  window.BiggyMicroscope = {
+    open: openBiggyMicroscope,
+    showing: () => document.getElementById('biggyFleetDesktop')?.getAttribute('aria-label') === 'MICROSCOPE development',
+    close: () => closeBiggyFleetDesktop(),
+  };
+  function openLabDevPane(hostId, name, first = 'terminal') {
+    if (closeBiggyFleetDesktop() === false) return;
     const panel = document.createElement('section');
     panel.id = 'biggyFleetDesktop';
     panel.className = 'biggy-fleet-desktop biggy-lab-dev';
@@ -1357,6 +1388,7 @@
         frame.title = `${name} ${kind}`;
         frame.setAttribute('data-fleet-desktop-frame', '1');
         frame.setAttribute('referrerpolicy', 'no-referrer');
+        frame.setAttribute('allow', 'clipboard-read; clipboard-write');   // Prism desktop paste (Rick 2026-12-16)
         frame.src = `${PRISM_OFFICE_ORIGIN}${PRISM_OFFICE_PATH}?session=${kind}&host=${hostId}`;
         frames[kind] = frame;
         panel.append(frame);
@@ -1389,7 +1421,7 @@
     document.body.append(panel);
     document.body.classList.add('argus-fleet-desktop-active');
     biggyFleetDesktopPanel = panel;
-    show('terminal');
+    show(first);
     positionBiggyFleetDesktop();
     installBiggyFleetDesktopLifecycle();
   }
@@ -2357,7 +2389,7 @@
     markGalaxyFilterSelection('', 0);
     closeBiggyPlannerWorkspace({ restorePlanner: false, restoreFocus: false });
     closeBiggyVisionSurface({ restoreFocus: false });
-    closeBiggyFleetDesktop();
+    closeBiggyFleetDesktop();            // VULCAN may stay (unsaved design); the other surfaces still clear
     document.querySelector('#biggyMediaDialog .biggy-vision-close-surface')?.click();
     closeBiggyOverlayDialogs();
     setArgusRagPanelVisible(false, document.getElementById('biggyCockpitRag'), false);
@@ -4697,7 +4729,7 @@
   window.BiggyProjectReviewViews=Object.freeze({
     project_reviews_navigate: async (detail,admitted) => {
       if(!admitted()||!projectReviewsShown())throw Error('project_reviews_not_open');
-      const mod=await import('/static/biggy-projects.js?v=902eb09c000c984d');
+      const mod=await import('/static/biggy-projects.js?v=ee238d8c55de485d');
       if(!admitted())throw Error('project_reviews_scope_changed');
       return mod.navigateProjectReviews(detail,admitted);
     },
@@ -4705,7 +4737,7 @@
       if(!admitted())throw Error('project_reviews_scope_changed');
       if(projectReviewsShown())return;
       projectReviewsClean(admitted);
-      const mod=await import('/static/biggy-projects.js?v=902eb09c000c984d');
+      const mod=await import('/static/biggy-projects.js?v=ee238d8c55de485d');
       projectReviewsClean(admitted);
       await mod.openProjectReviews();
       if(!admitted())throw Error('project_reviews_scope_changed');
@@ -4763,7 +4795,7 @@
     projectButton.addEventListener('click', async () => {
       // Project Reviews v2 (Claude-Projects mirror, 2026-11-24); the old intake panel stays as fallback.
       try {
-        const mod = await import('/static/biggy-projects.js?v=902eb09c000c984d');
+        const mod = await import('/static/biggy-projects.js?v=ee238d8c55de485d');
         document.getElementById('biggyProjectsPane')?.setAttribute('hidden', '');
         await mod.openProjectReviews();
         return;
@@ -4773,6 +4805,9 @@
       await pane.__refresh();
     });
     projects.appendChild(projectButton);
+    // PURPLE RAIN (Rick 2026-12-17): drawing review/markup/measure/compare; shown once its service answers.
+    import('/static/purple-rain/pr-entry.js?v=e58dbcbbe4cb').then((m) => m.toolsButton(projects, () => { const b = el('button', 'biggy-fleet-machine biggy-tool-launch is-online'); b.type = 'button'; return b; }))
+      .catch((error) => console.warn('[purple rain] tools button', error));
     body.appendChild(projects);
   }
 
@@ -4847,7 +4882,7 @@
     }
     if (!admitted()) return;
     closeBiggyVisionSurface({ restoreFocus: false });
-    closeBiggyFleetDesktop();
+    if (closeBiggyFleetDesktop() === false) return;
     openBiggyCentralSurface('rea');
     if (biggyPlannerWorkspaceKind === 'rea' && trigger?.isConnected) biggyPlannerWorkspacePanel.__reaTrigger = trigger;
   }
@@ -4860,7 +4895,7 @@
     }
     if (!admitted()) return;
     closeBiggyVisionSurface({ restoreFocus: false });
-    closeBiggyFleetDesktop();
+    if (closeBiggyFleetDesktop() === false) return;
     openBiggyCentralSurface('rea-software');
     if (biggyPlannerWorkspaceKind === 'rea-software' && trigger?.isConnected) biggyPlannerWorkspacePanel.__reaTrigger = trigger;
   }
@@ -4869,7 +4904,7 @@
     await loadBiggySharedAsset('script', '/static/biggy-rea-workspace.js?v=e812113e013da6d3');
     if (!admitted()) return;
     closeBiggyVisionSurface({ restoreFocus: false });
-    closeBiggyFleetDesktop();
+    if (closeBiggyFleetDesktop() === false) return;
     openBiggyCentralSurface('rea-workspace');
     if (biggyPlannerWorkspaceKind === 'rea-workspace' && trigger?.isConnected) biggyPlannerWorkspacePanel.__reaTrigger = trigger;
   }
@@ -4892,7 +4927,7 @@
     try { photometricsStorage = owner ? localStorage : null; } catch (_) { photometricsStorage = null; }
     closeBiggyToolsSurfaces();
     closeBiggyVisionSurface({restoreFocus:false});
-    closeBiggyFleetDesktop();
+    if (closeBiggyFleetDesktop() === false) return;
     openBiggyCentralSurface(mode === 'studio' ? 'photometrics-studio' : 'photometrics-quick');
     if (biggyPlannerWorkspacePanel && trigger?.isConnected) biggyPlannerWorkspacePanel.__photometricsTrigger = trigger;
   }
@@ -4901,7 +4936,7 @@
     closeBiggyToolsSurfaces();
     setBiggyPaRailOpen(false, { closeCards: true });
     closeBiggyVisionSurface({restoreFocus:false});
-    closeBiggyFleetDesktop();
+    if (closeBiggyFleetDesktop() === false) return;
     openBiggyCentralSurface('uglys-reference');
     if (biggyPlannerWorkspaceKind === 'uglys-reference' && trigger?.isConnected) biggyPlannerWorkspacePanel.__referenceTrigger = trigger;
   }
@@ -5237,7 +5272,9 @@
   // TOOLS > LAB (2026-12-01): coin scope (on TD, SharpCap), Jetson Orin Nano (192.168.0.39), Raspberry Pi 5 (pi5, 2026-12-02) and Ender printer (Pi 4, not onboarded yet).
   // Status only for now; controls come with each routine rebuild.
   function appendBiggyLabTools(body) {
-    if (!body || body.querySelector('.biggy-lab-tools')) return;
+    if (!body) return;
+    const built = body.querySelector('.biggy-lab-tools');
+    if (built) { built.__labRefresh?.(null); return; }   // 2026-12-16 (Rick): lamps re-read every time Tools is shown
     const group = el('section', 'biggy-tools-group biggy-lab-tools');
     const heading = document.createElement('h3'); heading.textContent = 'LAB';
     const status = el('p', 'biggy-lab-status'); status.setAttribute('role', 'status'); status.hidden = true;
@@ -5246,7 +5283,8 @@
       button.innerHTML = `<span class="biggy-fleet-state" aria-hidden="true"></span><span>${label}</span>`;
       return button;
     };
-    const jetson = make('JETSON'), pi5 = make('PI5'), printer = make('PRINTER'), robot = make('TALOS-01');
+    // 2026-12-14 (Rick 10:06): JETSON dropped from LAB; the printer is VULCAN (OctoPrint on the K8 Plus, 192.168.0.127).
+    const pi5 = make('PI5'), tesla = make('TESLA'), printer = make('VULCAN'), robot = make('TALOS-01');   // TESLA (Beelink SER): back bench (Rick 2026-12-16)
     // TOOLS > INSTRUMENTS (owner 2026-12-06): microscope moved here from LAB;
     // OSCILLOSCOPE (Siglent SDS814X HD) opens static/biggy-scope.js; SIGNAL GENERATOR (UNI-T UTG962E) opens static/biggy-siggen.js;
     // POWER SUPPLY (EvenTek KPS305D via the Pi 5 Bench Controller) opens static/biggy-bench.js.
@@ -5265,13 +5303,20 @@
         const response = await fetch('/api/biggy/lab/status', { credentials: 'same-origin', cache: 'no-store' });
         if (!response.ok) throw new Error(`Lab status unavailable (${response.status})`);
         const data = await response.json();
-        paint(scope, data.scope); paint(jetson, data.jetson); paint(pi5, data.pi5); paint(printer, data.printer);
-        if (show) { const s = data[show]; out.textContent = `${show === 'scope' ? 'MICROSCOPE' : show.toUpperCase()} · ${s.label}`; out.title = s.detail || ''; out.hidden = false; }
+        paint(scope, data.scope); paint(pi5, data.pi5); paint(tesla, data.tesla); paint(printer, data.printer);
+        paint(oscilloscope, data.oscilloscope); paint(siggen, data.signal_generator); paint(psu, data.power_supply);   // powered state (Rick 2026-12-15)
+        if (show) { const s = data[show]; out.textContent = `${show === 'scope' ? 'MICROSCOPE' : show === 'printer' ? 'VULCAN' : show.toUpperCase()} · ${s.label}`; out.title = s.detail || ''; out.hidden = false; }
       } catch (error) {
         if (show) { out.textContent = String(error.message || 'Lab status unavailable'); out.hidden = false; }
       }
     }
-    scope.addEventListener('click', () => refresh('scope', instrumentStatus));
+    // MICROSCOPE (Rick 2026-12-16): start SharpCap on Tesla and open Tesla's desktop on it (shared with Biggy).
+    scope.addEventListener('click', async () => {
+      instrumentStatus.hidden = true;
+      const r = await openBiggyMicroscope();
+      if (!r.ok) { instrumentStatus.textContent = `MICROSCOPE · ${r.detail}`; instrumentStatus.hidden = false; }
+      setTimeout(() => refresh(), 8000);
+    });
     // Instrument panes: oscilloscope (SDS814X HD face), signal generator (UTG962E face) and the Bench Controller (KPS305D read
     // through the Pi 5). Simulated until each instrument is connected. One opener, shared with Biggy (window.BiggyInstruments).
     for (const [button, key, name] of [[oscilloscope, 'oscilloscope', 'Oscilloscope'], [siggen, 'signal_generator', 'Signal generator'], [psu, 'power_supply', 'Bench controller']]) {
@@ -5280,9 +5325,19 @@
         openBiggyInstrument(key).catch((error) => { instrumentStatus.textContent = String(error.message || `${name} pane could not open.`); instrumentStatus.hidden = false; });
       });
     }
-    jetson.addEventListener('click', () => openLabDevPane('machine-jetson', 'JETSON'));
     pi5.addEventListener('click', () => openLabDevPane('machine-pi5', 'PI5'));
-    printer.addEventListener('click', () => refresh('printer'));
+    tesla.addEventListener('click', () => openLabDevPane('machine-tesla', 'TESLA'));
+    printer.addEventListener('click', async () => {
+      printer.disabled = true;
+      status.hidden = true;
+      try {
+        await openBiggyVulcan(printer);
+      } catch (error) {
+        status.textContent = error.message || 'VULCAN unavailable';
+        status.hidden = false;
+        refresh('printer');
+      } finally { printer.disabled = false; }
+    });
     // ROSpider operator pane (HEPHAESTUS robot; owner 2026-12-06: under LAB after PRINTER)
     robot.addEventListener('click', async () => {
       status.hidden = true;
@@ -5300,8 +5355,9 @@
         robot.title = st.bridge ? `TALOS-01 bridge via ${st.via} (${st.addr})` : 'TALOS-01 bridge not reachable';
       } catch (_) { robot.classList.add('is-offline'); }
     })();
-    group.append(heading, jetson, pi5, printer, robot, status); body.append(group);
+    group.append(heading, pi5, tesla, printer, robot, status); body.append(group);
     const breadboard = make('ARDUINO BREADBOARD STATION');
+    breadboard.classList.add('is-online'); breadboard.title = 'Arduino Breadboard Station';   // always on (Rick 2026-12-15 04:17)
     breadboard.addEventListener('click', async () => {
       breadboard.disabled = true;
       instrumentStatus.hidden = true;
@@ -5309,7 +5365,7 @@
         await loadBiggyCalcAsset('link', '/static/biggy-breadboard.css?v=5');
         const station = await import('/static/biggy-breadboard.js?v=8');
         if (!breadboard.isConnected) return;
-        closeBiggyFleetDesktop();
+        if (closeBiggyFleetDesktop() === false) return;
         station.openBreadboard(breadboard);
       } catch (error) {
         instrumentStatus.textContent = String(error.message || 'Breadboard station could not open.');
@@ -5320,6 +5376,12 @@
     });
     instruments.append(instrumentsHeading, scope, oscilloscope, siggen, psu, breadboard, instrumentStatus); body.append(instruments);
     refresh(null);
+    // 2026-12-16 (Rick: PI5 lamp stayed off after the Pi came up): powered-state lamps follow the machines while Tools is open.
+    group.__labRefresh = refresh;
+    const labTimer = setInterval(() => {
+      if (!group.isConnected) { clearInterval(labTimer); return; }
+      if (group.offsetParent && !document.hidden) refresh(null);
+    }, 15000);
   }
 
   function appendBiggyPhotometricsTools(body) {
@@ -5361,7 +5423,7 @@
     biggyCalcOwnerScope = owner;
     try { biggyCalcStorage = owner ? localStorage : null; } catch (_) { biggyCalcStorage = null; }
     closeBiggyVisionSurface({restoreFocus:false});
-    closeBiggyFleetDesktop();
+    if (closeBiggyFleetDesktop() === false) return;
     openBiggyCentralSurface('biggycalc');
     if (biggyPlannerWorkspaceKind === 'biggycalc' && trigger?.isConnected) biggyPlannerWorkspacePanel.__calcTrigger = trigger;
   }
@@ -5414,7 +5476,7 @@
     }
     if (!admitted()) return; // Recheck retained scope/safety after the asset await.
     closeBiggyVisionSurface({ restoreFocus: false });
-    closeBiggyFleetDesktop();
+    if (closeBiggyFleetDesktop() === false) return;
     if (biggyPlannerWorkspaceKind !== 'armory' || mode === 'catalog') openBiggyCentralSurface('armory');
     biggyPlannerWorkspacePanel?.__biggyArmory?.selectMode(mode);
     if (biggyPlannerWorkspaceKind === 'armory' && trigger?.isConnected) {

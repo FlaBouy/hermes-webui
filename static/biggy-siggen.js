@@ -7,6 +7,8 @@
 import { InstrumentHelp } from '/static/biggy-instrument-help.js?v=20261206e';
 
 const MANUALS = '/static/biggy-instruments/signal-generator/manuals';
+const SIGGEN_API = '/api/biggy/bench/siggen';
+const tokG = () => window.__HERMES_CONFIG__?.csrfToken;
 const COLOR = { 1: '#ffd84a', 2: '#39d6f5' };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const frac = (x) => x - Math.floor(x);
@@ -246,10 +248,145 @@ class SigGenPane {
     this.paintPanel();
     this.onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (this.helpView.isOpen()) this.helpView.close(); else this.close(); } };
     document.addEventListener('keydown', this.onKey);
-    window.BiggySigGen = { scpi: (c) => this.scpi(c), press: (id) => this.press(id), soft: (i) => this.soft(i), turn: (steps) => this.turn(steps), push: () => this.push(),
+    // Biggy's hook (voice tool lab_instruments). Live: every line goes to the instrument and queries are answered by it.
+    window.BiggySigGen = { ready: () => this.liveReady, scpi: (c) => (this.live ? this.liveDo(c) : this.scpi(c)), press: (id) => this.press(id), soft: (i) => this.soft(i), turn: (steps) => this.turn(steps), push: () => this.push(),
       help: (query) => this.openHelp(query == null ? '' : String(query)),
-      state: () => ({ ...this.sim.snapshot(), current: this.cur, view: this.view, selected: this.sel, editing: this.edit, entry: this.entry, softkeys: this.softkeys().map((k) => (k ? k.label : '')), rows: this.rows().map((r) => `${r.label} ${r.text}`), help: this.helpView.isOpen() }) };
+      state: () => ({ ...this.sim.snapshot(), ...(this.live ? { simulated: false, live: true, stale: this.live.stale !== false, error: this.live.err || '' } : {}), current: this.cur, view: this.view, selected: this.sel, editing: this.edit, entry: this.entry, softkeys: this.softkeys().map((k) => (k ? k.label : '')), rows: this.rows().map((r) => `${r.label} ${r.text}`), help: this.helpView.isOpen() }) };
     this.raf = requestAnimationFrame((t) => this.tick(t));
+    this.liveReady = this.goLive().catch(() => {});      // Biggy waits on this before reading
+  }
+  // ----- live: the UTG962E on TD's USB, through the SIGGY bridge (2026-12-15). Front-panel actions go to the instrument
+  // as well as the simulator (which keeps the face's own state); the face reads the instrument back every 2 s. -----
+  async goLive() {
+    let st = null;
+    try { st = await (await fetch(SIGGEN_API + '?part=status', { cache: 'no-store', credentials: 'same-origin' })).json(); } catch {}
+    if (!this.root || !st?.online) { if (st?.error && this.simChip) this.simChip.title = st.error; return; }
+    this.live = { reading: false, stateAt: 0 };
+    this.simChip.textContent = 'LIVE TD USB'; this.simChip.className = 'bsc-chip is-live'; this.simChip.title = st.idn || 'UTG962E';
+    this.liveTimer = setInterval(() => this.liveState(), 1000); this.liveState();
+  }
+  async liveState() {
+    if (!this.live || this.live.reading || !this.root || document.hidden || performance.now() - (this.live.stateAt || 0) < 1800) return;
+    this.live.reading = true; this.live.stateAt = performance.now();
+    try {
+      const r = await fetch(SIGGEN_API + '?part=state', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(8000) });
+      if (!this.live) return;
+      if (!r.ok) { this.live.stale = true; return; }                 // the face keeps its last reading, marked stale (review 79)
+      const d = await r.json(), S = this.sim, n2 = (v) => { if (v == null || String(v).trim() === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+      // review 85: an output reading that is neither on nor off is no reading: the face is marked stale, never "off"
+      // review 85/89: every output and every number has to be a real reading, or the face is marked stale
+      const outOk = [1, 2].every((n) => /^(1|ON|0|OFF)$/i.test(String(d[`c${n}out`] ?? '').trim())) &&
+        [1, 2].every((n) => ['freq', 'amp', 'offset', 'phase', 'duty'].every((k) => n2(d[`c${n}${k}`]) != null) &&
+          (/^HIGHZ$/i.test(String(d[`c${n}load`] ?? '').trim()) || n2(d[`c${n}load`]) != null) &&   // review 95
+          (/^CONT/i.test(String(d[`c${n}mode`] ?? '').trim()) || !!pick(String(d[`c${n}mode`] ?? '').trim(), ['AM', 'PM', 'FM', 'FSK', 'Line', 'Log'])) &&
+          !!pick(d[`c${n}wave`], Object.keys(WAVE_LABEL)));          // review 91: the waveform has to be read too
+      for (const n of [1, 2]) {
+        const c = S.ch[n]; if (!c) continue;
+        const o = String(d[`c${n}out`] ?? '').trim();          // review 90: each output follows its own reading
+        if (/^(1|ON|0|OFF)$/i.test(o)) c.output = /^(1|ON)$/i.test(o);
+        const w = pick(d[`c${n}wave`], Object.keys(WAVE_LABEL)); if (w) c.wave = w;
+        for (const [k, f] of [['freq', 'freq'], ['amp', 'amp'], ['offset', 'offset'], ['phase', 'phase'], ['duty', 'duty']]) if (n2(d[`c${n}${k}`]) != null) c[f] = n2(d[`c${n}${k}`]);
+        // review 95: the load and the channel mode follow the instrument too (10 kOhm and up is High-Z, as the face sets it)
+        const ld = String(d[`c${n}load`] ?? '').trim(); if (/^HIGHZ$/i.test(ld)) c.load = 'HIGHZ'; else if (n2(ld) != null) c.load = n2(ld) > 999 ? 'HIGHZ' : Math.round(n2(ld));
+        const md = String(d[`c${n}mode`] ?? '').trim(); const mv = /^CONT/i.test(md) ? 'CONTINUE' : pick(md, ['AM', 'PM', 'FM', 'FSK', 'Line', 'Log']); if (mv) c.mode = mv;
+      }
+      this.live.stale = !outOk; if (outOk) this.live.readAt = Date.now();
+      this.paintPanel(); this.dirty = true;
+    } catch { if (this.live) this.live.stale = true; } finally { if (this.live) this.live.reading = false; }
+  }
+  // One request from Biggy, line by line to the instrument (";" separates lines; each is sent from the root). The
+  // replies to queries are the instrument's own; writes are also applied to the face. Stops at the first refusal.
+  async liveDo(c) {
+    const out = []; this.live.err = ''; let line = 0;
+    for (let p of String(c).split(';').map((s) => s.trim()).filter(Boolean)) {
+      if (!/^[:*]/.test(p)) p = ':' + p;
+      // review 100: Biggy's turn is asked again before every line after the first (Rick's Stop ends the entry)
+      if (line++ > 0 && typeof window.__biggyBatchLive === 'function' && !(await window.__biggyBatchLive())) { this.live.err = 'stopped'; break; }
+      try {
+        const r = await fetch(SIGGEN_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(tokG() ? { 'X-Hermes-CSRF-Token': tokG() } : {}) }, body: JSON.stringify({ cmd: p }), signal: AbortSignal.timeout(12000) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { this.live.err = String(d.error || r.status); break; }
+        if (/\?/.test(p)) out.push(String(d.reply ?? '').trim()); else this.sim.scpi(p);
+      } catch { this.live.err = 'no answer from the generator'; break; }
+    }
+    this.scpiChip.textContent = `SCPI ${c}${out.length ? ' → ' + out.join(';') : ''}${this.live.err ? ' ✖ ' + this.live.err : ''}`;
+    this.scpiChip.classList.toggle('is-bad', !!this.live.err);
+    this.live.stateAt = 0; setTimeout(() => this.liveState(), 300); this.dirty = true;
+    return out.join(';');
+  }
+  async liveScpi(cmd) {
+    if (!this.live) return;
+    try {
+      const r = await fetch(SIGGEN_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(tokG() ? { 'X-Hermes-CSRF-Token': tokG() } : {}) }, body: JSON.stringify({ cmd }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { this.scpiChip.textContent = `SCPI ${cmd} ✖ ${d.error || r.status}`; this.scpiChip.classList.add('is-bad'); }
+      else if (d.reply != null) this.scpiChip.textContent = `SCPI ${cmd} → ${d.reply}`;
+      this.live.stateAt = 0; setTimeout(() => this.liveState(), 300);
+    } catch {}
+  }
+  async program() {
+    if (this.prog) { this.prog.root.hidden = !this.prog.root.hidden; this.fit?.(); if (!this.prog.root.hidden) this.prog.q.focus(); return; }
+    const P = this.prog = { root: this.el('div', 'bsc-prog') }; P.root.setAttribute('data-testid', 'siggen-program-panel');
+    const top = this.el('div', 'bsc-prog-top'); P.q = this.el('input', 'bsc-input'); P.q.placeholder = 'Search commands'; P.q.type = 'search';
+    const x = this.el('button', 'biggy-fleet-desktop-close', 'Close'); x.type = 'button'; x.onclick = () => { P.root.hidden = true; this.fit?.(); };
+    const man = this.el('button', 'biggy-fleet-desktop-close', 'Manuals'); man.type = 'button';
+    man.onclick = () => { P.root.hidden = true; this.fit?.(); this.openHelp(''); };            // every manual, Programming Guide included
+    top.append(this.el('b', '', 'PROGRAM'), P.q, man, x);
+    P.list = this.el('div', 'bsc-prog-list'); P.doc = this.el('div', 'bsc-prog-doc');
+    const line = this.el('div', 'bsc-prog-line'); P.cmd = this.el('input', 'bsc-input'); P.cmd.placeholder = 'SCPI command, e.g. :CHANnel1:BASE:FREQuency 1000';
+    const send = this.el('button', 'biggy-fleet-desktop-close', 'Send'), ask = this.el('button', 'biggy-fleet-desktop-close', 'Query');
+    send.type = ask.type = 'button'; line.append(P.cmd, send, ask);
+    P.log = this.el('pre', 'bsc-prog-log');
+    const seqRow = this.el('div', 'bsc-prog-line'); P.seqSel = this.el('select', 'bsc-select'); P.seqName = this.el('input', 'bsc-input'); P.seqName.placeholder = 'Sequence name';
+    const save = this.el('button', 'biggy-fleet-desktop-close', 'Save'), run = this.el('button', 'biggy-fleet-desktop-close', 'Run');
+    save.type = run.type = 'button'; seqRow.append(P.seqSel, P.seqName, save, run);
+    P.seq = this.el('textarea', 'bsc-input bsc-prog-seq'); P.seq.placeholder = 'One command per line; lines ending in ? are queries'; P.seq.rows = 5;
+    P.root.append(top, P.list, P.doc, line, P.log, seqRow, P.seq); this.stage.append(P.root); this.fit?.();
+    const log = (t, bad) => { P.log.textContent = (t + '\n' + P.log.textContent).slice(0, 20000); P.log.classList.toggle('is-bad', !!bad); };
+    const exec = async (c, wantReply) => {
+      c = c.trim(); if (!c) return;
+      const q = wantReply || /\?/.test(c);
+      if (/[<>{}]/.test(c)) { log(`${c} ✖ fill in the <…> and {…} parts first`, true); return false; }
+      if (this.live) log(`${c} …`);
+      if (!this.live) { const r = this.scpi(c); log(`${c}${r ? ' → ' + r : ''}${this.sim.error ? ' ✖ ' + this.sim.error : ''} (simulator)`, !!this.sim.error); return !this.sim.error; }
+      try {
+        const r = await fetch(SIGGEN_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(tokG() ? { 'X-Hermes-CSRF-Token': tokG() } : {}) }, body: JSON.stringify({ cmd: c }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { log(`${c} ✖ ${d.error || r.status}`, true); return false; } log(q ? `${c} → ${d.reply ?? ''}` : `${c} ✓`);
+        if (!q) { this.sim.scpi(c); this.live.stateAt = 0; setTimeout(() => { this.liveState(); }, 300); }
+      } catch { log(`${c} ✖ no answer`, true); return false; }
+      return true;
+    };
+    send.onclick = () => exec(P.cmd.value, false); ask.onclick = () => exec(P.cmd.value.replace(/\?*\s*$/, '') + '?', true);
+    P.cmd.onkeydown = (e) => { if (e.key === 'Enter') exec(P.cmd.value, false); };
+    let cat = [];
+    try { cat = (await (await fetch('/static/biggy-instruments/signal-generator/scpi.json?v=20261215a', { cache: 'no-store' })).json()).commands || []; } catch {}
+    const show = (c) => {
+      P.doc.replaceChildren();
+      const h = this.el('b', '', c.cmd + '  ·  ' + c.kind); P.doc.append(h);
+      for (const [k, t] of [['Syntax', c.syntax], ['Query', c.query], ['Response', c.response], ['', c.desc], ['Example', c.example]])
+        if (t) P.doc.append(this.el('p', '', (k ? k + ': ' : '') + t));
+      // a sendable header: channel 1 for <n>; arguments are typed after it
+      P.cmd.value = String(c.syntax || c.query || c.cmd).split('|')[0].trim().split(/\s/)[0].replace(/<n>/gi, '1');
+    };
+    const paint = () => {
+      const t = P.q.value.trim().toLowerCase(), hits = cat.filter((c) => !t || c.cmd.toLowerCase().includes(t) || c.desc.toLowerCase().includes(t)).slice(0, 300);
+      P.list.replaceChildren(...hits.map((c) => { const b = this.el('button', 'bsc-prog-item'); b.type = 'button'; b.append(this.el('b', '', c.cmd), this.el('span', '', ' ' + c.desc.slice(0, 90))); b.onclick = () => show(c); return b; }));
+      if (!hits.length) P.list.append(this.el('p', '', cat.length ? 'No command matches.' : 'Command list unavailable.'));
+    };
+    P.q.oninput = paint; paint();
+    let seqs = {};
+    const loadSeqs = async () => { try { seqs = (await (await fetch(SIGGEN_API + '?part=seqs', { cache: 'no-store', credentials: 'same-origin' })).json()).seqs || {}; } catch { seqs = {}; }
+      P.seqSel.replaceChildren(this.el('option', '', 'Saved sequences'), ...Object.keys(seqs).sort().map((k) => { const o = this.el('option', '', k); o.value = k; return o; })); };
+    P.seqSel.onchange = () => { const v = seqs[P.seqSel.value]; if (v) { P.seq.value = v.join('\n'); P.seqName.value = P.seqSel.value; } };
+    save.onclick = async () => {
+      const name = P.seqName.value.trim(); if (!name) return log('Name the sequence first.', true);
+      const next = { ...seqs, [name]: P.seq.value.split('\n').map((l) => l.trim()).filter(Boolean) };
+      const r = await fetch(SIGGEN_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(tokG() ? { 'X-Hermes-CSRF-Token': tokG() } : {}) }, body: JSON.stringify({ seqs: next }) }).catch(() => null);
+      if (r?.ok) { log(`Saved sequence ${name}.`); await loadSeqs(); P.seqSel.value = name; } else log('Sequence not saved.', true);
+    };
+    run.onclick = async () => { for (const l of P.seq.value.split('\n')) { if (!P.root.isConnected) return; if (await exec(l, false) === false) { log('Sequence stopped at that line; nothing after it was sent.', true); return; } } log('Sequence done.'); };
+    loadSeqs(); P.q.focus();
   }
   focus() { this.keys.wave?.focus(); }
   el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -265,10 +402,12 @@ class SigGenPane {
     Object.assign(p.style, { top: '0px', bottom: '0px', left: '0px', right: '0px' });
     const bar = this.el('div', 'biggy-fleet-desktop-bar'), chips = this.el('div', 'bsc-chips');
     const sim = this.el('span', 'bsc-chip is-warn', 'SIMULATED'); sim.title = 'UTG962E is not connected yet; outputs are simulated';
-    chips.append(sim);
+    chips.append(sim); this.simChip = sim;
     this.scpiChip = this.el('span', 'bsc-chip bsc-scpi', 'SCPI'); this.scpiChip.setAttribute('data-testid', 'siggen-scpi');
     const close = this.el('button', 'biggy-fleet-desktop-close', 'Close'); close.type = 'button'; close.addEventListener('click', () => this.close());
-    bar.append(this.el('b', '', 'SIGNAL GENERATOR'), chips, this.scpiChip, close);
+    const progBtn = this.el('button', 'biggy-fleet-desktop-close bsc-progbtn', 'Program'); progBtn.type = 'button';
+    progBtn.setAttribute('data-testid', 'siggen-program'); progBtn.addEventListener('click', () => this.program());
+    bar.append(this.el('b', '', 'SIGNAL GENERATOR'), chips, this.scpiChip, progBtn, close);
 
     const stage = this.el('div', 'bsc-stage'), face = this.el('div', 'bsg-face'); this.stage = stage;
     const dark = this.el('div', 'bsg-dark'), plate = this.el('div', 'bsg-plate');
@@ -304,8 +443,9 @@ class SigGenPane {
     light.append(fn, ring, arrows, pad, chs, this.key('help', 'Help', 'bsg-help'));
     face.append(dark, light); stage.append(face); p.append(bar, stage);
     document.body.append(p); document.body.classList.add('argus-fleet-desktop-active'); this.root = p;
-    const fit = () => { const w = stage.clientWidth, h = stage.clientHeight, k = Math.min(w / 1256, h / 616, 1.5); face.style.transform = `translate(${(w - 1240 * k) / 2}px, ${(h - 600 * k) / 2}px) scale(${k})`; };
-    this.ro = new ResizeObserver(fit); this.ro.observe(stage); fit();
+    // the face shrinks beside the Program panel instead of sitting under it
+    const fit = () => { const pw = this.prog && !this.prog.root.hidden ? 476 : 0, w = stage.clientWidth - pw, h = stage.clientHeight, k = Math.min(w / 1256, h / 616, 1.5); face.style.transform = `translate(${(w - 1240 * k) / 2}px, ${(h - 600 * k) / 2}px) scale(${k})`; };
+    this.fit = fit; this.ro = new ResizeObserver(fit); this.ro.observe(stage); fit();
   }
 
   // ----- what the screen lists and what the six soft keys do, by view -----
@@ -408,6 +548,7 @@ class SigGenPane {
 
   // ----- control actions -----
   scpi(cmd) {
+    this.liveScpi(cmd);
     const r = this.sim.scpi(cmd), err = this.sim.error;
     this.scpiChip.textContent = `SCPI ${cmd}${r ? ' → ' + r : ''}${err ? ' ✖ ' + err : ''}`; this.scpiChip.title = this.scpiChip.textContent;
     this.scpiChip.classList.toggle('is-bad', !!err);
@@ -548,7 +689,7 @@ class SigGenPane {
 
   close() {
     if (!this.root) return;
-    cancelAnimationFrame(this.raf); this.ro?.disconnect(); document.removeEventListener('keydown', this.onKey);
+    cancelAnimationFrame(this.raf); clearInterval(this.liveTimer); this.live = null; this.ro?.disconnect(); document.removeEventListener('keydown', this.onKey);
     delete window.BiggySigGen;
     this.root.remove(); this.root = null;
     document.body.classList.remove('argus-fleet-desktop-active');

@@ -115,6 +115,8 @@ export function createProjectReviews(host) {
   pane.addEventListener('input',()=>{navigationSerial++;},true);
   pane.addEventListener('change',()=>{navigationSerial++;},true);
   const st = { list: null, project: null, filter: '', sort: 'recent', gen: {}, view: '' };
+  // Purple Rain menus on this pane (Rick 2026-12-17) share the one Purple Rain workspace; hidden until its service answers.
+  import('/static/purple-rain/pr-entry.js?v=e58dbcbbe4cb').then((m) => m.attachProjectReviews(pane, () => st)).catch((e) => console.warn('[purple rain] entry', e));
 
   function shell(crumb, actions = '') {
     pane.innerHTML = `<div class="bp-head"><div class="bp-crumb">${crumb}</div>${actions}<button class="bp-x" data-act="close" aria-label="Close project reviews">×</button></div><div class="bp-body"></div>`;
@@ -200,7 +202,7 @@ export function createProjectReviews(host) {
   function renderProject() {
     st.view='project';
     const p = st.project, m = p.meta;
-    const body = shell(`<a data-act="list">PROJECTS</a> / ${esc(m.title)}`, `<button class="bp-btn" data-act="pin">${m.pinned ? 'UNPIN' : 'PIN'}</button>`);
+    const body = shell(`<a data-act="list">PROJECTS</a> / ${esc(m.title)}`, `<button class="bp-btn" data-pr-entry="project" aria-haspopup="menu" title="Open this project's drawings in Purple Rain" hidden>PURPLE RAIN ▾</button><button class="bp-btn" data-act="pin">${m.pinned ? 'UNPIN' : 'PIN'}</button>`);
     const modelOpts = (p.models || []).map((o) => `<option value="${o.provider}|${o.name}"${m.model?.provider === o.provider && m.model?.name === o.name ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
     const recents = p.recents.length ? p.recents.map((r) => `<div class="bp-recent" data-chat="${esc(r.id)}"><span>${esc(r.title)}</span><small>${esc(day(r.updated))}</small></div>`).join('')
       : '<p class="bp-note">No review sessions yet.</p>';
@@ -215,7 +217,7 @@ export function createProjectReviews(host) {
           <select data-in="mode" title="Mode"><option value="ask"${m.mode !== 'auto' ? ' selected' : ''}>Ask first</option><option value="auto"${m.mode === 'auto' ? ' selected' : ''}>Auto</option></select></div>
           <p class="bp-note">Review sessions are the next build stage; instructions, context and memory set here are what each session will start from.</p></div>
         <div class="bp-recents"><h4>RECENTS</h4>${recents}</div>
-        ${p.outputs.length ? `<div class="bp-recents"><h4>OUTPUTS</h4>${p.outputs.map((o) => `<div class="bp-recent" data-out="${esc(o.name)}"><span>${esc(o.name)}</span><small>${esc(day(o.modified))}</small></div>`).join('')}</div>` : ''}
+        ${p.outputs.length ? `<div class="bp-recents"><h4>OUTPUTS</h4>${p.outputs.map((o) => `<div class="bp-recent" data-out="${esc(o.name)}"><span>${esc(o.name)}</span>${/\.pdf$/i.test(o.name) ? `<button class="bp-btn" data-pr-entry="output" data-pr-file="${esc(o.name)}" data-pr-outputs="1" aria-haspopup="menu" hidden>PURPLE RAIN ▾</button>` : ''}<small>${esc(day(o.modified))}</small></div>`).join('')}</div>` : ''}
       </div><aside class="bp-side">
         <div class="bp-item"><span>Instructions</span><button data-act="instructions">Edit</button></div>
         <div class="bp-item"><span>Context <small>${p.context.length} files</small></span><button data-act="context">View</button><button data-act="attach">Add</button></div>
@@ -323,7 +325,7 @@ export function createProjectReviews(host) {
   function context() {
     const p = st.project;
     const excluded = new Set(p.meta.context?.excluded || []);
-    const rows = p.context.map((f) => `<tr><td><a data-open="${esc(f.name)}">${esc(f.name)}</a>${f.linked ? ' <small class="bp-note">(added folder)</small>' : ''}</td><td>${size(f.size)}</td><td>${esc(day(f.modified))}</td></tr>`).join('');
+    const rows = p.context.map((f) => `<tr><td><a data-open="${esc(f.name)}">${esc(f.name)}</a>${f.linked ? ' <small class="bp-note">(added folder)</small>' : ''}${/\.pdf$/i.test(f.name) ? ` <button class="bp-btn" data-pr-entry="file" data-pr-file="${esc(f.name)}" aria-haspopup="menu" hidden>PURPLE RAIN ▾</button>` : ''}</td><td>${size(f.size)}</td><td>${esc(day(f.modified))}</td></tr>`).join('');
     const folders = (p.meta.context?.added_folders || []).map((x) => `<li>${esc(x)}</li>`).join('');
     modal('Context', `<div class="bp-tools"><input type="search" placeholder="Search files" data-f="q"></div>
       <table class="bp-table"><thead><tr><th>NAME</th><th>SIZE</th><th>DATE</th></tr></thead><tbody>${rows}</tbody></table>
@@ -446,7 +448,7 @@ export function createProjectReviews(host) {
     const v = el('div', 'bp-viewer');
     const lower = name.toLowerCase();
     const inline = /\.(pdf|png|jpe?g|gif|webp|txt|md|csv)$/.test(lower);
-    v.innerHTML = `<header><b>${esc(name)}</b><a class="bp-btn" href="${url}" target="_blank" rel="noopener">OPEN IN NEW TAB</a><button class="bp-x" data-act="close-viewer">×</button></header>`
+    v.innerHTML = `<header><b>${esc(name)}</b><a class="bp-btn" href="${url}" target="_blank" rel="noopener">OPEN IN NEW TAB</a>${/\.pdf$/.test(lower) ? `<button class="bp-btn" data-pr-entry="viewer" data-pr-file="${esc(name)}"${outputs ? ' data-pr-outputs="1"' : ''} aria-haspopup="menu" hidden>PURPLE RAIN ▾</button>` : ''}<button class="bp-x" data-act="close-viewer">×</button></header>`
       + (inline ? (/\.(png|jpe?g|gif|webp)$/.test(lower) ? `<img src="${url}" alt="">` : `<iframe src="${url}" title="${esc(name)}"></iframe>`)
         : `<div class="bp-dbody" style="padding:20px">This file type opens in its own app. <a class="bp-btn" href="${url}" download>DOWNLOAD</a></div>`);
     pane.append(v);

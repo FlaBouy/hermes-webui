@@ -68,10 +68,10 @@ export function openBreadboard(trigger) {
     try {
       if (!document.querySelector('link[href*="/static/biggy-scope.css"]')) {
         const css = document.createElement("link");
-        css.rel = "stylesheet"; css.href = "/static/biggy-scope.css?v=20261206e";
+        css.rel = "stylesheet"; css.href = "/static/biggy-scope.css?v=20261207b";
         document.head.append(css);
       }
-      const { attachScope } = await import("./biggy-breadboard-scope.js?v=5");
+      const { attachScope } = await import("./biggy-breadboard-scope.js?v=8");
       if (mount.isConnected) instrument = await attachScope(mount, request, preferred, detach);
     } catch (error) {
       detach();

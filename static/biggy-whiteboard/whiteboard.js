@@ -37,8 +37,11 @@ const S = {
   undo: [], redo: [], dirty: false, saving: false, saveAgain: false, conflictRev: null,
   hover: null, space: false, editing: null, clip: null, list: [], owner: false, doc: null,
 };
-const REVIEW = {draft: 'Draft', in_review: 'In review', approved: 'Approved', changes_requested: 'Changes requested'};
-const REVIEW_SHORT = {draft: 'Draft', in_review: 'In review', approved: 'Approved', changes_requested: 'Changes'};
+const REVIEW = {draft: 'Draft', in_review: 'In review', approved: 'Approved', changes_requested: 'Changes requested', disputed: 'Disputed', stopped: 'Stopped'};
+const REVIEW_SHORT = {draft: 'Draft', in_review: 'In review', approved: 'Approved', changes_requested: 'Changes', disputed: 'Disputed', stopped: 'Stopped'};
+// Governance G3: Rick's four rulings on a disputed item (owner only; the server checks).
+const RULINGS = [['uphold_builder', 'Uphold builder', 'Rule for the builder: the item is approved'], ['uphold_verifier', 'Uphold verifier', 'Rule for the verifier: changes are requested'],
+  ['changes_requested', 'Changes…', 'Request changes (asks for a note)'], ['stop', 'Stop', 'Stop this work']];
 
 // ---------- helpers ----------
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -183,7 +186,7 @@ function marks(it, g) {
   const rv = it.review;
   if (rv && REVIEW[rv.status]) {
     const label = REVIEW_SHORT[rv.status], w = label.length * 6.4 + 14;
-    const b = el('g', {class: `wb-badge rv-${rv.status}`, transform: `translate(${12},${it.h - 9})`}, g);
+    const b = el('g', {class: `wb-badge rv-${rv.status}`, transform: `translate(${12},${it.h - 9})`, ...(it.dissent ? {'data-dissent': it.id} : {})}, g);
     const t = el('title', {}, b); t.textContent = reviewText(rv);
     el('rect', {width: w, height: 18, rx: 9}, b);
     const tx = el('text', {x: w / 2, y: 9, 'text-anchor': 'middle', 'dominant-baseline': 'central'}, b); tx.textContent = label;
@@ -298,6 +301,8 @@ svg.addEventListener('pointerdown', ev => {
   if (ev.button !== 0) return;
   const linkMark = t.closest?.('.wb-linkmark');
   if (linkMark) { openDoc(itemById(linkMark.dataset.link)); return; }
+  const dissentMark = t.closest?.('[data-dissent]');
+  if (dissentMark) { openDoc(itemById(dissentMark.dataset.dissent)); return; }
   const handle = t.closest?.('[data-handle]'), port = t.closest?.('[data-port]');
   const itemG = t.closest?.('.wb-item'), connG = t.closest?.('.wb-conn');
   if (handle) { const it = selItems()[0]; begin(); drag = {mode: 'resize', dir: handle.dataset.handle, start: pt, orig: {...it}, it}; return; }
@@ -549,10 +554,14 @@ function buildCtx() {
     const it = items[0];
     ctxBar.append(sep(), btn(it.link ? '↗' : '🔗', it.link ? 'Linked: Build Docs/' + it.link + ' · click to change' : 'Link a Build Docs file', b => openLinkPicker(b, it)));
     if (it.link) ctxBar.append(btn('Doc', 'Open the linked document', () => openDoc(it)));
+    else if (it.dissent) ctxBar.append(btn('Dispute', 'Open the dispute: both positions' + (it.dissent.ruling ? ' and the ruling' : ''), () => openDoc(it)));
     const rv = document.createElement('select'); rv.title = 'Review: ' + reviewText(it.review); rv.setAttribute('aria-label', 'Review status');
     rv.setAttribute('data-testid', 'wb-review-select');
     rv.append(new Option(it.review ? REVIEW_SHORT[it.review.status] || 'Review' : 'Review…', ''));
-    for (const k of ['draft', 'in_review', ...(S.owner ? ['approved', 'changes_requested'] : [])]) if (!it.review || it.review.status !== k) rv.append(new Option(REVIEW[k], k));
+    const isDisputed = it.review?.status === 'disputed';   // a disputed item moves only by Rick's ruling
+    if (isDisputed) { rv.disabled = true; rv.title = 'Disputed: waits for Rick\'s ruling'; }
+    else if (((it.review || {}).status === 'stopped') && !S.owner) { rv.disabled = true; rv.title = 'Stopped by Rick: only Rick can reopen it'; }
+    for (const k of isDisputed ? [] : ['draft', 'in_review', ...(S.owner ? ['approved', 'changes_requested'] : [])]) if (!it.review || it.review.status !== k) rv.append(new Option(REVIEW[k], k));
     rv.addEventListener('pointerdown', e => e.stopPropagation());
     rv.addEventListener('change', () => { const v = rv.value; rv.value = ''; if (v) setReview(it, v); });
     ctxBar.append(rv);
@@ -594,6 +603,11 @@ function restack(front) {
 }
 function del() {
   if (!S.sel.size) return;
+  // A disputed item waits for Rick's ruling and cannot be deleted (the server refuses it too).
+  const held = S.board.items.filter(i => S.sel.has(i.id) && i.review?.status === 'disputed');
+  for (const i of held) S.sel.delete(i.id);
+  if (held.length) status('Disputed items stay until Rick rules', true);
+  if (!S.sel.size) { render(); return; }
   change(() => {
     S.board.items = S.board.items.filter(i => !S.sel.has(i.id));
     const live = new Set(S.board.items.map(i => i.id));
@@ -653,6 +667,38 @@ async function setReview(it, status, note) {
     if (S.doc && S.doc.id === it.id) openDoc(it);
   } catch (e) { setStatusLine('Review not saved: ' + e.message, true); }
 }
+async function setRuling(it, ruling) {
+  let note = '';
+  if (ruling === 'changes_requested') {
+    note = (window.prompt('What needs to change?') || '').trim();
+    if (!note) return;
+  }
+  try {
+    if (S.dirty) await save(true);
+    if (S.conflictRev !== null || !S.id) { setStatusLine('Save the board first', true); return; }
+    const r = await api('/ruling', {id: S.id, item_id: it.id, ruling, ...(note ? {note} : {})});
+    it.review = r.review; it.dissent = r.dissent; S.rev = r.rev;
+    setStatusLine(r.warning || ('Ruling: ' + r.dissent.ruling.label), !!r.warning);
+    render();
+    if (S.doc && S.doc.id === it.id) openDoc(it);
+  } catch (e) { setStatusLine('Ruling not saved: ' + e.message, true); }
+}
+// Both positions side by side, with their evidence, and the ruling once Rick has made it.
+function dissentView(it) {
+  const box = $('wb-doc-dissent'), ds = it.dissent;
+  box.replaceChildren(); box.hidden = !ds;
+  if (!ds) return;
+  const add = (parent, cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; parent.append(d); return d; };
+  add(box, 'wb-dissent-work', 'Dispute over ' + (ds.work || 'this item'));
+  const row = add(box, 'wb-dissent-sides', '');
+  for (const p of ds.positions || []) {
+    const col = add(row, 'wb-dissent-side side-' + p.side, '');
+    add(col, 'wb-dissent-who', (p.side === 'builder' ? 'Builder' : 'Verifier') + ' · ' + p.identity + (p.verdict ? ' · ' + p.verdict : ''));
+    add(col, 'wb-dissent-text', p.position);
+    if (p.evidence) add(col, 'wb-dissent-evidence', 'Evidence: ' + p.evidence);
+  }
+  if (ds.ruling) add(box, 'wb-dissent-ruling', 'Ruling by ' + ds.ruling.by + ': ' + ds.ruling.label + (ds.ruling.note ? ' · ' + ds.ruling.note : ''));
+}
 function setStatusLine(text, err) { status(text, err); }
 function mdInline(t) {
   return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -679,17 +725,23 @@ function mdHtml(src) {
   return out.join('\n');
 }
 async function openDoc(it) {
-  if (!it?.link) return;
+  if (!it?.link && !it?.dissent) return;
   const pane = $('wb-doc');
   S.doc = {id: it.id};
-  $('wb-doc-path').textContent = it.link; $('wb-doc-path').title = 'Build Docs/' + it.link;
+  $('wb-doc-path').textContent = it.link || 'Dispute'; $('wb-doc-path').title = it.link ? 'Build Docs/' + it.link : 'No linked document';
+  dissentView(it);
   $('wb-doc-review').textContent = reviewText(it.review);
   $('wb-doc-review').className = 'wb-doc-review rv-' + (it.review?.status || 'none');
   const acts = $('wb-doc-actions'); acts.replaceChildren();
-  if (S.owner) acts.append(btn('Approve', 'Approve this item and its document', () => setReview(it, 'approved')), btn('Changes…', 'Request changes (asks for a note)', () => setReview(it, 'changes_requested')));
-  if (!it.review || it.review.status === 'draft') acts.append(btn('In review', 'Mark as ready for review', () => setReview(it, 'in_review')));
-  $('wb-doc-body').textContent = 'Loading…';
+  if (it.review?.status === 'disputed') {
+    if (S.owner) for (const [key, label, title] of RULINGS) { const b = btn(label, title, () => setRuling(it, key)); b.setAttribute('data-testid', 'wb-ruling-' + key); acts.append(b); }
+  } else {
+    if (S.owner) acts.append(btn('Approve', 'Approve this item and its document', () => setReview(it, 'approved')), btn('Changes…', 'Request changes (asks for a note)', () => setReview(it, 'changes_requested')));
+    if (!it.review || it.review.status === 'draft') acts.append(btn('In review', 'Mark as ready for review', () => setReview(it, 'in_review')));
+  }
   pane.hidden = false;
+  if (!it.link) { $('wb-doc-body').textContent = ''; return; }
+  $('wb-doc-body').textContent = 'Loading…';
   try {
     const r = await api('/doc?path=' + encodeURIComponent(it.link));
     if (!S.doc || S.doc.id !== it.id) return;

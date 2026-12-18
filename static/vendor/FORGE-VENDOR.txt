@@ -1,0 +1,3 @@
+Vendored 2026-12-17 for the VULCAN Forge editor (offline use).
+three.js r187 (MIT) from npm three@0.187.0: build/three.module.js, three.core.js, examples/jsm OrbitControls, TransformControls, STLLoader, STLExporter (bare 'three' import rewritten to ./three.module.js).
+manifold-3d 4.0.0 (Apache-2.0) from npm: manifold.js, manifold.wasm.

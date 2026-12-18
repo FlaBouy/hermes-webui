@@ -191,6 +191,9 @@ def handle(handler, parsed, respond):
     if p.startswith('/api/hephaestus/sim/'):             # SIMULATIONS view: simulator on the HEPHAESTUS VM (2026-12-06)
         from api.hephaestus_sim import handle_get as _sim
         return _sim(handler, parsed, respond) or True
+    if p == '/api/hephaestus/map/status':             # LIDAR tab mapping controls (2026-12-11)
+        from api.hephaestus_map import handle_get as _map
+        return _map(handler, parsed, respond) or True
     if p == '/api/hephaestus/bridge':
         return _bridge(handler) or True
     if p.startswith('/api/hephaestus/model/'):

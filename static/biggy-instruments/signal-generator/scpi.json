@@ -1,0 +1,464 @@
+{
+"source": "UTG900E Series Programming Manual (2022-07-15)",
+"commands": [
+{
+"cmd": "*IDN?",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format *IDN? \uf0d8 Function Query the manufacturer name, signal source model, product serial number and software versioning. \uf0d8 Return Format The query returns the manufacturer name, signal source model, product serial number and the software versioning separated by dot. Note: The returning model should be same as the nameplate. \uf0d8 Example UNI-T Technologies, UTG900, 000000001, 00.00.01",
+"syntax": "",
+"query": "*IDN?",
+"response": "",
+"example": ""
+},
+{
+"cmd": "*RST",
+"kind": "Command",
+"desc": "\uf0d8 Command Format *RST \uf0d8 Function Restore factory settings, clear all error messages and send/receive queue buffers. SYSTem Commands It is used for the most basic operation of signal source, mainly including the operation of full keyboard lock and the system data setting.",
+"syntax": "*RST",
+"query": "",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:LOCK",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:LOCK {{1 | ON} | {0 | OFF}} :SYSTem:LOCK? \uf0d8 Function Lock or unlock the full keyboard keys and touch input. \uf0d8 Return Format The query returns the full keyboard status, and 0 in UNLOCK, 1 in LOCK. \uf0d8 Example :SYSTem:LOCK ON Full keyboard LOCK :SYSTem:LOCK OFF Full keyboard UNLOCK :SYSTem:LOCK? Query returns 1, LOCK",
+"syntax": ":SYSTem:LOCK {{1 | ON} | {0 | OFF}} | :SYSTem:LOCK ON                  Full keyboard LOCK | :SYSTem:LOCK OFF                 Full keyboard UNLOCK",
+"query": ":SYSTem:LOCK?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:CONFigure",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:CONFigure <file> :SYSTem:CONFigure? \uf0d8 Function Read and write the configuration file, sending commands first, and send configuration file data to the signal source. <file> means the configuration file. \uf0d8 Return Format The query returns the current configuration file data of signal source. \uf0d8 Example :SYSTem:CONFigure Write the configuration file data into signal source and load it. :SYSTem:CONFigure? The query returns a binary stream of current configuration file data of signal source.",
+"syntax": ":SYSTem:CONFigure <file> | :SYSTem:CONFigure",
+"query": ":SYSTem:CONFigure? | :SYSTem:CONFigure?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:PHASe:MODe",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:PHASe:MODe {INDependent | SYNChronization} :SYSTem:PHASe:MODe? \uf0d8 Function Control the phase mode between channels. The starting phases of two channels are synchronized if it is synchronous, otherwise independent. \uf0d8 Return Format The query returns the phase mode between channels. \uf0d8 Example :SYSTem:PHASe:MODe INDependent Set the independent phase mode between channels. :SYSTem:PHASe:MODe? The query returns INDependent.",
+"syntax": ":SYSTem:PHASe:MODe {INDependent | SYNChronization} | :SYSTem:PHASe:MODe INDependent",
+"query": ":SYSTem:PHASe:MODe? | :SYSTem:PHASe:MODe?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:LANGuage",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:LANGuage {ENGLish|CHINese} :SYSTem:LANGuage? \uf0d8 Function Control the system language. \uf0d8 Return Format The query returns system languages. \uf0d8 Example :SYSTem:LANGuage ENGLish Set the system language to English. :SYSTem:LANGuage? The query returns ENGLish.",
+"syntax": ":SYSTem:LANGuage {ENGLish|CHINese} | :SYSTem:LANGuage ENGLish",
+"query": ":SYSTem:LANGuage? | :SYSTem:LANGuage?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:BEEP",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:BEEP {{1 | ON} | {0 | OFF}} :SYSTem:BEEP? \uf0d8 Function Control the buzzer of system. \uf0d8 Return Format The query returns the buzzer ON/OFF status. \uf0d8 Example :SYSTem:BEEP ON Turn buzzer on :SYSTem:BEEP? The query returns 1",
+"syntax": ":SYSTem:BEEP {{1 | ON} | {0 | OFF}} | :SYSTem:BEEP ON                            Turn buzzer on | :SYSTem:BEEP?                              The query returns 1",
+"query": ":SYSTem:BEEP?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:NUMBer:FORMat",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:NUMBer:FORMat {COMMa|SPACe|NONe} :SYSTem:NUMBer:FORMat? \uf0d8 Function Control the separator of system number format. \uf0d8 Return Format The query returns the separator of system number format. \uf0d8 Example :SYSTem:NUMBer:FORMat NONe Set the system number format to be none :SYSTem:NUMBer:FORMat? The query returns NONe",
+"syntax": ":SYSTem:NUMBer:FORMat {COMMa|SPACe|NONe} | :SYSTem:NUMBer:FORMat NONe",
+"query": ":SYSTem:NUMBer:FORMat? | :SYSTem:NUMBer:FORMat?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:BRIGhtness",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:BRIGhtness { 10|30|50|70|90|100} :SYSTem:BRIGhtness? \uf0d8 Function Control the brightness of system backlight. \uf0d8 Return Format The query returns the brightness of system backlight. \uf0d8 Example :SYSTem:BRIGhtness 30 Set the brightness of system backlight to 30% :SYSTem:BRIGhtness? The query returns 30",
+"syntax": ":SYSTem:BRIGhtness { 10|30|50|70|90|100} | :SYSTem:BRIGhtness 30",
+"query": ":SYSTem:BRIGhtness? | :SYSTem:BRIGhtness?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:SLEEP:TIMe",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:SLEEP:TIMe { CLOSe | 1 |5 | 15 |30 |60} :SYSTem:SLEEP:TIMe? \uf0d8 Function: Control the sleep time of system, in \u201cMinute\u201d unit. \uf0d8 Return Format The query returns the sleep time. \uf0d8 Example :SYSTem:SLEEP:TIMe 5 MIN Set the system to auto-sleep in 1 minute :SYSTem:SLEEP:TIMe? The query returns 1",
+"syntax": ":SYSTem:SLEEP:TIMe { CLOSe | 1 |5 | 15 |30 |60} | :SYSTem:SLEEP:TIMe 5         MIN",
+"query": ":SYSTem:SLEEP:TIMe? | :SYSTem:SLEEP:TIMe?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:CYMometer",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:CYMometer {{1 | ON} | {0 | OFF}} :SYSTem:CYMometer? \uf0d8 Function Control the system frequency meter ON/OFF. Note: Synchronous output of channel will be off when this function on. \uf0d8 Return Format The query returns the system frequency meter ON/OFF, 0 in OFF, 1 in ON. \uf0d8 Example :SYSTem:CYMometer ON System frequency meter ON :SYSTem:CYMometer? The query returns 1",
+"syntax": ":SYSTem:CYMometer {{1 | ON} | {0 | OFF}} | :SYSTem:CYMometer ON              System frequency meter ON | :SYSTem:CYMometer?                The query returns 1",
+"query": ":SYSTem:CYMometer?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:CYMometer:FREQuency",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:CYMometer:FREQuency? \uf0d8 Function Get the currently measured frequency of frequency meter. \uf0d8 Return Format The query returns the currently measured frequency of frequency meter, in \u201cHz\u201d unit, using scientific notation to return the data. \uf0d8 Example :SYSTem:CYMometer:FREQuency? The query returns 2e+3.",
+"syntax": "",
+"query": ":SYSTem:CYMometer:FREQuency? | :SYSTem:CYMometer:FREQuency?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:CYMometer:PERiod",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:CYMometer:PERiod? \uf0d8 Function Get the currently measured period of frequency meter. \uf0d8 Return Format The query returns the currently measured period of frequency meter, in \u201cS\u201d unit, using scientific notation to return the data. \uf0d8 Example :SYSTem:CYMometer:PERiod? The query returns 2e-3",
+"syntax": ":SYSTem:CYMometer:PERiod?            The query returns 2e-3",
+"query": ":SYSTem:CYMometer:PERiod?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":SYSTem:CYMometer:DUTY",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :SYSTem:CYMometer:DUTY? \uf0d8 Function Get the currently measured duty ratio of frequency meter. \uf0d8 Return Format The query returns currently measured duty ratio of frequency meter, in \u201c%\u201d unit. \uf0d8 Example :SYSTem:CYMometer:DUTY? The query returns 20, meaning the duty ratio 20% CHANnel Commands Set the related functions of signal source channels.",
+"syntax": "",
+"query": ":SYSTem:CYMometer:DUTY? | :SYSTem:CYMometer:DUTY?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:OUTPut",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:OUTPut {{1 | ON} | {0 | OFF}} :CHANnel<n>:OUTPut? \uf0d8 Function Set the specified channel output ON/OFF. <n>\uff1aChannel No., n value 1, 2. \uf0d8 Return Format The query returns the specified channel output status, 0 in OFF, 1 in ON. \uf0d8 Example :CHANnel1:OUTPut ON Set the channel 1 output ON :CHANnel1:OUTPut? The query returns 1 :CHANnel<n>:INVersion \uf0d8 Command Format :CHANnel<n>:INVersion {{1 | ON} | {0 | OFF}} :CHANnel<n>:INVersion? \uf0d8 Function Set the specified channel reverse ON/OFF. <n>\uff1aChannel No., n value 1, 2. \uf0d8 Return Format The query returns the specified channel reverse, 0 in OFF, 1 in ON. \uf0d8 Example :CHANnel1:INVersion ON Set the reverse output of channel 1 ON :CHANnel1:INVersion? The query returns 1",
+"syntax": ":CHANnel<n>:OUTPut {{1 | ON} | {0 | OFF}} | :CHANnel1:OUTPut ON                  Set the channel 1 output ON | :CHANnel1:OUTPut?                    The query returns 1",
+"query": ":CHANnel<n>:OUTPut?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:OUTPut:SYNC",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:OUTPut:SYNC {{1 | ON} | {0 | OFF}} :CHANnel<n>:OUTPut:SYNC? \uf0d8 Function Set the sync output of channel. Note: Only one sync output interface in the device, and can only open the sync output of one channel. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the sync output of specified channel, 0 in OFF, 1 in ON. \uf0d8 Example :CHANnel1:OUTPut:SYNC ON Set the sync output of channel 1 ON :CHANnel1:OUTPut:SYNC? The query returns 1",
+"syntax": ":CHANnel<n>:OUTPut:SYNC {{1 | ON} | {0 | OFF}} | :CHANnel1:OUTPut:SYNC ON",
+"query": ":CHANnel<n>:OUTPut:SYNC? | :CHANnel1:OUTPut:SYNC?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:LIMit:ENABle",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:LIMit:ENABle {{1 | ON} | {0 | OFF}} :CHANnel<n>:LIMit:ENABle? \uf0d8 Function Set the amplitude limiting ON/OFF of specified channel. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the amplitude limiting status of specified channel. \uf0d8 Example :CHANnel1:LIMit:ENABle ON Set the amplitude limiting of channel 1 ON :CHANnel1:LIMit:ENABle? The query returns 1",
+"syntax": ":CHANnel<n>:LIMit:ENABle {{1 | ON} | {0 | OFF}} | :CHANnel1:LIMit:ENABle ON",
+"query": ":CHANnel<n>:LIMit:ENABle? | :CHANnel1:LIMit:ENABle?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:LIMit:LOWer",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:LIMit:LOWer {<voltage>} :CHANnel<n>:LIMit:LOWer? \uf0d8 Function Set the lower amplitude limit of specified channel. <voltage> means the voltage, and its unit is the specified unit of current channel. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the lower amplitude limit of specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:LIMit:LOWer 2 Set the lower amplitude limit of channel 1 to 2V :CHANnel1:LIMit:LOWer? The query returns 2e+0",
+"syntax": ":CHANnel<n>:LIMit:LOWer {<voltage>} | :CHANnel1:LIMit:LOWer 2",
+"query": ":CHANnel<n>:LIMit:LOWer? | :CHANnel1:LIMit:LOWer?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:LIMit:UPPer",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:LIMit:UPPer {<voltage>} :CHANnel<n>:LIMit:UPPer? \uf0d8 Function Set the upper amplitude limit of specified channel. <voltage> means voltage, and its unit is the specified unit of current channel. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the upper amplitude limit of specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:LIMit:UPPer 2 Set the upper amplitude limit of channel 1 to 2V :CHANnel1:LIMit:UPPer? The query returns 2e+0",
+"syntax": ":CHANnel<n>:LIMit:UPPer {<voltage>} | :CHANnel1:LIMit:UPPer 2",
+"query": ":CHANnel<n>:LIMit:UPPer? | :CHANnel1:LIMit:UPPer?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:AMPLitude:UNIT",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:AMPLitude:UNIT {VPP | VRMS | DBM} :CHANnel<n>:AMPLitude:UNIT? \uf0d8 Function Set the unit of output amplitude in specified channel. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the unit of output amplitude in specified channel. \uf0d8 Example :CHANnel1:AMPLitude:UNIT VPP Set the unit of output amplitude in channel 1 to VPP. :CHANnel1:AMPLitude:UNIT? The query returns VPP",
+"syntax": ":CHANnel<n>:AMPLitude:UNIT {VPP | VRMS | DBM} | :CHANnel1:AMPLitude:UNIT VPP",
+"query": ":CHANnel<n>:AMPLitude:UNIT? | :CHANnel1:AMPLitude:UNIT?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:LOAD",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:LOAD <resistance> :CHANnel<n>:LOAD? \uf0d8 Function Set the output load of specified channel. <resistance> means the load resistance, in \u201c\u03a9\u201d unit. <n>: Channel No., n value 1, 2. Note: The resistance value should be within the range of 1~10000, and the 10000 is for high resistance. \uf0d8 Return Format The query returns the load resistance of specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:LOAD 50 Set the output load of channel 1 to 50\u03a9 :CHANnel1:LOAD? The query returns 50e+0",
+"syntax": ":CHANnel<n>:LOAD <resistance> | :CHANnel1:LOAD 50",
+"query": ":CHANnel<n>:LOAD? | :CHANnel1:LOAD?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:BASE:WAVe",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:BASE:WAVe { SINe | SQUare | PULSe | RAMP | ARB | NOISe | DC } :CHANnel<n>:BASE:WAVe? \uf0d8 Function Set the fundamental wave types of specified channel, including the Sine Wave, Square Wave, Pulse Wave, Ramp Wave, Arbitrary Wave, Noise, DC. <n>: Channel No, n value 1, 2. \uf0d8 Return Format The query returns the fundamental wave types of specified channel. \uf0d8 Example :CHANnel1:BASE:WAVe SINe Set the channel 1 to sine wave. :CHANnel1:BASE:WAVe? The query returns SINe.",
+"syntax": ":CHANnel<n>:BASE:WAVe { SINe | SQUare | PULSe | RAMP | ARB | NOISe | DC } | :CHANnel1:BASE:WAVe SINe",
+"query": ":CHANnel<n>:BASE:WAVe? | :CHANnel1:BASE:WAVe?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:BASE:FREQuency",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:BASE:FREQuency {<freq>} :CHANnel<n>:BASE:FREQuency? \uf0d8 Function Set the output frequency of specified channel. <freq> means the frequency value, in \u201cHz\u201d unit. (1e-6s ~ current max. frequency of wave) <n>: Channel No, n value 1, 2. \uf0d8 Return Format The query returns the output frequency of specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:BASE:FREQuency 2000 Set the output frequency of channel 1 to 2KHz :CHANnel1:BASE:FREQuency? The query returns 2e+3",
+"syntax": ":CHANnel<n>:BASE:FREQuency {<freq>} | :CHANnel1:BASE:FREQuency 2000",
+"query": ":CHANnel<n>:BASE:FREQuency? | :CHANnel1:BASE:FREQuency?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:BASE:PERiod",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:BASE:PERiod { <period>} :CHANnel<n>:BASE:PERiod? \uf0d8 Function Set the output period of specified channel. <period> means period, in \u201cS\u201d unit. If sine wave: max. ~ 1e3s <n>: Channel No, n value 1, 2. \uf0d8 Return Format The query returns the upper amplitude limit of specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:BASE:PERiod 0.002 Set the output period of channel 1 to 2ms :CHANnel1:BASE:PERiod? The query returns 2e-3",
+"syntax": ":CHANnel<n>:BASE:PERiod { <period>} | :CHANnel1:BASE:PERiod 0.002",
+"query": ":CHANnel<n>:BASE:PERiod? | :CHANnel1:BASE:PERiod?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:BASE:PHASe",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:BASE:PHASe { <phase>} :CHANnel<n>:BASE:PHAse? \uf0d8 Function Set the output phase of specified channel. <phase> means the phase, in \u201c\u00b0\u201d unit, range of -360~360. <n>: Channel No, n value 1, 2. \uf0d8 Return Format The query returns the output phase of specified channel. \uf0d8 Example :CHANnel1:BASE:PHAse 20 Set the output phase of channel 1 to 20\u00b0 :CHANnel1:BASE:PHAse? The query returns 20",
+"syntax": ":CHANnel<n>:BASE:PHASe { <phase>} | :CHANnel1:BASE:PHAse 20",
+"query": ":CHANnel<n>:BASE:PHAse? | :CHANnel1:BASE:PHAse?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:BASE:AMPLitude",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format: :CHANnel<n>:BASE:AMPLitude { <amp>} :CHANnel<n>:BASE:AMPLitude? \uf0d8 Function Set the output amplitude of specified channel. <amp> means voltage, unit is the specified one of current channel. 1mVpp ~ is the max.output in the current load condition. When the current unit is VPP, the current max.load=current load*20/ (50+current load) <n>: Channel No, n value 1, 2. \uf0d8 Return Format The query returns the output amplitude of specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:BASE:AMPLitude 2 Set the output amplitude of channel 1 to 2V :CHANnel1:BASE:AMPLitude? The query returns 2e+0",
+"syntax": ":CHANnel<n>:BASE:AMPLitude { <amp>} | :CHANnel1:BASE:AMPLitude 2",
+"query": ":CHANnel<n>:BASE:AMPLitude? | :CHANnel1:BASE:AMPLitude?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:BASE:OFFSet",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:BASE:OFFSet { <voltage>} :CHANnel<n>:BASE:OFFSet? \uf0d8 Function Set the DC output offset of specified channel. <voltage> means voltage, in \u201cV\u201d unit, range of 0~\u00b1max.DC of current load. Max.DC of current load= current load*10/ (50+ current load)-current min.AC/2. Min.AC is 2mVpp, value 0 in DC mode. <n>: Channel No, n value 1, 2. \uf0d8 Return Format The query returns the DC output offset of specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:BASE:OFFSet 2 Set the DC output offset of channel 1 to 2V :CHANnel1:BASE:OFFSet? The query returns 2e+0",
+"syntax": ":CHANnel<n>:BASE:OFFSet { <voltage>} | :CHANnel1:BASE:OFFSet 2",
+"query": ":CHANnel<n>:BASE:OFFSet? | :CHANnel1:BASE:OFFSet?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:BASE:HIGH",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:BASE:HIGH { <voltage>} :CHANnel<n>:BASE:HIGH? \uf0d8 Function Set the high signal output value of specified channel. <voltage> means voltage and its unit is the specified unit of current channel. <n>: Channel No, n value 1, 2. \uf0d8 Return Format The query returns the high signal output value of specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:BASE:HIGH 2 Set the high signal output value of channel 1 to 2V :CHANnel1:BASE:HIGH? The query returns 2e+0",
+"syntax": ":CHANnel<n>:BASE:HIGH { <voltage>} | :CHANnel1:BASE:HIGH 2",
+"query": ":CHANnel<n>:BASE:HIGH? | :CHANnel1:BASE:HIGH?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:BASE:LOW",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:BASE:LOW { <voltage>} :CHANnel<n>:BASE:LOW? \uf0d8 Function Set the low signal output value of specified channel. <voltage> means voltage and its unit is the specified unit of current channel. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the low signal output value of specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:BASE:LOW 2 Set the low signal output value of channel 1 to 2V :CHANnel1:BASE:LOW? The query returns 2e+0",
+"syntax": ":CHANnel<n>:BASE:LOW { <voltage>} | :CHANnel1:BASE:LOW 2",
+"query": ":CHANnel<n>:BASE:LOW? | :CHANnel1:BASE:LOW?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:BASE:DUTY",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:BASE:DUTY { <duty>} :CHANnel<n>:BASE:DUTY? \uf0d8 Function Set the duty ratio of signal output in specified channel. <duty> means the duty ratio, in \u201c%\u201d unit, range of 0~100. <n>: Channel No., n value 1, 2, 3, 4. \uf0d8 Return Format The query returns the duty ratio of signal output in specified channel. \uf0d8 Example :CHANnel1:BASE:DUTY 20 Set the duty ratio of signal output in channel 1 to 20% :CHANnel1:BASE:DUTY? The query returns 20",
+"syntax": ":CHANnel<n>:BASE:DUTY { <duty>} | :CHANnel1:BASE:DUTY 20",
+"query": ":CHANnel<n>:BASE:DUTY? | :CHANnel1:BASE:DUTY?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:RAMP:SYMMetry",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:RAMP:SYMMetry { < symmetry >} :CHANnel<n>:RAMP:SYMMetry? \uf0d8 Function Set the signal output symmetry of ramp wave in specified channel. < symmetry > means symmetry, in \u201c%\u201d unit, range of 0~100. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the signal output symmetry of ramp wave in specified channel. \uf0d8 Example :CHANnel1:RAMP:SYMMetry 20 Set the ramp wave signal symmetry of channel 1 to 20% :CHANnel1:RAMP:SYMMetry? The query returns 20",
+"syntax": ":CHANnel<n>:RAMP:SYMMetry { < symmetry >} | :CHANnel1:RAMP:SYMMetry 20",
+"query": ":CHANnel<n>:RAMP:SYMMetry? | :CHANnel1:RAMP:SYMMetry?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:PULSe:RISe",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:PULSe:RISe {<width>} :CHANnel<n>:PULSe:RISe? \uf0d8 Function Set the rising edge pulse width of signal pulse wave in specified channel. <width> means the pulse width, in \u201cS\u201d unit. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the rising edge pulse width of signal pulse wave in specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:PULSe:RISe 0.002 Set the rising edge pulse width of channel 1 signal to 2ms :CHANnel1:PULSe:RISe? The query returns 2e-3",
+"syntax": ":CHANnel<n>:PULSe:RISe {<width>} | :CHANnel1:PULSe:RISe 0.002",
+"query": ":CHANnel<n>:PULSe:RISe? | :CHANnel1:PULSe:RISe?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:PULSe:FALL",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:PULSe:FALL {<width>} :CHANnel<n>:PULSe:FALL? \uf0d8 Function Set the falling edge pulse width of signal pulse wave in specified channel. <width> means the pulse width, in \u201cS\u201d unit. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the falling edge pulse width of signal pulse wave in specified channel, using scientific notation to return. \uf0d8 Example :CHANnel1:PULSe:FALL 0.002 Set the falling edge pulse width of channel 1 signal to 2ms :CHANnel1:PULSe:FALL? The query returns 2e-3",
+"syntax": ":CHANnel<n>:PULSe:FALL {<width>} | :CHANnel1:PULSe:FALL 0.002",
+"query": ":CHANnel<n>:PULSe:FALL? | :CHANnel1:PULSe:FALL?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:MODe",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:MODe {CONTINUE | AM | PM | FM | FSK | Line | Log } :CHANnel<n>:MODe? \uf0d8 Function Set the signal types of specified channel, CONTINUE, AM, PM, FM, FSK, Line, Log. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the signal types of specified channel. \uf0d8 Example :CHANnel1:MODe AM Set the channel 1 signal to AM :CHANnel1:MODe? The query returns AM",
+"syntax": ":CHANnel<n>:MODe {CONTINUE | AM | PM | FM | FSK | Line | Log } | :CHANnel1:MODe AM",
+"query": ":CHANnel<n>:MODe? | :CHANnel1:MODe?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:MODulate:WAVe",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:MODulate:WAVe { SINe|SQUare|UPRamp|DNRamp|ARB|NOISe } :CHANnel<n>:MODulate:WAVe? \uf0d8 Function Set the modulated wave mode of specified channel signal, with modes of Sine Wave, Square Wave, Upper Ramp, Lower Ramp, Arbitrary Wave, and Noise. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the modulated wave mode of specified channel signal. \uf0d8 Example :CHANnel1:MODulate:WAVe SINe Set the modulated wave of signal in channel 1 to Sine Wave :CHANnel1:MODulate:WAVe? The query returns SINe",
+"syntax": ":CHANnel<n>:MODulate:WAVe { SINe|SQUare|UPRamp|DNRamp|ARB|NOISe } | :CHANnel1:MODulate:WAVe SINe",
+"query": ":CHANnel<n>:MODulate:WAVe? | :CHANnel1:MODulate:WAVe?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:MODulate:FREQuency",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:MODulate:FREQuency {<freq>} :CHANnel<n>:MODulate:FREQuency? \uf0d8 Function Set the modulated frequency of specified channel signal. <freq> means frequency, in \u201cHz\u201d unit. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the modulated frequency of specified channel signal, and the sampling scientific notation. \uf0d8 Example :CHANnel1:MODulate:FREQuency 2000 Set the modulated frequency of signal in channel 1 to 2KHz :CHANnel1:MODulate:FREQuency? The query returns 2e+3",
+"syntax": ":CHANnel<n>:MODulate:FREQuency {<freq>} | :CHANnel1:MODulate:FREQuency 2000",
+"query": ":CHANnel<n>:MODulate:FREQuency? | :CHANnel1:MODulate:FREQuency?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:MODulate:ARB:INDex",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:MODulate:ARB:INDex {<index >} :CHANnel<n>:MODulate:ARB:INDex? \uf0d8 Function Set the specified channel to load the modulated arbitrary wave index stored in signal source. <index> means arbitrary wave index <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the modulated arbitrary wave index in specified channel. \uf0d8 Example :CHANnel1:MODulate:ARB:IND 2 Set the channel 1 to load the modulated arbitrary wave index 2 stored in signal source :CHANnel1:MODulate:ARB:IND? The query returns 2",
+"syntax": ":CHANnel<n>:MODulate:ARB:INDex {<index >} | :CHANnel1:MODulate:ARB:IND 2",
+"query": ":CHANnel<n>:MODulate:ARB:INDex? | :CHANnel1:MODulate:ARB:IND?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:MODulate:ARB:SOURce",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:MODulate:ARB:SOURce { INTernal|EXTernal } :CHANnel<n>:MODulate:ARB:SOURce? \uf0d8 Function Set the modulated arbitrary wave source of specified channel, Internal and External. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the modulated arbitrary wave source of specified channel. \uf0d8 Example :CHANnel1:MODulate:ARB:SOURce INTernal Set the modulated arbitrary wave source of channel 1 to be internal :CHANnel1:MODulate:ARB:SOURce? The query returns the INTernal",
+"syntax": ":CHANnel<n>:MODulate:ARB:SOURce { INTernal|EXTernal } | :CHANnel1:MODulate:ARB:SOURce INTernal",
+"query": ":CHANnel<n>:MODulate:ARB:SOURce? | :CHANnel1:MODulate:ARB:SOURce?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:MODulate:SOURce",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:MODulate:SOURce { INTernal|EXTernal } :CHANnel<n>:MODulate:SOURce? \uf0d8 Function Set the modulated source of specified channel, Internal and External. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the modulated source of specified channel. \uf0d8 Example :CHANnel1:MODulate:SOURce INTernal Set the modulated source of channel 1 to be internal :CHANnel1:MODulate:SOURce? The query returns the INTernal",
+"syntax": ":CHANnel<n>:MODulate:SOURce { INTernal|EXTernal } | :CHANnel1:MODulate:SOURce INTernal",
+"query": ":CHANnel<n>:MODulate:SOURce? | :CHANnel1:MODulate:SOURce?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:MODulate:DEPTh",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:MODulate:DEPTh { <depth>} :CHANnel<n>:MODulate:DEPTh? \uf0d8 Function Set the modulation depth of specified channel. <depth> means the modulation depth, in \u201c%\u201d unit, range of 0% ~ 100%, and AM modulation depth is 0% ~ 120%. <n>: Channel No., n value 1, 2, 3, 4. \uf0d8 Return Format The query returns the modulation depth of specified channel. \uf0d8 Example :CHANnel1:MODulate:DEPTh 50 Set the modulation depth of channel 1 to 50% :CHANnel1:MODulate:DEPTh? The query returns 50",
+"syntax": ":CHANnel<n>:MODulate:DEPTh { <depth>} | :CHANnel1:MODulate:DEPTh 50",
+"query": ":CHANnel<n>:MODulate:DEPTh? | :CHANnel1:MODulate:DEPTh?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:ARB:INDex",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:ARB:INDex {<index >} :CHANnel<n>:ARB:INDex? \uf0d8 Function Set the specified channel to load arbitrary wave index stored in signal source. <index > means arbitrary wave index. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the arbitrary wave index of specified channel. \uf0d8 Example :CHANnel1:ARB:IND 2 Set the channel 1 to load the arbitrary wave index 2 stored in signal source :CHANnel1:ARB:IND? The query returns 2",
+"syntax": ":CHANnel<n>:ARB:INDex {<index >} | :CHANnel1:ARB:IND 2",
+"query": ":CHANnel<n>:ARB:INDex? | :CHANnel1:ARB:IND?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:ARB:SOURce",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:ARB:SOURce { INTernal|EXTernal } :CHANnel<n>:ARB:SOURce? \uf0d8 Function Set the arbitrary wave source of specified channel, Internal and External. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the arbitrary wave source of specified channel. \uf0d8 Example :CHANnel1:ARB:SOURce INTernal Set the arbitrary wave source of channel 1 to be internal :CHANnel1:ARB:SOURce? The query returns INTernal",
+"syntax": ":CHANnel<n>:ARB:SOURce { INTernal|EXTernal } | :CHANnel1:ARB:SOURce INTernal",
+"query": ":CHANnel<n>:ARB:SOURce? | :CHANnel1:ARB:SOURce?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:FM:FREQuency:DEV",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:FM:FREQuency:DEV { <freq>} :CHANnel<n>:FM:FREQuency:DEV? \uf0d8 Function Set the frequency deviation of specified channel. <freq> means the frequency deviation, in \u201cHz\u201d unit. 0Hz ~ is the current fundamental frequency. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the frequency deviation of specified channel, using scientific notation to return the data. \uf0d8 Example :CHANnel1:FM:FREQuency:DEV 2000 Set the frequency deviation of channel 1 to 2KHz :CHANnel1:FM:FREQuency:DEV? The query returns 2e+3",
+"syntax": ":CHANnel<n>:FM:FREQuency:DEV { <freq>} | :CHANnel1:FM:FREQuency:DEV 2000",
+"query": ":CHANnel<n>:FM:FREQuency:DEV? | :CHANnel1:FM:FREQuency:DEV?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:PM:PHASe:DEV",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:PM:PHASe:DEV { <phase>} :CHANnel<n>:PM:PHASe:DEV? \uf0d8 Function Set the phase deviation of specified channel. < phase > means phase deviation, in \u201c\u00b0\u201d unit, range of 0~360. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the phase deviation of specified channel. \uf0d8 Example :CHANnel<n>:PM:PHASe:DEV 30 Set the phase deviation of channel 1 to 30\u00b0 :CHANnel<n>:PM:PHASe:DEV? The query returns 30",
+"syntax": ":CHANnel<n>:PM:PHASe:DEV { <phase>} | :CHANnel<n>:PM:PHASe:DEV 30",
+"query": ":CHANnel<n>:PM:PHASe:DEV? | :CHANnel<n>:PM:PHASe:DEV?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:FSK:HOPPing:FREQuency",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:FSK:HOPPing:FREQuency { <freq>} :CHANnel<n>:FSK:HOPPing:FREQuency? \uf0d8 Function Set the hopping frequency of specified channel output. < freq > means frequency, in \u201cHz\u201d unit. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the hopping frequency of specified channel output, using scientific notation to return the data. \uf0d8 Example :CHANnel1:FSK:HOPP:FREQ 2000 Set the hopping frequency of of channel 1 to 2KHz :CHANnel1:FSK:HOPP:FREQ? The query returns 2e+3",
+"syntax": ":CHANnel<n>:FSK:HOPPing:FREQuency { <freq>} | :CHANnel1:FSK:HOPP:FREQ 2000",
+"query": ":CHANnel<n>:FSK:HOPPing:FREQuency? | :CHANnel1:FSK:HOPP:FREQ?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:SWEep:FREQuency:STARt",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:SWEep:FREQuency:STARt <freq> :CHANnel<n>:SWEep:FREQuency:STARt? \uf0d8 Function Set the start frequency of sweep in specified channel. < freq > means frequency, in \u201cHz\u201d unit. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the start frequency of sweep in specified channel, using scientific notation to return the data. \uf0d8 Example :CHANnel1:SWE:FREQ:STAR 2000 Set the start frequency of sweep in channel 1 to 2KHz :CHANnel1:SWE:FREQ:STAR? The query returns 2e+3",
+"syntax": ":CHANnel<n>:SWEep:FREQuency:STARt <freq> | :CHANnel1:SWE:FREQ:STAR 2000",
+"query": ":CHANnel<n>:SWEep:FREQuency:STARt? | :CHANnel1:SWE:FREQ:STAR?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:SWEep:FREQuency:STOP",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:SWEep:FREQuency:STOP <freq> :CHANnel<n>:SWEep:FREQuency:STOP? \uf0d8 Function Set the stop frequency of sweep in specified channel. < freq > means frequency, in \u201cHz\u201d unit. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the stop frequency of sweep in specified channel, using scientific notation to return the data. \uf0d8 Example :CHANnel1:SWE:FREQ:STOP 2000 Set the stop frequency of sweep in channel 1 to 2KHz :CHANnel1:SWE:FREQ:STOP? The query returns 2e+3",
+"syntax": ":CHANnel<n>:SWEep:FREQuency:STOP <freq> | :CHANnel1:SWE:FREQ:STOP 2000",
+"query": ":CHANnel<n>:SWEep:FREQuency:STOP? | :CHANnel1:SWE:FREQ:STOP?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":CHANnel<n>:SWEep:TIMe",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :CHANnel<n>:SWEEP:TIMe { <time>} :CHANnel<n>:SWEEP:TIMe? \uf0d8 Function Set the sweep time of specified channel. < time > means time, in \u201cS\u201d unit, range of 1ms ~ 500s. <n>: Channel No., n value 1, 2. \uf0d8 Return Format The query returns the sweep time of specified channel, using scientific notation to return the data. \uf0d8 Example :CHANnel1:SWEEP:TIMe 2 Set the sweep time of channel 1 to 2S :CHANnel1:SWEEP:TIMe? The query returns 2e+0 WARB Commands It is used to write file commands of arbitrary wave, including the fundamental arbitrary wave and modulated arbitrary wave writing configuration.",
+"syntax": ":CHANnel<n>:SWEEP:TIMe { <time>} | :CHANnel1:SWEEP:TIMe 2",
+"query": ":CHANnel<n>:SWEEP:TIMe? | :CHANnel1:SWEEP:TIMe?",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":WARB<n>:MODulate",
+"kind": "Command",
+"desc": "\uf0d8 Command Format :WARB<n>:MODulate <arb file> \uf0d8 Function Write the modulated arbitrary wave and the wave data in 4K points. Send the command firstly, and send the arbitrary wave file data to the signal source. <arb file> means the arbitrary wave file. \uf0d8 Example :WARB1:MODulate Write the modulated arbitrary wave of channel 1",
+"syntax": ":WARB<n>:MODulate <arb file> | :WARB1:MODulate",
+"query": "",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":WARB<n>:CARRier",
+"kind": "Command",
+"desc": "\uf0d8 Command Format :WARB<n>:CARRier <arb file> \uf0d8 Function Write the fundamental arbitrary wave and the wave data in 4K points. Send the command firstly, and send the arbitrary wave file data to the signal source. <arb file> means the arbitrary wave file. \uf0d8 Example :WARB1:CARRier Write the fundamental arbitrary wave file of channel 1 DISPlay Commands It is used in signal source display information.",
+"syntax": ":WARB<n>:CARRier <arb file> | :WARB1:CARRier",
+"query": "",
+"response": "",
+"example": ""
+},
+{
+"cmd": ":DISPlay?",
+"kind": "Command/Query",
+"desc": "\uf0d8 Command Format :DISPlay? \uf0d8 Function Query the image data in current screen of oscilloscope. \uf0d8 Return Format The query returns the image data, and the returning data matches with Appendix 2\uff1aIEEE 488.2 binary data format. \uf0d8 Example :DISPlay? The query returns the image data Programming Instructions Describe some troubles and solutions during the programming operation, and please follow instructions if any trouble met. Programming Preparation The programming preparation is only for the Visual Studio and LabVIEW programming in the Windows operating system. Make sure that your computer has been installed VISA library of NI (Download in https://www.ni.com/en-ca/support/downloads/drivers/download.ni-visa.html), and the default installation path in this page: C:\\Program Files\\IVI Foundation\\VISA. Establishing communication with PC, please use USB cable to connect the USB DEVICE interface of de",
+"syntax": ":DISPlay?                The query returns the image data | * to an USB Test & Measurement Class (USBTMC) instrument using NI-VISA | * The example writes the \"*IDN?\\n\" string to all the USBTMC",
+"query": ":DISPlay?",
+"response": "",
+"example": ""
+}
+]
+}

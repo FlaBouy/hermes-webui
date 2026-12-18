@@ -17,6 +17,12 @@
 #biggyFleetDesktop.hep-robot .hep-canvas[hidden],#biggyFleetDesktop.hep-robot .hep-camera[hidden]{display:none}
 #biggyFleetDesktop.hep-robot .hep-canvas canvas{width:100%;height:100%;display:block}
 #biggyFleetDesktop.hep-robot .hep-camera img{width:100%;height:100%;object-fit:contain;background:#000}
+#biggyFleetDesktop.hep-robot .hep-lidar{flex:1;min-height:0;position:relative;background:#04050a}
+#biggyFleetDesktop.hep-robot .hep-lidar[hidden]{display:none}
+#biggyFleetDesktop.hep-robot .hep-lidar canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#biggyFleetDesktop.hep-robot .hep-lidar .hep-mapbar{position:absolute;top:6px;left:8px;z-index:2;display:flex;gap:6px;align-items:center}
+#biggyFleetDesktop.hep-robot .hep-lidar .hep-mapbar [hidden]{display:none}
+#biggyFleetDesktop.hep-robot .hep-lidar .hep-mapmsg{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:#9fb3bf}
 #biggyFleetDesktop.hep-robot .hep-tabs .hep-swbtn{margin-left:auto}
 #biggyFleetDesktop.hep-robot .hep-tabs .hep-explode[hidden],#biggyFleetDesktop.hep-robot .hep-tabs .hep-portsbtn[hidden],#biggyFleetDesktop.hep-robot .hep-tabs .hep-swbtn[hidden],#biggyFleetDesktop.hep-robot .hep-tabs .hep-simbtn[hidden]{display:none}
 #biggyFleetDesktop.hep-robot .hep-sim{position:absolute;inset:0;display:grid;grid-template-columns:210px 1fr;gap:6px;padding:6px;background:#04050a}
@@ -159,3 +165,10 @@
 #biggyFleetDesktop.hep-robot .hep-side .hep-panel{flex:0 1 auto;min-height:0;overflow-y:auto}
 #biggyFleetDesktop.hep-robot .hep-side .hep-deck,#biggyFleetDesktop.hep-robot .hep-side .hep-ctabs,#biggyFleetDesktop.hep-robot .hep-side > .hep-row{flex:none}
 #biggyFleetDesktop.hep-robot .hep-name{flex:0 1 auto;min-width:0;margin-left:10px;font:10px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:#9fb3bf;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* DEMO (Rick 2026-12-15 11:25): shown on the model only; nothing is sent to Talos */
+#biggyFleetDesktop.hep-robot .hep-btn.hep-demo.is-active{border-color:#ffcc66;color:#ffcc66}
+#biggyFleetDesktop.hep-robot .hep-demo-banner{flex:0 0 auto;padding:3px 8px;font:10px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-align:center;color:#1b1406;background:#ffcc66;border-radius:3px}
+#biggyFleetDesktop.hep-robot .hep-demo-banner[hidden]{display:none}
+#biggyFleetDesktop.hep-robot .hep-camera .hep-demo-cam { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#biggyFleetDesktop.hep-robot .hep-camera .hep-demo-cam[hidden]{display:none}

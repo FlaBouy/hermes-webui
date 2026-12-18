@@ -24,6 +24,18 @@ session, Biggy profile). Review is changed only through /review: /save keeps wha
 review the stored board already has, so a save can never set or wipe an approval.
 Every review change is stamped at the top of the linked document, so the document
 says the same thing as the board; approving the item approves the linked document.
+
+Disputes (Governance G3, design approved by Rick 2026-12-05): when the builder and a verifier
+disagree, the item becomes `disputed` and carries a `dissent` record with each side's position
+and evidence. A disputed item cannot be moved by /review. Only Rick's ruling moves it:
+  POST /dispute {id, item_id, work, positions:[{side, identity, verdict?, position, evidence?}],
+                 ledger_item?, round?}        raise a dispute (any caller; needs both sides)
+  POST /ruling  {id, item_id, ruling, note?}  Rick only: uphold_builder | uphold_verifier |
+                                              changes_requested | stop
+A ruling is recorded on the governance ledger first when the dispute names a ledger item, then
+stamped in the linked document, kept on the item beside the dissent, and added to
+Build Docs/Governance/PRECEDENTS.md. /save keeps `dissent` the same way it keeps `review`, and refuses (423) a save that drops an
+item which is still disputed.
 """
 from __future__ import annotations
 
@@ -41,11 +53,23 @@ PREFIX = '/api/biggy/whiteboard'
 DEFAULT_ROOT = '/Users/rick/Mounts/Z/DATA/Build Docs/Whiteboard/boards'
 DEFAULT_DOCS_ROOT = '/Users/rick/Mounts/Z/DATA/Build Docs'
 REVIEW_STATUSES = {'draft': 'Draft', 'in_review': 'In review', 'approved': 'Approved',
-                   'changes_requested': 'Changes requested'}
+                   'changes_requested': 'Changes requested', 'disputed': 'Disputed', 'stopped': 'Stopped'}
 OWNER_STATUSES = {'approved', 'changes_requested'}
+# Set only by /dispute and /ruling, never by /review.
+DISPUTE_STATUSES = {'disputed', 'stopped'}
+# ruling -> (label, the item's status after it). The same moves the governance ledger allows from disputed.
+RULINGS = {'uphold_builder': ('Uphold builder', 'approved'),
+           'uphold_verifier': ('Uphold verifier', 'changes_requested'),
+           'changes_requested': ('Changes requested', 'changes_requested'),
+           'stop': ('Stop', 'stopped')}
+SIDES = ('builder', 'verifier')
+PRECEDENTS_REL = 'Governance/PRECEDENTS.md'
+DEFAULT_GOV_CLI = '/Users/rick/Projects/biggy-governance/bin/biggy-gov'
+LEDGER_ITEM_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 OWNER_NAME = 'Rick'
 MAX_DOC_BYTES = 2 * 1024 * 1024
 STAMP_PREFIX = '> **Whiteboard review:**'
+RULING_PREFIX = '> **Whiteboard ruling:**'   # Rick's rulings: kept when the review line is replaced
 ID_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
 MAX_ITEMS = 5000
 MAX_BYTES = 8 * 1024 * 1024
@@ -142,6 +166,12 @@ def _extras(it: dict) -> str:
     rv = it.get('review') or {}
     if rv.get('status'):
         out += ' · review: ' + _review_line(rv)[len(STAMP_PREFIX) + 1:]
+    ds = it.get('dissent') or {}
+    if ds.get('positions'):
+        sides = '; '.join(f"{p.get('side')} {p.get('identity')}: {_plain(p.get('position'))[:160]}" for p in ds['positions'])
+        out += f" · dispute over {_plain(ds.get('work'))}: {sides}"
+        if (ds.get('ruling') or {}).get('label'):
+            out += f" · ruling: {ds['ruling']['label']}"
     return out
 
 
@@ -306,17 +336,30 @@ def _review_line(review: dict) -> str:
     return line + (f' · Note: {note}' if note else '')
 
 
-def stamp_doc(rel, review: dict) -> None:
-    """Put (or replace) the one review line at the top of the linked document."""
+def _ruling_line(ruling: dict, work: str) -> str:
+    when = str(ruling.get('at') or '').replace('T', ' ')[:16]
+    line = f"{RULING_PREFIX} {ruling.get('label')} by {ruling.get('by')} · {when} · Work: {_plain(work).replace('|', '/')}"
+    note = _plain(ruling.get('note'))
+    return line + (f' · Note: {note}' if note else '')
+
+
+def stamp_doc(rel, review: dict, ruling_line: str = '') -> None:
+    """Put (or replace) the one review line at the top of the linked document.
+
+    Ruling lines are Rick's record: a later review stamp never removes them, a new ruling adds one.
+    """
     p = _doc_path(rel)
     if not p.is_file():
         raise WhiteboardError('Linked document not found: ' + _doc_rel(rel), status=404)
     lines = p.read_text(encoding='utf-8').split('\n')
-    lines = [ln for ln in lines if not ln.startswith(STAMP_PREFIX)]
+    rulings = [ln for ln in lines if ln.startswith(RULING_PREFIX)]
+    if ruling_line:
+        rulings.append(ruling_line)
+    lines = [ln for ln in lines if not ln.startswith((STAMP_PREFIX, RULING_PREFIX))]
     at = 1 if lines and lines[0].startswith('# ') else 0
-    if at == 1 and len(lines) > 1 and lines[1].strip() == '':
-        lines[1:2] = []
-    block = ([''] if at else []) + [_review_line(review), '']
+    while len(lines) > at and lines[at].strip() == '':     # the block brings its own blank lines: none pile up
+        lines[at:at + 1] = []
+    block = ([''] if at else []) + [_review_line(review)] + rulings + ['']
     lines[at:at] = block
     _atomic_write(p, '\n'.join(lines))
 
@@ -373,16 +416,26 @@ def save_board(payload) -> dict:
         if payload.get('rev') != cur_rev:
             raise WhiteboardError('Board changed elsewhere', status=409, extra={'rev': cur_rev, 'board': current})
         stored = {i.get('id'): i.get('review') for i in current.get('items') or [] if isinstance(i, dict)}
+        stored_dissent = {i.get('id'): i.get('dissent') for i in current.get('items') or [] if isinstance(i, dict)}
+        # A disputed item waits for Rick's ruling: a save may move or reword it, but may not drop it.
+        kept = {it['id'] for it in board['items']}
+        gone = [i for i, rv in stored.items() if isinstance(rv, dict) and rv.get('status') == 'disputed' and i not in kept]
+        if gone:
+            raise WhiteboardError('A disputed item cannot be removed until Rick rules on it', status=423, extra={'disputed': gone})
     else:
         board_id = _slug(board.get('title'))
         while (base / (board_id + '.json')).exists():
             board_id = _slug(board.get('title'))
         cur_rev = 0
-    # Review changes only through /review: keep the stored review, ignore what the client sent.
+        stored_dissent = {}
+    # Review changes only through /review, /dispute and /ruling: keep what is stored, ignore what the client sent.
     for it in board['items']:
         it.pop('review', None)
+        it.pop('dissent', None)
         if stored.get(it['id']):
             it['review'] = stored[it['id']]
+        if stored_dissent.get(it['id']):
+            it['dissent'] = stored_dissent[it['id']]
     return _write_board(base, board_id, board, cur_rev)
 
 
@@ -405,6 +458,8 @@ def set_review(payload, *, owner: bool) -> dict:
     status = payload.get('status')
     if status not in REVIEW_STATUSES:
         raise WhiteboardError('Unknown review status')
+    if status in DISPUTE_STATUSES:
+        raise WhiteboardError('Disputed and Stopped are set by a dispute and by Rick\'s ruling, not here')
     if status in OWNER_STATUSES and not owner:
         raise WhiteboardError('Only Rick can approve or request changes', status=403)
     note = _plain(payload.get('note'))[:500]
@@ -418,6 +473,10 @@ def set_review(payload, *, owner: bool) -> dict:
     item = next((i for i in board.get('items') or [] if i.get('id') == payload.get('item_id')), None)
     if item is None:
         raise WhiteboardError('Item not found', status=404)
+    if (item.get('review') or {}).get('status') == 'disputed':
+        raise WhiteboardError('This item is disputed: it waits for Rick\'s ruling', status=409)
+    if (item.get('review') or {}).get('status') == 'stopped' and not owner:
+        raise WhiteboardError('Rick stopped this item: only Rick can reopen it', status=403)
     review = {'status': status, 'by': OWNER_NAME if owner else 'Biggy GUI', 'at': _now()}
     if note:
         review['note'] = note
@@ -426,6 +485,129 @@ def set_review(payload, *, owner: bool) -> dict:
     item['review'] = review
     out = _write_board(base, board_id, board, board.get('rev', 0))
     return dict(out, item_id=item['id'], review=review)
+
+
+def _load_item(payload):
+    if not isinstance(payload, dict):
+        raise WhiteboardError('Invalid request')
+    board_id = _check_id(payload.get('id'))
+    base = _store()
+    p = base / (board_id + '.json')
+    if not p.exists():
+        raise WhiteboardError('Board not found', status=404)
+    board = json.loads(p.read_text(encoding='utf-8'))
+    item = next((i for i in board.get('items') or [] if i.get('id') == payload.get('item_id')), None)
+    if item is None:
+        raise WhiteboardError('Item not found', status=404)
+    return base, board_id, board, item
+
+
+def _positions(raw) -> list:
+    if not isinstance(raw, list) or not 2 <= len(raw) <= 8:
+        raise WhiteboardError('A dispute needs the positions of both sides')
+    out = []
+    for p in raw:
+        if not isinstance(p, dict) or p.get('side') not in SIDES:
+            raise WhiteboardError('Each position names its side: builder or verifier')
+        identity, position = _plain(p.get('identity'))[:80], str(p.get('position') or '').strip()[:4000]
+        if not identity or not position:
+            raise WhiteboardError('Each position needs who holds it and what it says')
+        one = {'side': p['side'], 'identity': identity, 'position': position}
+        if _plain(p.get('verdict')):
+            one['verdict'] = _plain(p.get('verdict'))[:40]
+        evidence = str(p.get('evidence') or '').strip()[:1000]
+        if evidence:
+            one['evidence'] = evidence
+        out.append(one)
+    if {p['side'] for p in out} != set(SIDES):
+        raise WhiteboardError('A dispute needs the positions of both sides')
+    return out
+
+
+def raise_dispute(payload) -> dict:
+    """Mark one item Disputed and attach both sides' positions. It then waits for Rick's ruling."""
+    base, board_id, board, item = _load_item(payload)
+    if (item.get('review') or {}).get('status') == 'disputed':
+        raise WhiteboardError('This item is already disputed', status=409)
+    work = _plain(payload.get('work'))[:200]
+    if not work:
+        raise WhiteboardError('Say what work is disputed')
+    dissent = {'work': work, 'raised_at': _now(), 'positions': _positions(payload.get('positions'))}
+    ledger_item = payload.get('ledger_item')
+    if ledger_item not in (None, ''):
+        if not isinstance(ledger_item, str) or not LEDGER_ITEM_RE.match(ledger_item):
+            raise WhiteboardError('Invalid ledger item')
+        dissent['ledger_item'] = ledger_item
+    if _plain(payload.get('round')):
+        dissent['round'] = _plain(payload.get('round'))[:40]
+    review = {'status': 'disputed', 'by': 'Biggy GUI', 'at': dissent['raised_at'], 'note': 'Dispute over ' + work}
+    if item.get('link'):
+        stamp_doc(item['link'], review)
+    item['review'], item['dissent'] = review, dissent
+    out = _write_board(base, board_id, board, board.get('rev', 0))
+    return dict(out, item_id=item['id'], review=review, dissent=dissent)
+
+
+def _ledger_rule(ledger_item: str, state: str, reason: str) -> None:
+    """Record Rick's ruling on the governance ledger. A refusal there stops the ruling here."""
+    import subprocess
+    cli = os.environ.get('BIGGY_GOV_CLI') or DEFAULT_GOV_CLI
+    try:
+        r = subprocess.run([cli, 'state', ledger_item, state, '--by', 'rick', '--reason', reason],
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise WhiteboardError(f'The governance ledger could not be reached: {e}', status=502)
+    if r.returncode != 0:
+        said = _plain(r.stdout + ' ' + r.stderr)[:300]
+        raise WhiteboardError(f'The governance ledger refused the ruling: {said}', status=409)
+
+
+def _precedent(board_id: str, item: dict, dissent: dict, ruling: dict) -> None:
+    p = _doc_path(PRECEDENTS_REL)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    head = ('# Governance precedents\n\nRick\'s rulings on disputes, newest last. Written by the Whiteboard when he rules.\n\n'
+            '| When | Work | Ruling | Note | Sides | Where |\n|---|---|---|---|---|---|\n')
+    text = p.read_text(encoding='utf-8') if p.is_file() else head
+    cell = lambda s: _plain(s).replace('|', '/')
+    sides = '; '.join(f"{x['side']} {x['identity']}" + (f" ({x['verdict']})" if x.get('verdict') else '') for x in dissent['positions'])
+    where = f'board {board_id}, item {item["id"]}' + (f', ledger {dissent["ledger_item"]}' if dissent.get('ledger_item') else '')
+    row = (f"| {ruling['at'].replace('T', ' ')[:16]} | {cell(dissent['work'])} | {ruling['label']} | {cell(ruling.get('note', ''))} "
+           f"| {cell(sides)} | {cell(where)} |\n")
+    _atomic_write(p, text + ('' if text.endswith('\n') else '\n') + row)
+
+
+def rule(payload, *, owner: bool) -> dict:
+    """Rick's ruling on a disputed item. Nobody else can rule."""
+    if not owner:
+        raise WhiteboardError('Only Rick can rule on a dispute', status=403)
+    base, board_id, board, item = _load_item(payload)
+    dissent = item.get('dissent')
+    if (item.get('review') or {}).get('status') != 'disputed' or not isinstance(dissent, dict):
+        raise WhiteboardError('This item is not disputed', status=409)
+    key = payload.get('ruling')
+    if key not in RULINGS:
+        raise WhiteboardError('Unknown ruling')
+    label, status = RULINGS[key]
+    note = _plain(payload.get('note'))[:500]
+    if key == 'changes_requested' and not note:
+        raise WhiteboardError('Say what needs to change')
+    ruling = {'ruling': key, 'label': label, 'by': OWNER_NAME, 'at': _now()}
+    if note:
+        ruling['note'] = note
+    review = {'status': status, 'by': OWNER_NAME, 'at': ruling['at'],
+              'note': f'Ruling on the dispute: {label}' + (f'. {note}' if note else '')}
+    if dissent.get('ledger_item'):
+        _ledger_rule(dissent['ledger_item'], status, f'Whiteboard ruling by Rick: {label}' + (f'. {note}' if note else ''))
+    if item.get('link'):
+        stamp_doc(item['link'], review, _ruling_line(ruling, dissent.get('work') or item.get('text') or ''))
+    item['review'], item['dissent'] = review, dict(dissent, ruling=ruling)
+    out = _write_board(base, board_id, board, board.get('rev', 0))
+    warning = None
+    try:
+        _precedent(board_id, item, dissent, ruling)
+    except (OSError, WhiteboardError) as e:      # the ruling stands; say the log line is missing
+        warning = f'Ruling recorded, but {PRECEDENTS_REL} could not be written: {e}'
+    return dict(out, item_id=item['id'], review=review, dissent=item['dissent'], **({'warning': warning} if warning else {}))
 
 
 def is_owner(handler) -> bool:
@@ -455,6 +637,10 @@ def handle_http(handler, parsed, method):
             return j(handler, find_docs(q.get('q')))
         if method == 'POST' and path == '/review':
             return j(handler, set_review(read_body(handler), owner=is_owner(handler)))
+        if method == 'POST' and path == '/dispute':
+            return j(handler, raise_dispute(read_body(handler)))
+        if method == 'POST' and path == '/ruling':
+            return j(handler, rule(read_body(handler), owner=is_owner(handler)))
         if method == 'GET' and path == '/whoami':
             # The editor calls this on open: warm the Build Docs list so the link picker answers at once.
             threading.Thread(target=_doc_list, daemon=True, name='wb-docs-warm').start()

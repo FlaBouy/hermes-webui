@@ -28,3 +28,23 @@
 #biggyFleetDesktop.bsc .bsc-help-where{flex:none;min-height:28px;font-size:11px}
 #biggyFleetDesktop.bsc .bsc-help-page{position:relative;flex:1;min-width:0;overflow-y:scroll;overflow-x:auto;background:#1a1d21;outline:0}
 #biggyFleetDesktop.bsc .bsc-help-page img{display:block;max-width:calc(100% - 16px);height:auto;margin:8px auto;background:#fff}
+
+/* LIVE: the SDS814X HD answers on the bench LAN (2026-12-15) */
+.bsc .bsc-chip.is-live { color: #52e06a !important; background: rgba(82, 224, 106, .12) !important; border-color: #52e06a !important; }
+
+/* Program panel (2026-12-15): every SDS800X HD programming-guide command; send, query, saved sequences */
+.bsc .bsc-prog { position: absolute; top: 8px; right: 8px; bottom: 8px; width: 460px; z-index: 5; display: flex; flex-direction: column; gap: 6px;
+  padding: 8px; background: rgba(10, 14, 20, .97); border: 1px solid #2a3442; border-radius: 6px; font-size: 12px; }
+.bsc .bsc-prog[hidden] { display: none; }
+.bsc .bsc-prog-top, .bsc .bsc-prog-line { display: flex; gap: 6px; align-items: center; }
+.bsc .bsc-prog-top .bsc-input, .bsc .bsc-prog-line .bsc-input { flex: 1; min-width: 0; }
+.bsc .bsc-input { background: #0d131b; color: #d8e0e8; border: 1px solid #2a3442; border-radius: 4px; padding: 4px 6px; font: inherit; }
+.bsc .bsc-prog-list { flex: 1 1 40%; overflow: auto; border: 1px solid #1d2630; border-radius: 4px; }
+.bsc .bsc-prog-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #161d26; color: #9fb0c0; padding: 3px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bsc .bsc-prog-item b { color: #e8eef4; font-weight: 600; }
+.bsc .bsc-prog-item:hover { background: #142030; }
+.bsc .bsc-prog-doc { flex: 0 1 25%; overflow: auto; color: #b8c4d0; }
+.bsc .bsc-prog-doc p { margin: 3px 0; }
+.bsc .bsc-prog-log { flex: 0 0 90px; overflow: auto; margin: 0; padding: 4px 6px; background: #070a0e; border: 1px solid #1d2630; border-radius: 4px; color: #8fd49b; white-space: pre-wrap; }
+.bsc .bsc-prog-log.is-bad { color: #ff8a80; }
+.bsc .bsc-prog-seq { resize: vertical; font-family: ui-monospace, Menlo, monospace; }

@@ -223,3 +223,248 @@ def test_unlinked_item_review_does_not_touch_docs(store, docs):
     before = (docs / "Knowledge Well" / "P1.md").read_text()
     wb.set_review({"id": r["id"], "item_id": "b", "status": "approved"}, owner=True)
     assert (docs / "Knowledge Well" / "P1.md").read_text() == before
+
+
+# ---------- Governance G3: Disputed status, dissent record, Rick's ruling ----------
+
+SIDES = [
+    {"side": "builder", "identity": "claude@smedley", "position": "All 12 tests pass on the commit.", "evidence": "Governance/verification/x/builder.md"},
+    {"side": "verifier", "identity": "codex@smedley", "verdict": "fail", "position": "Cleanup removes a file outside its own folder.", "evidence": "Governance/verification/x/codex.txt"},
+]
+
+
+def disputed(store, docs, **extra):
+    r = wb.save_board({"board": linked_board()})
+    out = wb.raise_dispute(dict({"id": r["id"], "item_id": "a", "work": "G9 cleanup step", "positions": SIDES}, **extra))
+    return r["id"], out
+
+
+def test_a_dispute_marks_the_item_and_keeps_both_positions(store, docs):
+    bid, out = disputed(store, docs, round="r-1")
+    assert out["review"]["status"] == "disputed"
+    item = {i["id"]: i for i in wb.get_board(bid)["board"]["items"]}["a"]
+    assert [p["side"] for p in item["dissent"]["positions"]] == ["builder", "verifier"]
+    assert item["dissent"]["positions"][1]["verdict"] == "fail" and item["dissent"]["round"] == "r-1"
+    assert wb.STAMP_PREFIX + " Disputed" in (docs / "Knowledge Well" / "P1.md").read_text()
+    summary = (store / (bid + ".md")).read_text()
+    assert "dispute over G9 cleanup step" in summary and "verifier codex@smedley" in summary
+
+
+@pytest.mark.parametrize("positions", [None, [], SIDES[:1], [SIDES[0], SIDES[0]], [SIDES[1], SIDES[1]],
+                                       [SIDES[0], dict(SIDES[1], position="")], [SIDES[0], dict(SIDES[1], side="judge")],
+                                       [SIDES[0], dict(SIDES[1], identity=" ")]])
+def test_a_dispute_needs_both_sides_with_a_position_each(store, docs, positions):
+    r = wb.save_board({"board": linked_board()})
+    with pytest.raises(wb.WhiteboardError):
+        wb.raise_dispute({"id": r["id"], "item_id": "a", "work": "w", "positions": positions})
+    assert "review" not in {i["id"]: i for i in wb.get_board(r["id"])["board"]["items"]}["a"]
+    assert wb.STAMP_PREFIX not in (docs / "Knowledge Well" / "P1.md").read_text()
+
+
+def test_a_dispute_needs_the_work_named_and_cannot_be_raised_twice(store, docs):
+    r = wb.save_board({"board": linked_board()})
+    with pytest.raises(wb.WhiteboardError):
+        wb.raise_dispute({"id": r["id"], "item_id": "a", "work": "  ", "positions": SIDES})
+    with pytest.raises(wb.WhiteboardError):
+        wb.raise_dispute({"id": r["id"], "item_id": "a", "work": "w", "positions": SIDES, "ledger_item": "../x"})
+    wb.raise_dispute({"id": r["id"], "item_id": "a", "work": "w", "positions": SIDES})
+    with pytest.raises(wb.WhiteboardError) as e:
+        wb.raise_dispute({"id": r["id"], "item_id": "a", "work": "w", "positions": SIDES})
+    assert e.value.status == 409
+
+
+@pytest.mark.parametrize("status", ["draft", "in_review", "approved", "changes_requested"])
+def test_a_disputed_item_cannot_be_moved_by_review_even_by_rick(store, docs, status):
+    bid, _ = disputed(store, docs)
+    with pytest.raises(wb.WhiteboardError) as e:
+        wb.set_review({"id": bid, "item_id": "a", "status": status, "note": "x"}, owner=True)
+    assert e.value.status == 409
+    assert {i["id"]: i for i in wb.get_board(bid)["board"]["items"]}["a"]["review"]["status"] == "disputed"
+
+
+def test_a_later_review_stamp_keeps_ricks_ruling_in_the_document(store, docs):
+    bid, _ = disputed(store, docs)
+    doc = docs / "Knowledge Well" / "P1.md"
+    wb.rule({"id": bid, "item_id": "a", "ruling": "uphold_verifier", "note": "Fix | it"}, owner=True)
+    ruled = [ln for ln in doc.read_text().split("\n") if ln.startswith(wb.RULING_PREFIX)]
+    assert len(ruled) == 1 and "Uphold verifier by Rick" in ruled[0] and "Note: Fix" in ruled[0]
+    for status in ("in_review", "approved", "draft", "in_review"):      # ordinary review traffic afterwards
+        wb.set_review({"id": bid, "item_id": "a", "status": status}, owner=True)
+        text = doc.read_text()
+        assert [ln for ln in text.split("\n") if ln.startswith(wb.RULING_PREFIX)] == ruled
+        assert text.count(wb.STAMP_PREFIX) == 1
+    lines = doc.read_text().split("\n")
+    assert lines[0].startswith("# ") and lines[1] == "" and lines[2].startswith(wb.STAMP_PREFIX)
+    assert lines[3] == ruled[0] and lines[4] == "" and lines[5] != ""      # no blank lines pile up
+    assert "Body line." in doc.read_text()
+
+
+def test_a_second_ruling_on_the_same_document_adds_a_line(store, docs):
+    bid, _ = disputed(store, docs)
+    doc = docs / "Knowledge Well" / "P1.md"
+    wb.rule({"id": bid, "item_id": "a", "ruling": "changes_requested", "note": "again"}, owner=True)
+    wb.set_review({"id": bid, "item_id": "a", "status": "in_review"}, owner=True)
+    wb.raise_dispute({"id": bid, "item_id": "a", "work": "second try", "positions": SIDES})
+    wb.rule({"id": bid, "item_id": "a", "ruling": "uphold_builder"}, owner=True)
+    ruled = [ln for ln in doc.read_text().split("\n") if ln.startswith(wb.RULING_PREFIX)]
+    assert len(ruled) == 2 and "Changes requested" in ruled[0] and "Uphold builder" in ruled[1] and "second try" in ruled[1]
+    assert doc.read_text().count(wb.STAMP_PREFIX) == 1
+
+
+def test_an_item_rick_stopped_can_only_be_reopened_by_rick(store, docs):
+    bid, _ = disputed(store, docs)
+    wb.rule({"id": bid, "item_id": "a", "ruling": "stop"}, owner=True)
+    for status in ("draft", "in_review"):
+        with pytest.raises(wb.WhiteboardError) as e:
+            wb.set_review({"id": bid, "item_id": "a", "status": status}, owner=False)
+        assert e.value.status == 403
+    assert {i["id"]: i for i in wb.get_board(bid)["board"]["items"]}["a"]["review"]["status"] == "stopped"
+    wb.set_review({"id": bid, "item_id": "a", "status": "in_review"}, owner=True)
+    assert {i["id"]: i for i in wb.get_board(bid)["board"]["items"]}["a"]["review"]["status"] == "in_review"
+
+
+@pytest.mark.parametrize("status", ["disputed", "stopped"])
+def test_review_cannot_set_disputed_or_stopped(store, docs, status):
+    r = wb.save_board({"board": linked_board()})
+    with pytest.raises(wb.WhiteboardError):
+        wb.set_review({"id": r["id"], "item_id": "a", "status": status}, owner=True)
+    assert "review" not in {i["id"]: i for i in wb.get_board(r["id"])["board"]["items"]}["a"]
+
+
+def test_only_rick_can_rule_and_only_on_a_disputed_item(store, docs):
+    bid, _ = disputed(store, docs)
+    with pytest.raises(wb.WhiteboardError) as e:
+        wb.rule({"id": bid, "item_id": "a", "ruling": "uphold_builder"}, owner=False)
+    assert e.value.status == 403
+    with pytest.raises(wb.WhiteboardError) as e:
+        wb.rule({"id": bid, "item_id": "b", "ruling": "uphold_builder"}, owner=True)      # not disputed
+    assert e.value.status == 409
+    with pytest.raises(wb.WhiteboardError):
+        wb.rule({"id": bid, "item_id": "a", "ruling": "split the difference"}, owner=True)
+    with pytest.raises(wb.WhiteboardError):
+        wb.rule({"id": bid, "item_id": "a", "ruling": "changes_requested"}, owner=True)   # needs a note
+    assert {i["id"]: i for i in wb.get_board(bid)["board"]["items"]}["a"]["review"]["status"] == "disputed"
+    assert not (docs / "Governance" / "PRECEDENTS.md").exists()
+
+
+@pytest.mark.parametrize("ruling,status,label", [("uphold_builder", "approved", "Uphold builder"),
+                                                 ("uphold_verifier", "changes_requested", "Uphold verifier"),
+                                                 ("changes_requested", "changes_requested", "Changes requested"),
+                                                 ("stop", "stopped", "Stop")])
+def test_each_ruling_moves_the_item_stamps_the_doc_and_logs_a_precedent(store, docs, ruling, status, label):
+    bid, _ = disputed(store, docs)
+    out = wb.rule({"id": bid, "item_id": "a", "ruling": ruling, "note": "Keep the file | list"}, owner=True)
+    assert out["review"]["status"] == status and out["review"]["by"] == "Rick" and "warning" not in out
+    item = {i["id"]: i for i in wb.get_board(bid)["board"]["items"]}["a"]
+    assert item["dissent"]["ruling"]["ruling"] == ruling and len(item["dissent"]["positions"]) == 2   # both sides are kept
+    doc = (docs / "Knowledge Well" / "P1.md").read_text()
+    assert doc.count(wb.STAMP_PREFIX) == 1 and f"Ruling on the dispute: {label}" in doc
+    log = (docs / "Governance" / "PRECEDENTS.md").read_text()
+    row = log.strip().split("\n")[-1]
+    assert label in row and "G9 cleanup step" in row and "verifier codex@smedley (fail)" in row
+    assert row.count("|") == 7 and "Keep the file / list" in row          # a bar in the note cannot break the table
+    with pytest.raises(wb.WhiteboardError) as e:                            # one ruling per dispute
+        wb.rule({"id": bid, "item_id": "a", "ruling": "stop"}, owner=True)
+    assert e.value.status == 409
+    assert (docs / "Governance" / "PRECEDENTS.md").read_text() == log
+
+
+def test_rulings_add_rows_to_the_precedent_log_in_order(store, docs):
+    first, _ = disputed(store, docs)
+    wb.rule({"id": first, "item_id": "a", "ruling": "stop"}, owner=True)
+    r = wb.save_board({"board": board("Second")})
+    wb.raise_dispute({"id": r["id"], "item_id": "b", "work": "Second job", "positions": SIDES})
+    wb.rule({"id": r["id"], "item_id": "b", "ruling": "uphold_builder"}, owner=True)
+    rows = [ln for ln in (docs / "Governance" / "PRECEDENTS.md").read_text().split("\n") if ln.startswith("| 20")]
+    assert len(rows) == 2 and "G9 cleanup step" in rows[0] and "Second job" in rows[1]
+
+
+def test_save_cannot_set_or_wipe_a_dissent(store, docs):
+    bid, out = disputed(store, docs)
+    b = wb.get_board(bid)["board"]
+    b["items"][1].pop("dissent"); b["items"][1].pop("review")        # client drops the dispute
+    b["items"][2]["dissent"] = {"work": "forged", "positions": SIDES}   # client forges one
+    wb.save_board({"id": bid, "rev": out["rev"], "board": b})
+    items = {i["id"]: i for i in wb.get_board(bid)["board"]["items"]}
+    assert items["a"]["review"]["status"] == "disputed" and items["a"]["dissent"]["work"] == "G9 cleanup step"
+    assert "dissent" not in items["b"]
+
+
+def test_a_save_cannot_remove_a_disputed_item_but_can_after_the_ruling(store, docs):
+    bid, out = disputed(store, docs)
+    b = wb.get_board(bid)["board"]
+    b["items"] = [i for i in b["items"] if i["id"] != "a"]            # the editor's Delete: the item is simply left out
+    b["connectors"] = []
+    with pytest.raises(wb.WhiteboardError) as e:
+        wb.save_board({"id": bid, "rev": out["rev"], "board": b})
+    assert e.value.status == 423 and e.value.extra == {"disputed": ["a"]}
+    still = wb.get_board(bid)
+    assert still["rev"] == out["rev"]                                 # nothing was written
+    assert {i["id"]: i for i in still["board"]["items"]}["a"]["dissent"]["work"] == "G9 cleanup step"
+    moved = wb.get_board(bid)["board"]
+    moved["items"][1]["x"] = 500; moved["items"][1]["text"] = "Renamed"      # moving or rewording it is still allowed
+    r2 = wb.save_board({"id": bid, "rev": out["rev"], "board": moved})
+    ruled = wb.rule({"id": bid, "item_id": "a", "ruling": "stop"}, owner=True)
+    assert ruled["rev"] == r2["rev"] + 1
+    wb.save_board({"id": bid, "rev": ruled["rev"], "board": b})     # once Rick has ruled it can be removed
+    assert "a" not in {i["id"] for i in wb.get_board(bid)["board"]["items"]}
+
+
+def test_the_editor_keeps_disputed_items_out_of_delete():
+    body = JS.split("function del() {")[1].split("function copySel")[0]
+    assert "review?.status === 'disputed'" in body and "S.sel.delete(i.id)" in body
+
+
+def ledger_stand_in(tmp_path, monkeypatch, code):
+    said = tmp_path / "ledger-said.txt"
+    cli = tmp_path / "gov"
+    cli.write_text(f"#!/bin/sh\nprintf \"%s\\n\" \"$@\" > \"{said}\"\necho refused: evidence does not match\nexit {code}\n")
+    cli.chmod(0o755)
+    monkeypatch.setenv("BIGGY_GOV_CLI", str(cli))
+    return said
+
+
+def test_a_ruling_goes_to_the_ledger_first_when_the_dispute_names_a_ledger_item(store, docs, tmp_path, monkeypatch):
+    said = ledger_stand_in(tmp_path, monkeypatch, 0)
+    bid, _ = disputed(store, docs, ledger_item="g9-cleanup")
+    wb.rule({"id": bid, "item_id": "a", "ruling": "uphold_verifier", "note": "Fix the cleanup"}, owner=True)
+    args = said.read_text().split("\n")
+    assert args[:5] == ["state", "g9-cleanup", "changes_requested", "--by", "rick"] and "Uphold verifier. Fix the cleanup" in args[6]
+
+
+def test_a_ruling_the_ledger_refuses_changes_nothing_on_the_board(store, docs, tmp_path, monkeypatch):
+    ledger_stand_in(tmp_path, monkeypatch, 2)
+    bid, _ = disputed(store, docs, ledger_item="g9-cleanup")
+    doc_before = (docs / "Knowledge Well" / "P1.md").read_text()
+    with pytest.raises(wb.WhiteboardError) as e:
+        wb.rule({"id": bid, "item_id": "a", "ruling": "uphold_builder"}, owner=True)
+    assert e.value.status == 409 and "evidence does not match" in str(e.value)
+    item = {i["id"]: i for i in wb.get_board(bid)["board"]["items"]}["a"]
+    assert item["review"]["status"] == "disputed" and "ruling" not in item["dissent"]
+    assert (docs / "Knowledge Well" / "P1.md").read_text() == doc_before
+    assert not (docs / "Governance" / "PRECEDENTS.md").exists()
+
+
+def test_a_ruling_without_a_ledger_item_does_not_call_the_ledger(store, docs, tmp_path, monkeypatch):
+    said = ledger_stand_in(tmp_path, monkeypatch, 2)
+    bid, _ = disputed(store, docs)
+    wb.rule({"id": bid, "item_id": "a", "ruling": "stop"}, owner=True)
+    assert not said.exists()
+
+
+def test_after_a_ruling_the_item_can_be_reviewed_and_disputed_again(store, docs):
+    bid, _ = disputed(store, docs)
+    wb.rule({"id": bid, "item_id": "a", "ruling": "uphold_verifier"}, owner=True)
+    assert wb.set_review({"id": bid, "item_id": "a", "status": "in_review"}, owner=False)["review"]["status"] == "in_review"
+    again = wb.raise_dispute({"id": bid, "item_id": "a", "work": "Second look", "positions": SIDES})
+    assert again["review"]["status"] == "disputed" and "ruling" not in again["dissent"]
+
+
+def test_dispute_routes_and_editor_controls_are_wired():
+    src = (ROOT / "api" / "biggy_whiteboard.py").read_text(encoding="utf-8")
+    assert "path == '/dispute'" in src and "rule(read_body(handler), owner=is_owner(handler))" in src
+    for ruling in ("uphold_builder", "uphold_verifier", "changes_requested", "stop"):
+        assert ruling in JS
+    assert "disputed: 'Disputed'" in JS and "/ruling" in JS and 'id="wb-doc-dissent"' in PAGE
+    css = (ROOT / "static" / "biggy-whiteboard" / "whiteboard.css").read_text(encoding="utf-8")
+    assert ".wb-badge.rv-disputed" in css and ".wb-badge.rv-stopped" in css

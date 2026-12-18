@@ -201,7 +201,7 @@ export class ScopeSim {
       C('TRIGger:STOP', () => { S.running = false; S.status = 'Stop'; }),
       C('TRIGger:STATus', (q) => (q ? S.status : bad())),
       C('TRIGger:TYPE', (q, a) => { if (q) return 'EDGE'; if (!pick(a[0], ['EDGE'])) return bad(); }),
-      C('TRIGger:EDGE:SOURce', (q, a) => { if (q) return `C${S.trig.source}`; const n = chan(a[0]); if (!n) return bad(); S.trig.source = n; }),
+      C('TRIGger:EDGE:SOURce', (q, a) => { if (q) return S.trig.ext || `C${S.trig.source}`; const n = chan(a[0]); if (!n) return bad(); S.trig.source = n; S.trig.ext = null; }),
       C('TRIGger:EDGE:SLOPe', (q, a) => { if (q) return S.trig.slope; const v = pick(a[0], ['RISing', 'FALLing', 'ALTernate']); if (!v) return bad(); S.trig.slope = v; }),
       C('TRIGger:EDGE:LEVel', (q, a) => { if (q) return sci(S.trig.level); const v = Number(a[0]); if (!isFinite(v)) return bad(); S.trig.level = v; }),
       C('TRIGger:EDGE:COUPling', (q, a) => { if (q) return 'DC'; if (!pick(a[0], ['DC'])) return bad(); }),
@@ -267,7 +267,9 @@ const ARC = '<svg class="osc-arc" viewBox="0 0 38 11" fill="none" stroke="curren
 const PUSH = '<svg class="osc-push" viewBox="0 0 8 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 .8v5M1.6 3.8L4 6.2 6.4 3.8M.8 9h6.4"/></svg>';
 const POWER = '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 2v6"/><path d="M5 4.6a6 6 0 1 0 8 0"/></svg>';
 const WARN = '<svg viewBox="0 0 15 13" aria-hidden="true"><path d="M7.5 .8L14.3 12.2H.7Z" fill="#f2c230" stroke="#111" stroke-width=".8"/><path d="M7.5 4.6v3.6M7.5 10v.4" stroke="#111" stroke-width="1.3" stroke-linecap="round"/></svg>';
-const MANUALS = '/static/biggy-instruments/oscilloscope/manuals';   // built by static/biggy-instruments/build_manuals.py from the PDFs in Build Docs
+const MANUALS = '/static/biggy-instruments/oscilloscope/manuals';
+const SCOPE_API = '/api/biggy/bench/scope';
+const tokS = () => window.__HERMES_CONFIG__?.csrfToken;   // built by static/biggy-instruments/build_manuals.py from the PDFs in Build Docs
 const NOT_BUILT = { save: 'Save', quick: 'Quick Action', decode: 'Decode', digital: 'Digital' };
 const SLOPE = { RISing: 'Rising', FALLing: 'Falling', ALTernate: 'Alternating' };
 const ACQ = { NORMal: 'Normal', PEAK: 'Peak Detect', AVERage: 'Average', ERES: 'ERES' };
@@ -283,10 +285,169 @@ export class ScopePane {
     this.sim.autoset();
     this.onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (this.helpView.isOpen()) this.helpView.close(); else this.close(); } };
     document.addEventListener('keydown', this.onKey);
-    window.BiggyScope = { scpi: (c) => this.scpi(c), press: (id) => this.press(id), turn: (id, steps) => this.turn(id, steps),
+    // Biggy's hook (voice tool lab_instruments). Live: every line goes to the instrument and queries are answered by it.
+    window.BiggyScope = { ready: () => this.liveReady, scpi: (c) => (this.live ? this.liveDo(c) : this.scpi(c)), press: (id) => this.press(id), turn: (id, steps) => this.turn(id, steps),
       push: (id) => this.push(id), help: (query) => this.openHelp(query == null ? '' : String(query)),
-      state: () => ({ ...this.sim.snapshot(), power: this.power, active: this.active, dialog: this.dialog, help: this.helpView.isOpen(), manual: this.helpView.man ? this.helpView.man.short : null, manualPage: this.helpView.page || null }) };
+      state: () => ({ ...this.sim.snapshot(), ...(this.live ? { simulated: false, live: true, stale: this.live.stale !== false, host: this.live.host, error: this.live.err || '', values: null } : {}), power: this.power, active: this.active, dialog: this.dialog, help: this.helpView.isOpen(), manual: this.helpView.man ? this.helpView.man.short : null, manualPage: this.helpView.page || null }) };
     this.raf = requestAnimationFrame((t) => this.tick(t));
+    this.liveReady = this.mount ? Promise.resolve() : this.goLive().catch(() => {});   // Biggy waits on this before reading
+  }
+  // ----- live: the SDS814X HD on the bench LAN (2026-12-15). The face's controls go to the instrument by SCPI as well as
+  // to the simulator (which keeps the face's own state); the screen shows the instrument's own screen. -----
+  async goLive() {
+    let st = null;
+    try { st = await (await fetch(SCOPE_API + '?part=status', { cache: 'no-store', credentials: 'same-origin' })).json(); } catch {}
+    if (!this.root || !st?.online) return;
+    this.live = { host: st.host, img: null, busy: false };
+    this.simChip.textContent = 'LIVE ' + (st.host || ''); this.simChip.className = 'bsc-chip is-live'; this.simChip.title = st.idn || 'SDS814X HD';
+    for (const s of Object.values(this.benchSel)) s.hidden = true;     // bench inputs are simulator-only
+    this.liveTimer = setInterval(() => { this.liveFrame(); this.liveState(); }, 1000); this.liveFrame(); this.liveState();
+  }
+  async liveState() {                               // the face follows the instrument, whoever changed it
+    if (!this.live || this.live.reading || !this.root || document.hidden || performance.now() - (this.live.stateAt || 0) < 1800) return;
+    this.live.reading = true; this.live.stateAt = performance.now();
+    try {
+      const r = await fetch(SCOPE_API + '?part=state', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(6000) });
+      if (!this.live) return;
+      if (!r.ok) { this.live.stale = true; return; }                 // the face keeps its last reading, marked stale (review 79)
+      // review 88: an empty or non-numeric reply is no reading (Number('') would be a fresh zero)
+      const d = await r.json(), S = this.sim, num = (v) => { if (v == null || String(v).trim() === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+      // review 88/89: every number the face shows has to be read, and the status has to be a known one
+      const missing = ['tb', 'tlevel', 'c1scale', 'c2scale', 'c3scale', 'c4scale'].some((k) => num(d[k]) == null) ||
+        [1, 2, 3, 4].some((n) => !/^(ON|OFF)$/i.test(String(d[`c${n}on`] || '').trim())) ||   // review 90: '?' is no switch reading
+        !/^\s*(C(?:HAN(?:NEL)?)?[1-4]|EX5?|EXT5?|LINE|D\d{1,2})\s*$/i.test(String(d.tsrc || '')) ||
+        !/^(ON|OFF)$/i.test(String(d.meas || '').trim()) || !/C(?:HAN(?:NEL)?)?[1-4]/i.test(String(d.msrc || '')) ||   // review 97          // review 92: no trigger source read is stale too
+        !/^(Stop|Auto|Ready|Arm|Trig'd|Roll|FStop|Wait)$/i.test(String(d.run || '').trim()) ||
+        !/^(RIS|FALL|ALT)/i.test(String(d.tslope || '').trim()) ||      // review 109: the slope shown has to be read too
+        // review 101: every value the face shows has to be in this reading, coupling and offset included
+        [1, 2, 3, 4].some((n) => !/^(DC|AC|GND|D1M|A1M|D50|A50)$/i.test(String(d[`c${n}coup`] || '').trim()) || num(d[`c${n}offset`]) == null);
+      const mode = { AUTO: 'AUTO', NORMAL: 'NORMal', NORM: 'NORMal', SINGLE: 'SINGle', SING: 'SINGle' }[String(d.tmode || '').toUpperCase()];
+      if (mode) S.trig.mode = mode;
+      // review 93: a valid non-channel source (LINE, EX, EX5, Dn) replaces the old channel too
+      // review 94: source stays an analog channel number for drawing; a non-channel source (LINE, EX, EX5, Dn) is kept in ext
+      const src = /C(?:HAN(?:NEL)?)?([1-4])/i.exec(d.tsrc || ''); if (src) { S.trig.source = Number(src[1]); S.trig.ext = null; } else if (/^\s*(EX5?|EXT5?|LINE|D\d{1,2})\s*$/i.test(String(d.tsrc || ''))) S.trig.ext = String(d.tsrc).trim().toUpperCase();
+      const slope = pick(d.tslope, ['RISing', 'FALLing', 'ALTernate']); if (slope) S.trig.slope = slope;
+      if (num(d.tlevel) != null) S.trig.level = num(d.tlevel);
+      if (num(d.tb) != null) S.tb.scale = num(d.tb); if (num(d.tdelay) != null) S.tb.delay = num(d.tdelay);
+      const acq = pick(String(d.acq || '').split(',')[0], ['NORMal', 'PEAK', 'AVERage', 'ERES']); if (acq) S.acq.type = acq;
+      // review 97: the measurement switch and source follow the instrument too
+      if (/^(ON|OFF)$/i.test(String(d.meas || '').trim())) S.meas.on = isOn(d.meas);
+      const ms = /C(?:HAN(?:NEL)?)?([1-4])/i.exec(d.msrc || ''); if (ms) S.meas.source = Number(ms[1]);
+      if (/^(Stop|Auto|Ready|Arm|Trig'd|Roll|FStop|Wait)$/i.test(String(d.run || '').trim())) { S.status = d.run; S.running = !/^f?stop$/i.test(d.run); }   // review 89: unknown status changes nothing
+      for (const n of [1, 2, 3, 4]) {
+        const c = S.ch[n]; if (/^(ON|OFF)$/i.test(String(d[`c${n}on`] || '').trim())) c.on = isOn(d[`c${n}on`]);
+        if (num(d[`c${n}scale`]) != null) c.scale = num(d[`c${n}scale`]); if (num(d[`c${n}offset`]) != null) c.offset = num(d[`c${n}offset`]);
+        const cr = String(d[`c${n}coup`] || '').trim().toUpperCase();     // review 102: D1M/D50 are DC, A1M/A50 are AC
+        const cp = /^(DC|D1M|D50)$/.test(cr) ? 'DC' : /^(AC|A1M|A50)$/.test(cr) ? 'AC' : cr === 'GND' ? 'GND' : null; if (cp) c.coupling = cp;
+        const pr = num(String(d[`c${n}probe`] || '').split(',').pop()); if (pr) c.probe = pr;
+      }
+      this.live.stale = missing; this.live.readAt = Date.now();
+      this.paintPanel(); this.dirty = true;
+    } catch { if (this.live) this.live.stale = true; } finally { if (this.live) this.live.reading = false; }
+  }
+  async liveFrame() {
+    if (!this.live || this.live.busy || !this.root || document.hidden) return;
+    this.live.busy = true;
+    try {
+      const r = await fetch(SCOPE_API + '?part=screen', { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(10000) });
+      if (r.ok) { const b = await r.blob(), img = await createImageBitmap(b); this.live.img?.close?.(); this.live.img = img; this.live.at = performance.now(); this.dirty = true; }
+    } catch {} finally { if (this.live) this.live.busy = false; }
+  }
+  // One request from Biggy, line by line to the instrument (";" separates lines; each is sent from the root). The
+  // replies to queries are the instrument's own; writes are also applied to the face. Stops at the first refusal.
+  async liveDo(c) {
+    const out = []; this.live.err = ''; let line = 0;
+    for (let p of String(c).split(';').map((s) => s.trim()).filter(Boolean)) {
+      if (!/^[:*]/.test(p)) p = ':' + p;
+      // review 100: Biggy's turn is asked again before every line after the first (Rick's Stop ends the entry)
+      if (line++ > 0 && typeof window.__biggyBatchLive === 'function' && !(await window.__biggyBatchLive())) { this.live.err = 'stopped'; break; }
+      try {
+        const r = await fetch(SCOPE_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(tokS() ? { 'X-Hermes-CSRF-Token': tokS() } : {}) }, body: JSON.stringify({ cmd: p }), signal: AbortSignal.timeout(12000) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { this.live.err = String(d.error || r.status); break; }
+        if (/\?/.test(p)) out.push(String(d.reply ?? '').trim()); else this.sim.scpi(p);
+      } catch { this.live.err = 'no answer from the scope'; break; }
+    }
+    this.scpiChip.textContent = `SCPI ${c}${out.length ? ' → ' + out.join(';') : ''}${this.live.err ? ' ✖ ' + this.live.err : ''}`;
+    this.scpiChip.classList.toggle('is-bad', !!this.live.err);
+    this.live.stateAt = 0; setTimeout(() => { this.liveFrame(); this.liveState(); }, 300); this.dirty = true;
+    return out.join(';');
+  }
+  async liveScpi(cmd) {
+    if (!this.live || /^:BENCh/i.test(cmd)) return;
+    try {
+      const r = await fetch(SCOPE_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(tokS() ? { 'X-Hermes-CSRF-Token': tokS() } : {}) }, body: JSON.stringify({ cmd }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { this.scpiChip.textContent = `SCPI ${cmd} ✖ ${d.error || r.status}`; this.scpiChip.classList.add('is-bad'); }
+      else if (d.reply != null) { this.scpiChip.textContent = `SCPI ${cmd} → ${d.reply}`; }
+      setTimeout(() => this.liveFrame(), 250);
+    } catch {}
+  }
+  // ----- Program: every command in Siglent's SDS800X HD Programming Guide (EN11G), searchable; send, query, and saved
+  // sequences kept on Smedley. Live: sent to the instrument. Not live: to the simulator, which knows a subset. -----
+  async program() {
+    if (this.prog) { this.prog.root.hidden = !this.prog.root.hidden; this.fit?.(); if (!this.prog.root.hidden) this.prog.q.focus(); return; }
+    const P = this.prog = { root: this.el('div', 'bsc-prog') }; P.root.setAttribute('data-testid', 'scope-program-panel');
+    const top = this.el('div', 'bsc-prog-top'); P.q = this.el('input', 'bsc-input'); P.q.placeholder = 'Search commands'; P.q.type = 'search';
+    const x = this.el('button', 'biggy-fleet-desktop-close', 'Close'); x.type = 'button'; x.onclick = () => { P.root.hidden = true; this.fit?.(); };
+    const man = this.el('button', 'biggy-fleet-desktop-close', 'Manuals'); man.type = 'button';
+    man.onclick = () => { P.root.hidden = true; this.fit?.(); this.openHelp(''); };            // every manual, Programming Guide included
+    top.append(this.el('b', '', 'PROGRAM'), P.q, man, x);
+    P.list = this.el('div', 'bsc-prog-list'); P.doc = this.el('div', 'bsc-prog-doc');
+    const line = this.el('div', 'bsc-prog-line'); P.cmd = this.el('input', 'bsc-input'); P.cmd.placeholder = 'SCPI command, e.g. :TIMebase:SCALe 1.00E-03';
+    const send = this.el('button', 'biggy-fleet-desktop-close', 'Send'), ask = this.el('button', 'biggy-fleet-desktop-close', 'Query');
+    send.type = ask.type = 'button'; line.append(P.cmd, send, ask);
+    P.log = this.el('pre', 'bsc-prog-log');
+    const seqRow = this.el('div', 'bsc-prog-line'); P.seqSel = this.el('select', 'bsc-select'); P.seqName = this.el('input', 'bsc-input'); P.seqName.placeholder = 'Sequence name';
+    const save = this.el('button', 'biggy-fleet-desktop-close', 'Save'), run = this.el('button', 'biggy-fleet-desktop-close', 'Run');
+    save.type = run.type = 'button'; seqRow.append(P.seqSel, P.seqName, save, run);
+    P.seq = this.el('textarea', 'bsc-input bsc-prog-seq'); P.seq.placeholder = 'One command per line; lines ending in ? are queries'; P.seq.rows = 5;
+    P.root.append(top, P.list, P.doc, line, P.log, seqRow, P.seq); this.stage.append(P.root); this.fit?.();
+    const log = (t, bad) => { P.log.textContent = (t + '\n' + P.log.textContent).slice(0, 20000); P.log.classList.toggle('is-bad', !!bad); };
+    const exec = async (c, wantReply) => {
+      c = c.trim(); if (!c) return;
+      const q = wantReply || /\?/.test(c);
+      if (/[<>{}]/.test(c)) { log(`${c} ✖ fill in the <…> and {…} parts first`, true); return false; }
+      if (this.live) log(`${c} …`);
+      if (!this.live) { const r = this.scpi(c); log(`${c}${r ? ' → ' + r : ''}${this.sim.error ? ' ✖ ' + this.sim.error : ''} (simulator)`, !!this.sim.error); return !this.sim.error; }
+      try {
+        const r = await fetch(SCOPE_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(tokS() ? { 'X-Hermes-CSRF-Token': tokS() } : {}) }, body: JSON.stringify({ cmd: c }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { log(`${c} ✖ ${d.error || r.status}`, true); return false; } log(q ? `${c} → ${d.reply ?? ''}` : `${c} ✓`);
+        if (!q) { this.sim.scpi(c); this.live.stateAt = 0; setTimeout(() => { this.liveFrame(); this.liveState(); }, 300); }
+      } catch { log(`${c} ✖ no answer`, true); return false; }
+      return true;
+    };
+    send.onclick = () => exec(P.cmd.value, false); ask.onclick = () => { const v = P.cmd.value.trim(); exec(/\?/.test(v) ? v : v + '?', true); };   // review 110: a query keeps its argument
+    P.cmd.onkeydown = (e) => { if (e.key === 'Enter') exec(P.cmd.value, false); };
+    let cat = [];
+    try { cat = (await (await fetch('/static/biggy-instruments/oscilloscope/scpi.json?v=20261215a', { cache: 'no-store' })).json()).commands || []; } catch {}
+    const show = (c) => {
+      P.doc.replaceChildren();
+      const h = this.el('b', '', c.cmd + '  ·  ' + c.kind); P.doc.append(h);
+      for (const [k, t] of [['Syntax', c.syntax], ['Query', c.query], ['Response', c.response], ['', c.desc], ['Example', c.example]])
+        if (t) P.doc.append(this.el('p', '', (k ? k + ': ' : '') + t));
+      // a sendable header: channel 1 for <n>; arguments are typed after it
+      P.cmd.value = String(c.syntax || c.query || c.cmd).split('|')[0].trim().split(/\s/)[0].replace(/<n>/gi, '1');
+    };
+    const paint = () => {
+      const t = P.q.value.trim().toLowerCase(), hits = cat.filter((c) => !t || c.cmd.toLowerCase().includes(t) || c.desc.toLowerCase().includes(t)).slice(0, 300);
+      P.list.replaceChildren(...hits.map((c) => { const b = this.el('button', 'bsc-prog-item'); b.type = 'button'; b.append(this.el('b', '', c.cmd), this.el('span', '', ' ' + c.desc.slice(0, 90))); b.onclick = () => show(c); return b; }));
+      if (!hits.length) P.list.append(this.el('p', '', cat.length ? 'No command matches.' : 'Command list unavailable.'));
+    };
+    P.q.oninput = paint; paint();
+    let seqs = {};
+    const loadSeqs = async () => { try { seqs = (await (await fetch(SCOPE_API + '?part=seqs', { cache: 'no-store', credentials: 'same-origin' })).json()).seqs || {}; } catch { seqs = {}; }
+      P.seqSel.replaceChildren(this.el('option', '', 'Saved sequences'), ...Object.keys(seqs).sort().map((k) => { const o = this.el('option', '', k); o.value = k; return o; })); };
+    P.seqSel.onchange = () => { const v = seqs[P.seqSel.value]; if (v) { P.seq.value = v.join('\n'); P.seqName.value = P.seqSel.value; } };
+    save.onclick = async () => {
+      const name = P.seqName.value.trim(); if (!name) return log('Name the sequence first.', true);
+      const next = { ...seqs, [name]: P.seq.value.split('\n').map((l) => l.trim()).filter(Boolean) };
+      const r = await fetch(SCOPE_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(tokS() ? { 'X-Hermes-CSRF-Token': tokS() } : {}) }, body: JSON.stringify({ seqs: next }) }).catch(() => null);
+      if (r?.ok) { log(`Saved sequence ${name}.`); await loadSeqs(); P.seqSel.value = name; } else log('Sequence not saved.', true);
+    };
+    run.onclick = async () => { for (const l of P.seq.value.split('\n')) { if (!P.root.isConnected) return; if (await exec(l, false) === false) { log('Sequence stopped at that line; nothing after it was sent.', true); return; } } log('Sequence done.'); };
+    loadSeqs(); P.q.focus();
   }
   focus() { this.keys.run?.focus(); }
   el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -337,8 +498,10 @@ export class ScopePane {
       s.addEventListener('change', () => this.scpi(`:BENCh:SIGnal${n} ${s.value}`)); bench.append(s); this.benchSel[n] = s;
     }
     this.scpiChip = this.el('span', 'bsc-chip bsc-scpi', 'SCPI'); this.scpiChip.setAttribute('data-testid', 'scope-scpi');
+    const progBtn = this.el('button', 'biggy-fleet-desktop-close bsc-progbtn', 'Program'); progBtn.type = 'button';
+    progBtn.setAttribute('data-testid', 'scope-program'); progBtn.addEventListener('click', () => this.program());
     const close = this.el('button', 'biggy-fleet-desktop-close', 'Close'); close.type = 'button'; close.addEventListener('click', () => this.close());
-    bar.append(this.el('b', '', 'OSCILLOSCOPE'), chips, bench, this.scpiChip, close);
+    bar.append(this.el('b', '', 'OSCILLOSCOPE'), chips, bench, this.scpiChip, progBtn, close);
 
     const stage = this.el('div', 'bsc-stage'), face = this.el('div', 'osc-face'); this.face = face; this.faceCss(face);
     const glass = this.el('div', 'osc-glass');
@@ -393,12 +556,14 @@ export class ScopePane {
     panel.append(top, mid, bnc);
     face.append(glass, strip, ports, panel, this.el('div', 'osc-foot is-l'), this.el('div', 'osc-foot is-r')); stage.append(face); p.append(bar, stage); this.stage = stage;
     (this.mount || document.body).append(p); if (!this.mount) document.body.classList.add('argus-fleet-desktop-active'); this.root = p;
-    const fit = () => { const w = stage.clientWidth, h = stage.clientHeight, k = Math.min(w / 1516, h / 832); face.style.transform = `translate(${(w - 1500 * k) / 2}px, ${(h - 816 * k) / 2}px) scale(${k})`; };
-    this.ro = new ResizeObserver(fit); this.ro.observe(stage); fit();
+    // the face shrinks beside the Program panel instead of sitting under it
+    const fit = () => { const pw = this.prog && !this.prog.root.hidden ? 476 : 0, w = stage.clientWidth - pw, h = stage.clientHeight, k = Math.min(w / 1516, h / 832); face.style.transform = `translate(${(w - 1500 * k) / 2}px, ${(h - 816 * k) / 2}px) scale(${k})`; };
+    this.fit = fit; this.ro = new ResizeObserver(fit); this.ro.observe(stage); fit();
   }
 
   // ----- control actions -----
   scpi(cmd) {
+    this.liveScpi(cmd);
     const r = this.sim.scpi(cmd), err = this.sim.error;
     this.scpiChip.textContent = `SCPI ${cmd}${r ? ' → ' + r : ''}${err ? ' ✖ ' + err : ''}`; this.scpiChip.title = this.scpiChip.textContent;
     this.scpiChip.classList.toggle('is-bad', !!err); this.dirty = true; return r;
@@ -495,7 +660,7 @@ export class ScopePane {
     }
     if (id === 'trigger') return { title: 'Trigger', color: COLORS[s.trig.source], rows: [
       ['Type', 'Edge', null],
-      ['Source', `C${s.trig.source}`, () => this.scpi(`:TRIGger:EDGE:SOURce C${s.trig.source % 4 + 1}`)],
+      ['Source', s.trig.ext || `C${s.trig.source}`, () => this.scpi(`:TRIGger:EDGE:SOURce C${s.trig.source % 4 + 1}`)],
       ['Slope', SLOPE[s.trig.slope], () => this.scpi(`:TRIGger:EDGE:SLOPe ${cyc(['RISing', 'FALLing', 'ALTernate'], s.trig.slope)}`)],
       ['Level', fmt(s.trig.level, 'V'), null],
     ] };
@@ -529,12 +694,22 @@ export class ScopePane {
     if (!this.root) return;
     this.raf = requestAnimationFrame((t) => this.tick(t));
     const s = this.sim;
-    if (this.power && s.running) {
+    if (this.power && s.running && !this.live) {     // review 94: the live scope's status is never the simulator's
       const every = s.roll ? 50 : clamp(s.tb.scale * 10000, 50, 2000);
       if (ts - this.lastAcq >= every) { this.lastAcq = ts; if (s.acquire(ts / 1000)) { this.dirty = true; if (!s.running) this.paintPanel(); } }
     }
     if (this.toast && ts > this.toast.until) { this.toast = null; this.dirty = true; }
-    if (this.dirty) { this.dirty = false; this.draw(); }
+    // review 104: a missing or old instrument screen is never shown under LIVE (no simulator trace, no frozen frame)
+    const old = !!this.live && (!this.live.img || performance.now() - (this.live.at || 0) > 4000);
+    if (this.live && old !== this.live.old) { this.live.old = old; this.dirty = true;
+      this.simChip.textContent = (old ? 'LIVE · NO SCREEN ' : 'LIVE ') + (this.live.host || ''); }
+    if (this.dirty) { this.dirty = false; this.draw();
+      if (this.live && this.power) {
+        if (old) { const g = this.ctx; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 26, 1024, 574);
+          g.fillStyle = '#ffcc33'; g.font = 'bold 22px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText('No current screen from the scope', 512, 300); }
+        else this.ctx.drawImage(this.live.img, 0, 0, 1024, 600);
+      } }
   }
   pt(e) { const r = this.canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * 1024 / r.width, y: (e.clientY - r.top) * 600 / r.height }; }
   screenDown(e) {
@@ -623,7 +798,7 @@ export class ScopePane {
     x = 816; w = 204; const tc = COLORS[s.trig.source];
     g.fillStyle = '#101418'; g.fillRect(x, by, w, bh); g.strokeStyle = '#59636d'; g.strokeRect(x + 0.5, by + 0.5, w - 1, bh - 1);
     g.fillStyle = '#e6ebee'; g.font = 'bold 12px Helvetica, Arial, sans-serif'; g.fillText('Trigger', x + 7, by + 11);
-    g.fillStyle = tc; g.fillText(`C${s.trig.source} DC`, x + 70, by + 11);
+    g.fillStyle = tc; g.fillText(`${s.trig.ext || 'C' + s.trig.source} DC`, x + 70, by + 11);
     g.fillStyle = '#e6ebee'; g.font = '12px Helvetica, Arial, sans-serif';
     g.fillText({ AUTO: 'Auto', NORMal: 'Normal', SINGle: 'Single' }[s.trig.mode], x + 7, by + 32); g.fillText(fmt(s.trig.level, 'V'), x + 100, by + 32);
     g.fillText('Edge', x + 7, by + 49); g.fillText(SLOPE[s.trig.slope], x + 100, by + 49);
@@ -704,7 +879,7 @@ export class ScopePane {
 
   close() {
     if (!this.root) return;
-    cancelAnimationFrame(this.raf); this.ro?.disconnect(); document.removeEventListener('keydown', this.onKey);
+    cancelAnimationFrame(this.raf); clearInterval(this.liveTimer); this.live = null; this.ro?.disconnect(); document.removeEventListener('keydown', this.onKey);
     if (this.mount && this.previousScope) window.BiggyScope = this.previousScope; else delete window.BiggyScope;
     this.root.remove(); this.root = null;
     if (!this.mount) document.body.classList.remove('argus-fleet-desktop-active');

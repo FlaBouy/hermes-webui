@@ -12937,6 +12937,9 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path.startswith('/api/biggy/projects/'):   # Project Reviews store (2026-11-24)
         from api.biggy_projects import handle as _projects
         return _projects(handler, parsed, 'GET')
+    if parsed.path.startswith('/api/purple-rain/'):      # Purple Rain drawing review (2026-12-17)
+        from api.purple_rain import handle as _purple_rain
+        return _purple_rain(handler, parsed, 'GET')
     if parsed.path == '/api/biggy/lab/status':           # TOOLS > LAB: scope on TD, Ender printer (2026-12-01)
         from api.biggy_lab import handle as _lab
         return _lab(handler, parsed, j)
@@ -13053,6 +13056,24 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path.startswith('/api/biggy/uglys/'):
         from api.biggy_uglys_reference import handle_http
         return handle_http(handler, parsed)
+    if parsed.path == '/api/biggy/printer/models':
+        from api.biggy_printer import handle as printer_models
+        return printer_models(handler, parsed, 'GET', j)
+    if parsed.path == '/api/biggy/printer/review':
+        from api.ender_review import handle as ender_review
+        return ender_review(handler, parsed, 'GET', j)
+    if parsed.path == '/api/biggy/printer/vulcan':   # VulcanPrint in the VULCAN page (Rick 2026-12-14)
+        from api.vulcan_controls import handle as vulcan_controls
+        return vulcan_controls(handler, parsed, 'GET', j)
+    if parsed.path == '/api/biggy/bench/siggen':   # SIGNAL GENERATOR live: UTG962E via the SIGGY bridge on TD (Rick 2026-12-15)
+        from api.bench_siggen import handle as bench_siggen
+        return bench_siggen(handler, parsed, 'GET', j)
+    if parsed.path == '/api/biggy/bench/scope':   # OSCILLOSCOPE live: SDS814X HD on the bench LAN (Rick 2026-12-15)
+        from api.bench_scope import handle as bench_scope
+        return bench_scope(handler, parsed, 'GET', j)
+    if parsed.path == '/api/biggy/printer/camera':   # VULCAN camera frame, proxied from the K8
+        from api.vulcan_controls import camera as vulcan_camera
+        return vulcan_camera(handler)
     if parsed.path.startswith('/api/biggy/whiteboard/'):   # GUI Whiteboard boards (2026-12-03)
         from api.biggy_whiteboard import handle_http as whiteboard_http
         return whiteboard_http(handler, parsed, 'GET')
@@ -15659,9 +15680,15 @@ def handle_post(handler, parsed) -> bool:
     if parsed.path.startswith('/api/biggy/projects/'):   # Project Reviews store (2026-11-24)
         from api.biggy_projects import handle as _projects
         return _projects(handler, parsed, 'POST')
+    if parsed.path.startswith('/api/purple-rain/'):      # Purple Rain drawing review (2026-12-17)
+        from api.purple_rain import handle as _purple_rain
+        return _purple_rain(handler, parsed, 'POST')
     if parsed.path == '/api/hephaestus/ai':             # ROSPIDER SOFTWARE pane dialog -> Strata via the model gateway (2026-12-05)
         from api.hephaestus_ai import handle as _heph_ai
         return _heph_ai(handler, read_body(handler), j)
+    if parsed.path.startswith('/api/hephaestus/map/'):   # Talos pane LIDAR tab: mapping start/stop/save on the Jetson (2026-12-11)
+        from api.hephaestus_map import handle_post as _heph_map
+        return _heph_map(handler, parsed, read_body(handler), j)
     if parsed.path.startswith('/api/hephaestus/sim/'):   # ROSPIDER SIMULATIONS view -> simulator on the HEPHAESTUS VM (2026-12-06)
         from api.hephaestus_sim import handle_post as _heph_sim
         return _heph_sim(handler, parsed, read_body(handler), j)
@@ -15889,6 +15916,8 @@ def handle_post(handler, parsed) -> bool:
             if diag:
                 diag.finish()
 
+    if parsed.path == '/api/biggy/printer/vulcan/upload':
+        handler.close_connection = True   # VULCAN upload: any refusal, CSRF included, leaves the body unread
     # CSRF: reject cross-origin or tokenless authenticated browser requests.
     # /api/auth/login has no authenticated session token yet, and /api/csp-report
     # is intentionally unauthenticated for browser-generated violation reports.
@@ -15901,6 +15930,44 @@ def handle_post(handler, parsed) -> bool:
             if diag:
                 diag.finish()
 
+    if parsed.path == '/api/biggy/printer/models':
+        if not _check_same_origin_browser_request(handler, require_provenance=True):
+            return j(handler, {'error':'Same origin required.'}, status=403)
+        from api.biggy_printer import handle as ender_models
+        return ender_models(handler, parsed, 'POST', j)
+    if parsed.path == '/api/biggy/printer/review':
+        if not _check_same_origin_browser_request(handler, require_provenance=True):
+            return j(handler, {'error':'Same origin required.'}, status=403)
+        from api.ender_review import handle as ender_review
+        return ender_review(handler, parsed, 'POST', j)
+    if parsed.path == '/api/biggy/lab/microscope/open':   # INSTRUMENTS > MICROSCOPE: SharpCap on Tesla (Rick 2026-12-16)
+        read_body(handler)                                  # review 100: the body is read, so a kept-alive socket stays clean
+        if not _check_same_origin_browser_request(handler, require_provenance=True):   # review 100: as the other bench controls
+            return j(handler, {'error':'Same origin required.'}, status=403)
+        from api.biggy_lab import handle_post as _lab_post
+        return _lab_post(handler, parsed, j)
+    if parsed.path in ('/api/biggy/printer/vulcan', '/api/biggy/printer/vulcan/upload'):   # VulcanPrint (Rick 2026-12-14)
+        if parsed.path.endswith('/upload'):
+            handler.close_connection = True   # any refusal leaves the upload body unread
+        if not _check_same_origin_browser_request(handler, require_provenance=True):
+            return j(handler, {'error':'Same origin required.'}, status=403)
+        from api.vulcan_controls import handle as vulcan_controls
+        return vulcan_controls(handler, parsed, 'POST', j)
+    if parsed.path == '/api/biggy/bench/siggen':   # SIGNAL GENERATOR live SCPI (Rick 2026-12-15)
+        if not _check_same_origin_browser_request(handler, require_provenance=True):
+            return j(handler, {'error':'Same origin required.'}, status=403)
+        from api.bench_siggen import handle as bench_siggen
+        return bench_siggen(handler, parsed, 'POST', j)
+    if parsed.path == '/api/biggy/bench/scope':   # OSCILLOSCOPE live SCPI (Rick 2026-12-15)
+        if not _check_same_origin_browser_request(handler, require_provenance=True):
+            return j(handler, {'error':'Same origin required.'}, status=403)
+        from api.bench_scope import handle as bench_scope
+        return bench_scope(handler, parsed, 'POST', j)
+    if parsed.path == '/api/biggy/printer/host':   # VULCAN K8 shutdown/restart (Rick 2026-12-14 11:04)
+        if not _check_same_origin_browser_request(handler, require_provenance=True):
+            return j(handler, {'error':'Same origin required.'}, status=403)
+        from api.printer_bridge import host_power
+        return host_power(handler, 'POST', j)
     if parsed.path.startswith('/api/biggy/whiteboard/'):   # GUI Whiteboard boards (2026-12-03), behind CSRF
         from api.biggy_whiteboard import handle_http as whiteboard_http
         return whiteboard_http(handler, parsed, 'POST')

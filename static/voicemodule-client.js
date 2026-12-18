@@ -284,6 +284,10 @@
       stopPlayback();
       return call("/v1/stop", { method: "POST" }).catch(function () { return null; });
     }
+    function stopMine() {           // 2026-12-16: end only this page's own turns (qualification runner timeout)
+      return call("/v1/stop", { method: "POST", headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ client: clientId }) }, 10000).catch(function () { return null; });   // review 105: bounded
+    }
 
     // ---- status feed and pane link ---------------------------------------------
     function pollStatus() {
@@ -330,7 +334,7 @@
       playAudio: function (id) { return play({ speech: { audio_id: String(id || "") } }); },
       playAudioStarted: function (id) { return playStarted(String(id || "")); },
       sendApprovedOwnerProcedureText: function (text) { return sendText(text, {memory_context:true, text_only:true, owner_procedure:true}); },
-      wake: wake, sendText: sendText, pttDown: pttDown, pttUp: pttUp, startVoice: startVoice, stopVoice: stopVoice, stop: stop,
+      wake: wake, sendText: sendText, pttDown: pttDown, pttUp: pttUp, startVoice: startVoice, stopVoice: stopVoice, stop: stop, stopMine: stopMine,
       selectWatch: selectWatch, clientId: clientId,
       synologyBinding: function(){return synologyBinding&&Date.now()-synologyBinding.at<3000?Object.assign({},synologyBinding):null;},
       state: function () { return { state: state, mode: mode, watchSelected: watchSelected }; },

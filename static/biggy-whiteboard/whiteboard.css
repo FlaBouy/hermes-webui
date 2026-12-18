@@ -75,6 +75,9 @@ select,input{background:var(--panel);border:1px solid var(--line);border-radius:
 .wb-badge.rv-in_review rect{fill:#f2cf4a;stroke:#fff1b0}
 .wb-badge.rv-approved rect{fill:#3fd0b5;stroke:#b9fff1}
 .wb-badge.rv-changes_requested rect{fill:#ef5b6b;stroke:#ffc2c8}
+.wb-badge.rv-disputed rect{fill:#ff9a3c;stroke:#ffd9b0}
+.wb-badge.rv-stopped rect{fill:#5d6b78;stroke:#aebbc6}
+.wb-badge[data-dissent]{cursor:pointer}
 .wb-pop.links{display:flex;flex-direction:column;gap:6px;width:420px;grid-template-columns:none}
 .wb-pop.links input{width:100%;box-sizing:border-box}
 .wb-link-list{display:flex;flex-direction:column;gap:3px;max-height:260px;overflow:auto;color:var(--dim)}
@@ -86,6 +89,18 @@ select,input{background:var(--panel);border:1px solid var(--line);border-radius:
 .wb-doc-actions{display:flex;gap:4px}
 .wb-doc-review{padding:4px 10px;font-size:11px;color:var(--dim)}
 .wb-doc-review.rv-approved{color:#3fd0b5}.wb-doc-review.rv-in_review{color:#f2cf4a}.wb-doc-review.rv-changes_requested{color:#ff8a95}
+.wb-doc-review.rv-disputed{color:#ff9a3c}.wb-doc-review.rv-stopped{color:#aebbc6}
+/* Dispute: both positions side by side (Governance G3, 2026-12-13) */
+.wb-dissent{padding:4px 10px 8px;border-bottom:1px solid rgba(98,219,255,.2);font-size:12px}
+.wb-dissent[hidden]{display:none}
+.wb-dissent-work{color:#ff9a3c;font-weight:600;margin-bottom:4px}
+.wb-dissent-sides{display:flex;gap:8px;align-items:stretch}
+.wb-dissent-side{flex:1 1 0;min-width:0;border:1px solid rgba(98,219,255,.25);border-radius:5px;padding:5px 7px;max-height:180px;overflow:auto}
+.wb-dissent-side.side-verifier{border-color:rgba(255,154,60,.55)}
+.wb-dissent-who{color:#ecfeff;font-weight:600;margin-bottom:3px;overflow-wrap:anywhere}
+.wb-dissent-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}
+.wb-dissent-evidence{color:var(--dim);margin-top:4px;overflow-wrap:anywhere}
+.wb-dissent-ruling{margin-top:6px;color:#3fd0b5;font-weight:600}
 .wb-doc-body{flex:1;overflow:auto;padding:4px 14px 16px;font-size:13px;line-height:1.5}
 .wb-doc-body h1,.wb-doc-body h2,.wb-doc-body h3,.wb-doc-body h4{color:#ecfeff;margin:14px 0 6px;line-height:1.25}
 .wb-doc-body h1{font-size:18px}.wb-doc-body h2{font-size:15px}.wb-doc-body h3,.wb-doc-body h4{font-size:13.5px}

@@ -90,13 +90,27 @@ async function flushEditor(){
   if(result.binding_id!==nativeBinding||result.operation_id!==operation){const failed=Error('Shared draft save identity is unconfirmed. Nothing was resent.');failed.conflict=true;throw failed;}
   editorRevision=result.revision;editorDirty=editorSerial!==serial;editorRetries=0;
  })();
- try{await editorSave;}catch(error){if(error.conflict||++editorRetries>5){editorConflict=true;throw error;}clearTimeout(editorTimer);editorTimer=setTimeout(()=>void flushEditor().catch(later=>status(later.message)),3000);throw Error('Draft save did not go through; trying again. Your text is kept here.');}finally{editorSave=null;syncCreation();}
+ const mine=editorSave;
+ try{await mine;}catch(error){
+  // 2026-12-16 (Rick: dead "Resolve the shared draft conflict" every morning): a stale revision on the SAME image
+  // package is this owner's own earlier save (or another of his windows). The text on this screen is what he is
+  // typing now, so it is saved over the newer revision; only a different image package still stops for review.
+  if(error.conflict&&editorRetries<3){
+   editorRetries++;
+   try{const seed=await readNative('seed');
+    if(seed.editor&&JSON.stringify(seed.editor.package)===JSON.stringify(editorPackage)&&!!seed.editor.fresh===!!editorFresh){
+     editorRevision=seed.editor.revision;editorDirty=true;editorToken=seed.state_token;seenToken=seed.state_token;
+     if(editorSave===mine)editorSave=null;return flushEditor();
+    }}catch{}
+  }
+  if(error.conflict||++editorRetries>5){editorConflict=true;throw error;}clearTimeout(editorTimer);editorTimer=setTimeout(()=>void flushEditor().catch(later=>status(later.message)),3000);throw Error('Draft save did not go through; trying again. Your text is kept here.');}
+ finally{if(editorSave===mine)editorSave=null;syncCreation();}   // never clear a newer save's handle
  if(editorDirty)return flushEditor();
 }
 function applyAccepted(seed){
  const a=seed.accepted_package,p=seed.saved_preview;
  if(!a||!p||editorFresh||a.id!==p.id||a.version!==p.version||a.preview_hash!==p.preview_hash)return false;
- if($('headline').value!==p.headline||$('copy').value!==p.copy||$('context').value!==seed.context||$('mood').value!==seed.mood||selectedStyle()!==seed.style||$('comment').value.trim())return false;
+ if($('headline').value!==p.headline||$('copy').value!==p.copy||$('context').value!==seed.context||$('mood').value!==seed.mood||selectedStyle()!==seed.style)return false;
  showPreview(p);accepted=true;acceptedJob=a.job_id;acceptedGraphicSha=a.graphic_sha256;
  $('stage').textContent='Accepted';$('accepted').textContent='Image and post saved locally.';$('accepted').hidden=false;
  $('download').href=nativeBase+'/artifact?job_id='+encodeURIComponent(a.job_id);$('download').hidden=false;$('publication').hidden=false;
@@ -123,8 +137,9 @@ function applySharedSeed(seed){
  if(editorFresh){$('preview').hidden=true;$('empty').hidden=false;$('stage').textContent='Ready when you are';}
  else if(savedPreview){
   const copy=$('copy').value;showPreview(savedPreview);$('copy').value=copy;
-  const same=$('headline').value===seed.headline&&$('context').value===seed.context&&copy===seed.copy&&$('mood').value===seed.mood&&selectedStyle()===seed.style&&!$('comment').value.trim();
-  if(!same){$('stage').textContent='Changes need a fresh preview';$('accept').disabled=true;}
+  const visual=$('headline').value===seed.headline&&$('context').value===seed.context&&$('mood').value===seed.mood&&selectedStyle()===seed.style;
+  if(!visual){$('stage').textContent='Changes need a fresh preview';$('accept').disabled=true;}
+  else if(copy!==savedPreview.copy)$('stage').textContent=COPY_ONLY;   // 2026-12-16: Accept saves the edited copy with this image
   else applyAccepted(seed);
  }
  $('restore-preview').hidden=!savedPreview||editorFresh;$('check-result').hidden=!pending;
@@ -135,11 +150,14 @@ async function refreshShared(){
  if(!loaded||busy||editorSave||initializationBusy)return;
  const current=await readNative('editor_status');if(current.state_token===editorToken)return;if((editorDirty||editorConflict)&&current.state_token===seenToken)return;seenToken=current.state_token;
  const seed=await readNative('seed');
+ if(editorDirty&&!editorConflict&&seed.editor.revision!==editorRevision&&JSON.stringify(seed.editor.package)===JSON.stringify(editorPackage)){editorRevision=seed.editor.revision;retain();return;}   // 2026-12-16: same image; the text being typed here is saved over it
  if(editorDirty||editorConflict){if(seed.editor.revision!==editorRevision||JSON.stringify(seed.editor.package)!==JSON.stringify(editorPackage)){editorConflict=true;status('Shared draft changed in another window. Your edits are kept here; copy them before reloading.');syncCreation();}return;}
  if(pending){await restoreCompletedPending(seed,true);return;}
  applySharedSeed(seed);
 }
 
+const COPY_ONLY='Post copy edited · Accept saves it with this image';
+function copyEdited(){$('publication-consent').checked=false;if(!loaded){typedBeforeLoad=true;retain();return;}accepted=false;$('accepted').hidden=true;$('download').hidden=true;$('publication').hidden=true;if(preview&&$('stage').textContent!=='Changes need a fresh preview')$('stage').textContent=COPY_ONLY;syncCreation();retain();}
 function dirty(){$('publication-consent').checked=false;if(!loaded){typedBeforeLoad=true;retain();return;}accepted=false;$('accept').disabled=true;$('accepted').hidden=true;$('download').hidden=true;$('publication').hidden=true;if(preview)$('stage').textContent='Changes need a fresh preview';retain();}
 function styleFields(){const mode=$('style-mode').value;$('bones-reference').hidden=mode!=='bones';$('reference-fields').hidden=mode!=='reference';$('style-fields').hidden=mode==='bones';}
 function showPreview(result){draftRecordId=result.id;preview=result;accepted=false;$('preview-kind').textContent=result.mock?'SAMPLE IMAGE · NOT GENERATED':'Generated preview';$('copy-hint').textContent=result.mock?'Your Context starts the draft copy. Edit it before accepting.':'Save post copy while keeping this image, or explicitly revise the image.';$('empty').hidden=true;$('preview').hidden=false;$('graphic').src='data:image/png;base64,'+result.png_base64;$('review-headline').textContent=result.headline;$('copy').value=result.copy;$('stage').textContent=result.mock?'Review sample preview':'Review preview';$('accept').disabled=false;$('accepted').hidden=true;$('download').hidden=true;$('comments').replaceChildren(...comments.map(text=>{const li=document.createElement('li');li.textContent=text;return li;}));}
@@ -239,8 +257,14 @@ $('clear-draft').onclick=()=>void clearDraft().catch(error=>status(error.message
 $('brief-form').addEventListener('submit',event=>{event.preventDefault();void guard(()=>generate(true));});
 $('revise').onclick=()=>void guard(()=>generate(true));
 $('save-copy').onclick=()=>void guard(()=>generate(false));
-$('accept').onclick=()=>void guard(async()=>{if(!preview)throw Error('Generate and review a preview first.');status('Saving your accepted preview…');const result=await request('accept',{id:preview.id,version:preview.version,preview_hash:preview.preview_hash,confirmed:true,selection:target()});accepted=true;acceptedJob=result.job_id;acceptedGraphicSha=result.graphic_sha256||result.daily_bones_export?.sha256||null;$('publication').hidden=false;syncPublishing();$('stage').textContent='Accepted';$('accepted').textContent='Image and post saved locally.';$('accepted').hidden=false;$('download').href=nativeBase+'/artifact?job_id='+encodeURIComponent(result.job_id);$('download').download='accepted-content.png';$('download').hidden=false;status('Your accepted image and copy are saved here. Nothing was published.');});
-for(const id of ['headline','context','mood','style-description','copy'])$(id).addEventListener('input',dirty);
+$('accept').onclick=()=>void guard(async()=>{if(!preview)throw Error('Generate and review a preview first.');
+ if($('copy').value!==preview.copy){   // 2026-12-16 (Rick): Accept takes the post copy as written, with this exact image
+  status('Saving your post copy with this image…');await generate(false);
+  if($('stage').textContent==='Changes need a fresh preview'||$('copy').value!==preview.copy)throw Error('Your text changed while it was being saved. Press Accept again.');
+ }
+ status('Saving your accepted preview…');const result=await request('accept',{id:preview.id,version:preview.version,preview_hash:preview.preview_hash,confirmed:true,selection:target()});accepted=true;acceptedJob=result.job_id;acceptedGraphicSha=result.graphic_sha256||result.daily_bones_export?.sha256||null;$('publication').hidden=false;syncPublishing();$('stage').textContent='Accepted';$('accepted').textContent='Image and post saved locally.';$('accepted').hidden=false;$('download').href=nativeBase+'/artifact?job_id='+encodeURIComponent(result.job_id);$('download').download='accepted-content.png';$('download').hidden=false;status('Your accepted image and copy are saved here. Nothing was published.');});
+for(const id of ['headline','context','mood','style-description'])$(id).addEventListener('input',dirty);
+$('copy').addEventListener('input',copyEdited);   // 2026-12-16 (Rick): editing post copy never blocks Accept
 $('comment').addEventListener('input',()=>retain());
 $('style-mode').addEventListener('change',()=>{styleFields();dirty();});
 $('reference-file').addEventListener('change',()=>void guard(async()=>{const file=$('reference-file').files[0];if(!file)return;if(file.type!=='image/png'||file.size>4*1024*1024)throw Error('Choose a PNG up to 4 MB.');reference=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});$('reference-thumb').src='data:image/png;base64,'+reference;$('reference-thumb').hidden=false;dirty();status('Reference selected. Generate a preview when ready.');}));
@@ -258,7 +282,7 @@ async function restoreCompletedPending(seed,preserveInput=false,acceptedReferenc
  const result=value.result;if(!acceptedReference&&!retirePending(retained,'complete'))return false;$('check-result').hidden=true;
  if(retained.action==='accept'){
   const saved=seed.saved_preview;
-  const matches=!preserveInput&&saved&&saved.id===result.id&&saved.version===result.version&&$('headline').value===saved.headline&&$('copy').value===saved.copy&&$('context').value===seed.context&&$('mood').value===seed.mood&&selectedStyle()===seed.style&&!$('comment').value.trim();
+  const matches=!preserveInput&&saved&&saved.id===result.id&&saved.version===result.version&&$('headline').value===saved.headline&&$('copy').value===saved.copy&&$('context').value===seed.context&&$('mood').value===seed.mood&&selectedStyle()===seed.style;
   if(matches){showPreview(saved);accepted=true;acceptedJob=result.job_id;acceptedGraphicSha=result.graphic_sha256||result.daily_bones_export?.sha256||null;$('stage').textContent='Accepted';$('accepted').textContent='Image and post saved locally.';$('accepted').hidden=false;$('publication').hidden=false;}
   else{accepted=false;savedPreview=saved||savedPreview;if(saved){preview=saved;$('graphic').src='data:image/png;base64,'+saved.png_base64;$('empty').hidden=true;$('preview').hidden=false;$('review-headline').textContent=saved.headline;}$('restore-preview').hidden=!savedPreview;$('stage').textContent='Changes need a fresh preview';}
   $('download').href=nativeBase+'/artifact?job_id='+encodeURIComponent(result.job_id);$('download').hidden=false;
@@ -272,8 +296,13 @@ async function restoreCompletedPending(seed,preserveInput=false,acceptedReferenc
 }
 async function start(){
  const seed=await readNative('seed');
- if(typedBeforeLoad){editorRevision=seed.editor.revision;editorPackage=seed.editor.package;editorReady=true;editorConflict=true;loaded=true;status('Your text is kept. Copy it, then reload to review the shared draft before saving.');syncCreation();return;}
+ // 2026-12-16 (the daily pre-check caught it): text typed while the page was still loading is Rick's, typed now. The
+ // shared draft loads underneath, his typing goes back over it and is saved: nothing to review, so no conflict lock.
+ const typed={};
+ if(typedBeforeLoad){for(const id of ['headline','context','mood','copy','comment','style-description'])if($(id).value)typed[id]=$(id).value;typedBeforeLoad=false;}
  applySharedSeed(seed);
+ for(const [id,value] of Object.entries(typed))$(id).value=value;
+ if(Object.keys(typed).length){if(pending)await restoreCompletedPending(seed,true);status('Your shared draft is restored with what you typed while it loaded.');capacityNote(seed);syncCreation();retain();return;}
  if(pending)await restoreCompletedPending(seed,true);
  status(accepted?'Your accepted image and copy are saved. Publication still needs your separate approval.':editorFresh?'Shared editor is ready for a new idea.':'Your shared draft is restored.');capacityNote(seed);
 }

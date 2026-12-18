@@ -52,7 +52,18 @@ def identity(rpc):
     selected={'type':'chatgpt','identity':account.get('id') or account['email'].casefold(),'workspace_routing':result.get('workspaceRouting')}
     return hashlib.sha256(core.canonical(selected)).hexdigest()
 
+LIVE_HOME=Path('/Users/rick/.hermes/profiles/biggy')
+
+def _test_images():
+    """2026-12-16 Content rebuild: a stand-in image maker for the ISOLATED test copy only. Never on the live profile."""
+    if os.environ.get('BIGGY_CONTENT_TEST_IMAGES')!='1':return False
+    home=Path(os.environ.get('HERMES_HOME','')).expanduser()
+    try:return home.resolve()!=LIVE_HOME.resolve() and not home.resolve().is_relative_to(LIVE_HOME.resolve())
+    except OSError:return False
+
 def capability():
+    if _test_images():
+        return {'available':True,'account_binding':'content-test','reason':None}
     rpc=None
     try:
         rpc=ContentRpc();current=identity(rpc)
@@ -73,6 +84,7 @@ class CodexImage:
         job=self.workspace/operation_id
         if job.exists():raise core.Unavailable('This image operation already has retained evidence. Check its result; never generate it twice.')
         job.mkdir(parents=True,exist_ok=False,mode=0o700)
+        if _test_images():return self._test_generate(brief,operation_id,job)
         journal=job/'generation-state.json'
         observed={'operation_id':operation_id,'request_sha256':core.digest(brief),'state':'preparing'}
         def save_state(**changes):
@@ -153,3 +165,27 @@ class CodexImage:
                     except Exception:pass
                 try:rpc.close()
                 except PermissionError as exc:raise core.Unavailable('Your image may be saved, but completion could not be confirmed. Check the saved result before retrying.') from exc
+
+
+def _test_generate(self,brief,operation_id,job):
+    """Isolated test copy only: a marked PNG after a configurable wait; failures on request for the test."""
+    from PIL import Image, ImageDraw
+    journal=job/'generation-state.json'
+    def save(**v):
+        v=dict(operation_id=operation_id,request_sha256=core.digest(brief),updated_at=core.stamp(),**v)
+        journal.write_text(json.dumps(v))
+    save(state='running')
+    time.sleep(float(os.environ.get('BIGGY_CONTENT_TEST_IMAGE_DELAY','2')))
+    if 'FAIL-IMAGE' in (brief.get('comment') or ''):
+        save(state='failed');raise core.Unavailable('Test image maker refused this request.')
+    img=Image.new('RGB',(1536,1024),'#20303f');d=ImageDraw.Draw(img)
+    d.text((60,60),'TEST IMAGE - '+brief['headline'][:80],fill='#f0d080')
+    d.text((60,120),'comment: '+(brief.get('comment') or '')[:120],fill='#c0d0e0')
+    d.text((60,180),'op: '+operation_id,fill='#c0d0e0')
+    buf=io.BytesIO();img.save(buf,format='PNG');raw=buf.getvalue()
+    (job/'generated.png').write_bytes(raw)
+    copy=brief.get('copy') or brief.get('context') or ''
+    save(state='complete',png_sha256=hashlib.sha256(raw).hexdigest())
+    return {'png':raw,'headline':brief['headline'],'copy':copy}
+
+CodexImage._test_generate=_test_generate

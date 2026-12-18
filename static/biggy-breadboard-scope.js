@@ -1,5 +1,5 @@
 // Biggy's SDS814X HD controls and display with simulation-time breadboard samples.
-import { ScopeSim, ScopePane } from './biggy-scope.js?v=bb5';
+import { ScopeSim, ScopePane } from './biggy-scope.js?v=20261215d';
 
 class CircuitScope extends ScopeSim {
   constructor(inputs, preferred, secondInput) {

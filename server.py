@@ -485,6 +485,8 @@ class Handler(BaseHTTPRequestHandler):
             parsed = urlparse(self.path)
             if parsed.path.startswith(('/biggy-native/','/temporal/')) and (self.headers.get('Content-Length','0')!='0' or self.headers.get('Transfer-Encoding')):
                 self.close_connection=True
+            if parsed.path == '/api/biggy/printer/vulcan/upload':
+                self.close_connection=True   # VULCAN upload: a refusal at any stage (auth, CSRF) leaves the body unread
             if parsed.path == '/api/biggy/voice-coordinator/selected-policy-attest':
                 from api.voice_selected_policy_http import handle as selected_policy_handle
                 return selected_policy_handle(self, parsed, respond=j)
@@ -656,6 +658,11 @@ def _abort_if_already_serving(host: str, port: int) -> None:
 
 
 def main() -> None:
+    try:                                   # review 88: VULCAN's pending cooling checks resume at start, not on first use
+        import api.vulcan_controls
+        api.vulcan_controls._resume_cutoffs()
+    except Exception:
+        pass
     from api.config import print_startup_config, verify_hermes_imports, _HERMES_FOUND
 
     _ignore_sigpipe()

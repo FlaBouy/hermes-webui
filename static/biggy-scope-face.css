@@ -1,0 +1,111 @@
+/* TOOLS > INSTRUMENTS > OSCILLOSCOPE face (2026-12-07). Front of the SDS814X HD, drawn from the photo in the SDS800X HD Quick Start EN01B ("Front of Oscilloscope").
+   Loaded by static/biggy-scope.js. The pane bar, stage and Help rules are in biggy-scope.css. Body is 1500 x 790 with two feet below it. */
+#biggyFleetDesktop.bsc .osc-face{position:absolute;left:0;top:0;width:1500px;height:790px;transform-origin:0 0;border-radius:30px 30px 24px 24px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E"),linear-gradient(180deg,#5d5956 0,#4c4946 5%,#42403d 55%,#383634 100%);box-shadow:inset 0 0 0 2px #7a7570,inset 0 0 0 6px #2f2d2c,inset 0 10px 7px -4px rgba(255,255,255,.1),0 22px 34px rgba(0,0,0,.65);user-select:none;-webkit-user-select:none;font-family:Helvetica,Arial,sans-serif;color:#e9edf0}
+#biggyFleetDesktop.bsc .osc-foot{position:absolute;top:790px;width:212px;height:26px;background:linear-gradient(180deg,#1d1c1b,#34322f 34%,#2a2826);border-radius:0 0 7px 7px;box-shadow:inset 0 6px 7px rgba(0,0,0,.65)}
+#biggyFleetDesktop.bsc .osc-foot.is-l{left:128px}
+#biggyFleetDesktop.bsc .osc-foot.is-r{left:1160px}
+
+/* glass and LCD */
+#biggyFleetDesktop.bsc .osc-glass{position:absolute;left:16px;top:16px;width:1046px;height:632px;border-radius:16px 6px 4px 8px;background:linear-gradient(118deg,rgba(255,255,255,.09) 0,rgba(255,255,255,.03) 17%,rgba(255,255,255,0) 17.2%),radial-gradient(120% 90% at 30% 0,#15171b 0,#07080a 55%,#030304 100%);box-shadow:inset 0 0 0 1px #000,inset 0 0 14px rgba(0,0,0,.9),0 0 0 1px #242120,0 2px 0 1px rgba(255,255,255,.07)}
+#biggyFleetDesktop.bsc .osc-screen{position:absolute;left:22px;top:20px;width:1000px;height:586px;background:#000;display:block;touch-action:none;cursor:crosshair;box-shadow:0 0 0 1px #15171b}
+
+/* model strip and the row of ports under the glass */
+#biggyFleetDesktop.bsc .osc-strip{position:absolute;left:16px;top:654px;width:1046px;height:42px;display:flex;align-items:center;gap:26px;padding-left:34px;box-sizing:border-box;background:linear-gradient(180deg,#5d5956,#494643);clip-path:polygon(0 0,100% 0,calc(100% - 24px) 100%,0 100%)}
+#biggyFleetDesktop.bsc .osc-model{font-weight:800;font-size:23px;letter-spacing:.01em;color:#f3f2ef;text-shadow:0 1px 0 rgba(0,0,0,.45)}
+#biggyFleetDesktop.bsc .osc-spec{font-weight:700;font-size:10.5px;line-height:12.5px;color:#e6e5e1}
+#biggyFleetDesktop.bsc .osc-ports{position:absolute;left:16px;top:704px;width:1046px;height:66px}
+#biggyFleetDesktop.bsc .osc-power{position:absolute;left:62px;top:15px;width:72px;height:36px;border-radius:18px;background:linear-gradient(#242527,#131415);border:3px solid #d5d8db;color:#d5d8db;cursor:pointer;padding:0;display:grid;place-items:center;box-shadow:0 0 0 5px #2d2b2a,0 3px 5px rgba(0,0,0,.6)}
+#biggyFleetDesktop.bsc .osc-power svg{width:18px;height:18px;display:block}
+#biggyFleetDesktop.bsc .osc-power.is-on{color:#7dffa0;border-color:#eafff0;box-shadow:0 0 0 5px #2d2b2a,0 0 11px 2px rgba(109,255,142,.6)}
+#biggyFleetDesktop.bsc .osc-power:active{transform:translateY(1px)}
+#biggyFleetDesktop.bsc .osc-port{position:absolute;top:8px;height:50px;border-radius:5px;background:linear-gradient(#121110,#211f1e);box-shadow:inset 0 3px 6px #000,0 1px 0 rgba(255,255,255,.09)}
+#biggyFleetDesktop.bsc .osc-port i{position:absolute;display:block}
+#biggyFleetDesktop.bsc .osc-port.is-usb{left:178px;width:88px}
+#biggyFleetDesktop.bsc .osc-port.is-usb i{left:18px;top:14px;width:52px;height:21px;box-sizing:border-box;border:2px solid #b4b7bb;border-radius:2px;background:#070707}
+#biggyFleetDesktop.bsc .osc-port.is-usb i::after{content:'';position:absolute;left:4px;right:4px;top:3px;height:6px;background:#ecebe7}
+#biggyFleetDesktop.bsc .osc-port.is-sbus{left:272px;width:96px}
+#biggyFleetDesktop.bsc .osc-port.is-sbus i{left:17px;top:14px;width:62px;height:21px;background:#8a8d91;clip-path:polygon(0 0,100% 0,100% 58%,88% 100%,12% 100%,0 58%)}
+#biggyFleetDesktop.bsc .osc-port.is-sbus i::after{content:'';position:absolute;inset:2px;background:#050505;clip-path:polygon(0 0,100% 0,100% 56%,88% 100%,12% 100%,0 56%)}
+#biggyFleetDesktop.bsc .osc-port.is-comp{left:486px;width:98px}
+#biggyFleetDesktop.bsc .osc-port.is-comp i{top:20px;width:17px;height:9px;border-radius:1px;background:linear-gradient(#f4f4f3,#96999d);box-shadow:0 0 0 3px #060606}
+#biggyFleetDesktop.bsc .osc-port.is-comp i:first-child{left:24px}
+#biggyFleetDesktop.bsc .osc-port.is-comp i:last-child{left:57px}
+
+/* control panel */
+#biggyFleetDesktop.bsc .osc-panel{position:absolute;left:1078px;top:16px;width:406px;height:758px;display:flex;flex-direction:column;gap:8px}
+#biggyFleetDesktop.bsc .osc-well{background:linear-gradient(180deg,#1b1e24,#12141a);border-radius:11px;box-shadow:inset 0 2px 6px rgba(0,0,0,.85),inset 0 0 0 1px #0a0b0d,0 1px 0 rgba(255,255,255,.1)}
+#biggyFleetDesktop.bsc .osc-top{display:flex;gap:8px;height:172px;flex:none}
+#biggyFleetDesktop.bsc .osc-uni{width:86px;flex:none;display:flex;align-items:center;justify-content:center}
+#biggyFleetDesktop.bsc .osc-uni .osc-kwrap>span:first-child{height:auto;flex-direction:column;gap:0;line-height:11px}
+#biggyFleetDesktop.bsc .osc-uni u{text-decoration:none;border-bottom:1px solid #e4e6e8;padding:0 2px 1px;margin-bottom:1px}
+#biggyFleetDesktop.bsc .osc-int{display:block;width:13px;height:13px;margin-bottom:4px;border-radius:50%;border:1.5px solid #9bb4c9;background:linear-gradient(90deg,#9bb4c9 50%,transparent 50%)}
+#biggyFleetDesktop.bsc .osc-keys{position:relative;flex:1;min-width:0;display:grid;grid-template-columns:repeat(12,minmax(0,1fr)) 58px 64px;grid-template-rows:repeat(3,1fr);column-gap:4px;padding:8px 2px 6px 8px}
+#biggyFleetDesktop.bsc .osc-keywell{position:absolute;grid-column:1/13;grid-row:1/3;inset:-4px -1px 0 -6px}
+
+/* keys: rubber caps; "is-ring" keys have the white light ring that lights when the function is on */
+#biggyFleetDesktop.bsc .osc-key{position:relative;z-index:1;grid-column:span 4;align-self:center;min-width:0;height:34px;margin:0 1px;background:linear-gradient(180deg,#46484c,#2c2e31);color:#f4f5f6;border:1px solid #101112;border-radius:9px;font:700 9.5px/10.5px Helvetica,Arial,sans-serif;padding:0 1px;cursor:pointer;white-space:pre-line;text-shadow:0 1px 0 rgba(0,0,0,.6);box-shadow:0 2px 0 #0c0d0e,0 4px 6px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.17)}
+#biggyFleetDesktop.bsc .osc-key:active{transform:translateY(2px)}
+#biggyFleetDesktop.bsc .osc-key:focus-visible,#biggyFleetDesktop.bsc .osc-knob:focus-visible,#biggyFleetDesktop.bsc .osc-chan:focus-visible,#biggyFleetDesktop.bsc .osc-power:focus-visible{outline:2px solid #62dbff;outline-offset:3px}
+#biggyFleetDesktop.bsc .osc-key.is-ring{background:linear-gradient(180deg,#1d1f22,#101113);border:2.5px solid #bfc3c7}
+#biggyFleetDesktop.bsc .osc-key.is-ring.is-lit{border-color:#fff;background:linear-gradient(180deg,#343a42,#1d2026);text-shadow:0 0 6px rgba(255,255,255,.9);box-shadow:0 2px 0 #0c0d0e,0 0 10px 2px rgba(255,255,255,.8),inset 0 0 8px rgba(255,255,255,.35)}
+#biggyFleetDesktop.bsc .osc-key.is-pill{grid-column:span 3;height:26px;border-radius:13px;font-size:8.5px}
+#biggyFleetDesktop.bsc .osc-k-navigate{font-size:7.5px;letter-spacing:-.02em;padding:0}
+#biggyFleetDesktop.bsc .osc-k-prev,#biggyFleetDesktop.bsc .osc-k-stopnav,#biggyFleetDesktop.bsc .osc-k-next{font-size:12px}
+#biggyFleetDesktop.bsc .osc-k-clear,#biggyFleetDesktop.bsc .osc-k-decode,#biggyFleetDesktop.bsc .osc-k-touch,#biggyFleetDesktop.bsc .osc-k-run,#biggyFleetDesktop.bsc .osc-k-autoset,#biggyFleetDesktop.bsc .osc-k-default{grid-column:span 1}
+#biggyFleetDesktop.bsc .osc-k-run{height:42px;border-width:3.5px;border-radius:15px;font-size:10.5px;line-height:12px}
+#biggyFleetDesktop.bsc .osc-k-run.is-run{border-color:#62ff93;color:#dcffe7;background:linear-gradient(180deg,#14381f,#0a1f12);box-shadow:0 2px 0 #0c0d0e,0 0 12px 2px rgba(80,255,140,.75),inset 0 0 8px rgba(80,255,140,.35)}
+#biggyFleetDesktop.bsc .osc-k-run.is-stop{border-color:#ff7474;color:#ffe3e3;background:linear-gradient(180deg,#401515,#250c0c);box-shadow:0 2px 0 #0c0d0e,0 0 12px 2px rgba(255,90,90,.75),inset 0 0 8px rgba(255,90,90,.35)}
+#biggyFleetDesktop.bsc .osc-k-autoset{height:40px;border:0;border-radius:13px;font-size:10px;background:linear-gradient(180deg,#56aef8,#1d7bd8);box-shadow:0 2px 0 #0f3f73,0 4px 7px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.4)}
+#biggyFleetDesktop.bsc .osc-k-default{height:26px;border:0;border-radius:13px;font-size:9px;background:linear-gradient(180deg,#68e0cb,#2bad97);box-shadow:0 2px 0 #14574b,0 4px 7px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.45)}
+#biggyFleetDesktop.bsc .osc-ports .osc-helpkey{position:absolute;left:940px;top:14px;width:72px;height:38px;margin:0;font-size:11px}
+
+/* vertical, horizontal and trigger groups */
+#biggyFleetDesktop.bsc .osc-mid{display:flex;gap:7px;height:412px;flex:none}
+#biggyFleetDesktop.bsc .osc-vert{flex:0 0 190px;display:flex}
+#biggyFleetDesktop.bsc .osc-horiz{flex:0 0 112px;display:flex}
+#biggyFleetDesktop.bsc .osc-trig{flex:1;display:flex}
+#biggyFleetDesktop.bsc .osc-chans{width:76px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:34px 0 14px;box-sizing:border-box}
+#biggyFleetDesktop.bsc .osc-col{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:7px 0 10px;box-sizing:border-box}
+#biggyFleetDesktop.bsc .osc-col h4{margin:0;font:700 13px/16px Helvetica,Arial,sans-serif;letter-spacing:.03em;color:#f1f2f3;height:16px}
+#biggyFleetDesktop.bsc .osc-col>h4+.osc-kwrap{margin-top:-26px}
+#biggyFleetDesktop.bsc .osc-pair{display:flex;gap:6px}
+#biggyFleetDesktop.bsc .osc-mid .osc-key{grid-column:auto;align-self:auto;flex:none;width:48px;height:30px;margin:0}
+#biggyFleetDesktop.bsc .osc-mid .osc-k-digital{width:58px}
+#biggyFleetDesktop.bsc .osc-trig .osc-key{width:64px}
+#biggyFleetDesktop.bsc .osc-chan{width:64px;height:38px;flex:none;border-radius:50%;background:#0c0d0f;border:3px solid var(--c);color:#fff;font:700 16px Helvetica,Arial,sans-serif;cursor:pointer;padding:0;filter:saturate(.7) brightness(.78);box-shadow:inset 0 0 0 2px #0c0d0f,inset 0 0 0 4px color-mix(in srgb,var(--c) 45%,#fff),0 0 0 3px #0a0b0c,0 3px 5px rgba(0,0,0,.6)}
+#biggyFleetDesktop.bsc .osc-chan:active{transform:translateY(1px)}
+#biggyFleetDesktop.bsc .osc-chan.is-lit{filter:none;background:color-mix(in srgb,var(--c) 22%,#0c0d0f);text-shadow:0 0 8px var(--c);box-shadow:inset 0 0 0 2px #0c0d0f,inset 0 0 0 4px #fff,0 0 0 3px #0a0b0c,0 0 14px 3px var(--c)}
+#biggyFleetDesktop.bsc .osc-chan.is-active{outline:2px solid #fff;outline-offset:5px}
+
+/* knobs: ridged grip that turns with the control, soft grey cap, one index dimple */
+#biggyFleetDesktop.bsc .osc-kwrap{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;font:700 9px Helvetica,Arial,sans-serif;color:#e4e6e8}
+#biggyFleetDesktop.bsc .osc-kwrap>span{height:14px;line-height:14px;white-space:nowrap;display:flex;align-items:center;gap:3px}
+#biggyFleetDesktop.bsc .osc-kwrap.is-ud::before{content:'\25B2\A\25BC';white-space:pre;position:absolute;left:-13px;top:50%;margin-top:-13px;font-size:7px;line-height:13px;color:#e4e6e8}
+#biggyFleetDesktop.bsc .osc-arc{width:38px;height:11px;display:block}
+#biggyFleetDesktop.bsc .osc-push{width:8px;height:10px;display:block}
+#biggyFleetDesktop.bsc .osc-knob{position:relative;width:72px;height:72px;flex:none;border-radius:50%;border:0;padding:0;cursor:grab;touch-action:none;background:#151617;box-shadow:0 0 0 3px #0a0b0c,0 0 0 4px #2d2f33,0 7px 10px rgba(0,0,0,.75)}
+#biggyFleetDesktop.bsc .osc-knob::before{content:'';position:absolute;inset:2px;border-radius:50%;background:repeating-conic-gradient(#918f8c 0 4deg,#5c5a58 4deg 8deg);transform:rotate(var(--a,0deg));box-shadow:inset 0 -6px 8px rgba(0,0,0,.45),inset 0 4px 5px rgba(255,255,255,.2)}
+#biggyFleetDesktop.bsc .osc-knob::after{content:'';position:absolute;inset:9px;border-radius:50%;background:radial-gradient(circle at 40% 30%,#c6c4c0 0,#9f9d99 35%,#7c7a77 75%,#6a6866 100%);box-shadow:0 1px 2px rgba(0,0,0,.55),inset 0 -3px 5px rgba(0,0,0,.25)}
+#biggyFleetDesktop.bsc .osc-knob i{position:absolute;z-index:1;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#3a3938;box-shadow:inset 0 1px 1px rgba(0,0,0,.85),0 1px 0 rgba(255,255,255,.4);transform:rotate(var(--a,0deg)) translateY(-19px);pointer-events:none}
+#biggyFleetDesktop.bsc .osc-knob.is-small{width:54px;height:54px}
+#biggyFleetDesktop.bsc .osc-knob.is-small::after{inset:7px}
+#biggyFleetDesktop.bsc .osc-knob.is-small i{transform:rotate(var(--a,0deg)) translateY(-13px)}
+
+/* signal inputs */
+#biggyFleetDesktop.bsc .osc-bnc{position:relative;flex:1;min-height:0;display:flex;align-items:flex-start;justify-content:space-around;padding:10px 4px 0}
+#biggyFleetDesktop.bsc .osc-jack{position:relative;width:92px;height:106px}
+#biggyFleetDesktop.bsc .osc-jack s{position:absolute;left:4px;top:0;width:30px;height:6px;border-radius:3px;background:var(--c);box-shadow:0 0 6px color-mix(in srgb,var(--c) 60%,transparent)}
+#biggyFleetDesktop.bsc .osc-jack b{position:absolute;right:6px;top:2px;font:700 15px Helvetica,Arial,sans-serif;color:#eceeef}
+#biggyFleetDesktop.bsc .osc-jack em{position:absolute;right:2px;bottom:0;font:400 12px Helvetica,Arial,sans-serif;font-style:normal;color:#b9bcbf}
+#biggyFleetDesktop.bsc .osc-jack i{position:absolute;display:block;left:50%;top:18px;margin-left:-38px;width:76px;height:76px;border-radius:50%;background:radial-gradient(circle,#d2a93c 0 7%,#f4f0e7 8% 20%,#878a8f 21% 24%,#e8eaec 25% 33%,#a6aaaf 34% 40%,#25272a 41% 46%,#dadde0 47% 56%,#8b8f94 57% 62%,#070708 63% 100%);box-shadow:inset 0 0 0 2px #000,0 2px 0 rgba(255,255,255,.09)}
+#biggyFleetDesktop.bsc .osc-jack i::before,#biggyFleetDesktop.bsc .osc-jack i::after{content:'';position:absolute;top:50%;margin-top:-4px;width:8px;height:8px;border-radius:2px;background:linear-gradient(#f3f4f5,#868a8f)}
+#biggyFleetDesktop.bsc .osc-jack i::before{left:9px}
+#biggyFleetDesktop.bsc .osc-jack i::after{right:9px}
+#biggyFleetDesktop.bsc .osc-warn{position:absolute;right:16px;bottom:9px;display:flex;align-items:center;gap:7px;font:700 9px Helvetica,Arial,sans-serif;color:#d9dadb;white-space:nowrap}
+#biggyFleetDesktop.bsc .osc-warn svg{width:15px;height:13px;display:block}
+
+/* power off: nothing on the panel is lit */
+#biggyFleetDesktop.bsc .osc-face.is-off .osc-key.is-ring.is-lit{border-color:#bfc3c7;background:linear-gradient(180deg,#1d1f22,#101113);text-shadow:0 1px 0 rgba(0,0,0,.6);box-shadow:0 2px 0 #0c0d0e,0 4px 6px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.17)}
+#biggyFleetDesktop.bsc .osc-face.is-off .osc-key.osc-k-run{border-color:#bfc3c7;color:#f4f5f6;background:linear-gradient(180deg,#1d1f22,#101113);box-shadow:0 2px 0 #0c0d0e,0 4px 6px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.17)}
+#biggyFleetDesktop.bsc .osc-face.is-off .osc-chan.is-active{outline:0}
+#biggyFleetDesktop.bsc .osc-face.is-off .osc-chan.is-lit{filter:saturate(.7) brightness(.78);background:#0c0d0f;text-shadow:none;box-shadow:inset 0 0 0 2px #0c0d0f,inset 0 0 0 4px color-mix(in srgb,var(--c) 45%,#fff),0 0 0 3px #0a0b0c,0 3px 5px rgba(0,0,0,.6)}
